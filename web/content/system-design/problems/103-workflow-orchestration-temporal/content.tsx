@@ -1,4 +1,5 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
@@ -17,31 +18,31 @@ const capacityRows = [
 
 const durableExecution = `Traditional approach (stateless service):
   function processOrder(order) {
-    payment = chargeCard(order)         // ? crashes here
-    shipment = createShipment(order)    // never reached
+    payment = chargeCard(order)         // Process crashes here
+    shipment = createShipment(order)    // Never reached
   }
-  // On crash: partial state, manual recovery needed
+  // On crash: partial state remains, requiring manual DB recovery
 
 Temporal approach (durable execution):
   function processOrder(order) {
     payment = workflow.executeActivity(ChargeCard, order)     // Step 1
     shipment = workflow.executeActivity(CreateShipment, order) // Step 2
   }
-  // On crash: Temporal replays history, skips ChargeCard (already done),
-  // resumes at step 2
+  // On crash: Temporal replays history, skips ChargeCard (already completed),
+  // and resumes execution directly at step 2
 
 HOW THIS WORKS:
   1. Worker replays event history:
      Event 1: WorkflowExecutionStarted
      Event 2: ActivityTaskScheduled (ChargeCard)
      Event 3: ActivityTaskCompleted (result: {payment_id: "pay_123"})
-     ? History ends here
-  2. Worker re-executes code: chargeCard ? cached result; createShipment ? NEW command
+     Workflow execution paused; history recorded up to here
+  2. Worker re-executes code: chargeCard returns cached result; createShipment emits NEW command
   3. Worker returns command: ScheduleActivityTask(CreateShipment)
 
 CRITICAL RULE: Workflow code must be DETERMINISTIC
-  No random(), no System.currentTimeMillis(), no direct I/O
-  All side effects must go through activities`;
+  No random(), no System.currentTimeMillis(), and no direct I/O calls
+  All side effects must execute through registered activities`;
 
 const eventHistory = `Every workflow execution is an append-only event log:
 
@@ -132,37 +133,37 @@ Solution: Temporal's getVersion()
   In-flight v1 workflows: getVersion returns 1 → skip FraudCheck
   New workflows: getVersion returns 2 → run FraudCheck
   
-  Eventually all v1 workflows complete → remove version check in v3`;
+  Eventually all v1 workflows complete, so you can remove the version check in v3`;
 
 const activityIdempotency = `Problem: Temporal guarantees at-least-once activity execution.
-  If worker crashes mid-activity, Temporal retries → side effects run twice.
+  If worker crashes mid-activity, Temporal retries, which means side effects could run twice without safeguards.
 
 Idempotency Key Pattern:
-  1. Generate key before calling activity (MUST be stable across retries —
+  1. Generate key before calling activity (MUST be stable across retries:
      do NOT include attempt_number, or every retry would re-charge):
      key = sha256(workflow_id + run_id + activity_id)
   2. Pass key to downstream: POST /charge { idempotency_key: "abc123" }
-  3. Downstream stores (key → result) for TTL=24h
-  4. Duplicate request → return cached result, no re-charge
+  3. Downstream stores (key -> result) for TTL=24h
+  4. Duplicate request returns cached result with no re-charge
 
 Non-retryable errors:
-  HTTP 400 → non_retryable (retrying won't help)
-  HTTP 503 ? retryable with backoff (transient failure)`;
+  HTTP 400: non_retryable (retrying will not resolve the client error)
+  HTTP 503: retryable with exponential backoff (transient failure)`;
 
 const temporalVsOthers = `| Dimension | Temporal | Airflow | Step Functions |
-|---|---|---|---|---|
+|---|---|---|---|
 | Execution model | Durable functions | DAG scheduler | State machine (JSON) |
 | Replay | Full event-sourced replay | Re-run whole task | Re-drive from failed state |
-| Long-running | ? Timers up to years | ? Task timeout limits | ? Heartbeat timers |
+| Long-running | Timers up to years | Task timeout limits | Heartbeat timers |
 | Saga/compensation | Built-in via code | Manual compensation | Catch + rollback |
 | Developer model | Code (Go/Java/TS) | Python DAGs | JSON/YAML |
 
 Temporal shines when:
-  1. Flow has > 3 steps across services
-  2. Steps need retry/compensation
-  3. Flow spans minutes to months (timers, human approval)
-  4. You need visibility into every step
-  5. You want workflow logic in CODE, not YAML`;
+  1. The flow has more than three distinct steps across services
+  2. Steps require granular retry and compensation logic
+  3. The execution spans minutes to months with durable timers or human approval
+  4. You require complete audit visibility into every state transition
+  5. You want workflow logic written in real code rather than YAML configurations`;
 
 const temporalApi = `// Start a workflow
 we, err := client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
@@ -195,10 +196,10 @@ Topic: activity-task-events
   Events: ActivityTaskScheduled, Started, Completed, Failed, TimedOut
   Consumers: worker autoscaling, dead-letter alerting, retry policy tuning
 
-Note: Temporal's source of truth is append-only event history in Cassandra/PostgreSQL —
-  NOT Kafka. Kafka fans out visibility signals to external systems only.
+Note: Temporal's source of truth is append-only event history in Cassandra or PostgreSQL,
+  not Kafka. Kafka fans out visibility signals to external systems only.
 
-Start workflow: Client → Frontend → history write → return run_id (< 50ms)
+Start workflow: Client -> Frontend -> history write -> return run_id (< 50ms)
   Workers poll task queues; activity side effects run outside workflow code (non-deterministic)`;
 
 const commonApiErrors = buildApiErrors([], []);
@@ -212,14 +213,14 @@ export const content: ProblemContent = {
   "slug": "103-workflow-orchestration-temporal",
   "targetLevel": "staff",
   "sheetGuidance": {
-    "arch75": "Platform/infra question — staff interviewers expect durable execution via event replay, saga compensation, workflow versioning, and build-vs-buy (Temporal vs Step Functions).",
+    "arch75": "In this platform infrastructure question, staff interviewers expect durable execution via event replay, saga compensation, workflow versioning, and build-vs-buy tradeoffs between Temporal and Step Functions.",
     "arch50": "Understand orchestration vs choreography and when sagas beat event chains."
   },
   "preamble": {
     "prompt": "Design a workflow orchestration engine that coordinates multi-step, long-running business processes across distributed services. Workflows must survive crashes, restarts, and deployments.",
     "clarifyingQuestions": [
       {
-        "question": "How long do workflows run — minutes, days, or months?",
+        "question": "How long do workflows run: minutes, days, or months?",
         "why": "Timers and human-in-the-loop signals require durable state, not just a job queue."
       },
       {
@@ -231,7 +232,7 @@ export const content: ProblemContent = {
         "why": "Staff candidates discuss both; most production teams buy unless you're a platform company."
       },
       {
-        "question": "What's the activity failure semantics — at-least-once or exactly-once effects?",
+        "question": "What are the activity failure semantics: at-least-once or exactly-once side effects?",
         "why": "Activities are at-least-once; side effects need idempotency keys. Workflow state is exactly-once via replay."
       }
     ],
@@ -244,7 +245,7 @@ export const content: ProblemContent = {
     "outOfScope": [
       "Full Temporal server implementation details (discuss architecture)",
       "UI/workflow designer (assume code-defined workflows)",
-      "Cron scheduling (use job scheduler #28 for that)"
+      "Cron scheduling (see the Distributed Job Scheduler problem for high-throughput cron execution)"
     ],
     "assumptions": [
       "100K concurrent workflows, 10K starts/sec",
@@ -254,28 +255,28 @@ export const content: ProblemContent = {
   },
   "probes": [
     {
-      "question": "Explain durable execution — what happens when the worker crashes mid-workflow?",
-      "answer": "Workflow code is deterministic. Every decision is recorded as an event in append-only history. On crash, new worker replays history from event 1, re-executing code but skipping completed activities (cached results from history). Resumes at the first incomplete step. No separate workflow state DB — the event log IS the state.",
+      "question": "Explain durable execution: what happens when the worker crashes mid-workflow?",
+      "answer": "Workflow code is deterministic. Every decision is recorded as an event in append-only history. On crash, a new worker replays history from event 1, re-executing code but skipping completed activities by using cached results from history, and resumes at the first incomplete step, because the event log is the state itself.",
       "level": "staff"
     },
     {
-      "question": "Activities are at-least-once — how do you prevent double-charging?",
-      "answer": "Idempotency key = hash(workflow_id + activity_id + attempt). Pass to downstream: POST /charge { idempotency_key }. Downstream stores key → result for 24h TTL. Duplicate attempt returns cached result. Non-retryable errors (400) fail immediately; retryable (503) use exponential backoff.",
+      "question": "Activities execute with at-least-once semantics: how do you prevent double-charging?",
+      "answer": "Idempotency key = hash(workflow_id + activity_id + attempt). Pass to downstream: POST /charge { idempotency_key }. Downstream stores key -> result for 24h TTL. Duplicate attempt returns cached result. Non-retryable errors (400) fail immediately; retryable (503) use exponential backoff.",
       "level": "senior"
     },
     {
-      "question": "10K in-flight workflows on v1 code — you deploy v2 with a new step. What happens?",
-      "answer": "getVersion('add-fraud-check', 1, 2): in-flight v1 workflows get version=1 → skip new step. New workflows get version=2 → run FraudCheck. After all v1 complete, remove version check in v3. Never change event history semantics for existing workflows.",
+      "question": "With 10,000 in-flight workflows running v1 code, you deploy v2 with a new step. What happens?",
+      "answer": "getVersion('add-fraud-check', 1, 2): in-flight v1 workflows get version=1 and skip the new step. New workflows get version=2 and run FraudCheck. After all v1 executions complete, remove the version check in v3. Never change event history semantics for existing workflows.",
       "level": "staff"
     },
     {
       "question": "Temporal vs Step Functions vs Kafka choreography?",
-      "answer": "Temporal: code-first, durable replay, long timers, saga in try/catch — best for complex multi-step flows. Step Functions: AWS-native, JSON state machine, 25K/sec limit, good for simple DAGs. Kafka choreography: decoupled but compensation scattered across consumers, hard to debug. Use orchestration for critical business flows; choreography for notifications/analytics.",
+      "answer": "Temporal uses code-first durable replay, long timers, and saga rollbacks inside standard try/catch blocks, making it ideal for complex multi-step flows. Step Functions is AWS-native with a JSON state machine and a 25K/sec limit, best for simple DAGs. Kafka choreography provides loose coupling, but compensation logic is scattered across consumers and hard to debug. Use orchestration for critical business flows, and choreography for decoupled notifications and analytics.",
       "level": "staff"
     },
     {
-      "question": "Workflow history grows to 50K events — what breaks?",
-      "answer": "Replay latency increases (worker must replay all events on every decision). Solution: continue-as-new — start fresh workflow with same workflow_id, carry forward state as input. Compaction for completed workflows after retention period. Alert when event count > 10K.",
+      "question": "When workflow history grows to 50,000 events, what breaks?",
+      "answer": "Replay latency increases because the worker must replay all events on every decision. Solution: use continue-as-new to start a fresh workflow with the same workflow_id, carrying forward state as input. Run compaction for completed workflows after their retention period, and alert when event count exceeds 10,000.",
       "level": "staff"
     },
     {
@@ -286,7 +287,7 @@ export const content: ProblemContent = {
   ],
   "evolution": [
     {
-      "phase": "Phase 1 — Database + cron (manual recovery)",
+      "phase": "Phase 1: Database and cron with manual recovery",
       "description": "State in DB rows. Cron polls for next step. On crash, manual intervention or duplicate runs.",
       "components": [
         "PostgreSQL state table",
@@ -296,7 +297,7 @@ export const content: ProblemContent = {
       "trigger": "Partial failures require engineering intervention; can't scale past 1K concurrent workflows"
     },
     {
-      "phase": "Phase 2 — Queue-based saga (choreography)",
+      "phase": "Phase 2: Queue-based saga choreography",
       "description": "Each step publishes event to next consumer. Compensation via compensating events. Hard to debug.",
       "components": [
         "Kafka",
@@ -306,7 +307,7 @@ export const content: ProblemContent = {
       "trigger": "Compensation logic scattered; need visibility into workflow state"
     },
     {
-      "phase": "Phase 3 — Workflow engine (Temporal/Cadence)",
+      "phase": "Phase 3: Dedicated workflow engine (Temporal and Cadence)",
       "description": "Code-defined workflows with durable replay. Centralized saga logic. Full history for debugging.",
       "components": [
         "Temporal server",
@@ -375,7 +376,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer how long workflows run — seconds, days, or months with human approval signals — and whether saga compensation is required or simple retry suffices. Contrast with a job queue early so they know you understand durable execution is a different problem.</p>
+          <p>Start by asking your interviewer how long workflows run (whether seconds, days, or months with human approval signals) and whether saga compensation is required or simple retry suffices. Contrast with a job queue early so they know you understand durable execution is a fundamentally different problem.</p>
           <ul>
           <li><strong>Long-running, multi-step workflows</strong> spanning seconds to months</li>
           <li><strong>Durable execution</strong>: workflow state survives crashes, restarts, deployments</li>
@@ -397,7 +398,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test the distinction between deterministic workflow replay and at-least-once activity side effects. They will also probe what happens when you deploy new workflow code while 10K in-flight executions are still running — getVersion() is the answer they want.</p>
+          <p>Your interviewer will stress-test the distinction between deterministic workflow replay and at-least-once activity side effects. They will also probe what happens when you deploy new workflow code while 10,000 in-flight executions are still running, which is precisely what getVersion() resolves.</p>
           <ul>
           <li><strong>Durability</strong>: Zero state loss: survives any infrastructure failure</li>
           <li><strong>Scalability</strong>: 100K+ concurrent workflows, 10K+ starts/sec</li>
@@ -415,7 +416,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Event history storage grows with every workflow step — at 100K concurrent workflows, ~86 TB/day of history is your dominant cost. Size Cassandra/PostgreSQL for append-only writes and plan retention policies early.</p>
+          <p>Event history storage grows with every workflow step. At 100,000 concurrent workflows, approximately 86 TB/day of history is your dominant cost driver. Size Cassandra or PostgreSQL for append-only writes and plan retention policies early.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -426,13 +427,13 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <p>In the interview, draw three roles: Temporal Server (history + task queues), workflow workers (deterministic replay), and activity workers (side effects). The server never executes your business logic — it schedules tasks and persists events.</p>
-          <p>Every workflow decision is recorded as an append-only event in Cassandra or PostgreSQL. On worker crash, a new worker replays history from event 1, skipping completed activities and resuming at the first incomplete step — no separate workflow state database.</p>
+          <p>In the interview, draw three distinct roles: Temporal Server (history plus task queues), workflow workers (deterministic replay), and activity workers (side effects). The server never executes your business logic; instead, it schedules tasks and persists events.</p>
+          <p>Every workflow decision is recorded as an append-only event in Cassandra or PostgreSQL. On worker crash, a new worker replays history from event 1, skipping completed activities and resuming execution at the first incomplete step without requiring a separate workflow state database.</p>
           <p>Activities call external services (payments, shipping, email) and run at-least-once. Side effects must be idempotent via stable keys; workflow state transitions are exactly-once via replay. Kafka fans out visibility events to ops dashboards but is not the source of truth.</p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Say workflow code must be deterministic — no random(), no wall-clock without Temporal APIs, no direct I/O. Activities own all side effects and run at-least-once; that split is the first thing staff interviewers probe.</p>
+            <p className="text-sm mt-1">Explain that workflow code must be deterministic, meaning no random numbers, no wall-clock reads without Temporal APIs, and no direct I/O. Activities own all side effects and run at-least-once; that split is the first thing staff interviewers probe.</p>
           </div>
         </div>
       ),
@@ -443,45 +444,45 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Durable execution via event sourcing is the core innovation — walk through replay, then saga compensation, then signals for human-in-the-loop approval. Versioning (patch vs pin) is a common staff follow-up.</p>
+          <p>Durable execution via event sourcing is the core innovation. Walk through replay first, followed by saga compensation, and finally signals for human-in-the-loop approval. Versioning strategies are a common staff follow-up.</p>
           <section>
-            <p>Durable execution via event replay is Temporal&apos;s core innovation — walk through what happens when a worker crashes mid-workflow before drawing the server components.</p>
             <h3>How Durable Execution Works: The Core Innovation</h3>
+            <p>Durable execution via event replay is Temporal&apos;s core innovation. Walk through what happens when a worker crashes mid-workflow before drawing the server components.</p>
             <CodeBlock language="text" code={durableExecution} />
           </section>
 
           <section>
-            <p>The event log is the workflow state — there is no separate state table. Show a concrete event sequence so your interviewer sees replay mechanics, not just the word &quot;event-sourced.&quot;</p>
             <h3>Event History (Event-Sourced State)</h3>
+            <p>The event log is the workflow state itself, with no separate state table needed. Show a concrete event sequence so your interviewer sees replay mechanics rather than an abstract concept.</p>
             <CodeBlock language="text" code={eventHistory} />
           </section>
 
           <section>
-            <p>At 10K workflow starts per second, history storage is your dominant cost — compaction and archival are not optional optimizations, they are survival requirements.</p>
             <h3>2.5 PB History Compaction & Archival</h3>
+            <p>At 10,000 workflow starts per second, history storage becomes your dominant cost. Compaction and archival are not optional optimizations, but mandatory operational requirements.</p>
             <p>
-              At 10K workflow starts/sec, event history grows ~86 TB/day → ~2.5 PB over 30-day retention.
+              At 10,000 workflow starts/sec, event history grows ~86 TB/day, reaching ~2.5 PB over a 30-day retention window.
               Temporal compacts completed workflows: once a run finishes, the full event log is summarized into a single <code>WorkflowExecutionCompleted</code> checkpoint and intermediate events are eligible for deletion.
-              Archival: completed histories &gt; 7 days move to S3/GCS (cheaper than Cassandra); visibility index retains search metadata.
-              Cassandra tuning: increase compaction throughput (ConcurrentCompactors), separate history vs visibility keyspaces, monitor SSTable count per shard.
-              Without compaction + archival, history storage cost dominates — plan for 10× growth before it becomes the primary cost driver.
+              Archival moves completed histories older than 7 days to S3 or GCS object storage, while the visibility index retains search metadata.
+              Cassandra tuning requires increasing compaction throughput with ConcurrentCompactors, separating history and visibility keyspaces, and monitoring SSTable count per shard.
+              Without proactive compaction and archival, history storage cost dominates the entire platform budget.
             </p>
           </section>
 
           <section>
-            <p>Saga compensation belongs in workflow code as try/catch, not scattered across Kafka consumers — orchestration wins when rollback paths must be visible and auditable.</p>
             <h3>Saga Pattern (Distributed Compensation)</h3>
+            <p>Saga compensation belongs directly in workflow code as standard try/catch blocks rather than being scattered across message queues, because orchestration wins when rollback paths must remain auditable. See <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link> and <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Microservices Patterns: Saga and Outbox</Link>.</p>
             <CodeBlock language="text" code={sagaPattern} />
           </section>
 
           <section>
-            <p>Activities are at-least-once by design — idempotency keys must be stable across retries, not include attempt numbers, or every retry would double-charge.</p>
             <h3>Activity Idempotency (At-Least-Once Delivery)</h3>
+            <p>Activities execute at-least-once by design. Idempotency keys must remain stable across retries rather than incorporating attempt numbers, which would otherwise cause duplicate operations.</p>
             <CodeBlock language="text" code={activityIdempotency} />
           </section>
           <section>
-            <p>Kafka is for visibility fan-out, not workflow durability — the append-only history in Cassandra is the source of truth; mention that so you do not conflate messaging with orchestration state.</p>
             <h3>Visibility Events (Kafka Fan-out)</h3>
+            <p>Kafka is used for visibility fan-out rather than workflow durability. The append-only history in Cassandra is the authoritative source of truth, so be careful not to conflate messaging queues with orchestration state. Learn more about queuing mechanics in <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queue Fundamentals</Link>.</p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
 
@@ -494,22 +495,22 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Temporal&apos;s API is SDK-first (Go/Java/TypeScript), not REST — show <code>ExecuteWorkflow</code>, <code>SignalWorkflow</code>, and activity stubs. Interviewers care that workflow code is deterministic (no random, no wall-clock without Temporal APIs).</p>
+          <p>Temporal&apos;s API is SDK-first (supporting Go, Java, and TypeScript) rather than REST. Demonstrate <code>ExecuteWorkflow</code>, <code>SignalWorkflow</code>, and activity stubs. Interviewers care that workflow code is deterministic with no random seeds or unmanaged system clocks.</p>
           <section>
             <h3>Temporal Client SDK (Go example)</h3>
             <CodeBlock language="go" code={temporalApi} />
           </section>
           <section>
             <h3>Temporal Server gRPC API</h3>
-            <CodeBlock language="text" code={`StartWorkflowExecution          → Start new workflow
-SignalWorkflowExecution         → Send signal
-QueryWorkflow                   → Query state
-TerminateWorkflowExecution      → Force-terminate
-RequestCancelWorkflowExecution  → Request graceful cancellation
-ListWorkflowExecutions          → Search via visibility
-GetWorkflowExecutionHistory     → Full event history
-PollWorkflowTaskQueue           → Worker long-poll for workflow
-PollActivityTaskQueue           → Worker long-poll for activities`} />
+            <CodeBlock language="text" code={`StartWorkflowExecution          Start new workflow
+SignalWorkflowExecution         Send signal
+QueryWorkflow                   Query state
+TerminateWorkflowExecution      Force-terminate
+RequestCancelWorkflowExecution  Request graceful cancellation
+ListWorkflowExecutions          Search via visibility
+GetWorkflowExecutionHistory     Full event history
+PollWorkflowTaskQueue           Worker long-poll for workflow
+PollActivityTaskQueue           Worker long-poll for activities`} />
           </section>
           <section>
             <h3>Common Error Responses</h3>
@@ -552,13 +553,13 @@ PollActivityTaskQueue           → Worker long-poll for activities`} />
       icon: "⛨",
       content: (
         <ContentTable headers={["Concern", "Solution"]} rows={[
-          { concern: "Workflow worker crash", solution: "Task times out → server re-dispatches → new worker replays and resumes" },
-          { concern: "Activity worker crash", solution: "Task times out → server retries per retry policy" },
-          { concern: "Server node crash", solution: "History shards rebalanced; all state in Cassandra (durable)" },
-          { concern: "DB unavailable", solution: "Server queues writes; client retries; no state lost" },
-          { concern: "Long activity timeout", solution: "Heartbeat: worker sends heartbeat every N seconds" },
-          { concern: "Poison pill workflow", solution: "Retry with backoff → max retries → fail → dead-letter" },
-          { concern: "Versioning during deploy", solution: "getVersion() → old code for in-flight, new code for new" },
+          { concern: "Workflow worker crash", solution: "Task times out on the server, gets re-dispatched, and a new worker replays history to resume" },
+          { concern: "Activity worker crash", solution: "Task times out and the server automatically schedules retries per the activity retry policy" },
+          { concern: "Server node crash", solution: "History shards rebalance across surviving nodes while all state remains durable in Cassandra" },
+          { concern: "DB unavailable", solution: "The server queues incoming writes in memory while clients retry with backoff so no state is lost" },
+          { concern: "Long activity timeout", solution: "Worker sends periodic heartbeats every N seconds to confirm liveness during long-running tasks" },
+          { concern: "Poison pill workflow", solution: "Retries back off until reaching maximum attempts, then fail into a dead-letter queue for operator inspection" },
+          { concern: "Versioning during deploy", solution: "Use getVersion() to route in-flight workflows through legacy paths while new workflows use updated code" },
         ]} />
       ),
     },
@@ -570,12 +571,15 @@ PollActivityTaskQueue           → Worker long-poll for activities`} />
         <div className="stack-md">
           <section>
             <h3>Production Patterns</h3>
-            <p><strong>Order Processing:</strong> validate ? reserve ? charge ? ship ? notify. Saga on failure. <strong>User Onboarding:</strong> create account ? send email ? wait 3 days ? send tutorial ? wait 7 days ? send offer. <strong>Subscription Billing:</strong> charge monthly ? retry 3x over 7 days ? if still failed ? cancel. <strong>Human-in-the-Loop:</strong> submit expense ? wait for approval (signal) ? reimburse or reject.</p>
+            <p>In order processing pipelines, the workflow sequentially validates the order, reserves inventory, charges payment, schedules shipment, and dispatches customer notifications, executing a compensating saga if any intermediate step fails.</p>
+            <p>For user onboarding journeys, the workflow creates the account, sends a welcome email, sleeps for 3 days, sends an interactive tutorial, sleeps for 7 days, and delivers a promotional offer.</p>
+            <p>In subscription billing loops, the engine executes monthly recurring charges, retrying up to 3 times over 7 days upon failure, and automatically cancels the subscription if payments remain uncollectible.</p>
+            <p>For human-in-the-loop approvals, an expense report workflow submits the request, pauses indefinitely until an external approval signal arrives via webhook, and then either reimburses or rejects the transaction.</p>
           </section>
 
           <section>
             <h3>Temporal vs Saga with Events (Choreography vs Orchestration)</h3>
-            <p>Choreography: logic scattered across services, hard to see full flow, compensation is complex. Orchestration (Temporal): flow visible in ONE place, compensation = try/catch, full history, ordering guaranteed, unit-testable. Recommendation: Use orchestration for critical business flows, choreography for decoupled notifications/analytics.</p>
+            <p>Choreography scatters workflow logic and error compensations across disparate microservices, making end-to-end status invisible and distributed rollbacks notoriously complex to trace. In contrast, orchestration via Temporal centralizes control flow into readable sequential code, wraps compensation logic inside standard try/catch blocks, preserves immutable audit history, guarantees transition ordering, and remains fully unit-testable. In practice, production platforms use orchestration for critical business transactions, while reserving decoupled event choreography for asynchronous notifications and analytical fan-out.</p>
           </section>
 
           <section>
@@ -593,14 +597,14 @@ PollActivityTaskQueue           → Worker long-poll for activities`} />
                 <li>human-in-the-loop via Signals (4 min)</li>
               </ul>
             </li>
-              <li>Define the problem as durable execution — workflows that survive process crashes, network failures, and deploys without losing state.</li>
-              <li>Contrast orchestration (Temporal, centralized flow) vs choreography (Kafka events, decentralized) using Distributed Transactions 2PC vs Saga framing.</li>
-              <li>Model each step as an idempotent Activity with configurable retry policies — Temporal replays history, so side effects must be safe to repeat.</li>
-              <li>Show compensation explicitly: <code>try {'{'} charge {'}'} catch {'{'} refund {'}'}</code> — interviewers want to see rollback paths, not just happy paths.</li>
-              <li>Cover human-in-the-loop via Signals — a workflow waits days for an approval event without holding threads or polling a database.</li>
-              <li>Address workflow versioning for zero-downtime deploys — pin running instances to old code paths while new executions use updated logic.</li>
+              <li>Define the problem as durable execution: workflows that survive process crashes, network failures, and rollouts without losing state.</li>
+              <li>Contrast orchestration (centralized flow via Temporal) with choreography (decentralized Kafka events) using <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link> framing.</li>
+              <li>Model each step as an idempotent Activity with configurable retry policies. Because Temporal replays history, side effects must be safe to repeat.</li>
+              <li>Show compensation explicitly: <code>try {'{'} charge {'}'} catch {'{'} refund {'}'}</code>, because interviewers want to see concrete rollback paths rather than just the happy path.</li>
+              <li>Cover human-in-the-loop via Signals, where a workflow waits days for an approval event without holding worker threads or polling a database.</li>
+              <li>Address workflow versioning for zero-downtime deploys by pinning running instances to old code paths while new executions use updated logic.</li>
               <li>Quantify timeout budgets: activity start-to-close timeout, schedule-to-start timeout, and heartbeat timeout for long-running tasks.</li>
-              <li>Common pitfall: hand-rolling saga logic with Kafka consumers and cron reconciliation — it becomes unmaintainable without durable state and replay.</li>
+              <li>Common pitfall: hand-rolling saga logic with Kafka consumers and cron reconciliation, because it quickly becomes unmaintainable without durable state and replay guarantees. Contrast with a dedicated <Link prefetch={false} href="/system-design/problems/28-distributed-job-scheduler" className="content-internal-link">Distributed Job Scheduler</Link> when only periodic execution is required.</li>
             </ul>
           </section>
         </div>

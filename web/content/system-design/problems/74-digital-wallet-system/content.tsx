@@ -3,6 +3,7 @@ import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
+import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "Total wallets", calculation: "Given", value: "100M" },
@@ -29,18 +30,18 @@ const doubleEntryLedger = `Every transaction creates TWO ledger entries:
 P2P Transfer: Alice sends $50 to Bob
   Entry 1: Alice's wallet DEBIT  -$50
   Entry 2: Bob's wallet   CREDIT +$50
-  Sum: 0 ?
+  Sum: 0 (Balanced)
 
 Top-up: Alice adds $100 from bank
   Entry 1: Alice's wallet  CREDIT +$100
   Entry 2: External_bank   DEBIT  -$100
-  Sum: 0 ?
+  Sum: 0 (Balanced)
 
 Merchant Payment: Alice pays $25 to Merchant M
   Entry 1: Alice's wallet      DEBIT  -$25
   Entry 2: Merchant M's wallet CREDIT +$24.25
   Entry 3: Platform fee account CREDIT +$0.75 (3% commission)
-  Sum: 0 ?`;
+  Sum: 0 (Balanced)`;
 
 const atomicUpdate = `Critical: Two concurrent requests to spend Alice's last $50
 
@@ -137,20 +138,24 @@ fraud:device:{user_id}        → SET of known device fingerprints`;
 const topUpApi = `POST /api/v1/wallet/top-up
 Idempotency-Key: "topup-uuid"
 { "amount": 100.00, "currency": "USD", "source": "bank_transfer", "source_ref": "bank-txn-id" }
-? 200 { "transaction_id": "txn-uuid", "new_balance": 150.00, "status": "pending" }
+Response: 200 OK
+{ "transaction_id": "txn-uuid", "new_balance": 150.00, "status": "pending" }
 
 POST /api/v1/wallet/transfer
 Idempotency-Key: "transfer-uuid"
 { "to_user_id": "bob-uuid", "amount": 50.00, "currency": "USD", "note": "Lunch" }
-? 200 { "transaction_id": "txn-uuid", "new_balance": 100.00 }
+Response: 200 OK
+{ "transaction_id": "txn-uuid", "new_balance": 100.00 }
 
 POST /api/v1/wallet/withdraw
 Idempotency-Key: "withdraw-uuid"
 { "amount": 200.00, "currency": "USD", "bank_account_id": "ba-uuid" }
-? 200 { "transaction_id": "txn-uuid", "new_balance": 75.00, "status": "pending" }
+Response: 200 OK
+{ "transaction_id": "txn-uuid", "new_balance": 75.00, "status": "pending" }
 
 GET /api/v1/wallet/balance
-? { "balances": [{"currency": "USD", "available": 75.00, "pending": 0.00}] }`;
+Response: 200 OK
+{ "balances": [{"currency": "USD", "available": 75.00, "pending": 0.00}] }`;
 
 const crossShardSaga = `SAME-SHARD (Alice and Bob on same PostgreSQL shard):
   PostgreSQL transaction wraps BOTH operations:
@@ -170,7 +175,7 @@ CROSS-SHARD (Alice on shard 1, Bob on shard 2):
     Compensating transaction on shard 1:
     BEGIN; UPDATE alice balance += 50; INSERT reversal ledger; UPDATE txn status='reversed'; COMMIT;`;
 
-const pgVsDynamo = `PostgreSQL ?:
+const pgVsDynamo = `PostgreSQL (Recommended):
   - ACID with serializable isolation for critical paths
   - CHECK(balance >= 0): database rejects any update that would violate this
   - Multi-row atomic: debit Alice + credit Bob + 2 ledger entries + outbox = 1 commit
@@ -182,17 +187,17 @@ DynamoDB:
   - No CHECK constraints → application must enforce balance >= 0
   - No JOINs → reconciliation queries become application-level nightmares
 
-Cassandra ? (critically inappropriate):
+Cassandra (Critically Inappropriate):
   - No multi-row transactions → CANNOT atomically debit + credit
   - Eventual consistency → two reads might show different balances
   → Financial regulators would reject this architecture`;
 
 const transactionalOutbox = `Direct Kafka publish (naive approach):
   1. BEGIN; UPDATE balance; INSERT ledger; COMMIT;
-  2. kafka.send("txn-events", event)  // ? this can fail!
+  2. kafka.send("txn-events", event)  // Failure point without transaction atomicity
   ✗ No atomicity between DB commit and event publish.
 
-Transactional Outbox ? (recommended):
+Transactional Outbox (Recommended):
   1. BEGIN;
        UPDATE balance; INSERT ledger; INSERT INTO outbox (event_payload);
      COMMIT;  // all-or-nothing, including the outbox row
@@ -202,29 +207,28 @@ Transactional Outbox ? (recommended):
   ✓ Atomicity: outbox row committed with the transaction
   ✓ At-least-once delivery: poller retries until published = TRUE`;
 
-
-
 const kafkaEventDesign = `Topic: txn-events
   Partitions: 256
   Partition key: wallet_id (preserves per-wallet transaction ordering)
   Retention: 30 days (compliance + replay)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: Transactional outbox (same DB txn as ledger INSERT — never direct publish)
+Producer: Transactional outbox (same DB txn as ledger INSERT; never direct publish)
   Event: { txn_id, wallet_id, type, amount, currency, counterparty_id, balance_after, timestamp }
 
 Consumer groups:
-  1. notification — email/SMS/push on every balance change
-  2. fraud-detection — velocity, geo-anomaly, mule network scoring
-  3. analytics — ClickHouse txn volume trends
-  4. kyc-aml — sanctions screening on large transfers
-  5. settlement — daily batch net positions → bank gateway
+  1. notification: email/SMS/push on every balance change
+  2. fraud-detection: velocity, geo-anomaly, mule network scoring
+  3. analytics: ClickHouse txn volume trends
+  4. kyc-aml: sanctions screening on large transfers
+  5. settlement: daily batch net positions to bank gateway
 
 Sync path: double-entry ledger INSERT + outbox row in single ACID txn < 100ms
 Async path: outbox poller publishes to Kafka; consumers at-least-once + idempotent
 DLQ: txn-events-dlq; alert if outbox unpublished rows > 1000`;
 
 const commonApiErrors = buildApiErrors(["payment"], []);
+
 export const content: ProblemContent = {
   slug: "74-digital-wallet-system",
   category: "fintech-payments",
@@ -241,7 +245,7 @@ export const content: ProblemContent = {
       "arch75": "Shard by wallet_id, hourly ledger reconciliation (SUM entries = 0), KYC gates on limits."
     },
     "preamble": {
-      "prompt": "Design a digital wallet where users top up, send P2P transfers, pay merchants, and withdraw to bank — with balances that are always correct and never negative.",
+      "prompt": "Design a digital wallet where users top up, send P2P transfers, pay merchants, and withdraw to bank, maintaining balances that are always correct and never negative.",
       "clarifyingQuestions": [
         {
           "question": "Strong consistency on balance or eventual with reconciliation?",
@@ -271,7 +275,7 @@ export const content: ProblemContent = {
         "Fraud ML model training",
         "Building a payment service provider",
         "Merchant onboarding portal",
-        "Institutional banking ledger (see problem #78 — chart of accounts, trial balance, 7-year audit)"
+        "Institutional banking ledger: chart of accounts, trial balance, and 7-year audit requirements"
       ],
       "assumptions": [
         "100M wallets, 50M transactions/day (~600/sec avg, 5K peak)",
@@ -282,7 +286,7 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "How would you design balance consistency?",
-        "answer": "Invariant: wallet balance never negative. PostgreSQL SERIALIZABLE + SELECT FOR UPDATE on wallet row before debit. CHECK(balance >= 0) as safety net. Double-entry: every txn creates debit + credit entries; SUM(all entries) = 0 globally. Cache balance in Redis (TTL 60s) for reads only — writes always hit PG. At 5K peak txns/sec, shard wallets by user_id hash across PostgreSQL shards.",
+        "answer": "Invariant: wallet balance never negative. PostgreSQL SERIALIZABLE + SELECT FOR UPDATE on wallet row before debit. CHECK(balance >= 0) as safety net. Double-entry: every txn creates debit + credit entries; SUM(all entries) = 0 globally. Cache balance in Redis (TTL 60s) for reads only, while writes always hit PostgreSQL. At 5K peak txns/sec, shard wallets by user_id hash across PostgreSQL shards.",
         "level": "senior"
       },
       {
@@ -292,7 +296,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "How would you design P2P transfer?",
-        "answer": "Same-shard: single transaction debits Alice, credits Bob, inserts 2 ledger entries + outbox row. Cross-shard saga: Step 1 debit Alice (shard 1), Step 2 credit Bob (shard 2); compensating reversal on Step 2 failure. Idempotency-Key prevents retry double-spend. Wrong answer (BitTorrent piece selection) — P2P here means person-to-person money transfer.",
+        "answer": "Same-shard: single transaction debits Alice, credits Bob, inserts 2 ledger entries + outbox row. Cross-shard saga: Step 1 debit Alice (shard 1), Step 2 credit Bob (shard 2); compensating reversal on Step 2 failure. Idempotency-Key prevents retry double-spend. Wrong answer (BitTorrent piece selection): P2P here means person-to-person money transfer.",
         "level": "senior"
       },
       {
@@ -313,7 +317,7 @@ export const content: ProblemContent = {
     ],
     "evolution": [
       {
-        "phase": "Phase 1 — Single-region monolith",
+        "phase": "Phase 1: Single-region monolith",
         "description": "PostgreSQL wallets + ledger, synchronous transfer API, Redis idempotency cache. Proves double-entry correctness.",
         "components": [
           "PostgreSQL (serializable)",
@@ -324,7 +328,7 @@ export const content: ProblemContent = {
         "trigger": "50M txns/day exceeds single-node write capacity"
       },
       {
-        "phase": "Phase 2 — Sharding + outbox",
+        "phase": "Phase 2: Sharding and outbox",
         "description": "Shard wallets by user_id. Transactional outbox for Kafka events (notifications, analytics). Cross-shard saga for P2P.",
         "components": [
           "Wallet sharding",
@@ -335,7 +339,7 @@ export const content: ProblemContent = {
         "trigger": "Cross-shard transfer volume > 20% of P2P"
       },
       {
-        "phase": "Phase 3 — Multi-currency and compliance",
+        "phase": "Phase 3: Multi-currency and compliance",
         "description": "Per-currency balance rows. KYC vendor integration. Read replicas for balance queries. 18 TB/year ledger archival to cold storage.",
         "components": [
           "Multi-currency ledger",
@@ -383,7 +387,7 @@ export const content: ProblemContent = {
         {
           "scenario": "Kafka publish lost after DB commit",
           "detection": "Outbox poller lag; notification not sent but balance updated",
-          "mitigation": "Transactional outbox — event committed with txn; poller retries until published=true"
+          "mitigation": "Transactional outbox: event committed with txn; poller retries until published=true"
         }
       ],
       "costDrivers": [
@@ -392,7 +396,7 @@ export const content: ProblemContent = {
         "Redis keys for 65M active balance caches",
         "PSP fees on top-up/withdrawal rails"
       ],
-      "multiRegion": "Wallet writes in home region (data residency). Read replicas for balance queries in user region. Cross-region P2P routes to primary shard owner. Ledger is append-only — async replication acceptable for analytics, not for balance reads."
+      "multiRegion": "Wallet writes in home region (data residency). Read replicas for balance queries in user region. Cross-region P2P routes to primary shard owner. Ledger is append-only; async replication is acceptable for analytics, not for balance reads."
     }
   } as any,
   title: "Design a Digital Wallet System",
@@ -406,11 +410,10 @@ export const content: ProblemContent = {
         <>
           <div className="p-4 rounded-xl border border-line bg-panel mb-4">
             <p className="text-sm">
-              <strong>Consumer wallet UX</strong> — top-up, P2P transfer, balance display. Double-entry ledger +
-              compliance depth: <strong>#78 Banking Ledger System</strong>.
+              <strong>Consumer wallet UX</strong>: top-up, P2P transfer, and balance display. For institutional double-entry ledger and compliance depth, see <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link>.
             </p>
           </div>
-          <p>Start by confirming which wallet flows are in scope — top-up, P2P, merchant pay, withdrawal. Ask about KYC limits and whether cross-shard transfers need a saga for this round.</p>
+          <p>Start by confirming which wallet flows are in scope: top-up, P2P, merchant pay, withdrawal. Ask about KYC limits and whether cross-shard transfers need a saga for this round.</p>
           <ul>
             <li><strong>Wallet balance</strong>: Maintain a monetary balance per user</li>
             <li><strong>Top-up</strong>: Add funds via bank transfer, credit card, or external payment</li>
@@ -462,14 +465,11 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: lead with correctness over speed — a double-charge is worse than 500 ms latency; idempotency is the headline pattern.</p>
+            <p className="text-sm text-muted">In the room: lead with correctness over speed: a double-charge is worse than 500 ms latency, making idempotency the headline pattern.</p>
           </div>
 
           <p>
-            Walk your interviewer through the money-movement flows first. A digital wallet is a consumer-facing balance product: users top up, send P2P transfers, pay merchants,
-            and withdraw. The ledger mechanics overlap heavily with problem #78 (banking ledger), but here the interview
-            focus is product flows — idempotency, KYC limits, cross-shard P2P sagas, and fraud velocity — not institutional
-            bookkeeping like trial balance or regulatory close. I draw each user-facing flow as a separate lane into the ledger.
+            Walk your interviewer through the money-movement flows first. A digital wallet is a consumer-facing balance product: users top up, send P2P transfers, pay merchants, and withdraw. The ledger mechanics overlap with the double-entry accounting principles in <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link> and multi-currency mechanics in <Link prefetch={false} href="/system-design/problems/79-multi-currency-payment" className="content-internal-link">Multi-Currency Payment</Link>, but here the interview focus is product flows: idempotency, KYC limits, cross-shard P2P sagas, and fraud velocity, rather than institutional bookkeeping like trial balance or regulatory close. For distributed transaction guarantees, review <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -481,28 +481,26 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box on the diagram. I start with double-entry ledger invariants because every flow — top-up, P2P, withdrawal — must balance debits and credits.</p>
           <section>
-            <p>Double-entry is non-negotiable for money systems — explain why SUM(entries) = 0 is your self-check before your interviewer asks about reconciliation.</p>
             <h3>Double-Entry Ledger: The Foundation</h3>
+            <p>Next we walk through each box on the diagram. I start with double-entry ledger invariants because every flow (top-up, P2P, and withdrawal) must balance debits and credits.</p>
+            <p>Double-entry is non-negotiable for money systems; explain why SUM(entries) = 0 is your self-check before your interviewer asks about reconciliation.</p>
             <p>
-              Every money movement creates balanced debit and credit entries. This is the same invariant as problem #78,
-              but scoped to user wallets rather than a full chart of accounts. The wallet service owns user-facing balances;
-              platform fee and external-bank accounts are internal ledger accounts.
+              Every money movement creates balanced debit and credit entries. This is the same invariant explored in <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link>, but scoped to user wallets rather than a full chart of accounts. The wallet service owns user-facing balances; platform fee and external-bank accounts are internal ledger accounts.
             </p>
             <CodeBlock language="text" code={doubleEntryLedger} />
             <p><strong>Why double-entry?</strong> Self-validating (SUM=0), complete audit trail, regulatory requirement, reconciliation.</p>
           </section>
 
           <section>
-            <p>P2P transfers need SERIALIZABLE isolation or SELECT FOR UPDATE — your interviewer will ask how you prevent double-spend under concurrent requests.</p>
             <h3>Atomic Balance Update: Preventing Double-Spend</h3>
+            <p>P2P transfers need SERIALIZABLE isolation or SELECT FOR UPDATE, because interviewers will ask how you prevent double-spend under concurrent requests.</p>
             <CodeBlock language="text" code={atomicUpdate} />
           </section>
 
           <section>
-            <p>Idempotency keys are non-negotiable at 50M transactions/day — walk through Redis fast-path, UNIQUE constraint, and FOR UPDATE as three defense layers.</p>
             <h3>Idempotent Transactions</h3>
+            <p>Idempotency keys are non-negotiable at 50M transactions/day: walk through Redis fast-path, UNIQUE constraint, and FOR UPDATE as three defense layers.</p>
             <CodeBlock language="text" code={idempotentTxn} />
             <p><strong>Three layers of defense:</strong> (1) Redis fast-path &lt; 1ms, (2) PostgreSQL UNIQUE constraint, (3) Application-level FOR UPDATE within transaction.</p>
           </section>
@@ -516,11 +514,11 @@ export const content: ProblemContent = {
             <h3>Settlement and Reconciliation</h3>
             <p>Daily batch process: Net position calculation, bank settlement via ACH/SEPA, reconciliation matching bank confirmations against ledger, merchant settlement weekly/daily.</p>
           </section>
+
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
-
         </div>
       ),
     },
@@ -530,12 +528,15 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <CodeBlock language="http" code={topUpApi} />
+          <section>
+            <h3>Digital Wallet REST APIs</h3>
+            <p>Endpoints for top-up, P2P money transfer, withdrawal, and multi-currency balance queries with mandatory idempotency key headers.</p>
+            <CodeBlock language="http" code={topUpApi} />
+          </section>
           <section>
             <h3>Common Error Responses</h3>
             <CodeBlock language="text" code={commonApiErrors} />
           </section>
-
         </div>
       ),
     },
@@ -585,32 +586,31 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-
               <li>
                 <strong>25-minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
                 <ul className="minute-cut-list">
-                  <li>Correctness over speed — idempotency is headline (5 min)</li>
-                  <li>Scope vs #78: consumer wallet vs institutional ledger (6 min)</li>
+                  <li>Correctness over speed: idempotency is headline (5 min)</li>
+                  <li>Consumer wallet flows vs institutional banking ledger scope (6 min)</li>
                   <li>P2P transfer as cross-shard saga with compensations (5 min)</li>
                   <li>Three-layer idempotency: Redis, UNIQUE key, FOR UPDATE (5 min)</li>
                   <li>KYC tier limits enforced at transfer time (4 min)</li>
                 </ul>
               </li>
-              <li>Lead with correctness over speed: a double-charge is worse than 500 ms latency — idempotency is the most critical pattern.</li>
-              <li>Clarify scope vs problem #78: this article covers consumer wallet flows (top-up, P2P, merchant pay); #78 covers institutional ledger (chart of accounts, trial balance, 7-year audit).</li>
+              <li>Lead with correctness over speed: a double-charge is worse than 500 ms latency, and idempotency is the most critical pattern.</li>
+              <li>Clarify scope boundaries: this article covers consumer wallet flows (top-up, P2P, merchant pay), whereas <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link> covers institutional ledger needs such as chart of accounts, trial balance, and 7-year audit logs.</li>
               <li>Walk through P2P transfer as a cross-shard saga: debit sender → credit suspense → debit suspense → credit recipient with compensating rollback.</li>
               <li>Explain three-layer idempotency: Redis fast-path check, PostgreSQL UNIQUE on idempotency_key, application-level FOR UPDATE lock.</li>
-              <li>Cover KYC tier limits enforced at transfer time — Level 1 ($500/day) through Level 3 ($50K/day) based on verification depth.</li>
-              <li>Mention transactional outbox for Kafka events — never publish balance-change notifications outside the DB transaction.</li>
+              <li>Cover KYC tier limits enforced at transfer time: Level 1 ($500/day) through Level 3 ($50K/day) based on verification depth.</li>
+              <li>Mention transactional outbox for Kafka events: never publish balance-change notifications outside the DB transaction.</li>
               <li>Discuss real-time fraud tier (velocity, geo-anomaly) blocking transfers before ledger write, with batch graph analysis nightly.</li>
-              <li>Common pitfall: updating balance with read-modify-write without row locking — concurrent withdrawals on a $500 balance both succeed at $400 each.</li>
+              <li>Common pitfall: updating balance with read-modify-write without row locking, concurrent withdrawals on a $500 balance could both succeed at $400 each.</li>
             </ul>
           </section>
           <section>
             <h3>Regulatory Compliance (KYC / AML / CTR)</h3>
             <ul>
-              <li>KYC: Level 1 (email+phone ? $500/day), Level 2 (govt ID ? $5K/day), Level 3 (address+income ? $50K/day)</li>
+              <li>KYC: Level 1 (email and phone: $500/day), Level 2 (government ID: $5K/day), Level 3 (address and income: $50K/day)</li>
               <li>AML: Transaction monitoring, SAR filing, sanctions screening (OFAC/EU), PEP screening</li>
               <li>CTR: Required for cash transactions &gt; $10,000/day</li>
               <li>Data retention: 7 years minimum (BSA requirement)</li>
@@ -632,15 +632,15 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Wallet ledgers trade ACID guarantees against horizontal scale — PostgreSQL sharding vs eventual balance snapshots.</p>
           <section>
             <h3>Why PostgreSQL (Not DynamoDB/Cassandra) for Wallets</h3>
+            <p>Wallet ledgers trade ACID guarantees against horizontal scale, balancing PostgreSQL sharding against eventual balance snapshots.</p>
             <CodeBlock language="text" code={pgVsDynamo} />
           </section>
 
           <section>
             <h3>Sharding Strategy</h3>
-            <p>Shard key: user_id (hash-based). With 64 shards, ~98.5% of P2P transfers are cross-shard ? saga pattern is the common case. Saga adds ~50ms latency: well within 500ms SLA.</p>
+            <p>Shard key: user_id (hash-based). With 64 shards, ~98.5% of P2P transfers are cross-shard, so the saga pattern is the common case. Saga adds ~50ms latency: well within 500ms SLA.</p>
           </section>
 
           <section>

@@ -1,3 +1,4 @@
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, btreeAscii, mvccAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
@@ -142,7 +143,7 @@ export const content: ProblemContent = {
     },
     {
       "question": "What is the first thing that breaks as write throughput grows 10×?",
-      "answer": "WAL fsync and checkpoint I/O — 500K TPS generates ~250 MB/s WAL; checkpoint flushes dirty pages and causes latency spikes. Fix: spread checkpoints (checkpoint_completion_target), group commit, tune wal_buffers, dedicated NVMe for pg_wal. Alert on checkpoint duration > 30s.",
+      "answer": "WAL fsync and checkpoint I/O are the first bottlenecks: 500K TPS generates approximately 250 MB/s of WAL, and checkpointing flushes dirty pages causing latency spikes. Fix: spread checkpoints using checkpoint_completion_target, configure group commit, tune wal_buffers, and use dedicated NVMe storage for pg_wal. Alert on checkpoint duration > 30s.",
       "level": "staff"
     }
   ],
@@ -229,7 +230,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer whether you are designing a single-node storage engine or a distributed database — this problem is the former. Confirm OLTP vs OLAP workload and whether strict serializability is required before committing to MVCC snapshot isolation.</p>
+          <p>Start by asking your interviewer whether you are designing a single-node storage engine or a distributed database, as this problem focuses on the former. Confirm OLTP versus OLAP workload and whether strict serializability is required before committing to MVCC snapshot isolation.</p>
           <ul>
           <li><strong>Relational Model</strong>: Store data in tables with rows and typed columns.</li>
           <li><strong>SQL Support</strong>: Support standard SQL queries (SELECT, INSERT, UPDATE, DELETE, JOINs, aggregations).</li>
@@ -246,7 +247,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test durability via WAL-before-data and whether readers block writers. They will also probe what happens when MVCC dead tuples accumulate — VACUUM and transaction-id wraparound are the staff-level follow-ups.</p>
+          <p>Your interviewer will stress-test durability via WAL-before-data and whether readers block writers. They will also probe what happens when MVCC dead tuples accumulate, where VACUUM and transaction-id wraparound are key staff-level follow-ups.</p>
           <ul>
           <li><strong>Durability (Zero Data Loss)</strong>: Committed transactions must survive power failures and crashes.</li>
           <li><strong>High Performance</strong>: Must leverage in-memory caching (Buffer Pool) and sequential disk I/O to maximize throughput.</li>
@@ -262,12 +263,12 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Run page-count and buffer-pool math before sizing WAL throughput — at 50K TPS, fsync batching via group commit and checkpoint spread determine whether commit p99 stays under 5 ms.</p>
+          <p>Run page-count and buffer-pool math before sizing WAL throughput: at 50K TPS, fsync batching via group commit and checkpoint spread determine whether commit p99 stays under 5 ms.</p>
           <CapacityTable rows={capacityRows} />
           <p>
             With 125M pages and a 256 GB buffer pool, roughly 25% of data fits in RAM at 8 KB/page granularity.
-            A point lookup via B+Tree depth 3–4 touches 3–4 pages; cache hit → ~0.1ms, miss → ~1–5ms NVMe.
-            At 50K TPS with group commit, WAL fsync batches ~10–50 transactions per fsync, keeping commit p99 under 5ms.
+            A point lookup via B+Tree depth of 3 to 4 touches 3 to 4 pages: a cache hit requires roughly 0.1ms, while a miss takes 1 to 5ms on NVMe storage.
+            At 50K TPS with group commit, WAL fsync batches ~10 to 50 transactions per fsync, keeping commit p99 under 5ms.
           </p>
         </>
       ),
@@ -292,7 +293,7 @@ export const content: ProblemContent = {
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Clarify single-node engine vs distributed DB (Citus/Cockroach) in the first two minutes. Then walk WAL append + fsync on COMMIT before dirty page flush — that durability story is what separates a real database from a key-value store with SQL on top.</p>
+            <p className="text-sm mt-1">Clarify single-node engine vs distributed DB (Citus/Cockroach) in the first two minutes. Then walk WAL append + fsync on COMMIT before dirty page flush, because that durability story is what separates a real database from a key-value store with SQL on top.</p>
           </div>
         </div>
       ),
@@ -309,21 +310,21 @@ export const content: ProblemContent = {
             page synchronously, and how MVCC lets readers and writers coexist without blocking each other.
           </p>
           <section>
-            <p>Every query passes through parse, analyze, optimize, and execute — EXPLAIN ANALYZE is how you prove index use when the interviewer asks about a slow SELECT.</p>
             <h3>1. Query Execution Pipeline</h3>
+            <p>Every query passes through parse, analyze, optimize, and execute. EXPLAIN ANALYZE is how you prove index utilization when an interviewer asks about a slow SELECT.</p>
             <p>When a SQL query arrives, it goes through several stages:</p>
             <ul>
               <li><strong>Parser</strong>: Verifies syntax and generates a Parse Tree.</li>
-              <li><strong>Analyzer</strong>: Checks semantics (do tables/columns exist? permissions?).</li>
-              <li><strong>Optimizer (Cost-Based)</strong>: Generates multiple execution plans (e.g., Index Scan vs. Sequential Scan, Hash Join vs. Nested Loop Join) and estimates the I/O and CPU cost of each using statistics. It picks the cheapest plan.</li>
-              <li><strong>Executor</strong>: Processes the plan node-by-node (Volcano model), pulling tuples from the storage engine.</li>
+              <li><strong>Analyzer</strong>: Checks semantics (verifying whether tables and columns exist and validating permissions).</li>
+              <li><strong>Optimizer (Cost-Based)</strong>: Generates multiple execution plans (such as Index Scan vs Sequential Scan, or Hash Join vs Nested Loop Join) and estimates the I/O and CPU cost of each using statistical distributions. It picks the cheapest plan.</li>
+              <li><strong>Executor</strong>: Processes the plan node-by-node (Volcano iterator model), pulling tuples from the storage engine.</li>
             </ul>
             <CodeBlock language="sql" code={executionPlanExample} />
           </section>
 
           <section>
-            <p>Disk I/O is the bottleneck — the buffer pool amortizes random reads by caching 8 KB pages in shared memory; cache hit ratio above 95% is the operational target.</p>
             <h3>2. Buffer Pool (Shared Memory)</h3>
+            <p>Disk I/O is the primary bottleneck. The buffer pool amortizes random reads by caching 8 KB pages in shared memory, with a cache hit ratio above 95% serving as the operational target.</p>
             <p>
               Disk I/O is slow. PostgreSQL allocates a large chunk of RAM called the <code>shared_buffers</code>. 
               The database reads data from disk in fixed-size blocks (usually 8 KB) called <strong>Pages</strong>.
@@ -337,8 +338,8 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <p>WAL is the durability mechanism — append log entries sequentially on COMMIT, flush dirty data pages lazily in the background; say &quot;WAL before data page&quot; explicitly.</p>
-            <h3>3. Write-Ahead Log (WAL) & Durability ⭐</h3>
+            <h3>3. Write-Ahead Log (WAL) & Durability</h3>
+            <p>WAL is the durability mechanism: append log entries sequentially on COMMIT, and flush dirty data pages lazily in the background. State &quot;WAL before data page&quot; explicitly. For downstream CDC ingestion, see the <Link prefetch={false} href="/system-design/problems/102-cdc-pipeline" className="content-internal-link">Change Data Capture (CDC) Pipeline</Link>.</p>
             <p>
               If the database crashes before dirty pages are flushed to disk, data is lost. 
               Flushing 8 KB pages randomly to disk for every transaction is terribly slow. The solution is the <strong>WAL</strong>.
@@ -353,23 +354,23 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <p>MVCC is how PostgreSQL achieves non-blocking reads — UPDATE creates a new tuple version; readers use snapshot visibility without acquiring read locks.</p>
-            <h3>4. Multi-Version Concurrency Control (MVCC) ⭐</h3>
+            <h3>4. Multi-Version Concurrency Control (MVCC)</h3>
+            <p>MVCC is how PostgreSQL achieves non-blocking reads: an UPDATE creates a new tuple version, allowing readers to use snapshot visibility without acquiring read locks.</p>
             <p>
               "Readers must not block writers, and writers must not block readers." 
               Instead of placing a lock on a row when updating it, PostgreSQL creates a completely new version of the row.
             </p>
             <AsciiDiagram diagram={mvccAscii} />
             <ul>
-              <li>Every row has two hidden columns: <code>xmin</code> (transaction ID that created it) and <code>xmax</code> (transaction ID that deleted/updated it).</li>
+              <li>Every row has two hidden columns: <code>xmin</code> (transaction ID that created it) and <code>xmax</code> (transaction ID that deleted or updated it).</li>
               <li>A transaction only sees rows where <code>xmin &lt;= current_tx_id</code> and <code>xmax</code> is either 0 or <code>&gt; current_tx_id</code>.</li>
               <li>This provides <strong>Snapshot Isolation</strong> without requiring explicit read locks.</li>
             </ul>
           </section>
 
           <section>
-            <p>B+Tree indexes turn point lookups from O(N) sequential scans to O(log N) — depth 3–4 at billions of rows means only 3–4 disk reads per lookup.</p>
             <h3>5. Indexes (B-Trees & Hash)</h3>
+            <p>B+Tree indexes turn point lookups from O(N) sequential scans to O(log N). A tree depth of 3 to 4 at billions of rows requires only 3 to 4 disk page reads per lookup.</p>
             <p>
               Indexes speed up lookups from O(N) sequential scans to O(log N). B-Trees (specifically B+Trees) are the default.
             </p>
@@ -382,8 +383,8 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <p>Fork-per-connection does not survive 10K microservices — PgBouncer multiplexes thousands of client connections onto a small pool of actual backends.</p>
             <h3>6. Connection Pooling (PgBouncer)</h3>
+            <p>Fork-per-connection does not survive 10,000 microservices. PgBouncer multiplexes thousands of client connections onto a small pool of actual backends.</p>
             <p>
               PostgreSQL forks a dedicated OS process for every client connection. This consumes ~10MB of RAM per connection and introduces process-forking overhead.
               At scale (e.g., thousands of microservices connecting), this leads to memory exhaustion. 
@@ -392,15 +393,15 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <p>Single-node PostgreSQL scales vertically; streaming replication and Patroni failover are how you add HA without sharding away from standard SQL semantics.</p>
             <h3>7. High Availability & Replication</h3>
+            <p>Single-node PostgreSQL scales vertically; streaming replication and Patroni failover are how you add high availability without sharding away from standard SQL semantics.</p>
             <p>
               To survive a catastrophic node failure, PostgreSQL uses Replication.
             </p>
             <ul>
               <li><strong>Physical Replication (Streaming)</strong>: The primary database streams its WAL records to a standby replica byte-for-byte. The replica applies the WAL, keeping an exact block-level copy of the primary.</li>
               <li><strong>Logical Replication</strong>: Replicates data based on decoding the WAL into SQL-like logical changes (INSERT, UPDATE). Useful for replicating specific tables or upgrading between major versions with zero downtime.</li>
-              <li><strong>Automated Failover</strong>: Tools like Patroni (using ZooKeeper/etcd) monitor the primary. If it dies, Patroni automatically promotes a standby to primary and updates the routing layer.</li>
+              <li><strong>Automated Failover</strong>: Tools like Patroni (using consensus algorithms via <Link prefetch={false} href="/system-design/problems/106-distributed-coordination-zookeeper" className="content-internal-link">Distributed Coordination (ZooKeeper)</Link> or etcd) monitor the primary. If it dies, Patroni automatically promotes a standby to primary and updates the routing layer.</li>
             </ul>
           </section>
         </div>
@@ -468,22 +469,22 @@ export const content: ProblemContent = {
               
               <li>
               <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip deep architectural variants unless targeting staff level.</p>
               <ul className="minute-cut-list">
-                <li>single-node engine vs distributed DB (Citus/Cockroach) (5 min)</li>
-                <li>Walk 8 KB page layout: line pointers forward, tuples… (6 min)</li>
-                <li>Durability story: WAL append + fsync on COMMIT before… (5 min)</li>
-                <li>MVCC: UPDATE creates new tuple version; readers use… (5 min)</li>
-                <li>Index: B+Tree O(log N) with depth 3–4 at billions of… (4 min)</li>
+                <li>Single-node engine versus distributed database architecture (5 min)</li>
+                <li>Slotted page layout and buffer pool hit-or-miss mechanics (6 min)</li>
+                <li>Durability lifecycle: WAL append and fsync on commit (5 min)</li>
+                <li>MVCC snapshot isolation and VACUUM tuple reclamation (5 min)</li>
+                <li>B+Tree indexing with depth 3 to 4 at billion-row scale (4 min)</li>
               </ul>
             </li>
-              <li>Clarify single-node engine vs distributed DB (Citus/Cockroach) — this problem is the former.</li>
+              <li>Clarify single-node engine versus distributed database architectures (such as Citus or CockroachDB), confirming this problem focuses on the single-node engine.</li>
               <li>Walk 8 KB page layout: line pointers forward, tuples backward, free space in the middle.</li>
-              <li>Durability story: WAL append + fsync on COMMIT before dirty page flush; crash → replay from checkpoint.</li>
+              <li>Durability story: WAL append and fsync on COMMIT before dirty page flush; on crash, replay WAL records from the last valid checkpoint.</li>
               <li>MVCC: UPDATE creates new tuple version; readers use snapshot; VACUUM reclaims dead tuples.</li>
-              <li>Index: B+Tree O(log N) with depth 3–4 at billions of rows; EXPLAIN ANALYZE to prove index use.</li>
-              <li>Scale connections with PgBouncer — fork-per-connection does not survive 10K microservices.</li>
-              <li>Common pitfall: long-running transactions blocking VACUUM → table bloat → sequential scan death spiral.</li>
+              <li>Index: B+Tree O(log N) with depth 3 to 4 at billions of rows; EXPLAIN ANALYZE to prove index use.</li>
+              <li>Scale client connections with PgBouncer, because the fork-per-connection model does not survive 10,000 microservices.</li>
+              <li>Common pitfall: long-running transactions blocking VACUUM, leading to table bloat and a sequential scan performance collapse.</li>
             </ul>
           </section>
         </div>
@@ -520,7 +521,7 @@ export const content: ProblemContent = {
             <h3>Vertical Scaling vs. Sharding</h3>
             <p>
               Relational databases scale vertically (adding more CPU/RAM) very well. However, past a certain point, a single machine cannot handle the write throughput.
-              <strong>Sharding</strong> (horizontal partitioning) splits data across multiple PostgreSQL nodes (e.g., using Citus). Sharding provides infinite scale but severely breaks standard SQL paradigms (cross-shard JOINs become incredibly slow, and distributed transactions require complex 2PC algorithms).
+              <strong>Sharding</strong> (horizontal partitioning) splits data across multiple PostgreSQL nodes (e.g., using Citus). Sharding provides infinite scale but severely breaks standard SQL paradigms (cross-shard JOINs become incredibly slow, and distributed transactions require complex coordination; see <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>).
             </p>
           </section>
         </div>

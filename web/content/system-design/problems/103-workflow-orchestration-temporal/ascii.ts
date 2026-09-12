@@ -115,7 +115,7 @@ export const architectureAscii = `
 │  │                   │  │   tasks        │  │   tasks        │                │
 │  └───────────────────┘  └────────────────┘  └────────────────┘                │
 │                                                                               │
-│  Workers are STATELESS — all state is in the Temporal server                  │
+│  Workers are STATELESS: all state is in the Temporal server                   │
 │  Workers can be scaled independently per task queue                           │
 │  Workflow workers: CPU-bound (replay history)                                 │
 │  Activity workers: I/O-bound (external calls)                                 │

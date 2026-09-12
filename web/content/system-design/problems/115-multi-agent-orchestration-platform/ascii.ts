@@ -10,10 +10,10 @@ export const architectureAscii = `
                     └──────┬─────────────────────────┬────────────┘
                            │                         │
               ┌────────────▼──────────────┐   ┌──────▼──────────────┐
-              │  Graph Runtime            │   │   LLM Gateway (#108)│
+              │  Graph Runtime            │   │   LLM Gateway Router│
               │  (supervisor router,      │   │   per-node budgets, │
               │   state graph executor,   │   │   model routing)    │
-              │   Temporal worker #103) │   └──────┬──────────────┘
+              │   Temporal worker engine) │   └──────┬──────────────┘
               └──────┬────────────────────┘          │
                      │                               │
          ┌───────────┼───────────────┬───────────────┘
@@ -27,16 +27,16 @@ export const architectureAscii = `
          │       └────────┘      │          └──────┬───────┘
          │                       │                 │
   ┌──────▼───────────────────────▼─────────────────▼──────────┐
-  │              Durable Execution Layer (#103)               │
+  │              Durable Execution Layer (Temporal)           │
   │  Temporal workflows: timers, retries, HitL signals,       │
-  │  idempotent activity dispatch (#34)                       │
+  │  idempotent activity dispatch guarantees                  │
   └──────────────────────────┬────────────────────────────────┘
                              │
               ┌──────────────▼──────────────┐
               │  Async Tool & Data Plane    │
-              │  #111 RAG  #113 vectors │
-              │  #114 sandbox  message bus│
-              │  (#17 queues for fan-out)   │
+              │  RAG search, vector index   │
+              │  code sandbox, message bus  │
+              │  queues for async fan-out   │
               └─────────────────────────────┘
 `;
 
@@ -50,7 +50,7 @@ export const stateGraphAscii = `
   └──────┬───────┘
          ▼
   ┌──────────────────────────────────────────────────────────────┐
-  │ SUPERVISOR NODE (router LLM via #108)                      │
+  │ SUPERVISOR NODE (router LLM gateway)                         │
   │ Reads shared state: {task, artifacts[], budget_remaining}    │
   │ Decides next worker OR human checkpoint OR END               │
   └──────┬───────────────────────────────────────────────────────┘
@@ -63,8 +63,8 @@ export const stateGraphAscii = `
 │        │ │        │ │          │ │ (pause)  │
 │ tools: │ │ tools: │ │ tools:   │ │ await    │
 │ web,   │ │ write, │ │ policy,  │ │ human    │
-│ #111   │ │ #114   │ │ redline  │ │ approve  │
-│ RAG    │ │ sandbox│ │          │ │ signal   │
+│ RAG,   │ │ cloud  │ │ redline  │ │ approve  │
+│ search │ │ sandbox│ │          │ │ signal   │
 └───┬────┘ └───┬────┘ └────┬─────┘ └────┬─────┘
     │          │           │            │
     └──────────┴───────────┴────────────┘
@@ -80,6 +80,6 @@ export const stateGraphAscii = `
   │     END      │  → stream final artifact + cost/latency report
   └──────────────┘
 
-  Contrast #114: single ReAct loop in one sandbox.
-  Here: multiple specialized agents + explicit graph edges + HitL.
+  Contrast with Autonomous Cloud Coding Agent: single ReAct loop in one sandbox.
+  Multi-Agent Orchestration: multiple specialized agents, explicit graph edges, and HitL gates.
 `;

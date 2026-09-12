@@ -1,8 +1,9 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "Total SKUs", calculation: "Given (assumption documented in value)", value: "100M" },
@@ -137,8 +138,6 @@ const ftRows = [
   { concern: "Database failover", solution: "PostgreSQL synchronous replication; promote standby on primary failure" },
 ];
 
-
-
 const kafkaEventDesign = `Topic: stock-changes
   Partitions: 128
   Partition key: sku_id (preserves per-SKU mutation ordering)
@@ -149,12 +148,12 @@ Producer: Inventory Service after PostgreSQL commit (transactional outbox)
   Event: { event_id, sku_id, warehouse_id, delta, new_qty, reason, timestamp }
 
 Consumer groups:
-  1. channel-sync — push stock to Amazon/eBay/Shopify within seconds
-  2. analytics — ClickHouse inventory movement reporting
-  3. low-stock-alerts — sku below reorder point → procurement notification
+  1. channel-sync: push stock to Amazon/eBay/Shopify within seconds
+  2. analytics: ClickHouse inventory movement reporting
+  3. low-stock-alerts: sku below reorder point to trigger procurement notification
 
-Topic: reservation-events (reserved, confirmed, released) → Order Service saga
-Topic: low-stock-alerts → notify procurement team
+Topic: reservation-events (reserved, confirmed, released) consumed by Order Service saga
+Topic: low-stock-alerts: notify procurement team
 
 Sync path: GET /stock reads Redis cache-aside; reserve uses PostgreSQL + Redis DECR
 Async path: channel sync and analytics never block stock check < 10ms
@@ -171,34 +170,34 @@ export const content: ProblemContent = {
     "slug": "66-inventory-management-system",
     "targetLevel": "senior",
     "sheetGuidance": {
-      "arch25": "available vs reserved vs sellable; reserve TTL; PostgreSQL truth + Redis cache.",
-      "arch50": "Flash sale Redis DECR path at 500K ops/sec; reconciliation job.",
-      "arch75": "Staff: 200K stock checks/sec read path, oversell prevention, idempotent reserve/confirm saga."
+      "arch25": "Distinguish available, reserved, and sellable stock; reserve TTL; PostgreSQL truth with Redis cache.",
+      "arch50": "Flash sale Redis DECR path handling 500K ops/sec with async database reconciliation.",
+      "arch75": "Staff: 200K stock checks/sec read path, zero-oversell prevention, idempotent reserve and confirm saga."
     },
     "preamble": {
       "prompt": "Design inventory management for e-commerce: track stock per SKU per warehouse, support reservations during checkout, prevent overselling, and handle flash-sale spikes.",
       "clarifyingQuestions": [
-        { "question": "Read vs write QPS?", "why": "200K stock checks/sec vs 10K reservations/sec — cache the read path." },
-        { "question": "Flash sale peak?", "why": "500K ops/sec on hot SKU needs Redis atomic path, not PostgreSQL row locks." },
-        { "question": "Reservation TTL?", "why": "10-min checkout hold with expiry releases stock automatically." },
-        { "question": "Oversell tolerance?", "why": "Zero — CHECK constraints and atomic DECR." }
+        { "question": "Read vs write QPS?", "why": "Handling 200K stock checks/sec versus 10K reservations/sec requires aggressive caching on the read path." },
+        { "question": "Flash sale peak?", "why": "Handling 500K ops/sec on hot SKUs requires a Redis atomic execution path rather than PostgreSQL row locks." },
+        { "question": "Reservation TTL?", "why": "A 10-minute checkout hold with automated expiry releases uncommitted stock safely." },
+        { "question": "Oversell tolerance?", "why": "Zero tolerance for overselling, enforced via database CHECK constraints and atomic DECR operations." }
       ],
       "inScope": ["Stock check API", "Reserve / confirm / release", "Warehouse-level inventory", "Flash sale mode", "Audit log", "Low-stock alerts"],
-      "outOfScope": ["WMS pick/pack", "Supplier procurement", "Cart (#67)"],
+      "outOfScope": ["WMS pick and pack", "Supplier procurement", "Shopping cart lifecycle"],
       "assumptions": ["500M SKU-warehouse rows, 200K checks/sec, 500K flash ops/sec peak, zero oversell"]
     },
     "probes": [
-      { "question": "available vs reserved vs sellable?", "answer": "available = physical on shelf. reserved = held for active checkout reservations. sellable = available - reserved. Stock check returns sellable from Redis cache stock:{sku}:{wh} refreshed every 60s from PostgreSQL truth.", "level": "senior" },
-      { "question": "Two-phase reserve pattern?", "answer": "Reserve: PostgreSQL transaction increments reserved, idempotency key prevents duplicate. Redis cache decremented. TTL 600s. Confirm: move reserved to permanent decrement on order placed. Release/expiry: cron every 1 min returns reserved to available. CHECK reserved <= available.", "level": "senior" },
-      { "question": "Flash sale 500K ops/sec?", "answer": "PostgreSQL cannot handle it. Pre-load flash_stock:{sale}:{sku} in Redis. Lua DECR atomic; remaining < 0 undo. Async batch sync to PostgreSQL post-sale. Normal catalog stays on PG + Redis cache.", "level": "senior" },
-      { "question": "Redis vs PostgreSQL drift?", "answer": "PostgreSQL is truth. Reconciliation every 5 min: read PG sellable, fix Redis if >0.1% drift. Alert on flash SKU mismatch after sale ends.", "level": "staff" },
-      { "question": "Idempotent reserve?", "answer": "Idempotency-Key header → Redis idempotency:{key} stores response 24h. Retry returns same reservation_id without double-reserve.", "level": "senior" },
-      { "question": "200K stock checks/sec?", "answer": "Redis MGET on stock keys — sub-ms. PostgreSQL only on cache miss (<5%). 500M rows × 200B = 100 GB fits sharded PG or regional warehouses.", "level": "senior" }
+      { "question": "available vs reserved vs sellable?", "answer": "Available equals physical shelf inventory. Reserved represents stock temporarily held for active checkout reservations. Sellable equals available minus reserved. Stock check requests return sellable inventory from Redis stock:{sku}:{wh} refreshed every 60s from PostgreSQL truth.", "level": "senior" },
+      { "question": "Two-phase reserve pattern?", "answer": "Reserve: a PostgreSQL transaction increments reserved stock while an idempotency key prevents duplicates, simultaneously decrementing the Redis cache with a 600s TTL. Confirm: permanently decrements available on order placement. Release: a cron job running every minute releases expired reservations back to available, protected by CHECK reserved <= available.", "level": "senior" },
+      { "question": "Flash sale 500K ops/sec?", "answer": "PostgreSQL cannot withstand 500K ops/sec on single rows. Pre-load flash_stock:{sale}:{sku} into Redis and execute atomic Lua DECR operations, rolling back if remaining drops below zero. Reconcile back to PostgreSQL via asynchronous batching post-sale, while standard catalog items continue using PostgreSQL with Redis cache.", "level": "senior" },
+      { "question": "Redis vs PostgreSQL drift?", "answer": "PostgreSQL remains the source of truth. A reconciliation job runs every 5 minutes to read PostgreSQL sellable stock and correct Redis drift exceeding 0.1%, with automated alerts firing on post-sale flash mismatches.", "level": "staff" },
+      { "question": "Idempotent reserve?", "answer": "The Idempotency-Key header maps to Redis idempotency:{key} storing the response for 24 hours. Retries return the original reservation_id without duplicate stock holds.", "level": "senior" },
+      { "question": "200K stock checks/sec?", "answer": "Redis MGET queries return stock in sub-millisecond time, hitting PostgreSQL only on cache misses (<5%). 500M rows at 200 bytes equals 100 GB, fitting comfortably in sharded PostgreSQL or regional instances.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1 — PostgreSQL only", "description": "SELECT quantity FOR UPDATE on checkout.", "components": ["PostgreSQL"], "trigger": "Lock contention; flash sale meltdown" },
-      { "phase": "Phase 2 — Redis cache + reservations", "description": "Cache-aside sellable; reservation table with TTL cron.", "components": ["PostgreSQL", "Redis", "Kafka stock-changes"], "trigger": "200K checks/sec" },
-      { "phase": "Phase 3 — Flash Redis path", "description": "Dedicated flash_stock keys; async PG reconciliation.", "components": ["Redis Lua", "Batch sync job"], "trigger": "500K ops/sec flash events" }
+      { "phase": "Phase 1: PostgreSQL Only", "description": "SELECT quantity FOR UPDATE on checkout.", "components": ["PostgreSQL"], "trigger": "Lock contention; flash sale meltdown" },
+      { "phase": "Phase 2: Redis Cache and Reservations", "description": "Cache-aside sellable; reservation table with TTL cron.", "components": ["PostgreSQL", "Redis", "Kafka stock-changes"], "trigger": "200K checks/sec" },
+      { "phase": "Phase 3: Flash Redis Path", "description": "Dedicated flash_stock keys; async PG reconciliation.", "components": ["Redis Lua", "Batch sync job"], "trigger": "500K ops/sec flash events" }
     ],
     "operational": {
       "slos": [
@@ -224,7 +223,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by confirming what inventory guarantees the business needs. Ask whether you must prevent overselling at all costs, how multi-warehouse allocation works, and whether flash-sale spikes are in scope for this round.</p>
+          <p>Start by confirming what inventory guarantees the business requires. Inquire whether you must prevent overselling at all costs, how multi-warehouse allocation operates, and whether flash-sale traffic spikes are in scope. Inventory management integrates closely with the <Link prefetch={false} href="/system-design/problems/67-shopping-cart-system" className="content-internal-link">Shopping Cart System</Link> and the <Link prefetch={false} href="/system-design/problems/69-order-management-system" className="content-internal-link">Order Management System</Link> across the commerce lifecycle.</p>
           <ul>
             <li><strong>Track stock levels</strong>: Real-time quantity tracking per SKU across warehouses, stores, and channels</li>
             <li><strong>Stock reservation</strong>: Temporarily hold inventory for pending orders (soft lock) before payment confirmation</li>
@@ -246,7 +245,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about consistency and overselling prevention here. Call out the two-phase reserve/confirm pattern early — it separates fast checkout from durable ledger writes.</p>
+          <p>Interviewers focus heavily on consistency and overselling prevention in this design. Establish the two-phase reserve and confirm pattern early, as it decouples fast customer checkout from durable ledger commits. Review <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link> to structure the reservation coordination.</p>
           <ul>
             <li><strong>Strong Consistency</strong>: Stock counts MUST be accurate: overselling is unacceptable</li>
             <li><strong>Low Latency</strong>: Stock check in &lt; 10 ms; reservation in &lt; 50 ms</li>
@@ -265,7 +264,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Run this math before you commit to a storage split. SKU count and warehouse fan-out tell you how much PostgreSQL you need; flash-sale QPS justifies a Redis fast path on top.</p>
+          <p>Analyze data volumes before deciding on storage architecture. SKU counts and warehouse fan-out dictate PostgreSQL storage requirements, while peak flash-sale QPS justifies an in-memory Redis atomic path on top.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -277,25 +276,28 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: lead with reserve-then-confirm two-phase checkout — overselling is the failure mode they will probe hardest.</p>
+            <p className="text-sm text-muted">In the room: lead with the two-phase reserve-then-confirm checkout flow, because overselling is the critical failure mode interviewers probe deepest.</p>
           </div>
 
-          <p>Walk your interviewer through the read vs write split first. Product pages hit a cached sellable count; checkout moves stock through reserve and confirm phases in PostgreSQL while flash events bypass the database with Redis atomic counters. I draw this as two lanes — browse traffic never contends with checkout locks.</p>
+          <p>Walk through the read versus write split first. Product browse pages query a cached sellable count, whereas checkout transitions stock through explicit reserve and confirm phases in PostgreSQL. High-velocity flash events bypass database row locks entirely by using Redis atomic counters. Structuring this as two distinct lanes ensures browse traffic never contends with checkout locks.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
     },
     {
       type: "component-deep-dive",
-      title: "Stock Reservation Flow — Two-Phase Pattern",
+      title: "Stock Reservation Flow: Two-Phase Pattern",
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box on the diagram. I start with the two-phase reservation flow because it is the correctness backbone — every checkout depends on it.</p>
-          <p>Normal catalog traffic uses cached PostgreSQL sellable counts; flash traffic swaps to Redis atomic decrements and reconciles to the ledger after the event.</p>
           <section>
-            <p>Stock mutations fan out asynchronously so the reservation API stays under 50 ms — your interviewer will ask what happens if Kafka lags.</p>
+            <h3>Two-Phase Reservation Lifecycle</h3>
+            <p>The two-phase reservation flow forms the architectural backbone for consistency, ensuring that checkout reservations never result in overselling.</p>
+            <p>Normal catalog traffic relies on cached PostgreSQL sellable counts, whereas flash sale traffic shifts to Redis atomic decrements and reconciles back to the durable database ledger asynchronously after the event.</p>
+          </section>
+          <section>
             <h3>Event Bus Design (Kafka)</h3>
+            <p>Stock mutations fan out asynchronously to ensure the reservation API maintains p99 latencies under 50ms, decoupling channel updates and audit streams from the critical checkout path.</p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
         </div>
@@ -303,12 +305,14 @@ export const content: ProblemContent = {
     },
     {
       type: "component-deep-dive",
-      title: "Flash Sale Concurrency — Redis Counter",
+      title: "Flash Sale Concurrency: Redis Counter",
       icon: "⇌",
       content: (
-        <>
-          <p>When the interviewer pushes on spike traffic, this is the section to open. PostgreSQL row locks collapse under concurrent buys — we offload atomic decrements to Redis and reconcile later.</p>
-          <CodeBlock code={`Problem: Flash sale of 1,000 units. 500K users hit "Buy" simultaneously.
+        <div className="stack-md">
+          <section>
+            <h3>Flash Sale Concurrency: Redis Counter</h3>
+            <p>When interviewers probe spike traffic, explain that PostgreSQL row locks collapse under concurrent transactions. We offload atomic decrements to Redis and reconcile back to the database later.</p>
+            <CodeBlock language="text" code={`Problem: Flash sale of 1,000 units. 500K users hit "Buy" simultaneously.
   PostgreSQL: SELECT ... FOR UPDATE → row-level lock → 500K waiting → timeout/crash
 
 Solution: Use Redis as the fast path for stock decrements.
@@ -332,7 +336,8 @@ Why this works:
   Redis DECR is atomic (single-threaded) → no race conditions
   500K DECR operations/sec → Redis handles easily (100K ops/sec per shard)
   After Redis confirms → async write to PostgreSQL (no lock contention)`} />
-        </>
+          </section>
+        </div>
       ),
     },
     {
@@ -340,9 +345,11 @@ Why this works:
       title: "Multi-Warehouse Stock Allocation",
       icon: "⇌",
       content: (
-        <>
-          <p>Multi-warehouse allocation is a common follow-up. Clarify whether you optimize for shipping cost, delivery speed, or load balance — Amazon&apos;s hybrid scoring is a strong staff-level answer.</p>
-          <CodeBlock code={`User orders SKU-123. It's available in 3 warehouses:
+        <div className="stack-md">
+          <section>
+            <h3>Multi-Warehouse Stock Allocation Strategies</h3>
+            <p>Multi-warehouse allocation is a common interview probe. Clarify whether you optimize for shipping costs, delivery speed, or regional inventory balance. Amazon&apos;s hybrid scoring model demonstrates a strong senior design approach.</p>
+            <CodeBlock language="text" code={`User orders SKU-123. It's available in 3 warehouses:
   WH-NYC: 50 units (200 miles from user)
   WH-CHI: 30 units (700 miles)  
   WH-LAX: 100 units (2500 miles)
@@ -371,7 +378,8 @@ Split shipment:
   → Split into 2 shipments: {SKU-A, SKU-C} from WH-NYC, {SKU-B} from WH-LAX
   → Minimize number of shipments while respecting stock constraints
   → NP-hard problem at scale → greedy heuristic: maximize items per shipment`} />
-        </>
+          </section>
+        </div>
       ),
     },
     {
@@ -381,16 +389,15 @@ Split shipment:
       content: (
         <div className="stack-md">
           <section>
-            <>
-              <h4>Check Stock</h4>
-              <CodeBlock code={checkStockApi} />
-              <h4>Reserve Stock</h4>
-              <CodeBlock code={reserveStockApi} />
-              <h4>Confirm Reservation</h4>
-              <CodeBlock code={confirmReservationApi} />
-              <h4>Bulk Stock Update</h4>
-              <CodeBlock code={bulkUpdateApi} />
-            </>
+            <h3>Inventory Endpoints</h3>
+            <h4>Check Stock</h4>
+            <CodeBlock language="http" code={checkStockApi} />
+            <h4>Reserve Stock</h4>
+            <CodeBlock language="http" code={reserveStockApi} />
+            <h4>Confirm Reservation</h4>
+            <CodeBlock language="http" code={confirmReservationApi} />
+            <h4>Bulk Stock Update</h4>
+            <CodeBlock language="http" code={bulkUpdateApi} />
           </section>
           <section>
             <h3>Common Error Responses</h3>
@@ -404,14 +411,20 @@ Split shipment:
       title: "Data Model",
       icon: "◫",
       content: (
-        <>
-          <h4>PostgreSQL: Source of Truth (Sharded by sku_id)</h4>
-          <CodeBlock code={pgInventory} />
-          <h4>Redis: Hot Path Cache + Flash Sale</h4>
-          <CodeBlock code={redisInventory} />
-          <h4>Kafka Topics</h4>
-          <CodeBlock code={kafkaInventory} />
-        </>
+        <div className="stack-md">
+          <section>
+            <h3>PostgreSQL: Source of Truth (Sharded by sku_id)</h3>
+            <CodeBlock language="sql" code={pgInventory} />
+          </section>
+          <section>
+            <h3>Redis: Hot Path Cache and Flash Sale</h3>
+            <CodeBlock language="text" code={redisInventory} />
+          </section>
+          <section>
+            <h3>Kafka Topics</h3>
+            <CodeBlock language="text" code={kafkaInventory} />
+          </section>
+        </div>
       ),
     },
     {
@@ -429,25 +442,24 @@ Split shipment:
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-
               <li>
                 <strong>25-minute cut</strong>
-                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50 and arch75 depth unless interviewing for a staff-level role.</p>
                 <ul className="minute-cut-list">
-                  <li>Reserve → confirm → release lifecycle (5 min)</li>
-                  <li>PostgreSQL source of truth with SELECT FOR UPDATE (6 min)</li>
-                  <li>Hot-SKU path: Redis atomic counters for flash sales (5 min)</li>
-                  <li>Multi-channel sync via Kafka stock-change events (5 min)</li>
-                  <li>Safety buffer: channel pause when stock drops below 5 (4 min)</li>
+                  <li>Reserve, confirm, and release lifecycle (5 min)</li>
+                  <li>PostgreSQL source of truth with row-level locks and check constraints (6 min)</li>
+                  <li>Hot-SKU execution path: Redis atomic counters for flash sales (5 min)</li>
+                  <li>Multi-channel synchronization via Kafka stock-change events (5 min)</li>
+                  <li>Safety buffer strategies: pausing channels when stock drops below 5 (4 min)</li>
                 </ul>
               </li>
-              <li>Start with the reserve → confirm → release lifecycle — inventory must never go negative and checkout must be atomic.</li>
-              <li>Explain PostgreSQL as source of truth with <code>SELECT ... FOR UPDATE</code> and CHECK constraints on available/reserved columns.</li>
-              <li>Cover the hot-SKU path: Redis fronts flash-sale writes with Lua atomic decrement, PostgreSQL updated asynchronously for durability.</li>
-              <li>Walk through multi-channel sync: push stock-change events via Kafka to Amazon/eBay/Shopify within seconds, not 30-second polling.</li>
-              <li>Mention safety buffer: when stock drops below 5, set channel quantity to 0 — phantom out-of-stock beats overselling during push lag.</li>
-              <li>Discuss sharding by sku_id hash so hot SKUs land on dedicated shards instead of contending on one PostgreSQL row.</li>
-              <li>Common pitfall: checking stock at cart-add but not re-validating at checkout — two users reserve the last unit simultaneously.</li>
+              <li>Start with the reserve, confirm, and release lifecycle, ensuring inventory never drops negative and checkout remains atomic.</li>
+              <li>Explain PostgreSQL as the source of truth using <code>SELECT ... FOR UPDATE</code> and CHECK constraints across available and reserved columns.</li>
+              <li>Cover the hot-SKU path where Redis fronts flash-sale writes with Lua atomic decrements, updating PostgreSQL asynchronously for durable auditability.</li>
+              <li>Walk through multi-channel synchronization, pushing stock-change events through Kafka to Amazon, eBay, and Shopify within seconds instead of relying on periodic polling.</li>
+              <li>Mention safety buffers where stock below 5 sets channel availability to 0, because phantom out-of-stock states are preferable to overselling during propagation lag.</li>
+              <li>Discuss sharding by SKU hash so that high-velocity products map to dedicated database partitions rather than contending on a single table partition.</li>
+              <li>Avoid the common pitfall of checking stock only during cart addition without re-validating at checkout, which allows concurrent users to claim the last unit.</li>
             </ul>
           </section>
         </div>
@@ -458,10 +470,11 @@ Split shipment:
       title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
-        <>
-          <p>Inventory correctness trades optimistic concurrency against checkout latency — PostgreSQL locks vs Redis atomic counters.</p>
-          <h4>PostgreSQL vs DynamoDB for Inventory</h4>
-          <CodeBlock code={`PostgreSQL ⭐:
+        <div className="stack-md">
+          <section>
+            <h3>PostgreSQL vs DynamoDB for Inventory</h3>
+            <p>Inventory correctness fundamentally trades optimistic concurrency control against checkout latency, contrasting PostgreSQL relational locks with Redis atomic counters.</p>
+            <CodeBlock language="text" code={`PostgreSQL ⭐:
   ✓ ACID transactions: critical for reserve → confirm atomicity
   ✓ CHECK constraints: available >= 0, reserved <= available
   ✓ SELECT ... FOR UPDATE: row-level locking for safe concurrent updates
@@ -483,8 +496,10 @@ DynamoDB:
 Decision: PostgreSQL for most e-commerce (ACID is critical).
   DynamoDB if: AWS-native, massive scale (100M+ SKUs), can tolerate 25-item txn limit.
   Both: Redis in front for read-heavy + flash-sale write-heavy paths.`} />
-          <h4>Inventory: Push vs Pull for Channel Sync</h4>
-          <CodeBlock code={`Push (event-driven) ⭐:
+          </section>
+          <section>
+            <h3>Inventory: Push vs Pull for Channel Sync</h3>
+            <CodeBlock language="text" code={`Push (event-driven) ⭐:
   Stock changes → Kafka event → Channel Sync Service → update Amazon/eBay/Shopify
   Latency: 1-5 seconds from stock change to channel update
   ✓ Near real-time; prevents overselling across channels
@@ -503,7 +518,8 @@ Hybrid:
   For safety buffer: when stock < 5, set channel stock = 0
     Prevents overselling during push delivery lag
     "Phantom out-of-stock" is better than overselling`} />
-        </>
+          </section>
+        </div>
       ),
     },
   ],

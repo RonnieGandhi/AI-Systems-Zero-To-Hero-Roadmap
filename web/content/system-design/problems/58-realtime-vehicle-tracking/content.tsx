@@ -1,4 +1,5 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import Link from "@/components/link";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
@@ -16,11 +17,9 @@ const capacityRows = [
   { metric: "Historical queries / sec", calculation: "From Historical queries / day ÷ 86400 (+ peak factor in value)", value: "10K" },
 ];
 
-
-
 const kafkaEventDesign = `Topic: vehicle-locations
-  Partitions: 512 (scale Flink consumers — 2M updates/sec)
-  Partition key: vehicle_id (NOT fleet_id — avoids hot-partition on large fleets)
+  Partitions: 512 (scale Flink consumers to 2M updates/sec)
+  Partition key: vehicle_id (not fleet_id, which avoids hot partitioning on large fleets)
   Retention: 48h (replay after TimescaleDB outage)
   Replication factor: 3, min.insync.replicas: 2
 
@@ -28,10 +27,10 @@ Producer: MQTT broker bridge (idempotent producer)
   Event: { vehicle_id, lat, lng, speed, heading, timestamp, events[] }
 
 Consumer groups:
-  1. location-processor — Flink: validate, dedup, HSET vehicle_loc:{id} in Redis (5-min TTL)
+  1. location-processor: Flink: validate, dedup, HSET vehicle_loc:{id} in Redis (5-min TTL)
      → PUBLISH fleet:{fleet_id} for dashboard WebSocket fan-out
-  2. trail-writer — batch INSERT into TimescaleDB location_points hypertable
-  3. alert-engine — geofence breach, speed > 300 km/h, idle > 30 min → vehicle-alerts topic
+  2. trail-writer: batch INSERT into TimescaleDB location_points hypertable
+  3. alert-engine: geofence breach, speed > 300 km/h, idle > 30 min → vehicle-alerts topic
 
 Topic: vehicle-alerts (64 partitions) → Notification Service (push, webhook)
 Topic: vehicle-status-changes (64 partitions) → fleet management integrations
@@ -85,8 +84,8 @@ export const content: ProblemContent = {
         "Movement status detection (moving/idle/offline)"
       ],
       "outOfScope": [
-        "Turn-by-turn navigation (#54)",
-        "Full geofencing platform (#55)",
+        "Turn-by-turn navigation and map tile rendering (covered in Map Rendering and Navigation)",
+        "Full-scale polygon geofencing platform (covered in Geofencing Service)",
         "Vehicle maintenance scheduling"
       ],
       "assumptions": [
@@ -98,39 +97,39 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "Why MQTT instead of HTTP for vehicle GPS reporting?",
-        "answer": "HTTP costs ~4 KB overhead per request. At 12 updates/min × 10M vehicles that's ~690 TB/day in headers alone. MQTT persistent connections send ~120 bytes per update (20-byte header + 100-byte payload) = ~21 TB/day — 34× less bandwidth. QoS 1 gives at-least-once delivery. Last Will Testament detects offline vehicles when the connection drops. EMQX cluster: ~200K connections per broker × 50 brokers = 10M vehicles.",
+        "answer": "HTTP costs approximately 4 KB of overhead per request. At 12 updates per minute across 10M vehicles, headers alone consume roughly 690 TB per day. In contrast, persistent MQTT connections transmit only 120 bytes per update (20-byte header plus 100-byte payload), requiring approximately 21 TB per day, which represents 34 times less cellular bandwidth. MQTT QoS 1 guarantees at-least-once delivery, while the Last Will and Testament feature immediately detects offline vehicles when a TCP socket drops. An EMQX cluster scaling 200K connections per broker across 50 brokers easily accommodates all 10M vehicles.",
         "level": "senior"
       },
       {
         "question": "How does the latest-position path stay under 3 seconds?",
-        "answer": "MQTT broker bridges to Kafka. Flink validates (lat/lng range, speed < 300 km/h), deduplicates, HSET vehicle_loc:{id} in Redis with 5-min TTL, and PUBLISH to fleet:{fleet_id} channel. Dashboard WebSocket subscribes to Redis Pub/Sub. End-to-end: MQTT (~100ms) + Kafka (~50ms) + Flink (~500ms) + Pub/Sub (~50ms) ≈ 700ms typical, well under 3s SLO.",
+        "answer": "The MQTT broker bridges into Kafka, where Flink validates coordinates (latitude/longitude boundaries and speed under 300 km/h), deduplicates readings, writes HSET vehicle_loc:{id} to Redis with a 5-minute TTL, and publishes the update to the fleet:{fleet_id} channel. The dashboard WebSocket server subscribes to Redis Pub/Sub. End-to-end latency includes MQTT (100ms), Kafka (50ms), Flink (500ms), and Pub/Sub (50ms), totaling roughly 700ms and comfortably meeting the 3-second SLO.",
         "level": "senior"
       },
       {
         "question": "How do you write 2M location points/sec to durable storage?",
-        "answer": "Don't write each point synchronously. Flink batches 5 seconds of updates → 10M rows per batch. TimescaleDB hypertable with time partitioning handles 2.5M rows per shard across 4 nodes in < 1s bulk insert. Compression policy reduces 17 TB/day raw to ~2 TB/day on disk after 7 days. ClickHouse takes over for 2+ year analytics aggregates.",
+        "answer": "Rather than writing points synchronously, Flink buffers 5 seconds of updates into 10M-row micro-batches. TimescaleDB hypertables partitioned by time and vehicle_id ingest 2.5M rows per shard across 4 nodes in under 1 second using bulk inserts. Automated compression policies compress 17 TB of daily raw data down to roughly 2 TB on disk after 7 days, and ClickHouse absorbs multi-year aggregated rollups for analytics.",
         "level": "senior"
       },
       {
         "question": "How does movement status detection work?",
-        "answer": "Flink tracks last N speeds per vehicle. speed > 5 km/h → moving. speed < 5 km/h for < 5 min → idle. speed < 2 km/h for > 5 min → parked. No update for > 5 min → offline (Redis TTL expiry). Status changes publish to fleet dashboard channel. Fleet operators filter map view by status without querying history.",
+        "answer": "Flink tracks a sliding window of recent speeds per vehicle. A speed exceeding 5 km/h marks the status as moving, speed below 5 km/h for under 5 minutes indicates idling, speed below 2 km/h for over 5 minutes indicates parked, and no updates for over 5 minutes indicates offline upon Redis TTL expiration. State transitions publish directly to the fleet dashboard channel so operators can filter map views without scanning database history.",
         "level": "staff"
       },
       {
         "question": "How do you serve historical replay for a 4-hour delivery route?",
-        "answer": "Query TimescaleDB: SELECT lat, lng, timestamp FROM vehicle_trail WHERE vehicle_id = ? AND timestamp BETWEEN ? AND ? ORDER BY timestamp. PostGIS optional for map-matched trail. For 4 hours at 5s intervals = 2,880 points — return as GeoJSON polyline. Replay UI animates client-side. Cold data (> 90 days) may need ClickHouse export — warn user of 30s load time.",
+        "answer": "The service queries TimescaleDB with SELECT lat, lng, timestamp FROM vehicle_trail WHERE vehicle_id = ? AND timestamp BETWEEN ? AND ? ORDER BY timestamp. For a 4-hour window at 5-second intervals, this yields 2,880 points returned as a compact GeoJSON polyline. The client-side replay interface animates the vehicle along the polyline. If querying cold data older than 90 days from ClickHouse, the system presents a progress indicator for the background query.",
         "level": "senior"
       },
       {
         "question": "What breaks when a single fleet sends 50K updates/sec during rush hour?",
-        "answer": "Kafka partition hot spot if all vehicles share one fleet_id as partition key. One Flink subtask processes 50K/sec while others idle. Redis Pub/Sub fan-out to 500 dashboard viewers on that fleet spikes network. Fix: partition Kafka by vehicle_id not fleet_id; dashboard subscribes only to viewport bounding-box via geohash channels.",
+        "answer": "If Kafka were partitioned by fleet_id, all vehicles in a large fleet would hash to a single partition, saturating one Flink subtask while others sit idle. Furthermore, broadcasting all 50K updates to hundreds of connected dashboard operators would exhaust WebSocket egress. The architecture mitigates this by partitioning Kafka strictly by vehicle_id and having dashboard clients subscribe only to geohash channels matching their current map viewport.",
         "level": "staff"
       }
     ],
     "evolution": [
       {
-        "phase": "Phase 1 — HTTP ingest + PostgreSQL",
-        "description": "Vehicles POST location over HTTP. Latest position and trail in PostgreSQL. Dashboard polls every 10s. Works for thousands of vehicles.",
+        "phase": "Phase 1: HTTP ingest with PostgreSQL",
+        "description": "Vehicles post locations over HTTP while the latest position and route trail reside in PostgreSQL. Dashboards poll every 10 seconds, scaling to thousands of vehicles before connection limits are reached.",
         "components": [
           "HTTP Location API",
           "PostgreSQL vehicle_positions",
@@ -139,7 +138,7 @@ export const content: ProblemContent = {
         "trigger": "DB write QPS exceeds 5K; dashboard feels stale; cellular data costs anger fleet customers"
       },
       {
-        "phase": "Phase 2 — MQTT + Redis + TimescaleDB",
+        "phase": "Phase 2: MQTT, Redis, and TimescaleDB",
         "description": "MQTT broker cluster for 10M connections. Flink pipeline to Redis (latest) and TimescaleDB (trail). WebSocket dashboard via Redis Pub/Sub.",
         "components": [
           "EMQX MQTT cluster",
@@ -150,7 +149,7 @@ export const content: ProblemContent = {
         "trigger": "10M vehicles; 2M updates/sec; 3-second freshness SLO"
       },
       {
-        "phase": "Phase 3 — Multi-tenant fleet platform",
+        "phase": "Phase 3: Multi-tenant fleet platform",
         "description": "Per-tenant isolation, geofence alert integration, customer-facing delivery tracking links, ClickHouse cold analytics, trajectory compression for storage cost.",
         "components": [
           "Multi-tenant fleet namespaces",
@@ -207,7 +206,7 @@ export const content: ProblemContent = {
         "Kafka: 2M msgs/sec × 100 bytes retention buffer",
         "Redis: 10M vehicle_loc keys × ~200 bytes = 2 GB working set"
       ],
-      "multiRegion": "Vehicles connect to nearest MQTT broker via geo-DNS. Location data stays in-region for compliance. Fleet dashboards can be global — aggregate via regional Redis read replicas with 1–2s cross-region lag acceptable for fleet overview. Trail data does not cross regions."
+      "multiRegion": "Vehicles connect to the nearest MQTT broker via Geo-DNS routing, and raw location data remains in-region for data sovereignty compliance. Fleet dashboards can operate globally by aggregating updates across regional Redis read replicas, where a 1 to 2 second cross-region replication lag is acceptable for high-level fleet overviews. Historical trail data does not leave its originating jurisdiction."
     }
   } as any,
   title: "Design a Real-time Vehicle Tracking System",
@@ -219,9 +218,9 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Clarify update frequency and who subscribes (rider, driver, ops). You&apos;ll want GPS ingestion, live map position, and trip history.</p>
+          <p>Clarify coordinate update frequency and subscriber personas across riders, drivers, and operations dispatchers. The system requires GPS telemetry ingestion, real-time map positioning, and comprehensive trip history playback.</p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: distinguish from #57 (ETA math) — here you&apos;re tracking position, not predicting arrival.</p>
+            <p className="text-sm text-muted">In the room: distinguish this problem from <Link prefetch={false} href="/system-design/problems/57-eta-calculation-service" className="content-internal-link">ETA Calculation Service</Link>, as vehicle tracking focuses on live coordinate ingestion and alerting rather than pathfinding algorithms.</p>
           </div>
           <ul>
             <li><strong>Live tracking</strong>: Display real-time location of vehicles on a map (fleet management, delivery tracking)</li>
@@ -275,10 +274,10 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            Vehicle tracking is a write-heavy telemetry pipeline: devices publish GPS every few seconds over MQTT, Kafka absorbs spikes, Flink aggregates optional trail history, and Redis holds the latest position per vehicle for sub-10ms dashboard reads. WebSocket gateways shard subscriptions by geohash so one map viewport does not fan out globally.
+            Vehicle tracking is a write-heavy telemetry pipeline: devices publish GPS coordinates every few seconds over MQTT, Kafka absorbs traffic surges, Flink aggregates trail history, and Redis holds the latest position per vehicle for sub-10ms dashboard reads. WebSocket gateways shard client subscriptions by geohash so one map viewport does not trigger global fan-out, closely coordinating with <Link prefetch={false} href="/system-design/problems/54-map-rendering-navigation" className="content-internal-link">Map Rendering & Navigation</Link> and <Link prefetch={false} href="/system-design/problems/55-geofencing-service" className="content-internal-link">Geofencing Service</Link>.
           </p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: MQTT vs HTTP — at 5s intervals × 10M vehicles, persistent connections save enormous handshake overhead.</p>
+            <p className="text-sm text-muted">In the room: comparing MQTT with HTTP at 5-second intervals across 10M vehicles demonstrates that persistent connections eliminate massive TCP and TLS handshake overhead.</p>
           </div>
           <AsciiDiagram diagram={architectureAscii} />
         </>
@@ -290,33 +289,36 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Walk GPS → Kafka → state update → WebSocket push. Geospatial indexing helps nearby-driver matching.</p>
-          <p>
-            The write path is optimized for volume: MQTT keeps 10M vehicle connections lean, Flink validates and
-            fans out to Redis for live reads and TimescaleDB for durable trails. Dashboard viewers subscribe over
-            WebSocket to Redis Pub/Sub instead of polling the database.
-          </p>
+          <section>
+            <h3>Streaming Telemetry Architecture</h3>
+            <p>
+              The write path is optimized for high-volume streaming telemetry: MQTT keeps 10M persistent vehicle connections lean, Kafka buffers bursts, and Flink validates and fans out updates to Redis for live lookups and TimescaleDB for historical trails. Dashboard operators subscribe over WebSocket channels to receive real-time updates without polling.
+            </p>
+            <p>
+              Telemetry flows from vehicle sensors through the gateway into streaming processors, updating live state in Redis before pushing deltas over WebSockets. Compare with streaming patterns in <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link>.
+            </p>
+          </section>
           <section>
             <h3>Connection Gateway: Handling 10M Persistent Connections</h3>
-            <p><strong>MQTT vs HTTP for vehicle GPS</strong>: HTTP has ~4 KB overhead per update × 12 updates/min × 10M vehicles ≈ 690 TB/day wasted bandwidth. <strong>MQTT ⭐</strong>: Persistent connection with ~20 bytes header + 100 bytes payload = 120 bytes per update. For 10M vehicles: ~21 TB/day (~34× less!). QoS 1 ensures at-least-once delivery. Built-in reconnection handling for tunnels/rural areas. Last Will Testament detects vehicle offline.</p>
-            <p>MQTT Broker Cluster (EMQX/VerneMQ): Each broker handles ~200K connections. 10M vehicles → 50 brokers. Clustered with shared subscriptions and session persistence.</p>
+            <p><strong>MQTT vs HTTP for vehicle GPS</strong>: HTTP requires approximately 4 KB overhead per update, which across 12 updates per minute and 10M vehicles totals roughly 690 TB per day of wasted header bandwidth. <strong>MQTT ⭐</strong>: Persistent connections with a 20-byte header and 100-byte payload require only 120 bytes per update, dropping bandwidth to approximately 21 TB per day. QoS 1 ensures at-least-once delivery, with reconnection logic handling tunnel transitions and Last Will and Testament identifying disconnected vehicles.</p>
+            <p>MQTT Broker Cluster (EMQX or VerneMQ): Each broker node manages approximately 200K concurrent connections, allowing a 50-node cluster to handle 10M vehicles with shared subscriptions and distributed session persistence.</p>
           </section>
 
           <section>
             <h3>Location Processor: Updating Latest Position in Redis</h3>
-            <p>Flink streaming job consumes from Kafka "vehicle-locations": validates (lat/lng range, speed &lt; 300 km/h), de-duplicates, enriches with fleet info from device registry, updates Redis (HSET with 5-min TTL), and publishes to Redis Pub/Sub channel for real-time dashboard updates.</p>
-            <p><strong>Movement Status Detection</strong>: speed &gt; 5 km/h → "moving"; speed &lt; 5 km/h for &lt; 5 min → "idle"; speed &lt; 2 km/h for &gt; 5 min → "parked"; no update for &gt; 5 min → "offline" (TTL expiry).</p>
+            <p>A Flink streaming job consumes from the Kafka vehicle-locations topic, validates coordinates, deduplicates points, enriches telemetry with fleet metadata, writes to Redis via HSET with a 5-minute TTL, and publishes to Redis Pub/Sub channels for dashboard distribution.</p>
+            <p><strong>Movement Status Detection</strong>: Speeds exceeding 5 km/h indicate moving, speeds under 5 km/h for less than 5 minutes indicate idling, speeds under 2 km/h for over 5 minutes indicate parked, and an absence of updates beyond 5 minutes indicates offline status upon Redis key expiration.</p>
           </section>
 
           <section>
             <h3>Trail Writer: Persisting Location History</h3>
-            <p>Storage choice: <strong>TimescaleDB</strong> for hot (90 days): time-based partitioning, 10-20× compression, SQL queries, PostGIS integration, continuous aggregates. <strong>ClickHouse</strong> for cold analytics (2+ years): daily summaries.</p>
-            <p>Batch writing: Flink accumulates updates → batch write to TimescaleDB every 5 seconds. 2M/sec × 5s = 10M rows per batch, sharded across 4 nodes = 2.5M rows per shard. TimescaleDB handles 2.5M bulk insert in &lt; 1 second.</p>
+            <p>Storage choice: <strong>TimescaleDB</strong> serves the hot tier (90 days) with time-based partitioning, 10 to 20 times compression, SQL querying, PostGIS integration, and continuous aggregates. <strong>ClickHouse</strong> serves the cold tier (2 or more years) for daily aggregate summaries.</p>
+            <p>Batch writing: Flink accumulates location points and executes bulk inserts into TimescaleDB every 5 seconds. Processing 2M points per second across a 5-second window yields 10M rows per batch, which distributes across 4 shards at 2.5M rows per shard, completing in under 1 second.</p>
           </section>
 
           <section>
             <h3>Dashboard: Real-Time Fleet View</h3>
-            <p>Fleet manager connects via WebSocket → server subscribes to Redis Pub/Sub for the fleet. Initial load: SCAN Redis for all vehicles in fleet. Ongoing: Redis Pub/Sub pushes updates → server forwards to client. Server-side viewport filtering sends only vehicles in the current map bounds. Client-side clustering at low zoom levels (Supercluster library).</p>
+            <p>Fleet operators connect via WebSockets to backend servers subscribing to Redis Pub/Sub channels for their fleet. Initial page loads scan Redis for all vehicles in the fleet. Viewport filtering ensures servers transmit only vehicles falling within active map coordinates, while client-side libraries handle clustering at lower zoom levels.</p>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
@@ -332,7 +334,10 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Show location update and subscribe-to-vehicle endpoints.</p>
+          <section>
+            <h3>Telemetry and Fleet Management APIs</h3>
+            <p>The platform accepts high-throughput binary telemetry over MQTT while exposing REST and WebSocket endpoints for fleet operators to monitor status, review history, and query aggregate statistics.</p>
+          </section>
           <section>
             <h3>Send Location Update (MQTT)</h3>
             <CodeBlock language="text" code={`MQTT Topic: vehicles/{vehicle_id}/location  QoS: 1
@@ -452,16 +457,16 @@ Topic: vehicle-status-changes  (64 partitions)`} />
               { concern: "Redis failure", solution: "Redis Cluster (6+ nodes); AOF persistence" },
               { concern: "TimescaleDB write failure", solution: "Kafka retains data (48h); replay after DB recovery" },
               { concern: "Vehicle goes offline", solution: "TTL-based detection; alert fleet manager; last known position preserved" },
-              { concern: "GPS drift/spoofing", solution: "Validate speed vs distance between points; reject impossible" },
+              { concern: "GPS drift/spoofing", solution: "Validate speed vs distance between points; reject impossible readings" },
             ]}
           />
           <section>
             <h3>Handling Vehicle GPS Blackout (Tunnel)</h3>
-            <p>Vehicle buffers timestamps with gaps during signal loss. When GPS recovers, sends batch with gap indicator. Server detects 5+ minute gap, marks status = "GPS_LOST" (not offline: MQTT may still be alive), shows icon with "?". When GPS resumes, interpolates the gap (straight-line or map-matched). Edge case: OBD-II fallback via cell tower triangulation (~200m accuracy).</p>
+            <p>Vehicle units buffer timestamps and points locally during signal outages. Upon reconnection, the tracker uploads the batch marked with a gap indicator. If gaps exceed 5 minutes, the server sets status to GPS_LOST while keeping the MQTT session active, displaying an advisory icon on the dashboard. Upon resume, the server interpolates the missing segment along known road geometry.</p>
           </section>
           <section>
             <h3>Out-of-Order GPS Points</h3>
-            <p>Redis: use Lua script to only update if incoming timestamp &gt; stored timestamp. TimescaleDB: insert all points regardless of order, ORDER BY timestamp for chronological queries, ON CONFLICT DO NOTHING for idempotency. Flink: use event-time processing with watermarks for speed alerts.</p>
+            <p>In Redis, a Lua script evaluates timestamps to update stored state only if incoming readings are strictly newer than the cached timestamp. In TimescaleDB, all points insert idempotently, using ORDER BY timestamp during history queries. Flink streaming pipelines apply event-time processing with bounded watermarks to evaluate speed violations accurately.</p>
           </section>
         </div>
       ),
@@ -475,25 +480,24 @@ Topic: vehicle-status-changes  (64 partitions)`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-
               <li>
                 <strong>25-minute cut</strong>
-                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50 and arch75 depth unless interviewing for a staff-level role.</p>
                 <ul className="minute-cut-list">
-                  <li>Frame as a write-heavy telemetry pipeline: 2M GPS updates/sec at peak (5 min)</li>
-                  <li>Draw ingestion: vehicles → MQTT brokers → Kafka → stream processors (6 min)</li>
+                  <li>Frame as a write-heavy telemetry pipeline handling 2M GPS updates/sec at peak (5 min)</li>
+                  <li>Ingestion flow: vehicles to MQTT brokers, Kafka buffering, and stream processors (6 min)</li>
                   <li>Hot path: Redis stores latest position per vehicle_id with short TTL (5 min)</li>
-                  <li>Read path: dashboard clients subscribe via WebSocket to geohash-sharded channels (5 min)</li>
-                  <li>Staff only: historical trail in ClickHouse, map tile overlays, and partition hot spots (4 min)</li>
+                  <li>Read path: dashboard clients subscribe via WebSockets to geohash-sharded channels (5 min)</li>
+                  <li>Staff topics: historical trails in ClickHouse, map tile overlays, and partition hot spots (4 min)</li>
                 </ul>
               </li>
-              <li>Frame the problem as a write-heavy telemetry pipeline: 2M location updates/sec must never block the vehicle&apos;s MQTT publish ACK.</li>
-              <li>Walk through ingestion: vehicles → MQTT brokers → Kafka (partitioned by vehicle_id) → Flink for stream enrichment and geofence alerts.</li>
-              <li>Explain the hot path: Redis stores latest position per vehicle with a Lua script that rejects out-of-order timestamps.</li>
-              <li>Cover the read path: dashboard clients subscribe via WebSocket to a fan-out service that reads Redis, not TimescaleDB.</li>
-              <li>Describe tiered historical storage — raw points for 24h, TimescaleDB compression for 90 days, ClickHouse aggregates for cold analytics.</li>
-              <li>Mention GPS blackout handling: buffer-and-replay on reconnect, interpolate gaps, distinguish GPS_LOST from true offline.</li>
-              <li>Common pitfall: writing every GPS point synchronously to PostgreSQL on the ingestion path — the database becomes the bottleneck at 2M writes/sec.</li>
+              <li>Frame the problem as a write-heavy telemetry pipeline where 2M location updates/sec must never block the vehicle&apos;s MQTT publish acknowledgement.</li>
+              <li>Walk through ingestion: vehicles connect to MQTT brokers, streaming into Kafka partitioned by vehicle_id, followed by Flink enrichment and geofence alerts.</li>
+              <li>Explain the hot path: Redis stores latest position per vehicle using an atomic Lua script that discards out-of-order timestamps.</li>
+              <li>Cover the read path: dashboard clients subscribe via WebSocket to a fan-out layer reading from Redis Pub/Sub rather than querying TimescaleDB.</li>
+              <li>Describe tiered historical storage, keeping raw points for 24 hours, applying TimescaleDB compression for 90 days, and generating ClickHouse aggregates for cold analytics.</li>
+              <li>Mention GPS blackout handling: buffer-and-replay on reconnect, interpolating gaps, and distinguishing GPS_LOST from true offline status.</li>
+              <li>Common pitfall: writing every GPS point synchronously to PostgreSQL on the ingestion path causes the database to collapse as a bottleneck at 2M writes/sec.</li>
             </ul>
           </section>
         </div>
@@ -505,7 +509,12 @@ Topic: vehicle-status-changes  (64 partitions)`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Push vs poll map updates, storage for trip replay, and privacy/retention.</p>
+          <section>
+            <h3>Protocol and Storage Architecture Trade-Offs</h3>
+            <p>
+              Balancing network protocols, trajectory compression, and time-series database tiering allows the platform to support millions of connected vehicles economically. Review network transport trade-offs in <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">Network Protocols</Link> and compare with shared fleets in <Link prefetch={false} href="/system-design/problems/59-bike-sharing-system" className="content-internal-link">Bike-Sharing System</Link>.
+            </p>
+          </section>
           <section>
             <h3>MQTT vs WebSocket vs gRPC for Vehicle Communication</h3>
             <ContentTable
@@ -516,20 +525,20 @@ Topic: vehicle-status-changes  (64 partitions)`} />
                 { protocol: "gRPC", overhead: "HTTP/2 + protobuf", best: "Service-to-service, mobile apps" },
               ]}
             />
-            <p>Decision: Vehicles → Server: MQTT. Dashboard → Server: WebSocket. Internal services: gRPC.</p>
+            <p>Decision: Vehicles to Server uses MQTT, Dashboard to Server uses WebSockets, and internal microservices communicate via gRPC.</p>
           </section>
 
           <section>
             <h3>Location Storage: Raw Points vs Compressed Trails</h3>
             <p><strong>Raw points</strong>: 17 TB/day.</p>
-            <p style={{ marginTop: "1rem" }}><strong>Douglas-Peucker simplification</strong>: 50% reduction (highway: 70%, city: 30%).</p>
-            <p style={{ marginTop: "1rem" }}><strong>Delta encoding</strong>: 10-15× compression on top of TimescaleDB.</p>
-            <p style={{ marginTop: "1rem" }}><strong>Hybrid ⭐</strong>: Real-time (last 24h): raw points. Recent (1-90 days): TimescaleDB compression (10×). Cold (90+ days): ClickHouse aggregated segments (100×). Total: ~170 TB vs 1.5 PB uncompressed.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Douglas-Peucker simplification</strong>: 50% reduction (70% on highways, 30% in dense city grids).</p>
+            <p style={{ marginTop: "1rem" }}><strong>Delta encoding</strong>: 10 to 15 times compression on top of TimescaleDB.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Hybrid ⭐</strong>: Real-time (last 24 hours) keeps raw points, recent data (1 to 90 days) utilizes TimescaleDB 10-times compression, and cold data (90 or more days) uses ClickHouse aggregated segments. Total storage footprint is roughly 170 TB compared to 1.5 PB uncompressed.</p>
           </section>
 
           <section>
             <h3>Scalability: 10M Vehicles at 5-Second Intervals</h3>
-            <p>2M updates/sec: 50 MQTT broker nodes, 18 Kafka brokers (RF=3, 512 partitions), 25 Flink TaskManagers, 20 Redis shards (5 GB memory), 4 TimescaleDB shards, 10 dashboard WebSocket servers.</p>
+            <p>Sustaining 2M updates/sec requires 50 MQTT broker nodes, 18 Kafka brokers (replication factor 3 with 512 partitions), 25 Flink TaskManagers, 20 Redis shards (5 GB memory working set), 4 TimescaleDB shards, and 10 dashboard WebSocket servers.</p>
           </section>
         </div>
       ),

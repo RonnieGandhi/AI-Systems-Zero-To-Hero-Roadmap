@@ -1,4 +1,5 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { architectureAscii, continuousBatchingAscii, kvCacheAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
@@ -72,7 +73,7 @@ export const content: ProblemContent = {
     "arch75": "Staff angles: Context window management, GPU orchestration, and KV cache scaling."
   },
   "preamble": {
-    "prompt": "Design ChatGPT for 100M DAU, ~8K messages/sec peak, ~20M tokens/sec inference throughput, TTFT p99 < 1.5s, and 500+ tokens/sec generation — with self-hosted GPU fleet and chat history at billion-message scale.",
+    "prompt": "Design ChatGPT for 100M DAU, ~8K messages/sec peak, ~20M tokens/sec inference throughput, TTFT p99 < 1.5s, and 500+ tokens/sec generation, with a self-hosted GPU fleet and chat history at billion-message scale.",
     "clarifyingQuestions": [
       {
         "question": "Are we hosting our own LLM models or using a third-party API?",
@@ -121,7 +122,7 @@ export const content: ProblemContent = {
     },
     {
       "question": "How do you budget TTFT vs TPOT under continuous batching?",
-      "answer": "TTFT (time to first token) = prefill latency (process entire prompt) + scheduler queue wait. TPOT (time per output token) = decode step (~20–50ms/token batched). Larger batch → higher throughput but +200–500ms TTFT. Chat UX: cap batch at 32–64 for interactive; offline jobs batch 256+. Target: TTFT p99 < 1.5s, TPOT ~30–50ms (20–30 tok/s). Alert when TTFT p99 > 2s or TPOT > 80ms.",
+      "answer": "Time to first token (TTFT) consists of prefill latency (processing the prompt) plus scheduler queue wait time, whereas time per output token (TPOT) measures each decode step (approximately 20 to 50ms per token when batched). Larger batches increase throughput but add 200 to 500ms of queue wait to TTFT. For responsive chat UX, cap batch size at 32 to 64 for interactive sessions, while batching offline jobs at 256 or more. Target TTFT p99 under 1.5s and TPOT around 30 to 50ms (20 to 30 tokens/sec), raising alerts if TTFT p99 exceeds 2s or TPOT exceeds 80ms.",
       "level": "staff"
     }
   ],
@@ -209,7 +210,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer whether you host your own models or call a third-party API — that single answer shifts the design from GPU fleet management to session storage and streaming UX. Confirm context window size, chat history retention, and whether multi-turn memory is in scope.</p>
+          <p>Start by asking your interviewer whether you host your own models or call a third-party API, because that single answer shifts the design from GPU fleet management to session storage and streaming UX. Confirm context window size, chat history retention, and whether multi-turn memory is in scope.</p>
           <ul>
           <li><strong>Conversational UI</strong>: Users can send text prompts and receive text responses from an AI.</li>
           <li><strong>Streaming Responses</strong>: Responses must be streamed back to the user token-by-token in real-time.</li>
@@ -225,7 +226,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test TTFT (time to first token) versus TPOT (time per output token) as separate tuning knobs — users feel latency until the first token ships, then care about generation speed. They will also probe context window overflow and how you truncate or summarize history without losing coherence.</p>
+          <p>Your interviewer will stress-test TTFT (time to first token) versus TPOT (time per output token) as separate tuning knobs, because users feel latency until the first token arrives and then care about ongoing generation speed. They will also probe context window overflow and how history is truncated or summarized without losing coherence.</p>
           <ul>
           <li><strong>Low TTFT (Time To First Token)</strong>: The user should see the first word within 500ms to feel the system is responsive.</li>
           <li><strong>High Throughput (Tokens per Second)</strong>: Generation speed should match or exceed human reading speed (~20-30 tokens/sec).</li>
@@ -241,7 +242,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Size the GPU fleet from peak tokens per second, not messages per second — each message carries ~2.5K tokens on average when history and system prompt are included.</p>
+          <p>Size the GPU fleet from peak tokens per second rather than raw messages per second, because each message carries approximately 2.5K tokens on average when conversation history and system prompts are included.</p>
           <CapacityTable rows={capacityRows} />
           <h4>Latency Budget: TTFT vs TPOT</h4>
           <ContentTable
@@ -249,15 +250,15 @@ export const content: ProblemContent = {
             rows={[
               { Phase: "Prefill", Component: "Context fetch (DynamoDB)", Budget: "50ms", Notes: "O(1) by session_id; cache hot sessions in Redis" },
               { Phase: "Prefill", Component: "Prompt tokenization", Budget: "20ms", Notes: "2K tokens on CPU" },
-              { Phase: "Prefill", Component: "GPU prefill (attention over prompt)", Budget: "400–800ms", Notes: "Dominates TTFT; KV cache written here" },
-              { Phase: "Prefill", Component: "Scheduler queue wait", Budget: "0–500ms", Notes: "Grows with batch size; tune for chat vs batch jobs" },
-              { Phase: "Decode", Component: "TPOT per token (batched decode)", Budget: "30–50ms", Notes: "≈20–30 tokens/sec perceived speed" },
+              { Phase: "Prefill", Component: "GPU prefill (attention over prompt)", Budget: "400 to 800ms", Notes: "Dominates TTFT; KV cache written here" },
+              { Phase: "Prefill", Component: "Scheduler queue wait", Budget: "0 to 500ms", Notes: "Grows with batch size; tune for chat vs batch jobs" },
+              { Phase: "Decode", Component: "TPOT per token (batched decode)", Budget: "30 to 50ms", Notes: "≈20 to 30 tokens/sec perceived speed" },
               { Phase: "Decode", Component: "SSE flush to client", Budget: "5ms", Notes: "Per chunk; HTTP/2 multiplexed" },
             ]}
           />
           <p>
             <strong>TTFT target</strong>: sum of prefill rows ≈ 1.5s p99.
-            <strong> TPOT target</strong>: 30–50ms keeps generation ahead of reading speed (~250 WPM).
+            <strong> TPOT target</strong>: 30 to 50ms keeps generation ahead of reading speed (~250 WPM).
             Prefix-aware routing to a GPU with warm KV cache can cut prefill by 60% on follow-up messages in the same session.
           </p>
         </>
@@ -270,15 +271,15 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Walk your interviewer through a split that mirrors every production chat app: familiar web patterns on the left — session storage, rate limiting, auth — and GPU-bound inference on the right where TTFT and token throughput dominate UX. We keep a long-lived SSE connection from the API, the Context Manager assembles prompt history within the model window on every turn, and the inference fleet runs continuous batching with KV-cache affinity so follow-up messages in the same session skip expensive prefill.
+            Walk your interviewer through a split that mirrors every production chat app: familiar web patterns on the left, covering session storage, rate limiting, and authentication, and GPU-bound inference on the right where TTFT and token throughput dominate user experience. We keep a long-lived SSE connection from the API, the Context Manager assembles prompt history within the model window on every turn, and the inference fleet runs continuous batching with KV-cache affinity so follow-up messages in the same session skip expensive prefill.
           </p>
           <p>
-            When you run the capacity math — ~8K messages/sec peak and ~20M tokens/sec aggregate — prefix-aware routing to GPUs with warm KV caches can cut prefill latency 60% on multi-turn conversations. We land chat history in a write-optimized NoSQL store partitioned by session_id for O(1) retrieval on every turn.
+            With capacity requirements of approximately 8K messages/sec peak and 20M tokens/sec aggregate throughput, prefix-aware routing to GPUs with warm KV caches can cut prefill latency by 60% on multi-turn conversations. Chat history lands in a write-optimized NoSQL store partitioned by session_id for O(1) retrieval on every turn.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Budget TTFT (prefill over the full context window) separately from TPOT (decode per token) — they have different tuning knobs. Larger continuous-batching batch size raises throughput but adds queue wait that hurts TTFT. Ask how they handle context window overflow before they probe summarization vs sliding window vs RAG.</p>
+            <p className="text-sm mt-1">Budget TTFT (prefill over the full context window) separately from TPOT (decode per token), as they rely on different tuning knobs. Larger continuous-batching batch sizes raise throughput but add queue wait times that inflate TTFT. Ask how context window overflow is handled before exploring summarization, sliding window policies, or retrieval-augmented generation.</p>
           </div>
         </div>
       ),
@@ -290,38 +291,42 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            The synchronous chat path is: fetch history → build prompt within context budget → route to GPU with
-            KV-cache affinity → stream tokens over SSE. Everything else — summarization of old turns, safety
-            filtering, model A/B tests — stays off the hot path or runs asynchronously after the first token ships.
+            The synchronous chat path fetches conversation history, builds the prompt within the context budget, routes to a GPU with KV-cache affinity, and streams tokens over SSE. Everything else, including summarization of older turns, safety filtering, and model experimentation, stays off the hot path or runs asynchronously after the first token ships.
           </p>
           <section>
-            <p>Never wait for a full completion before responding — SSE streams tokens as the GPU generates them, keeping perceived latency under control even when total generation takes 10+ seconds.</p>
             <h3>1. Streaming via Server-Sent Events (SSE)</h3>
             <p>
-              Waiting for a 500-word response to fully generate on the GPU before sending it to the client takes 10+ seconds. This is unacceptable UX.
-              We use <strong>Server-Sent Events (SSE)</strong> (or WebSockets) to stream chunks to the client as soon as the GPU outputs them. SSE is preferred over WebSockets here because it is strictly unidirectional (Server to Client) and leverages standard HTTP/1.1 multiplexing without connection hijacking overhead.
+              Never wait for a full completion before responding to the user. Server-Sent Events stream tokens incrementally as the GPU generates them, keeping perceived latency minimal even when full generation takes 10 seconds or longer. For underlying transport considerations, see <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">Network Protocols (HTTP, gRPC, WebSocket)</Link>.
+            </p>
+            <p>
+              Waiting for a 500-word response to fully generate on the GPU before sending it to the client takes 10+ seconds, creating an unacceptable user experience.
+              We use <strong>Server-Sent Events (SSE)</strong> (or WebSockets) to stream chunks to the client as soon as the GPU outputs them. SSE is preferred over WebSockets here because it is strictly unidirectional (Server to Client) and leverages standard HTTP/2 multiplexing without connection hijacking overhead.
             </p>
             <CodeBlock language="text" code={sseExample} />
           </section>
 
           <section>
-            <p>The LLM is stateless — the Context Manager rebuilds the full prompt array from database history on every turn and enforces the model&apos;s context window budget.</p>
             <h3>2. Context Manager & Prompt Builder</h3>
             <p>
-              LLMs are strictly stateless mathematical functions. To give the illusion of memory, the server must fetch the recent chat history from the database and prepend it to the user's prompt before sending it to the model.
+              The language model is strictly stateless, so the Context Manager rebuilds the full prompt array from database history on every turn and enforces the model context window budget.
+            </p>
+            <p>
+              LLMs are strictly stateless mathematical functions. To give the illusion of memory, the server must fetch the recent chat history from the database and prepend it to the user&apos;s prompt before sending it to the model.
             </p>
             <CodeBlock language="json" code={promptConstruction} />
             <p>
-              If the history exceeds the model's context window (e.g., 8K or 128K tokens), the Context Manager must intervene:
+              If the history exceeds the model context window (such as 8K or 128K tokens), the Context Manager must intervene:
               <br/>1. <strong>Truncation (Sliding Window)</strong>: Simply drop the oldest messages.
               <br/>2. <strong>Summarization</strong>: Use a background worker to summarize older blocks of conversation into a dense paragraph and inject that as a system prompt.
-              <br/>3. <strong>RAG (Retrieval-Augmented Generation)</strong>: Vectorize past messages into a VectorDB and retrieve only semantically relevant past messages.
+              <br/>3. <strong>RAG (Retrieval-Augmented Generation)</strong>: Vectorize past messages into a VectorDB and retrieve only semantically relevant past messages using techniques covered in <Link prefetch={false} href="/system-design/core-concepts/35-vector-embeddings-and-ann-search" className="content-internal-link">Vector Embeddings and Approximate Nearest Neighbor Search</Link>.
             </p>
           </section>
 
           <section>
-            <p>Production inference requires vLLM or TensorRT-LLM, not raw PyTorch — continuous batching and PagedAttention are how you maximize GPU utilization without OOM crashes.</p>
             <h3>3. The Inference Engine & GPU Optimization ⭐</h3>
+            <p>
+              Production inference requires specialized runtimes like vLLM or TensorRT-LLM rather than raw PyTorch scripts. Continuous batching and PagedAttention are critical to maximize GPU utilization and prevent out-of-memory crashes.
+            </p>
             <p>
               Running an LLM in production requires specialized, highly optimized inference engines (like <strong>vLLM</strong> or <strong>TensorRT-LLM</strong>), not just a raw PyTorch script.
             </p>
@@ -336,17 +341,19 @@ export const content: ProblemContent = {
             <h4>KV Cache & PagedAttention</h4>
             <AsciiDiagram diagram={kvCacheAscii} />
             <p>
-              The <strong>KV Cache</strong> stores the internal self-attention state tensors (Keys and Values) for previously generated tokens so they don't have to be recomputed for every new token. However, KV cache memory is highly dynamic, leading to extreme memory fragmentation on the GPU.
-              <strong>PagedAttention</strong> (introduced by vLLM) solves this by managing GPU memory exactly like an OS manages CPU RAM: using virtual memory pages. This allows KV cache blocks to be non-contiguous in physical VRAM, virtually eliminating memory fragmentation and allowing 2-4x larger batch sizes without OOM crashes.
+              The <strong>KV Cache</strong> stores the internal self-attention state tensors (Keys and Values) for previously generated tokens so they do not have to be recomputed for every new token. However, KV cache memory is highly dynamic, leading to extreme memory fragmentation on the GPU.
+              <strong>PagedAttention</strong> (introduced by vLLM) solves this by managing GPU memory exactly like an operating system manages RAM using virtual memory pages. This allows KV cache blocks to be non-contiguous in physical VRAM, virtually eliminating memory fragmentation and allowing 2-4x larger batch sizes without out-of-memory crashes.
             </p>
           </section>
 
           <section>
-            <p>Prefix-aware routing sends follow-up messages in the same session to a GPU that already holds the warm KV cache — this can cut prefill latency 60% on multi-turn conversations.</p>
             <h3>4. Model Router & Prefix Caching</h3>
             <p>
+              Prefix-aware routing directs follow-up messages in the same session to a GPU worker that already holds the warm KV cache in VRAM, cutting prefill latency by up to 60% on multi-turn dialogues. Similar local context caching patterns power advanced code agents such as our <Link prefetch={false} href="/system-design/problems/109-ai-coding-assistant-cursor" className="content-internal-link">AI Coding Assistant (Cursor)</Link>.
+            </p>
+            <p>
               A specialized L7 load balancer routes requests to Inference Nodes. 
-              Advanced routers implement <strong>Prefix-Aware Routing</strong>: if a user asks a follow-up question regarding a massive 10,000-word document, the router hashes the document (the prefix) and ensures the request is routed to the exact GPU node that already holds that document's KV cache in its memory. This skips the incredibly expensive "prefill" phase, saving massive amounts of compute.
+              Advanced routers implement <strong>Prefix-Aware Routing</strong>: if a user asks a follow-up question regarding a massive 10,000-word document, the router hashes the document (the prefix) and ensures the request is routed to the exact GPU node that already holds that document&apos;s KV cache in its memory. This skips the expensive &quot;prefill&quot; phase, saving massive amounts of compute.
             </p>
           </section>
         </div>
@@ -408,23 +415,22 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>SSE token stream (8 min)</li>
-                <li>Context manager builds prompt from history (9 min)</li>
-                <li>KV-cache affinity routes follow-ups to same GPU (8 min)</li>
-              </ul>
-            </li>
-              <li>LLM is stateless — server rebuilds prompt array from DB history on every turn.</li>
-              <li>Stream via SSE (unidirectional, HTTP-friendly); never wait for full completion.</li>
-              <li>Split TTFT (prefill + queue) from TPOT (decode) — different tuning knobs.</li>
-              <li>GPU optimization: continuous batching + PagedAttention for KV cache; prefix routing for follow-ups.</li>
-              <li>Context window overflow: sliding window → summarization → RAG over past messages.</li>
-              <li>Rate limit by tokens, not requests; max_tokens cap per response.</li>
-              <li>Common pitfall: synchronous full-response API — 10s wait kills UX; always stream.</li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip deep architectural variants unless targeting staff level.</p>
+                <ul className="minute-cut-list">
+                  <li>Server-Sent Events streaming protocol (8 min)</li>
+                  <li>Context manager and prompt assembly from database history (9 min)</li>
+                  <li>GPU continuous batching and KV-cache affinity routing (8 min)</li>
+                </ul>
+              </li>
+              <li>The language model is stateless; the server rebuilds the prompt array from database history on every turn.</li>
+              <li>Stream tokens via SSE due to its unidirectional, HTTP-friendly model, and never wait for full completion.</li>
+              <li>Split TTFT (prefill plus queue wait) from TPOT (token decode), as they represent distinct tuning knobs.</li>
+              <li>GPU optimization: use continuous batching and PagedAttention for KV cache management, combined with prefix routing for follow-up turns.</li>
+              <li>Handle context window overflow with sliding window truncation, periodic summarization, or RAG over past messages.</li>
+              <li>Enforce rate limits based on token counts rather than request counts, and maintain a strict maximum token cap per response.</li>
+              <li>Common pitfall: building a synchronous full-response API where a 10-second wait degrades user experience; always stream output incrementally.</li>
             </ul>
           </section>
         </div>

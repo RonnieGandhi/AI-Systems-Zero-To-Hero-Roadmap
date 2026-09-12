@@ -10,7 +10,7 @@ export const architectureAscii = `
                     └──────┬───────────────────────┬────────┘
                            │                       │
               ┌────────────▼────────────┐   ┌──────▼───────────────┐
-              │  Agent Orchestrator     │   │   LLM Gateway (#108) │
+              │  Agent Orchestrator     │   │   LLM Gateway Router │
               │  (ReAct loop, state     │   │   model router,      │
               │   machine, Temporal)    │   │   token metering)    │
               └──────┬──────────────────┘   └───────┬──────────────┘
@@ -25,9 +25,9 @@ export const architectureAscii = `
          │       └────────┘      │
          │                       │ gRPC / vsock
   ┌──────▼───────────────────────▼──────────────────────────┐
-  │              Sandbox Fleet (#104 patterns)              │
+  │            Sandbox Fleet (MicroVM Isolation)            │
   │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐      │
-  │  │ MicroVM #1  │  │ MicroVM #2  │  │ MicroVM #N  │      │
+  │  │ MicroVM 1   │  │ MicroVM 2   │  │ MicroVM N   │      │
   │  │ Firecracker │  │ Firecracker │  │ gVisor opt  │      │
   │  │ per session │  │ per session │  │ per session │      │
   │  │             │  │             │  │             │      │
@@ -56,11 +56,11 @@ export const reactLoopAscii = `
   │    - Read scratchpad + last N events from event store       │
   │    - Tool: git_clone(repo_url) → MicroVM /workspace         │
   │    - Tool: read_file, grep, list_dir (truncated output)     │
-  │    - Optional RAG (#111): retrieve framework docs           │
+  │    - Optional RAG: retrieve framework docs                  │
   └───────────────────────────┬─────────────────────────────────┘
                               ▼
   ┌─────────────────────────────────────────────────────────────┐
-  │ 2. PLAN (LLM reasoning turn via #108 gateway)             │
+  │ 2. PLAN (LLM reasoning turn via LLM Gateway)              │
   │    - Decompose: reproduce failure → patch → run tests → PR  │
   │    - Write plan steps to scratchpad (survives truncation)   │
   │    - Emit thought stream to UI over WebSocket               │
@@ -82,14 +82,14 @@ export const reactLoopAscii = `
   │    - On success: git push branch, open PR, mark COMPLETED   │
   └─────────────────────────────────────────────────────────────┘
 
-  Contrast #109 (local IDE copilot): user approves every diff;
-  here the agent runs unsupervised inside an isolated MicroVM.
+  Unlike a local IDE copilot where the user approves every diff,
+  here the agent runs autonomously inside an isolated MicroVM.
 `;
 
 export const snapshotAscii = `
 --- Multi-Day Persistence: Event Sourcing + MicroVM Snapshots ---
 
-  Day 1 — Session started
+  Day 1: Session started
     Event 1:  SessionCreated        {user_id, repo, budget_tokens}
     Event 2:  MicroVMProvisioned    {vm_id, image: ubuntu-22-dev}
     Event 3:  GitCloneCompleted     {commit: abc123}
@@ -99,12 +99,12 @@ export const snapshotAscii = `
     Event 42: IdleTimeout           {reason: "user_away_30m"}
     Event 43: SnapshotCreated       {s3_key: snap_7f3a, vm_paused}
 
-  Day 3 — User returns, workflow resumes (#103 Temporal pattern)
+  Day 3: User returns, workflow resumes via Temporal orchestration
     Worker replays events 1–43 → rebuilds scratchpad + tool state
     Event 44: SnapshotRestored      {from: snap_7f3a, boot_ms: 800}
     Event 45: LLMTurnCompleted      {tokens: 8K, action: "open_pr"}
     Event 46: SessionCompleted        {pr_url: "github.com/.../pull/42"}
 
-  Event log IS the source of truth (like #19 trip lifecycle, #103 workflows).
-  MicroVM snapshot = ephemeral filesystem checkpoint; not a substitute for events.
+  Event log is the immutable source of truth for workflow state.
+  MicroVM snapshot = ephemeral filesystem checkpoint, not a substitute for events.
 `;

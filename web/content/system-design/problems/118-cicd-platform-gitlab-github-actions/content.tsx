@@ -1,3 +1,4 @@
+import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
@@ -26,89 +27,89 @@ const ftRows = [
   {
     concern: "Runner crash mid-job",
     solution:
-      "Lease-based execution (#28): heartbeat every 60s extends Redis lease. On expiry, job → queued with retry_count++. Idempotent deploy steps use idempotency_key (#34). Max 3 retries with exponential backoff. Logs flushed incrementally to S3 so partial output is preserved.",
+      "Lease-based execution following distributed job scheduler patterns: heartbeats every 60s extend the Redis lease. On expiration, the job transitions back to QUEUED with an incremented retry counter. Idempotent deployment steps utilize deduplication keys. Systems cap retries at 3 attempts with exponential backoff, and logs flush incrementally to S3 so partial execution output is preserved.",
   },
   {
-    concern: "Noisy neighbor — one tenant floods queue",
+    concern: "Noisy neighbor when one tenant floods the queue",
     solution:
-      "Fair-share scheduling: weighted token bucket per tenant_id. Max concurrent jobs per org (default 500). Priority lanes: P0 (merge queue) > P1 (default) > P2 (scheduled). Aging promotes starved P2 jobs after 2h wait. Kafka partitions keyed by tenant for isolation.",
+      "Fair-share scheduling with weighted token buckets per tenant ID. Concurrency caps limit active jobs per organization (default 500). Priority queues separate P0 (merge queue), P1 (default pushes), and P2 (scheduled batch runs). Aging algorithms promote starved P2 jobs after waiting 2 hours. Kafka partitions key by tenant for isolation.",
   },
   {
-    concern: "DAG deadlock — circular needs: dependency",
+    concern: "DAG deadlock from circular dependencies",
     solution:
-      "Pipeline compiler validates acyclic graph at parse time (topological sort). Runtime: if parent FAILED and !allow_failure, mark dependents SKIPPED. Stale RUNNING parent with expired lease → FAILED → cascade. Admin API to force-skip blocked job.",
+      "The pipeline compiler validates directed acyclic graphs during parsing using topological sorting. At runtime, if a parent fails without an allow_failure flag, all dependent child jobs mark as SKIPPED. Stale RUNNING parents with expired leases transition to FAILED to cascade down the graph, and an admin API provides manual job skip capabilities.",
   },
   {
     concern: "Secret leaked in build logs",
     solution:
-      "Secrets from #116 injected as masked env vars — log scrubber redacts patterns before S3 upload. Never echo $SECRET in scripts (document in runner SDK). Short-lived OIDC tokens (15 min) instead of long-lived cloud keys. Revoke lease on job teardown regardless of outcome.",
+      "Secrets from the secrets manager inject as masked environment variables, and log scrubbers redact known patterns before uploading to S3. Runner SDKs strictly prohibit echoing secrets in shell scripts. Short-lived OIDC tokens (15 min) replace long-lived cloud keys, and leases revoke during runner teardown regardless of exit status.",
   },
   {
     concern: "Artifact store exhaustion",
     solution:
-      "Per-repo quota (100 GB default). TTL policies: artifacts 7 days, logs 30 days. Compression (zstd) on upload. Lifecycle rules move to Glacier after 7 days. Large artifacts (>1 GB) use multipart presigned URLs — runner uploads direct to S3, bypass control plane.",
+      "Enforce per-repository quotas (100 GB default) with strict time-to-live policies: 7 days for build artifacts and 30 days for logs. Use zstd compression on upload and transition files to colder object storage tiers after 7 days. Large artifacts (>1 GB) use presigned multipart URLs so runners upload directly to S3 without burdening control plane proxies.",
   },
   {
     concern: "Scheduler control plane outage",
     solution:
-      "Stateless API + durable PostgreSQL (#23 WAL). In-flight jobs on runners continue until lease expires. Kafka retains undispatched jobs (RF=3). Standby scheduler via leader election (#08). RTO < 60s; no duplicate dispatch via dispatch lock + idempotency key (#34).",
+      "Stateless API tier backed by durable PostgreSQL write-ahead logging. In-flight jobs continue running until their leases expire, while Kafka preserves undispatched jobs with a replication factor of 3. Standby schedulers elect an active leader via consensus, achieving an RTO under 60 seconds with zero duplicate dispatches through atomic lease acquisition and idempotency keys.",
   },
   {
     concern: "Malicious pipeline YAML (crypto miner)",
     solution:
-      "Sandbox: no privileged containers, egress allowlist per job label, CPU/memory limits. Untrusted forks: secrets not injected on pull_request from fork. Manual approval gate for deploy stages. Resource quotas per tenant; anomaly detection on runner CPU/network.",
+      "Runners execute in unprivileged sandboxes with strict CPU and memory limits and outbound network allowlists. Untrusted fork pull requests receive zero secret injection. Production deployment stages mandate manual approval gates, and anomaly detectors monitor runner resource utilization across tenants.",
   },
 ];
 
 const kafkaEventDesign = `Topic: pipeline-events
-  Partitions: 256 (partition by repo_id — ordering per repo)
+  Partitions: 256 (partition by repo_id for ordering per repository)
   Retention: 30 days
   Events: pipeline.created, pipeline.started, job.queued, job.started, job.completed,
           job.failed, job.cancelled, artifact.uploaded
-  Payload: { event_id, tenant_id, repo_id, pipeline_id, job_id, status, trace_id (#29) }
+  Payload: { event_id, tenant_id, repo_id, pipeline_id, job_id, status, trace_id }
 
 Topic: jobs.dispatch (priority lanes)
-  jobs.dispatch.p0  — merge queue, protected branch (32 partitions)
-  jobs.dispatch.p1  — default push/PR (128 partitions, key=tenant_id)
-  jobs.dispatch.p2  — scheduled/nightly (64 partitions)
+  jobs.dispatch.p0: merge queue, protected branch (32 partitions)
+  jobs.dispatch.p1: default push/PR (128 partitions, key=tenant_id)
+  jobs.dispatch.p2: scheduled/nightly (64 partitions)
 
-Consumer: Runner Fleet Manager — scales pool per queue depth
-Consumer: Webhook fanout — notify #107 integrations, Slack, deployment APIs
-Consumer: Metrics indexer — queue wait time, success rate per repo (#33)
+Consumer: Runner Fleet Manager: scales pool per queue depth
+Consumer: Webhook fanout: notify code hosting integrations, Slack, and deployment APIs
+Consumer: Metrics indexer: track queue wait time and success rate per repo in metrics storage
 
-DLQ: jobs.dispatch.dlq — alert on any message; manual replay console`;
+DLQ: jobs.dispatch.dlq: alert on any message and enable manual replay via console`;
 
-const webhookTriggerFlow = `Git push triggers pipeline (#107 → #118 boundary):
+const webhookTriggerFlow = `Git push triggers pipeline (boundary between VCS and CI/CD):
 
   1. Developer: git push origin feature-branch
-  2. #107 Gitaly: receive-pack updates ref → post-receive hook
-  3. #107 Kafka: publish git.push_event { repo_id, ref, sha, actor, event_type }
-  4. #118 Webhook Ingestor consumes push_event:
+  2. VCS Gitaly: receive-pack updates ref and triggers post-receive hook
+  3. VCS Kafka: publish git.push_event { repo_id, ref, sha, actor, event_type }
+  4. CI/CD Webhook Ingestor consumes push_event:
      a. Match branch filter (e.g. refs/heads/main, refs/heads/feature/*)
      b. Load pipeline config from repo (.gitlab-ci.yml / .github/workflows/ci.yaml)
-     c. Compile YAML → DAG of jobs (stages, needs, matrix, if: conditions)
+     c. Compile YAML into a DAG of jobs (stages, needs, matrix, if: conditions)
      d. INSERT pipeline_run + job rows (status=PENDING)
      e. Enqueue root jobs (no needs) to jobs.dispatch.p1
-  5. Scheduler dispatches when runner available + deps satisfied
-  6. Status callbacks: PATCH pipeline status back to #107 commit checks API
+  5. Scheduler dispatches when runner available and dependencies satisfied
+  6. Status callbacks: PATCH pipeline status back to VCS commit checks API
 
-PR events: pull_request.opened/synchronize → same flow with merge ref SHA
-Manual: POST /repos/{id}/pipelines { ref, variables } — skips webhook`;
+PR events: pull_request.opened/synchronize trigger the same flow with the merge commit SHA
+Manual: POST /repos/{id}/pipelines { ref, variables }: bypasses webhook ingestion`;
 
-const secretsInjectionFlow = `Runtime secrets injection (#116 integration):
+const secretsInjectionFlow = `Runtime secrets injection (Secrets Manager and KMS integration):
 
   Runner startup (before any user script):
   1. Runner presents OIDC JWT: { sub: "repo:org/app:ref:refs/heads/main", aud: "cicd" }
-  2. Control plane validates JWT → maps to secret scope: repo/org/app/env:production
-  3. Batch fetch from #116: GET /v1/secrets/runtime?scope=...&ttl=1800
-     - DB password (dynamic lease 30 min)
+  2. Control plane validates JWT and maps to secret scope: repo/org/app/env:production
+  3. Batch fetch from Secrets Manager: GET /v1/secrets/runtime?scope=...&ttl=1800
+     - Database password (dynamic lease 30 min)
      - NPM_TOKEN (static, masked)
-     - AWS_ROLE_ARN → exchange OIDC for STS creds (no stored AWS keys)
-  4. Inject as env vars in runner process namespace (memfd, never written to disk)
-  5. Log scrubber registers secret values for redaction
-  6. On job end (success/fail/cancel): DELETE /v1/dynamic/leases/* + zeroize env
+     - AWS_ROLE_ARN: exchange OIDC for STS credentials with no stored AWS keys
+  4. Inject as environment variables in runner process namespace (memfd, never written to disk)
+  5. Log scrubber registers secret values for runtime redaction
+  6. On job termination (success/fail/cancel): DELETE dynamic leases and zeroize environment memory
 
-Fork PRs from untrusted contributors: secrets scope = empty; only GITHUB_TOKEN read-only`;
+Fork PRs from untrusted contributors: secrets scope is empty, providing only read-only repository tokens`;
 
 const fairShareScheduling = `Multi-tenant fair scheduling:
 
@@ -126,12 +127,12 @@ Global coordinator (every 1s):
   2. fair_share_slot = total_available_runners / sum(active_tenant_weights)
   3. P0 jobs bypass fair-share (reserved 20% runner capacity)
 
-Starvation: if job.wait_time > 2h and priority=P2 → promote to P1`;
+Starvation: if job.wait_time > 2h and priority=P2: promote to P1`;
 
 const commonApiErrors = buildApiErrors(["queue"], [
-  "403 Forbidden: pipeline blocked — fork from untrusted contributor or branch protection",
+  "403 Forbidden: pipeline blocked: fork from untrusted contributor or branch protection violation",
   "410 Gone: pipeline run cancelled or job lease expired",
-  "422 Unprocessable Entity: invalid pipeline YAML — cyclic needs: dependency detected",
+  "422 Unprocessable Entity: invalid pipeline YAML: cyclic needs dependency detected",
 ]);
 
 export const content: ProblemContent = {
@@ -152,83 +153,83 @@ export const content: ProblemContent = {
     targetLevel: "staff",
     sheetGuidance: {
       arch25:
-        "Webhook from #107 → compile YAML → DAG scheduler (#28) → ephemeral runners. Job queue in Kafka, state in PostgreSQL, artifacts in S3.",
+        "Webhook from code hosting → compile YAML → DAG scheduler → ephemeral runners. Job queue in Kafka, state in PostgreSQL, artifacts in S3.",
       arch50:
-        "Add matrix builds, needs/dependencies, fair-share multi-tenant scheduling, secrets injection via #116, Docker layer cache, autoscaling runner fleet.",
+        "Add matrix builds, needs/dependencies, fair-share multi-tenant scheduling, secrets injection via secrets manager, Docker layer cache, autoscaling runner fleet.",
       arch75:
-        "Staff: 500K concurrent jobs sizing, lease recovery, fork security, OIDC-to-cloud, idempotent deploys (#34), compare with #103 Temporal for long workflows.",
+        "Staff: 500K concurrent jobs sizing, lease recovery, fork security, OIDC-to-cloud, idempotent deploys, compare with workflow orchestration systems for long workflows.",
     },
     preamble: {
       prompt:
-        "Design a CI/CD platform (GitLab CI / GitHub Actions style) for 5M pipelines per day, 500K peak concurrent jobs, and 30-minute average job duration. Support pipeline DAGs (stages, jobs, matrix builds, needs/dependencies), an autoscaling ephemeral runner fleet, work queues with fair multi-tenant scheduling, artifact storage with Docker layer caching, and secure secrets injection at runtime. Pipelines are triggered by git push/PR webhooks from #107.",
+        "Design a CI/CD platform (GitLab CI / GitHub Actions style) for 5M pipelines per day, 500K peak concurrent jobs, and 30-minute average job duration. Support pipeline DAGs (stages, jobs, matrix builds, needs/dependencies), an autoscaling ephemeral runner fleet, work queues with fair multi-tenant scheduling, artifact storage with Docker layer caching, and secure secrets injection at runtime. Pipelines are triggered by git push/PR webhooks from a code hosting platform.",
       clarifyingQuestions: [
         {
           question: "Is git hosting in scope, or only CI/CD?",
-          why: "#107 covers Git storage, push/pull, and PRs. This problem is CI/CD depth only — you consume push/PR events via webhooks, not redesign Gitaly.",
+          why: "Code Hosting Platform covers Git storage, push/pull protocols, and pull requests. This problem focuses exclusively on CI/CD architecture, consuming push and pull request events via webhooks rather than redesigning Git storage engines.",
         },
         {
           question: "Hosted runners vs self-hosted agents?",
-          why: "Hosted ephemeral VMs are the default scale path (500K concurrent). Self-hosted agents register long-lived and poll for jobs — simpler but customer manages isolation.",
+          why: "Hosted ephemeral VMs represent the default scale path for 500K concurrent workloads. Self-hosted agents register long-lived connections and poll for jobs, which is simpler but leaves sandboxing and isolation to the customer.",
         },
         {
           question: "Exactly-once or at-least-once job execution?",
-          why: "At-least-once dispatch with idempotent deploy steps (#34) is the production model. True exactly-once is impossible across runner crashes.",
+          why: "At-least-once dispatch paired with idempotent deployment steps is the standard production model. True exactly-once execution is physically impossible across arbitrary runner crashes.",
         },
         {
           question: "How are secrets provided to jobs?",
-          why: "Integrate #116 — short-lived dynamic creds and OIDC-to-cloud IAM. Never store secrets in pipeline YAML or runner images.",
+          why: "Integrate with a dedicated Secrets Manager to issue short-lived dynamic credentials and OIDC-to-cloud IAM federated tokens. Secrets must never be stored in pipeline YAML or runner base images.",
         },
         {
           question: "What breaks first at 500K concurrent jobs?",
-          why: "Runner fleet capacity and fair-share scheduling — not the API. Size compute pool, queue depth, and autoscaling signals before optimizing YAML parsing.",
+          why: "Runner fleet capacity and fair-share scheduling saturate before the API tier. Sizing the compute pool, queue depth, and autoscaling signals takes precedence over optimizing YAML parsing.",
         },
       ],
       inScope: [
         "Pipeline definition (YAML) compilation into executable DAG",
-        "Webhook triggers from #107 push/PR events",
-        "Job scheduling with stages, needs, matrix fan-out",
+        "Webhook triggers from push and pull request events",
+        "Job scheduling with stages, needs, and matrix fan-out",
         "Ephemeral runner fleet with autoscaling and isolation",
         "Work queue (Kafka/Redis) with priority and fair-share scheduling",
         "Artifact store (S3) and Docker layer caching",
-        "Secrets injection at runtime via #116 and OIDC to cloud providers",
+        "Secrets injection at runtime via secrets management and OIDC to cloud providers",
         "Job leasing, heartbeat, retry, and cancellation",
       ],
       outOfScope: [
-        "Git object storage and receive-pack (#107 — reference for clone source)",
-        "Issue tracking, code review UI, and merge conflict resolution (#107)",
-        "Building a container orchestrator (use Kubernetes/EKS under the hood)",
-        "Full secrets manager design (#116 — integrate via runtime API)",
+        "Git object storage and receive-pack internals (Code Hosting Platform serves as the clone source)",
+        "Issue tracking, code review UI, and merge conflict resolution (Code Hosting Platform)",
+        "Building a custom container orchestrator from scratch (leverage Kubernetes under the hood)",
+        "Full secrets manager design (integrate via runtime APIs)",
       ],
       assumptions: [
         "5M pipelines/day, ~25M job executions/day, 500K peak concurrent jobs",
         "Average job duration 30 min; ephemeral runner per concurrent job",
         "Pipeline config lives in repo (.gitlab-ci.yml / .github/workflows/)",
-        "At-least-once job dispatch; idempotent deploy steps via idempotency keys (#34)",
+        "At-least-once job dispatch; idempotent deploy steps via idempotency keys",
         "Multi-tenant SaaS with per-org concurrency limits and fair scheduling",
       ],
     },
     probes: [
       {
-        question: "How does a git push in #107 trigger a pipeline here?",
+        question: "How does a git push in the code hosting platform trigger a pipeline here?",
         answer: webhookTriggerFlow,
         level: "senior",
       },
       {
         question: "Explain pipeline DAG execution with stages, needs, and matrix builds.",
         answer:
-          "Compiler parses YAML into a DAG. Stages impose sequential barriers (all jobs in stage N complete before stage N+1 is eligible). needs: creates explicit edges — job B waits for job A even across stages. Matrix: one job definition expands to N parallel jobs (e.g., node 18/20/22). Scheduler maintains per-job state: PENDING → READY → QUEUED → RUNNING → SUCCEEDED/FAILED/SKIPPED. READY when all needs: parents SUCCEEDED. Redis dep counter pattern from #28: SET deps:job_B 2; parent completion DECR; at 0 enqueue. Matrix fan-out at compile time creates job IDs like test:node18. fail_fast: first matrix failure cancels siblings.",
+          "The compiler parses YAML into a DAG. Stages impose sequential barriers where all jobs in stage N must complete before stage N+1 becomes eligible. The needs keyword creates explicit directed edges, allowing job B to depend on job A across stages without waiting for the full stage barrier. Matrix definitions expand a single job into N parallel executions across runtime axes. The scheduler maintains per-job states: PENDING, READY, QUEUED, RUNNING, and terminal states. A job transitions to READY when all parent dependency counters reach zero via Redis atomic decrements. Matrix expansion generates unique job IDs at compile time, and fail-fast configurations automatically cancel sibling executions upon the first failure.",
         level: "senior",
       },
       {
         question: "How do you size and autoscale the runner fleet for 500K concurrent jobs?",
         answer:
-          "Little's Law: at 30 min avg duration, 500K concurrent ≈ 278 job starts/sec sustained at peak. Each concurrent job needs an isolated runner (1:1 for security). Peak fleet: 500K VMs. Warm pool: pre-provision ~50K runners (10%) to absorb burst without 90s cold start. Autoscaler watches Kafka consumer lag (jobs.dispatch.*) and queue depth per priority. Scale-up: add nodes to K8s runner namespace when lag > 1000 for 2 min. Scale-down: drain idle runners after 15 min (never kill RUNNING). Cost control: spot/preemptible instances for P2 batch jobs; on-demand for P0 merge queue. Self-hosted runners are customer capacity — do not count toward hosted pool.",
+          "Applying Little's Law, an average duration of 30 minutes with 500K concurrent jobs produces approximately 278 job starts per second at peak. Because each concurrent job requires an isolated sandbox, the peak fleet comprises 500K ephemeral runners. A warm pool pre-provisions roughly 50K idle runners (10%) to absorb burst traffic without 90-second cold-start delays. The autoscaler monitors Kafka consumer lag and priority queue depths, scaling out Kubernetes runner nodes when lag exceeds threshold for 2 minutes. Idle runners drain after 15 minutes without interrupting active jobs. Cost optimizations utilize spot instances for low-priority batch jobs and on-demand instances for critical merge queues, while self-hosted runners utilize customer-provided compute.",
         level: "staff",
       },
       {
         question: "How does job leasing prevent duplicate execution?",
         answer:
-          "Dispatch: scheduler SET job:lease:{job_id} {runner_id} NX EX 1800. Only winner runs. Runner PATCH heartbeat every 60s → EXPIRE extends lease. On complete: DEL lease, UPDATE status=SUCCEEDED. Crash: lease expires → reaper marks RUNNING→RETRY, re-enqueues with idempotency_key (#34) so deploy step skips if already applied. Compare #28 fencing tokens for deploy jobs that call external APIs. Duplicate dispatch from Kafka rebalance prevented by lease NX — second runner gets 409 on claim.",
+          "Upon dispatch, the scheduler acquires an atomic lease in Redis using SETNX with an initial 30-minute expiration. The winning runner sends periodic heartbeat patches every 60 seconds to extend the lease. When the job completes, the runner deletes the lease and marks the job as SUCCEEDED. If a runner crashes, the lease expires, prompting background reaper daemons to mark the job for retry. Deploy jobs include unique idempotency keys so repeated executions safely skip already-applied changes. Duplicate dispatches caused by Kafka partition rebalances are prevented by atomic lease acquisition, causing second runners to receive HTTP 409 conflict responses upon claiming.",
         level: "senior",
       },
       {
@@ -244,34 +245,34 @@ export const content: ProblemContent = {
       {
         question: "How does Docker layer caching work across ephemeral runners?",
         answer:
-          "Cache key = hash(base_image + lockfiles + cache:paths config). On job start: runner downloads cache archive from S3 (org-scoped prefix). On success: upload new layers if cache:paths changed. Content-addressable blobs — dedupe across repos in same org. Stale cache: max 7-day TTL; branch-specific key suffix for PR isolation. Trade-off: cache restore adds 10–30s but saves 5+ min on npm install. Large monorepos: scoped cache per service directory. Eviction: LRU per org quota (500 GB hot).",
+          "Cache keys compute as a deterministic hash of base images, package lockfiles, and designated cache paths. When a job initializes, the runner downloads the corresponding cache archive from object storage scoped by organization prefix. Upon successful job completion, newly generated layers upload if designated paths changed. Content-addressable blobs deduplicate layers across repositories within the same organization. Caches maintain a 7-day time-to-live with branch-specific suffixes for pull request isolation. Restoring cache adds 10 to 30 seconds of setup time but saves over 5 minutes on package installation, with cache eviction managed by least-recently-used policies against organization quotas.",
         level: "senior",
       },
       {
-        question: "What is the relationship to #28 Distributed Job Scheduler?",
+        question: "What is the relationship to a Distributed Job Scheduler?",
         answer:
-          "#28 is the generic scheduler primitive (cron, priority queues, DAG counters, leases). #118 is the CI/CD product layer on top: YAML compiler, git-aware triggers from #107, runner fleet, artifacts, and secrets. Reuse #28 patterns — do not rebuild a scheduler from scratch. CI-specific additions: matrix fan-out, environment gates (staging→prod), branch protection integration, and per-repo concurrency groups.",
+          "A Distributed Job Scheduler provides generic scheduling primitives including cron triggers, priority queues, DAG dependency counters, and lease management. A CI/CD platform operates as a specialized product layer on top of these primitives, incorporating YAML pipeline compilers, VCS webhook triggers, ephemeral runner fleet management, artifact stores, and secrets injection. CI/CD adds matrix fan-out, environment deployment gates, branch protection enforcement, and per-repository concurrency locks while reusing core distributed scheduling patterns.",
         level: "staff",
       },
       {
         question: "What is the first thing that breaks at 10× traffic?",
         answer:
-          "Runner compute capacity — 5M concurrent jobs is 10× current peak. Queue depth explodes before PostgreSQL or Kafka fail. Fix: regional runner pools, aggressive autoscaling on lag, P2 job deferral, and per-tenant hard caps. Second bottleneck: artifact S3 egress during parallel uploads — presigned direct upload bypasses control plane. Third: scheduler hot spots on popular repos — shard pipeline state by repo_id.",
+          "Runner compute capacity breaks first because 5M concurrent jobs is an order of magnitude above baseline peak, causing queue depths to explode long before PostgreSQL or Kafka saturate. Mitigations include multi-region runner pools, aggressive queue-lag autoscaling, batch job deferrals, and strict per-tenant concurrency limits. The second bottleneck is artifact storage bandwidth during concurrent multi-gigabyte uploads, resolved by issuing presigned direct-upload URLs to S3 to bypass the control plane. The third bottleneck is database contention on hot repositories, solved by sharding pipeline state by repository ID.",
         level: "senior",
       },
     ],
     evolution: [
       {
-        phase: "Phase 1 — Single-queue Jenkins-style",
+        phase: "Phase 1: Single-queue Jenkins-style",
         description:
-          "Jenkins masters with static agents. Jobs in PostgreSQL queue. Polling runners. No DAG — sequential freestyle jobs. Webhook from #107 triggers build.",
+          "Centralized master with static build agents, storing jobs in a PostgreSQL queue. Polling runners execute sequential freestyle jobs without DAG dependencies, triggered by VCS webhooks.",
         components: ["Jenkins master", "Static agents", "PostgreSQL queue", "S3 artifacts"],
         trigger: "Queue backlog hours long; no isolation; static fleet cannot reach 500K concurrent",
       },
       {
-        phase: "Phase 2 — DAG scheduler + ephemeral runners",
+        phase: "Phase 2: DAG scheduler with ephemeral runners",
         description:
-          "YAML pipeline compiler. Kafka priority queues (#17). Ephemeral K8s pods per job. Lease-based dispatch (#28). Secrets via #116 runtime API. Fair-share per tenant.",
+          "YAML pipeline compiler with Kafka priority queues, ephemeral Kubernetes pods per job, lease-based dispatch, secrets injection via runtime APIs, and fair-share scheduling per tenant.",
         components: [
           "Pipeline compiler",
           "DAG scheduler",
@@ -282,9 +283,9 @@ export const content: ProblemContent = {
         trigger: "500K concurrent jobs; multi-region; enterprise isolation requirements",
       },
       {
-        phase: "Phase 3 — Global CI/CD platform",
+        phase: "Phase 3: Global CI/CD platform",
         description:
-          "Regional control planes with global queue coordinator. Warm runner pools per region. OIDC federation to AWS/GCP/Azure. GPU runner pools. Merge queue (serializes PRs to main). Integration with #103 Temporal for multi-hour release workflows.",
+          "Regional control planes with a global queue coordinator, warm runner pools per region, OIDC federation to cloud providers, GPU runner pools, merge queues for protected branches, and workflow engine integration for multi-hour release pipelines.",
         components: [
           "Multi-region schedulers",
           "Merge queue",
@@ -309,55 +310,55 @@ export const content: ProblemContent = {
         },
         {
           metric: "Job dispatch correctness",
-          target: "Zero duplicate side-effect deploys (#34)",
+          target: "Zero duplicate side-effect deploys",
           rationale: "Double deploy to production is a P0 incident",
         },
         {
           metric: "Runner fleet availability",
-          target: "99.9% — jobs not stuck > 15 min waiting for runner",
+          target: "99.9% availability without jobs stuck > 15 min waiting for runners",
           rationale: "CI unavailable halts all engineering velocity",
         },
         {
           metric: "Artifact durability",
-          target: "99.999999999% (11 nines) — S3 standard",
+          target: "99.999999999% (11 nines) via standard object storage",
           rationale: "Release binaries and test reports must not be lost",
         },
       ],
       incidents: [
         {
-          scenario: "Kafka dispatch lag — 50K jobs queued, 2h wait",
+          scenario: "Kafka dispatch lag with 50K jobs queued and 2-hour wait times",
           detection: "Consumer lag alert; p99 queue_wait > 30 min; developer complaints",
           mitigation:
             "Scale runner fleet 2×; defer P2 scheduled jobs; enable spot burst pool; communicate ETA per tenant; temporary raise concurrency caps for paying customers",
         },
         {
-          scenario: "Secrets leaked in public fork PR build log",
+          scenario: "Secrets leaked in public fork pull request build log",
           detection: "Automated secret scanner on log upload; user report",
           mitigation:
-            "Rotate all secrets in scope immediately (#116); purge log from S3; disable secrets on fork PRs globally; post-mortem on scrubber gap",
+            "Rotate all secrets in scope immediately via Secrets Manager; purge log from S3; disable secrets on fork PRs globally; post-mortem on scrubber gap",
         },
         {
-          scenario: "Runner pool exhaustion — autoscaler stuck",
+          scenario: "Runner pool exhaustion with autoscaler stalled",
           detection: "queue_depth rising; runner_available = 0 for 10 min",
           mitigation:
             "Manual scale-up; fail open warm pool reserve; cancel lowest-priority P2 jobs; page infra; check cloud quota limits",
         },
         {
           scenario: "Duplicate production deploy from retried job",
-          detection: "Two deploy records with same commit SHA; #34 reconciliation alert",
+          detection: "Two deploy records with same commit SHA; idempotency reconciliation alert",
           mitigation:
             "Halt deploy queue; verify idempotency_key on deploy step; audit lease/retry logs; fix worker that skipped idempotency check",
         },
       ],
       costDrivers: [
-        "Runner compute (500K concurrent VMs — dominant cost at ~$0.01/min × 30 min × volume)",
-        "S3 artifact + log storage (125 TB/day logs — lifecycle to cold tier critical)",
-        "Docker layer cache storage and egress",
-        "Kafka cluster for dispatch topics",
+        "Runner compute (500K concurrent VMs, dominant cost at ~$0.01/min × 30 min × volume)",
+        "S3 artifact and log storage (125 TB/day logs, lifecycle to cold tier critical)",
+        "Docker layer cache storage and egress bandwidth",
+        "Kafka cluster for high-throughput dispatch topics",
         "Warm pool idle runners (10% pre-provisioned capacity)",
       ],
       multiRegion:
-        "Control plane active-active per region. Pipeline state in regional PostgreSQL with repo_id affinity — run jobs in same region as #107 git shard when possible (clone latency). Global queue coordinator for cross-region spillover when regional pool saturated. Artifacts in regional S3 with optional cross-region replication for DR.",
+        "Control plane active-active per region. Pipeline state in regional PostgreSQL with repo_id affinity: run jobs in the same region as the Git storage shard when possible to minimize clone latency. Global queue coordinator handles cross-region spillover when regional pools saturate. Artifacts store in regional S3 buckets with cross-region replication for disaster recovery.",
     },
   } as any,
   title: "Design a CI/CD Platform (GitLab CI / GitHub Actions)",
@@ -369,50 +370,41 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer whether git hosting (#107) is in scope — it is not. Clarify ephemeral runner isolation, DAG scheduling with <code>needs:</code> dependencies, secrets injection via #116, and fair-share scheduling across tenants.</p>
+          <p>
+            Start by asking your interviewer whether git hosting is in scope, pointing to <Link prefetch={false} href="/system-design/problems/107-code-hosting-platform-github" className="content-internal-link">Code Hosting Platform (GitHub)</Link> as the boundary. Clarify ephemeral runner isolation, DAG scheduling with <code>needs:</code> dependencies, secrets injection via <Link prefetch={false} href="/system-design/problems/116-secrets-manager-kms" className="content-internal-link">Secrets Manager & KMS</Link>, and fair-share scheduling across tenants.
+          </p>
           <ul>
-          <li>
-            <strong>Pipeline definition</strong>: Parse <code>.gitlab-ci.yml</code> / GitHub Actions workflow
-            YAML into an executable DAG of jobs with stages, <code>needs:</code> dependencies, and{" "}
-            <code>if:</code> conditions
-          </li>
-          <li>
-            <strong>Triggers</strong>: Start pipelines on git push, pull request, tag, schedule (cron), and
-            manual API — consuming webhook events from <strong>#107</strong>
-          </li>
-          <li>
-            <strong>Matrix builds</strong>: Fan out one job definition across an axis (OS, language version,
-            shard index)
-          </li>
-          <li>
-            <strong>Job execution</strong>: Dispatch jobs to ephemeral runners; stream logs; support cancel,
-            retry, and timeout
-          </li>
-          <li>
-            <strong>Runner fleet</strong>: Hosted ephemeral VMs/containers with autoscaling; optional
-            self-hosted agent registration
-          </li>
-          <li>
-            <strong>Artifacts</strong>: Upload/download build outputs between jobs and after pipeline
-            completion (S3-backed)
-          </li>
-          <li>
-            <strong>Cache</strong>: Docker layer and dependency cache (npm, Maven) shared across runs per
-            repository/org
-          </li>
-          <li>
-            <strong>Secrets & variables</strong>: Inject runtime secrets via <strong>#116</strong>; support
-            OIDC federation to cloud IAM without stored long-lived keys
-          </li>
-          <li>
-            <strong>Status reporting</strong>: Report commit check status back to <strong>#107</strong> (pass/fail
-            per job and pipeline)
-          </li>
-          <li>
-            <strong>Multi-tenant fair scheduling</strong>: Per-org concurrency limits, priority lanes, and
-            queue fairness across tenants
-          </li>
-        </ul>
+            <li>
+              <strong>Pipeline definition</strong>: Parse <code>.gitlab-ci.yml</code> or GitHub Actions workflow YAML into an executable DAG of jobs with stages, <code>needs:</code> dependencies, and <code>if:</code> conditions.
+            </li>
+            <li>
+              <strong>Triggers</strong>: Start pipelines on git push, pull request, tag, schedule (cron), and manual API triggers by consuming webhook events from <Link prefetch={false} href="/system-design/problems/107-code-hosting-platform-github" className="content-internal-link">Code Hosting Platform (GitHub)</Link>.
+            </li>
+            <li>
+              <strong>Matrix builds</strong>: Fan out one job definition across an axis (OS, language version, shard index).
+            </li>
+            <li>
+              <strong>Job execution</strong>: Dispatch jobs to ephemeral runners, stream logs, and support cancellation, retry, and timeout policies.
+            </li>
+            <li>
+              <strong>Runner fleet</strong>: Hosted ephemeral VMs and containers with autoscaling, alongside optional self-hosted agent registration.
+            </li>
+            <li>
+              <strong>Artifacts</strong>: Upload and download build outputs between jobs and after pipeline completion backed by object storage.
+            </li>
+            <li>
+              <strong>Cache</strong>: Docker layer and dependency caches (npm, Maven) shared across runs per repository and organization.
+            </li>
+            <li>
+              <strong>Secrets and variables</strong>: Inject runtime secrets via <Link prefetch={false} href="/system-design/problems/116-secrets-manager-kms" className="content-internal-link">Secrets Manager & KMS</Link>, supporting OIDC federation to cloud IAM without stored long-lived keys.
+            </li>
+            <li>
+              <strong>Status reporting</strong>: Report commit check status back to <Link prefetch={false} href="/system-design/problems/107-code-hosting-platform-github" className="content-internal-link">Code Hosting Platform (GitHub)</Link> with pass or fail outcomes per job and pipeline.
+            </li>
+            <li>
+              <strong>Multi-tenant fair scheduling</strong>: Per-organization concurrency limits, priority lanes, and queue fairness across tenants.
+            </li>
+          </ul>
         </>
       ),
     },
@@ -422,34 +414,32 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test runner fleet sizing with Little&apos;s Law — 500K concurrent jobs at 30-minute average duration is the dominant cost line, not the control plane. Fork PR secret handling and idempotent deploys (#34) are security probes they raise immediately.</p>
+          <p>
+            Your interviewer will stress-test runner fleet sizing using Little&apos;s Law, since 500K concurrent jobs at a 30-minute average duration represents the dominant cost line rather than the control plane. In addition, handling secrets in pull requests from forks and enforcing idempotent deployments represent primary security and operational concerns.
+          </p>
           <ul>
-          <li>
-            <strong>Scale</strong>: 5M pipelines/day, ~25M job runs/day, 500K peak concurrent jobs
-          </li>
-          <li>
-            <strong>Isolation</strong>: Each job runs in a fresh sandbox — no cross-job filesystem, network, or
-            secret leakage
-          </li>
-          <li>
-            <strong>Reliability</strong>: At-least-once dispatch with idempotent side effects (#34); no lost
-            pipeline definitions
-          </li>
-          <li>
-            <strong>Latency</strong>: Webhook-to-first-job-queued &lt; 5s p99; P0 queue wait &lt; 60s p99
-          </li>
-          <li>
-            <strong>Availability</strong>: 99.9% for job dispatch path — CI outage blocks all releases
-          </li>
-          <li>
-            <strong>Security</strong>: No secrets on fork PRs from untrusted contributors; log masking; OIDC
-            short-lived cloud credentials
-          </li>
-          <li>
-            <strong>Observability</strong>: Distributed tracing per pipeline (#29); metrics on queue depth, runner
-            utilization, success rate per repo
-          </li>
-        </ul>
+            <li>
+              <strong>Scale</strong>: 5M pipelines/day, ~25M job runs/day, and 500K peak concurrent jobs.
+            </li>
+            <li>
+              <strong>Isolation</strong>: Each job executes within an isolated, single-use sandbox with zero cross-job filesystem, network, or credential leakage.
+            </li>
+            <li>
+              <strong>Reliability</strong>: At-least-once dispatch paired with idempotent side effects following <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>.
+            </li>
+            <li>
+              <strong>Latency</strong>: Webhook-to-first-job-queued latency &lt; 5s p99, and P0 queue wait time &lt; 60s p99.
+            </li>
+            <li>
+              <strong>Availability</strong>: 99.9% uptime for the job dispatch path, since CI/CD outages block deployment releases across the organization.
+            </li>
+            <li>
+              <strong>Security</strong>: Zero secret exposure on fork pull requests from untrusted contributors, automated log masking, and short-lived OIDC federated cloud credentials.
+            </li>
+            <li>
+              <strong>Observability</strong>: Distributed tracing per pipeline via <Link prefetch={false} href="/system-design/core-concepts/29-observability-and-distributed-tracing" className="content-internal-link">Observability and Distributed Tracing</Link>, combined with metrics for queue depth, runner utilization, and success rates per repository.
+            </li>
+          </ul>
         </>
       ),
     },
@@ -459,14 +449,12 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Runner fleet RAM-hours dominate cost — Little&apos;s Law links concurrent jobs, duration, and dispatch rate. Log volume (125 TB/day) must stream direct to S3; the control plane never proxies log bytes.</p>
+          <p>
+            Runner fleet RAM-hours dominate infrastructure costs, where Little&apos;s Law connects concurrent jobs, duration, and dispatch throughput. A log volume of 125 TB per day must stream directly to object storage, ensuring the control plane never proxies heavy log payloads.
+          </p>
           <CapacityTable rows={capacityRows} />
           <p>
-            Runner fleet dominates cost: 500K concurrent × 30 min avg × ephemeral pricing. Control plane
-            (PostgreSQL + Kafka) is comparatively small — ~870 jobs/sec peak dispatch fits 128 Kafka partitions
-            with headroom. Log ingestion (125 TB/day) streams direct to S3 via runner presigned URLs; control
-            plane never proxies log bytes. Artifact storage uses 7-day hot tier + Glacier lifecycle to control the
-            ~3.5 PB retained footprint.
+            The runner fleet represents the dominant cost driver at 500K concurrent executions across a 30-minute average duration. The control plane (PostgreSQL and Kafka) remains comparatively compact, because ~870 jobs/sec peak dispatch easily fits within 128 Kafka partitions with ample headroom. Log ingestion (125 TB/day) streams directly to S3 through runner-held presigned URLs so that control plane instances never proxy log payloads. Artifact storage applies a 7-day hot retention tier followed by Glacier lifecycle transitions to manage the ~3.5 PB retained footprint.
           </p>
         </>
       ),
@@ -478,18 +466,20 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Draw the boundary with <strong>#107</strong> first: git hosting publishes <code>git.push_event</code>; this system consumes it. The webhook ingestor compiles pipeline YAML into a DAG and hands ready jobs to a scheduler built on <strong>#28</strong> patterns.
+            Establish the system boundary with <Link prefetch={false} href="/system-design/problems/107-code-hosting-platform-github" className="content-internal-link">Code Hosting Platform (GitHub)</Link> early: code hosting publishes <code>git.push_event</code> notifications, and this platform consumes them. The webhook ingestor compiles pipeline YAML into an execution DAG and passes ready jobs to a scheduler designed around <Link prefetch={false} href="/system-design/problems/28-distributed-job-scheduler" className="content-internal-link">Distributed Job Scheduler</Link> patterns.
           </p>
           <p>
-            Runners are ephemeral — one isolated VM or container per job, destroyed on teardown. They fetch secrets from <strong>#116</strong> at runtime via OIDC-scoped tokens, upload artifacts and logs direct to <strong>S3</strong> via presigned URLs, and report status back so #107 can update commit checks.
+            Runners are strictly ephemeral, allocating one isolated VM or container per job that terminates completely upon teardown. Runners fetch scoped credentials from <Link prefetch={false} href="/system-design/problems/116-secrets-manager-kms" className="content-internal-link">Secrets Manager & KMS</Link> at initialization via OIDC tokens, stream logs and upload artifacts directly to <Link prefetch={false} href="/system-design/problems/87-blob-storage-s3" className="content-internal-link">Blob Storage (S3)</Link> using presigned URLs, and report terminal status back so the code hosting platform can update commit check statuses.
           </p>
           <p>
-            I draw four stages: trigger and compile, DAG scheduler with dependency counters, priority Kafka queues with fair-share across tenants, and an autoscaling runner fleet with lease-based dispatch. At-least-once is fine; idempotent deploy steps (#34) are not optional.
+            The platform operates across four decoupled stages: webhook ingestion and YAML compilation, DAG scheduling with Redis dependency counters, prioritized Kafka queues with multi-tenant fair sharing, and an autoscaling runner fleet with atomic lease management. While job dispatch follows at-least-once semantics, deployment steps require strict deduplication keys as described in <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Size runners before YAML details: &quot;500K concurrent × 30 min average — that is the fleet, not PostgreSQL.&quot; If they ask double deploy, walk lease NX plus idempotency_key on the deploy step.</p>
+            <p className="text-sm mt-1">
+              Size runner capacity before discussing YAML syntax: &quot;500K concurrent runners at a 30-minute average duration defines the infrastructure fleet, not PostgreSQL.&quot; If the interviewer probes duplicate deployments, explain atomic lease acquisition via Redis SETNX combined with idempotent execution tokens on deployment steps.
+            </p>
           </div>
           <section>
             <h3>Pipeline DAG Execution</h3>
@@ -508,144 +498,144 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box. Webhook → compiler → scheduler → runner is the spine — matrix fan-out and fair-share are where staff depth lives.</p>
+          <p>
+            Next we walk through each component. The pipeline spanning webhook ingestion, compilation, DAG scheduling, and runner execution forms the primary backbone, while matrix fan-out and multi-tenant fair sharing demonstrate staff-level mastery.
+          </p>
           <section>
-            <p>Push events from #107 are idempotent — duplicate webhooks must not create duplicate pipeline runs.</p>
-            <h3>1. Webhook Ingestor (#107 integration)</h3>
+            <h3>1. Webhook Ingestor and VCS Integration</h3>
+            <p>
+              Push events from <Link prefetch={false} href="/system-design/problems/107-code-hosting-platform-github" className="content-internal-link">Code Hosting Platform (GitHub)</Link> are processed idempotently, ensuring duplicate webhook deliveries never create duplicate pipeline runs.
+            </p>
             <CodeBlock language="text" code={webhookTriggerFlow} />
             <p>
-              Idempotent ingest: dedup key = <code>repo_id + event_type + delivery_id</code> (#34). Duplicate
-              webhooks from #107 do not create duplicate pipeline runs.
+              Idempotent ingestion calculates a deduplication key using <code>repo_id + event_type + delivery_id</code> following <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>, ensuring retried webhook deliveries from the code hosting platform do not spawn redundant pipeline executions.
             </p>
           </section>
 
           <section>
-            <p>YAML compiles to a DAG at trigger time — validate acyclic <code>needs:</code> before any job enqueues.</p>
-            <h3>2. Pipeline Compiler (YAML → DAG)</h3>
+            <h3>2. Pipeline Compiler (YAML to DAG)</h3>
+            <p>
+              The compiler translates pipeline YAML into an executable directed acyclic graph at trigger time, verifying that all <code>needs:</code> dependencies form a valid acyclic structure before enqueueing jobs.
+            </p>
             <ul>
               <li>
-                <strong>Parse</strong>: Load config from repo at trigger SHA (via #107 internal API — not
-                public git clone)
+                <strong>Parse</strong>: Loads configuration from the repository at the trigger commit SHA via internal VCS APIs rather than public git clone operations.
               </li>
               <li>
-                <strong>Validate</strong>: Acyclic <code>needs:</code> graph; known image/runner labels; secret
-                references exist in #116 scope
+                <strong>Validate</strong>: Confirms acyclic <code>needs:</code> graph structures, resolves registered runner labels, and verifies that requested secret paths exist in the configured secret scope.
               </li>
               <li>
-                <strong>Expand</strong>: Matrix fan-out, <code>include:</code> templates, environment inheritance
+                <strong>Expand</strong>: Evaluates matrix build axes, expands included configuration templates, and computes environment variable inheritance.
               </li>
               <li>
-                <strong>Persist</strong>: <code>pipeline_runs</code> + <code>jobs</code> rows with adjacency
-                edges in <code>job_dependencies</code>
+                <strong>Persist</strong>: Records <code>pipeline_runs</code> and <code>jobs</code> rows with explicit dependency relationships in <code>job_dependencies</code>.
               </li>
               <li>
-                <strong>Enqueue</strong>: Jobs with zero unsatisfied deps → READY → Kafka dispatch topic
+                <strong>Enqueue</strong>: Moves jobs with zero unsatisfied prerequisites to the READY state and publishes them to the Kafka dispatch topic.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Redis dependency counters (#28) decide when a job becomes READY — stages impose implicit barriers between groups.</p>
-            <h3>3. DAG Scheduler (#28 patterns) ⭐</h3>
+            <h3>3. DAG Scheduler Patterns ⭐</h3>
+            <p>
+              Atomic Redis dependency counters determine when a job transitions to READY, while pipeline stages enforce sequential synchronization barriers between execution tiers.
+            </p>
             <ul>
               <li>
-                <strong>State machine</strong>: PENDING → READY → QUEUED → RUNNING → SUCCEEDED | FAILED |
-                SKIPPED | CANCELLED
+                <strong>State machine</strong>: Manages transitions through PENDING, READY, QUEUED, RUNNING, and terminal states (SUCCEEDED, FAILED, SKIPPED, CANCELLED).
               </li>
               <li>
-                <strong>Dependency resolution</strong>: Redis <code>DECR deps:{"{child}"}</code> on parent
-                success; enqueue at 0
+                <strong>Dependency resolution</strong>: Executes Redis <code>DECR deps:{"{child}"}</code> upon parent job completion, automatically enqueueing the child when the counter reaches zero.
               </li>
               <li>
-                <strong>Stage barriers</strong>: Implicit deps between stages — all stage N jobs must complete
-                before stage N+1 jobs become eligible
+                <strong>Stage barriers</strong>: Applies implicit dependencies across stages, ensuring all jobs in stage N complete before stage N+1 jobs become eligible.
               </li>
               <li>
-                <strong>Failure propagation</strong>: Parent FAILED → children SKIPPED unless{" "}
-                <code>allow_failure: true</code>
+                <strong>Failure propagation</strong>: Marks dependent children as SKIPPED when a parent fails, unless the job explicitly sets <code>allow_failure: true</code>.
               </li>
               <li>
-                <strong>Concurrency groups</strong>: <code>concurrency: deploy-prod</code> — only one active job
-                per group per branch (mutex via #29 distributed lock)
+                <strong>Concurrency groups</strong>: Enforces <code>concurrency: deploy-prod</code> rules to guarantee only one active job runs per group per branch, managed through distributed locking.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Priority lanes and execution leases prevent duplicate side effects — dispatch lock before Kafka publish, lease NX on claim.</p>
-            <h3>4. Work Queue & Job Leasing (#17) ⭐</h3>
+            <h3>4. Work Queue and Job Leasing ⭐</h3>
+            <p>
+              Priority lanes and lease-based execution prevent duplicate side effects by acquiring dispatch locks prior to Kafka publication and asserting atomic leases on worker claims, leveraging principles from <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues Fundamentals</Link>.
+            </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
             <ul>
               <li>
-                <strong>Dispatch lock</strong>: <code>SET job:dispatch:{"{id}"} NX EX 60</code> before Kafka
-                publish — prevents double enqueue on scheduler failover
+                <strong>Dispatch lock</strong>: Sets <code>SET job:dispatch:{"{id}"} NX EX 60</code> before publishing to Kafka, preventing duplicate enqueue operations during scheduler failovers.
               </li>
               <li>
-                <strong>Execution lease</strong>: Runner claims with <code>SET job:lease:{"{id}"} NX EX 1800</code>
-                ; heartbeat extends
+                <strong>Execution lease</strong>: Runners claim jobs via atomic <code>SET job:lease:{"{id}"} NX EX 1800</code> commands, extending the lease through periodic heartbeats.
               </li>
               <li>
-                <strong>Reaper</strong>: Scans RUNNING jobs with expired lease every 30s → requeue or fail per
-                retry policy
+                <strong>Reaper daemon</strong>: Scans active jobs with expired leases every 30 seconds, automatically requeueing or failing them based on retry policies.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Weighted fair-share stops one tenant from starving the queue — P0 merge jobs reserve dedicated runner capacity.</p>
             <h3>5. Fair-Share Queue Manager ⭐</h3>
+            <p>
+              Weighted fair-share scheduling prevents high-volume tenants from monopolizing the runner pool, while dedicated merge queue lanes reserve capacity for time-sensitive integration checks.
+            </p>
             <CodeBlock language="text" code={fairShareScheduling} />
           </section>
 
           <section>
-            <p>Autoscaling follows Kafka consumer lag — warm pool hides provision latency for P0 feedback loops.</p>
             <h3>6. Runner Fleet Manager</h3>
+            <p>
+              Autoscaling policies track Kafka consumer lag, while pre-provisioned warm pools eliminate cold-start delays for latency-critical feedback loops.
+            </p>
             <ul>
               <li>
-                <strong>Ephemeral model</strong>: One K8s pod / VM per job — destroyed after teardown (GitHub
-                Actions model)
+                <strong>Ephemeral sandboxes</strong>: Provisions dedicated, single-use Kubernetes pods or virtual machines per job that are destroyed immediately upon task completion.
               </li>
               <li>
-                <strong>Warm pool</strong>: ~10% of peak capacity pre-started to hide provisioning latency
+                <strong>Warm pool</strong>: Maintains approximately 10% of peak capacity pre-warmed to absorb burst traffic without container initialization latency.
               </li>
               <li>
-                <strong>Autoscaling</strong>: HPA on runner Deployment sized by Kafka consumer lag
+                <strong>Autoscaling</strong>: Drives horizontal pod autoscaling on runner deployments based on Kafka consumer lag and queue depth.
               </li>
               <li>
-                <strong>Self-hosted</strong>: Long-lived agent registers with token; polls{" "}
-                <code>GET /jobs/claim</code> — customer provides compute and network isolation
+                <strong>Self-hosted agents</strong>: Enables long-lived customer-hosted agents to register via secure tokens and poll <code>GET /jobs/claim</code>, delegating compute costs and network isolation to the user.
               </li>
               <li>
-                <strong>Labels</strong>: <code>runs-on: [linux, gpu, large]</code> — scheduler matches job
-                requirements to runner pool
+                <strong>Target labels</strong>: Matches job requirements such as <code>runs-on: [linux, gpu, large]</code> against appropriate runner pools.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Secrets never live in images or YAML — OIDC-scoped fetch from #116, zeroized on job teardown; fork PRs get empty scope.</p>
-            <h3>7. Secrets Injection (#116) ⭐</h3>
+            <h3>7. Runtime Secrets Injection ⭐</h3>
+            <p>
+              Secrets are never baked into runner images or stored in repository YAML. Runners obtain short-lived credentials from <Link prefetch={false} href="/system-design/problems/116-secrets-manager-kms" className="content-internal-link">Secrets Manager & KMS</Link> via OIDC federation, zeroizing memory on job completion while withholding secret access on fork pull requests.
+            </p>
             <CodeBlock language="text" code={secretsInjectionFlow} />
           </section>
 
           <section>
-            <p>Artifacts and logs bypass the control plane — presigned S3 upload with chunked log flush survives runner crash.</p>
-            <h3>8. Artifact Store & Docker Cache (#87)</h3>
+            <h3>8. Artifact Store and Layer Cache</h3>
+            <p>
+              Artifact and log streaming bypasses the central control plane, using direct presigned uploads to <Link prefetch={false} href="/system-design/problems/87-blob-storage-s3" className="content-internal-link">Blob Storage (S3)</Link> with incremental chunk flushes to survive runner crashes.
+            </p>
             <ul>
               <li>
-                <strong>Artifacts</strong>: Runner uploads via presigned PUT to{" "}
-                <code>s3://artifacts/{"{tenant}"}/{"{pipeline_id}"}/{"{job_id}"}/</code>
+                <strong>Artifact storage</strong>: Runners upload build outputs directly via presigned PUT requests to <code>s3://artifacts/{"{tenant}"}/{"{pipeline_id}"}/{"{job_id}"}/</code>.
               </li>
               <li>
-                <strong>Inter-job pass</strong>: Downstream job downloads upstream artifacts by pipeline_id +
-                job name
+                <strong>Cross-job passing</strong>: Dependent jobs download upstream artifacts using the pipeline ID and upstream job identifier.
               </li>
               <li>
-                <strong>Cache</strong>: Content-keyed blobs; restore at job start, save on success if paths
-                changed
+                <strong>Layer caching</strong>: Restores content-addressable cache archives at job initialization and persists updated layers on success when cache paths change.
               </li>
               <li>
-                <strong>Logs</strong>: Chunked upload every 5s during execution — survives runner crash
+                <strong>Log streaming</strong>: Streams chunked logs to object storage every 5 seconds during execution, ensuring partial output survives unexpected runner terminations.
               </li>
             </ul>
           </section>
@@ -658,9 +648,11 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Runners claim work with a lease token — heartbeat extends the lease; status PATCH releases it. Manual pipeline trigger and internal #107 webhook ingest share the same compiler path; idempotency keys dedup duplicate events.</p>
+          <p>
+            Runners claim jobs using atomic lease tokens, extending leases via periodic heartbeat patches and releasing them upon completion. Manual pipeline triggers and internal webhook ingestion share the same compiler pipeline, applying idempotency keys to deduplicate events.
+          </p>
           <section>
-            <h3>Trigger Pipeline (manual)</h3>
+            <h3>Trigger Pipeline (Manual)</h3>
             <CodeBlock
               language="http"
               code={`POST /v1/repos/{repo_id}/pipelines
@@ -704,7 +696,7 @@ Response: 200 OK (job available)
   "timeout_seconds": 1800
 }
 
-Response: 204 No Content (no jobs — poll again in 3s)`}
+Response: 204 No Content (no jobs: poll again in 3s)`}
             />
           </section>
           <section>
@@ -731,7 +723,7 @@ X-Log-Offset: 65536`}
             />
           </section>
           <section>
-            <h3>Webhook Ingest (internal, from #107)</h3>
+            <h3>Webhook Ingestion (Internal VCS Callback)</h3>
             <CodeBlock
               language="http"
               code={`POST /v1/internal/git-events
@@ -764,7 +756,7 @@ Response: 202 Accepted
       content: (
         <div className="stack-md">
           <section>
-            <h3>PostgreSQL: Pipelines & Jobs</h3>
+            <h3>PostgreSQL: Pipelines and Jobs</h3>
             <CodeBlock
               language="sql"
               code={`CREATE TABLE pipeline_runs (
@@ -789,7 +781,7 @@ CREATE TABLE jobs (
     stage           VARCHAR(128),
     status          VARCHAR(16) NOT NULL,
     runner_label    VARCHAR(64),
-    idempotency_key VARCHAR(256),          -- #34 deploy dedup
+    idempotency_key VARCHAR(256),          -- deploy deduplication key
     lease_runner_id UUID,
     lease_expires   TIMESTAMPTZ,
     retry_count     INT DEFAULT 0,
@@ -814,7 +806,7 @@ CREATE TABLE tenant_quotas (
             />
           </section>
           <section>
-            <h3>Redis: Leases & Fair-Share Queues</h3>
+            <h3>Redis: Leases and Fair-Share Queues</h3>
             <CodeBlock
               language="text"
               code={`job:lease:{job_id}           -> runner_id, TTL = job_timeout + buffer
@@ -822,7 +814,7 @@ job:dispatch:{job_id}        -> scheduler_id, TTL 60s (dedup dispatch)
 deps:{child_job_id}          -> int counter (unsatisfied parent count)
 queue:tenant:{tenant_id}     -> ZSET of job_ids (fair-share ordering)
 tenant:running:{tenant_id}   -> int concurrent job count
-concurrency:{group_key}      -> distributed lock (#29) for mutex groups`}
+concurrency:{group_key}      -> distributed lock for mutex groups`}
             />
           </section>
           <section>
@@ -852,66 +844,49 @@ concurrency:{group_key}      -> distributed lock (#29) for mutex groups`}
       content: (
         <div className="stack-md">
           <section>
-            <h3>Relationship to #107 Code Hosting</h3>
+            <h3>Relationship to Code Hosting Platforms</h3>
             <p>
-              <strong>#107</strong> owns git storage, push/pull RPC, PRs, and branch protection. It explicitly
-              lists CI/CD as <em>out of scope</em>. This problem (#118) is the dedicated CI/CD depth: you
-              consume <code>git.push_event</code> / <code>pull_request</code> webhooks from #107&apos;s Kafka
-              bus, clone source via #107&apos;s internal API, and report commit check status back. Do not
-              redesign Gitaly or receive-pack here.
+              <Link prefetch={false} href="/system-design/problems/107-code-hosting-platform-github" className="content-internal-link">Code Hosting Platform (GitHub)</Link> manages Git object storage, push and pull protocols, pull request reviews, and branch protections, explicitly treating CI/CD execution as external. This platform provides that dedicated CI/CD depth by consuming webhook events from the code hosting Kafka bus, fetching commit trees through internal APIs, and reporting commit status results back to update pull request checks.
             </p>
           </section>
           <section>
-            <h3>Relationship to #28 Job Scheduler</h3>
+            <h3>Relationship to Distributed Job Schedulers</h3>
             <p>
-              <strong>#28</strong> provides the foundational patterns: priority queues, DAG dependency counters,
-              lease-based execution, deduplication, and cron scheduling. #118 applies these to CI/CD semantics —
-              YAML compilation, matrix fan-out, runner fleet, artifacts, and git-aware triggers. For multi-hour
-              release orchestration with compensation, compare <strong>#103 Temporal</strong>.
+              <Link prefetch={false} href="/system-design/problems/28-distributed-job-scheduler" className="content-internal-link">Distributed Job Scheduler</Link> establishes the core primitives: priority queuing, DAG dependency counters, lease-based execution, and deduplication. This CI/CD architecture applies those primitives to developer workflows, adding YAML compilation, matrix expansion, ephemeral runner lifecycle management, and artifact caching. For long-running, multi-hour deployment workflows with compensation logic, compare this with <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration (Temporal)</Link>.
             </p>
           </section>
           <section>
-            <h3>Relationship to #116 Secrets Manager</h3>
+            <h3>Relationship to Secrets Management and KMS</h3>
             <p>
-              Runners never embed secrets in images or YAML. At job start, the control plane fetches scoped
-              secrets from #116 (static + dynamic leases) and OIDC-exchanged cloud credentials. Leases revoked on
-              teardown. Fork PRs from untrusted contributors get empty secret scope.
+              Runners never embed credentials in container images or repository configuration. At job startup, the control plane retrieves scoped secrets from <Link prefetch={false} href="/system-design/problems/116-secrets-manager-kms" className="content-internal-link">Secrets Manager & KMS</Link> alongside short-lived cloud credentials exchanged through OIDC. All dynamic leases terminate automatically during runner teardown, and fork pull requests from external contributors receive an empty secret scope to prevent exfiltration.
             </p>
           </section>
           <section>
             <h3>Merge Queue (Staff Extension)</h3>
             <p>
-              High-traffic repos serialize merges to <code>main</code>: PR enters merge queue → pipeline runs on
-              merge commit → auto-merge if green. Prevents &quot;green PR breaks main because another merge
-              landed first.&quot; Implemented as a P0 concurrency group with rebase-on-queue semantics.
+              High-traffic repositories serialize merges targeting main branches: pull requests enter a merge queue where pipelines run against speculative merge commits, automatically merging upon success. This prevents scenarios where individually green pull requests break the main branch due to concurrent merges. Merge queues operate as high-priority concurrency groups with automatic speculative rebase semantics.
             </p>
           </section>
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>boundary with #107 (5 min)</li>
-                <li>webhook</li>
-                <li>compiler</li>
-                <li>DAG scheduler</li>
-                <li>queue</li>
-                <li>runner… (6 min)</li>
-                <li>Size runners with Little's Law: 500K concurrent × 30… (5 min)</li>
-                <li>Leasing + idempotency (#34) for deploy jobs (5 min)</li>
-                <li>Secrets via #116 + OIDC; never on fork PRs (4 min)</li>
-              </ul>
-            </li>
-              <li>Clarify boundary with #107 — git hosting vs CI/CD.</li>
-              <li>Draw webhook → compiler → DAG scheduler → queue → runner flow.</li>
-              <li>Size runners with Little&apos;s Law: 500K concurrent × 30 min.</li>
-              <li>Leasing + idempotency (#34) for deploy jobs — at-least-once is fine.</li>
-              <li>Secrets via #116 + OIDC; never on fork PRs.</li>
-              <li>Fair-share scheduling — one tenant cannot starve others.</li>
-              <li>Common pitfall: treating CI as a single queue without DAG or isolation.</li>
+                <strong>25-minute interview structure</strong>
+                <ul className="minute-cut-list">
+                  <li>Clarify system boundary with code hosting platforms (5 min)</li>
+                  <li>Architecture flow: webhooks, compiler, DAG scheduler, queues, and runners (6 min)</li>
+                  <li>Fleet capacity estimation using Little&apos;s Law: 500K concurrent across 30 minutes (5 min)</li>
+                  <li>Lease management and idempotent deployment steps (5 min)</li>
+                  <li>Runtime secrets injection via OIDC and fork security protections (4 min)</li>
+                </ul>
+              </li>
+              <li>Explain the boundary separating Git repository hosting from CI/CD execution engines.</li>
+              <li>Illustrate the core pipeline progression from webhook trigger to ephemeral runner execution.</li>
+              <li>Size the runner fleet using Little&apos;s Law, emphasizing compute fleet scale over database volume.</li>
+              <li>Detail lease renewal mechanics and idempotency keys to ensure zero duplicate deployments.</li>
+              <li>Describe runtime secret injection through OIDC federation, highlighting untrusted fork safeguards.</li>
+              <li>Address multi-tenant fairness algorithms to prevent noisy neighbors from starving queue capacity.</li>
+              <li>Highlight the architectural necessity of isolated ephemeral sandboxes rather than persistent shared hosts.</li>
             </ul>
           </section>
         </div>
@@ -926,50 +901,37 @@ concurrency:{group_key}      -> distributed lock (#29) for mutex groups`}
           <section>
             <h3>Ephemeral vs Reusable Runners</h3>
             <p>
-              Ephemeral (destroy after job): strongest isolation, no credential bleed between jobs, higher cold-start
-              cost. Reusable (persistent VM): faster (no provision), risk of filesystem and secret residue —
-              acceptable only for single-tenant self-hosted with strict cleanup scripts. GitHub Actions and GitLab
-              SaaS use ephemeral for hosted tiers.
+              Ephemeral runners destroy the virtual machine or container immediately after job completion, providing the strongest possible isolation, eliminating cross-job credential leakage, and preventing dirty workspace state at the expense of higher cold-start provisioning latency. Reusable persistent runners eliminate provisioning delays but introduce substantial risks of leftover filesystem state and credential residue, making them acceptable only for single-tenant self-hosted deployments with rigorous cleanup automation. Major cloud CI/CD platforms standardize on ephemeral sandboxes for hosted tiers.
             </p>
           </section>
           <section>
-            <h3>Warm Pool Size</h3>
+            <h3>Warm Pool Sizing</h3>
             <p>
-              Larger warm pool reduces queue wait (good UX) but burns idle compute cost. 10% of peak is a typical
-              starting point; tune per region based on p99 provision latency. Spot instances for warm pool on P2
-              lanes; on-demand for P0 merge queue.
+              Maintaining a larger warm pool of pre-started runner instances minimizes queue wait times and enhances developer feedback, but incurs continuous idle compute costs. Sizing warm pools to approximately 10% of peak concurrency provides a balanced baseline, with dynamic tuning based on regional provisioning latency. Platforms optimize cost by using spot or preemptible instances for low-priority batch workloads while reserving reliable on-demand instances for critical merge queues.
             </p>
           </section>
           <section>
-            <h3>Centralized vs Distributed Scheduler</h3>
+            <h3>Centralized vs Distributed Schedulers</h3>
             <p>
-              Single leader scheduler (#08 election) is simpler for DAG consistency. Sharded schedulers by{" "}
-              <code>repo_id</code> scale to 25M jobs/day but require cross-shard dependency handling for monorepo
-              pipelines. Start centralized; shard when PostgreSQL write rate on job state updates becomes hot.
+              A centralized leader-elected scheduler simplifies DAG state consistency and atomic dependency decrements. Sharding scheduler workers by repository ID scales throughput past 25M jobs per day, but complicates cross-repository dependency tracking in large monorepos. Best practice begins with centralized leader-elected scheduling and transitions to repository-partitioned scheduling when database write throughput on job state transitions reaches limits, following <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>.
             </p>
           </section>
           <section>
             <h3>Artifact Retention vs Storage Cost</h3>
             <p>
-              Long retention (90 days) aids debugging and compliance but drives PB-scale storage. Default 7 days
-              for build artifacts, 30 days for logs; enterprise configurable. Direct-to-S3 upload avoids control
-              plane bandwidth tax.
+              Retaining build outputs for 90 days assists historical debugging and compliance audits, but drives petabyte-scale storage costs. Enforcing a 7-day retention period for build artifacts and 30 days for execution logs balances operational needs with storage budgets. Issuing presigned URLs for direct uploads to <Link prefetch={false} href="/system-design/problems/87-blob-storage-s3" className="content-internal-link">Blob Storage (S3)</Link> avoids saturating control plane network bandwidth.
             </p>
           </section>
           <section>
-            <h3>Matrix Fan-out Limits</h3>
+            <h3>Matrix Fan-Out Limits</h3>
             <p>
-              Unbounded matrix (1000 combinations) can explode job count and exhaust tenant quota. Cap matrix
-              Cartesian product (e.g., max 256 jobs per pipeline) at compile time. Offer dynamic matrix from
-              script output with approval gate.
+              Unconstrained matrix declarations can generate thousands of job combinations, overwhelming tenant concurrency quotas and queue capacity. Production systems enforce compile-time thresholds on the Cartesian product (such as a maximum of 256 generated jobs per pipeline run) while offering dynamic matrix generation from script outputs protected by approval gates.
             </p>
           </section>
           <section>
             <h3>Self-Hosted vs Hosted Runners</h3>
             <p>
-              Hosted: you control isolation and scale, pay compute cost. Self-hosted: customer pays compute, you
-              lose visibility into sandbox quality — document security requirements (ephemeral workers, network
-              segmentation). Hybrid common for regulated workloads (deploy jobs self-hosted in VPC).
+              Hosted runners grant the platform complete control over sandboxing, security enforcement, and elasticity, but require the provider to absorb compute expenses. Self-hosted runners offload infrastructure costs to customers while reducing provider visibility into environment security. Hybrid architectures represent the standard for enterprise workloads, where public tests execute on hosted runners and sensitive production deployments run on self-hosted agents within private virtual networks.
             </p>
           </section>
         </div>

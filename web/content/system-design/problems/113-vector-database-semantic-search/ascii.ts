@@ -33,11 +33,11 @@ export const architectureAscii = `
 └─────────────────────────────────────────────────────────────┘
          ▲                                    │
          │                                    ▼
-   Embedding clients              Downstream: #111 RAG, #48 RecSys
+   Embedding clients              Downstream: RAG Platform, RecSys
 `;
 
 export const hnswIndexAscii = `
-HNSW (Hierarchical Navigable Small World) — multi-layer graph
+HNSW (Hierarchical Navigable Small World) - multi-layer graph
 
 Layer 2 (sparse):     [A] ─────────────── [D]
                        │                    │
@@ -66,7 +66,7 @@ Pre-filtered ANN query (namespace: org_123, category: "legal")
     ANN(query_vector, top_k=10, ef=128)
     → 10 nearest neighbors in ~15ms
 
-  Anti-pattern — Post-filter:
+  Anti-pattern (Post-filter):
     ANN top-100 globally → discard 99 unauthorized
     → may return 0 results if all top-100 were wrong tenant
 `;

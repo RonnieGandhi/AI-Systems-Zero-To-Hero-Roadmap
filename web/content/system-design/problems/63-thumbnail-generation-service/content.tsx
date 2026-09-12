@@ -1,7 +1,8 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
@@ -63,29 +64,27 @@ const thumbnailsSchema = `CREATE TABLE thumbnails (
     INDEX idx_content (content_id, variant_type)
 );`;
 
-
-
 const kafkaEventDesign = `Topic: thumbnail-requests-video
-  Partitions: 64 (CPU-heavy jobs — ~8s each)
+  Partitions: 64 (CPU-heavy jobs, roughly 8s each)
   Partition key: content_id
   Retention: 3 days
 
 Topic: thumbnail-requests-image
-  Partitions: 256 (lightweight — ~200ms each; 10:1 volume vs video)
+  Partitions: 256 (lightweight, roughly 200ms each, 10:1 volume ratio vs video)
   Partition key: content_id
 
 Producer: upload service on S3 complete
   Event: { content_id, s3_key, content_type, options: { count: 5, formats: ["webp"] } }
 
 Consumer groups:
-  1. video-thumb-workers — FFmpeg frame extract + ML scene detection → 5 candidates
-  2. image-thumb-workers — libvips resize → WebP ladder
-  3. doc-thumb-workers — PDF/PPTX first-page render
-  4. metadata-writer — UPDATE thumbnails SET urls[], selected_index in MySQL + Redis
+  1. video-thumb-workers: FFmpeg frame extract + ML scene detection to yield 5 candidates
+  2. image-thumb-workers: libvips resize to generate WebP ladder
+  3. doc-thumb-workers: PDF/PPTX first-page render
+  4. metadata-writer: UPDATE thumbnails SET urls[], selected_index in MySQL + Redis
 
-Sync path: upload ACK < 200ms; thumbnail URLs appear async within 30s p99
+Sync path: upload ACK < 200ms, while thumbnail URLs appear asynchronously within 30s p99
 Separate topics prevent image starvation behind video backlog
-DLQ: thumbnail-requests-*-dlq; auto-scale on consumer lag > 60s`;
+DLQ: thumbnail-requests-*-dlq, with auto-scaling triggered when consumer lag exceeds 60s`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
@@ -100,7 +99,7 @@ export const content: ProblemContent = {
     "targetLevel": "senior",
     "sheetGuidance": {
       "arch25": "Kafka on upload, FFmpeg frame extract, 5 candidates, WebP ladder, CDN immutable URLs.",
-      "arch50": "ML quality score picks default; sprite sheet + WebVTT for seek preview.",
+      "arch50": "ML quality score picks default; sprite sheet plus WebVTT for seek preview.",
       "arch75": "Staff: 1.8M thumbs/hr idempotency, separate video/image queues, 864 GB/day storage."
     },
     "preamble": {
@@ -112,21 +111,21 @@ export const content: ProblemContent = {
         { "question": "Re-processing on same content_id?", "why": "Idempotent S3 keys prevent duplicate CDN objects." }
       ],
       "inScope": ["Async job queue", "Video frame extraction", "Image resize/WebP", "Sprite+VTT", "CDN cache", "Idempotent generation"],
-      "outOfScope": ["Full transcode (#60)", "Feed ranking", "Creator UI"],
+      "outOfScope": ["Full video transcoding pipeline", "Feed ranking", "Creator UI"],
       "assumptions": ["1.8M thumbnails/hour, 20 KB avg, 864 GB/day, default ready < 60s"]
     },
     "probes": [
-      { "question": "How do you pick 5 candidate frames?", "answer": "FFmpeg at 10/30/50/70/90% duration avoids black frames. Resize to 640×360 WebP. ML scores sharpness/faces → is_default on highest. ~8s CPU per video.", "level": "senior" },
-      { "question": "Idempotent generation?", "answer": "S3 thumbs/{content_id}/candidate_{n}.webp overwrites. DB UPSERT (content_id, variant_type). Skip if completed unless force=true.", "level": "senior" },
-      { "question": "Sprite sheet pipeline?", "answer": "1 frame/10s → composite 10×12 grid → WebVTT xywh tiles for player hover preview. ~15s extra FFmpeg, ~200 KB per sprite.", "level": "staff" },
+      { "question": "How do you pick 5 candidate frames?", "answer": "FFmpeg at 10%, 30%, 50%, 70%, and 90% duration avoids black frames. Resize to 640×360 WebP. ML scores sharpness and faces to set is_default on the highest scorer (around 8s CPU per video).", "level": "senior" },
+      { "question": "Idempotent generation?", "answer": "S3 thumbs/{content_id}/candidate_{n}.webp overwrites. DB UPSERT on (content_id, variant_type). Skip if completed unless force=true.", "level": "senior" },
+      { "question": "Sprite sheet pipeline?", "answer": "Extract 1 frame every 10s, composite into a 10×12 grid, and generate WebVTT xywh tiles for player hover preview (approximately 15s extra FFmpeg, roughly 200 KB per sprite).", "level": "staff" },
       { "question": "Daily storage/CDN?", "answer": "1.8M/hr × 24 × 20 KB ≈ 864 GB/day. CDN 100 Gbps for feed impressions. Cache-Control immutable 1 year.", "level": "senior" },
-      { "question": "Separate queues for video vs image?", "answer": "Video jobs CPU-heavy (~8s); image jobs ~200ms. 10:1 image volume — separate Kafka topics prevent image starvation behind video backlog.", "level": "senior" },
-      { "question": "Thumb lag behind transcode?", "answer": "API returns processing; placeholder in feed. Priority queue for large channels. Alert consumer lag > 120s.", "level": "staff" }
+      { "question": "Separate queues for video vs image?", "answer": "Video jobs are CPU-heavy (around 8s), whereas image jobs take roughly 200ms. With a 10:1 image volume, separate Kafka topics prevent image starvation behind video backlogs.", "level": "senior" },
+      { "question": "Thumb lag behind transcode?", "answer": "API returns processing status with a placeholder in the feed. A priority queue serves large channels, and alerts trigger when consumer lag exceeds 120s.", "level": "staff" }
     ],
     "evolution": [
-      { "phase": "Phase 1 — Inline FFmpeg", "description": "Upload API extracts synchronously.", "components": ["API", "FFmpeg"], "trigger": "Upload p99 > 5s" },
-      { "phase": "Phase 2 — Kafka workers", "description": "Async candidates + WebP ladder.", "components": ["Kafka", "Workers", "CDN"], "trigger": "1.8M/hour" },
-      { "phase": "Phase 3 — ML + sprites", "description": "Quality scorer, sprite/VTT, animated preview.", "components": ["ML scorer", "Sprite gen"], "trigger": "Seek preview feature" }
+      { "phase": "Phase 1: Inline FFmpeg", "description": "Upload API extracts synchronously.", "components": ["API", "FFmpeg"], "trigger": "Upload p99 > 5s" },
+      { "phase": "Phase 2: Kafka workers", "description": "Async candidates + WebP ladder.", "components": ["Kafka", "Workers", "CDN"], "trigger": "1.8M/hour" },
+      { "phase": "Phase 3: ML and sprites", "description": "Quality scorer, sprite/VTT, animated preview.", "components": ["ML scorer", "Sprite gen"], "trigger": "Seek preview feature" }
     ],
     "operational": {
       "slos": [
@@ -151,7 +150,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer whether thumbnails are pre-generated on upload or produced on-demand — that single decision drives queue sizing and CDN strategy.</p>
+          <p>Start by asking your interviewer whether thumbnails are pre-generated on upload or produced on-demand, as that single architectural decision drives queue sizing and CDN strategy. Thumbnail processing works in close coordination with the <Link prefetch={false} href="/system-design/problems/60-video-transcoding-pipeline" className="content-internal-link">Video Transcoding Pipeline</Link> and the <Link prefetch={false} href="/system-design/problems/62-image-processing-pipeline" className="content-internal-link">Image Processing Pipeline</Link> to deliver fast asset previews.</p>
           <ul>
             <li><strong>Auto-generate thumbnails</strong>: From videos, images, PDFs, documents</li>
             <li><strong>Multiple sizes</strong>: Small 150×150, medium 300×200, large 640×360</li>
@@ -171,7 +170,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Thumbnails are immutable once generated — lean into CDN cacheability as your primary latency strategy. The 30-second generation SLA is a write-path concern; reads should be &lt;50ms from edge cache with content-addressed URLs.</p>
+          <p>Thumbnails are immutable once generated, so lean into CDN cacheability as your primary latency strategy. The 30-second generation SLA is a write-path concern, whereas reads should be &lt;50ms from edge cache with content-addressed URLs.</p>
           <ul>
             <li><strong>Speed</strong>: Thumbnails ready within 30 seconds of upload</li>
             <li><strong>Quality</strong>: Visually appealing, representative frames</li>
@@ -189,7 +188,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Worker concurrency = throughput × average job duration. Video jobs run 10–100× longer than image resizes — if you quote a single worker count without separating queues, your interviewer will push back.</p>
+          <p>Worker concurrency equals throughput multiplied by average job duration. Video jobs run 10 to 100 times longer than image resizes, so quoting a single worker count without separating queues will prompt pushback from your interviewer.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -201,11 +200,11 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: clarify pre-generate on upload vs on-demand — queue depth × processing time drives worker count, not peak read QPS.</p>
+            <p className="text-sm text-muted">In the room: clarify pre-generation on upload versus on-demand processing, because queue depth multiplied by processing time drives worker count rather than peak read QPS.</p>
           </div>
 
-          <p>Walk through the trigger → queue → worker → CDN publish loop. Upload completion events are the only entry point; clients poll or receive webhooks while workers scale horizontally on queue depth.</p>
-          <p>Content uploads trigger thumbnail jobs that run on a scaled worker pool; finished assets are served from CDN while clients poll or webhook for readiness.</p>
+          <p>Walk through the trigger, queue, worker, and CDN publish loop. Upload completion events are the only entry point, while clients poll or receive webhooks as workers scale horizontally based on queue depth.</p>
+          <p>Content uploads trigger thumbnail jobs that run on a scaled worker pool. Finished assets are served from a CDN while clients poll or use webhooks for readiness.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
@@ -216,11 +215,11 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Start with queue architecture and horizontal scaling — that is the throughput answer. ML frame scoring is a staff-level add-on; do not let it block your worker-pool explanation.</p>
-          <p>Throughput comes from horizontal workers, not faster FFmpeg. Video and image jobs use separate queues so 500K image thumbs/hr never queue behind 50K video extracts.</p>
           <section>
             <h3>Worker Queue and Scaling Pipeline</h3>
-            <p>Upload triggers S3 event → SQS/Kafka message with content_id and processing options. Worker pool auto-scales on queue depth (target: process within 30s p99).</p>
+            <p>Start with queue architecture and horizontal scaling to address throughput targets. ML frame scoring serves as a senior add-on that should not block the core worker pool explanation.</p>
+            <p>Throughput comes from horizontal workers rather than faster FFmpeg execution. Video and image jobs use separate queues so 500K image thumbnails per hour never queue behind 50K video extraction tasks.</p>
+            <p>Upload triggers an S3 event that publishes a message to Kafka with the content identifier and processing options. The worker pool auto-scales on queue depth to meet the target of processing within 30 seconds at p99.</p>
             <CodeBlock language="text" code={`Queue sizing:
   500 thumbs/sec × 2 sec avg FFmpeg job = ~1,000 concurrent workers
   GPU workers for ML scoring: 50 nodes × 20 parallel = 1,000 inferences/sec
@@ -331,30 +330,29 @@ Redis: thumb:{content_id} → CDN URL (TTL: 86400)
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-
               <li>
                 <strong>25-minute cut</strong>
-                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50 and arch75 depth unless interviewing for a staff-level role.</p>
                 <ul className="minute-cut-list">
-                  <li>Async job queue — upload triggers worker, client polls/webhooks (5 min)</li>
-                  <li>FFmpeg input seeking at keyframes for frame extraction (6 min)</li>
-                  <li>ML scoring to pick best representative frame (5 min)</li>
-                  <li>Perceptual hashing to deduplicate near-identical thumbs (5 min)</li>
+                  <li>Async job queue: upload triggers worker, while client polls or uses webhooks (5 min)</li>
+                  <li>FFmpeg input seeking at keyframes for rapid frame extraction (6 min)</li>
+                  <li>ML scoring to select the best representative frame (5 min)</li>
+                  <li>Perceptual hashing to deduplicate near-identical thumbnails (5 min)</li>
                   <li>Content-addressable storage keyed by hash bytes (4 min)</li>
                 </ul>
               </li>
-              <li>Position thumbnails as a latency-sensitive async job triggered on video upload — the player needs a poster frame before transcoding finishes.</li>
-              <li>Walk through candidate extraction: FFmpeg input seeking at strategic timestamps (intro skip, midpoint, action peaks).</li>
-              <li>Explain ML scoring to pick the best frame — brightness, face detection, motion blur — with rule-based fallback if the model is down.</li>
+              <li>Position thumbnails as a latency-sensitive asynchronous job triggered on video upload, because the player needs a poster frame before full transcoding finishes.</li>
+              <li>Walk through candidate extraction using FFmpeg input seeking at strategic timestamps, such as skipping the intro, sampling the midpoint, and capturing action peaks.</li>
+              <li>Explain ML scoring to pick the best frame based on brightness, face detection, and motion blur, with a rule-based fallback if the scoring model is unavailable.</li>
               <li>Cover perceptual hashing to deduplicate near-identical candidates so the picker returns visually diverse options.</li>
-              <li>Mention content-addressable storage: hash the bytes → immutable CDN URL with <code>max-age=31536000</code> for near-100% hit rate.</li>
-              <li>Discuss sprite sheet generation as a batch follow-up — single decode pass beats seeking repeatedly per timestamp.</li>
-              <li>Common pitfall: FFmpeg output seeking (frame-exact, decodes from start) for every candidate — a 2-hour video takes minutes instead of seconds.</li>
+              <li>Mention content-addressable storage by hashing image bytes into an immutable CDN URL with <code>Cache-Control: max-age=31536000, immutable</code> for near-100% cache hit rates.</li>
+              <li>Discuss sprite sheet generation as a batch follow-up where a single decode pass replaces seeking repeatedly across timestamps.</li>
+              <li>Avoid the common pitfall of FFmpeg output seeking (which decodes from the beginning for every candidate), turning a 2-hour video extraction from seconds into minutes.</li>
             </ul>
           </section>
           <section>
             <h3>Content-Addressable Thumbnails</h3>
-            <p>Hash thumbnail content: <code>sha256(thumbnail_bytes)</code> → S3 key. Duplicate uploads → same hash → no extra storage. Immutable URL: <code>Cache-Control: max-age=31536000, immutable</code>. Near 100% CDN hit rate.</p>
+            <p>Hash thumbnail content: <code>sha256(thumbnail_bytes)</code> into an S3 key. Duplicate uploads map to the same hash with zero extra storage. An immutable URL with <code>Cache-Control: max-age=31536000, immutable</code> ensures near 100% CDN cache hit rates.</p>
           </section>
           <section>
             <h3>Perceptual Hashing for Dedup</h3>
@@ -369,15 +367,15 @@ Redis: thumb:{content_id} → CDN URL (TTL: 86400)
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Thumbnail systems trade seek accuracy against worker throughput — input vs output seeking and ML scoring depth are staff-level forks.</p>
           <section>
             <h3>FFmpeg Seek: Input vs Output Seeking</h3>
-            <p><strong>Input seeking</strong> (-ss before -i): very fast (~50 ms), may be off by &lt;2 sec. Good for thumbnails.</p>
-            <p style={{ marginTop: "1rem" }}><strong>Output seeking</strong> (-ss after -i): frame-exact but slow (decodes from start). Use input seeking for thumbnails, single decode pass for sprite sheets.</p>
+            <p>Thumbnail systems trade seek accuracy against worker throughput. Choosing between input seeking, output seeking, and ML scoring depth represents key architectural forks.</p>
+            <p><strong>Input seeking</strong> (<code>-ss</code> before <code>-i</code>): very fast (~50 ms), though it may land on keyframes off by up to 2 seconds. This approach is ideal for thumbnail generation.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Output seeking</strong> (<code>-ss</code> after <code>-i</code>): frame-exact but slow because it decodes from the start. Use input seeking for candidate thumbnails, and execute a single continuous decode pass for sprite sheets.</p>
           </section>
           <section>
             <h3>CDN Format Negotiation</h3>
-            <p>URL-based format selection recommended over Accept header negotiation. Client requests correct format URL. CDN caches per URL → near 100% hit rate. No <code>Vary: Accept</code> cache efficiency loss.</p>
+            <p>URL-based format selection is strongly recommended over Accept header negotiation. The client requests the format-specific URL directly, allowing the CDN to cache each URL independently for near-100% cache hit rates without suffering <code>Vary: Accept</code> cache fragmentation.</p>
           </section>
         </div>
       ),

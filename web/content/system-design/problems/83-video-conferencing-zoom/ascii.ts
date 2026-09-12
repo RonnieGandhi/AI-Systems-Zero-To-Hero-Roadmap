@@ -56,7 +56,7 @@ export const architectureAscii = `
 │    │  - Simulcast: sender encodes 3 qualities   │                      │
 │    │    (1080p, 720p, 180p) → SFU picks per     │                      │
 │    │    receiver                                │                      │
-│    │  - SVC: Scalable Video Coding — single     │                      │
+│    │  - SVC: Scalable Video Coding: single      │                      │
 │    │    layered stream, SFU drops layers        │                      │
 │    └──────────┬──────────────────┬──────────────┘                      │
 │               │                  │                                     │

@@ -1,4 +1,5 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { architectureAscii, znodeTreeAscii, zabAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
@@ -83,12 +84,12 @@ export const content: ProblemContent = {
   "slug": "106-distributed-coordination-zookeeper",
   "targetLevel": "staff",
   "sheetGuidance": {
-    "arch25": "In-memory znode tree. Writes → Leader → ZAB quorum. Reads from any follower (sequential consistency).",
+    "arch25": "In-memory znode tree. Writes route through the Leader with ZAB quorum consensus. Reads execute from any follower with sequential consistency.",
     "arch50": "Focus on the hierarchical namespace (ZNodes), ephemeral nodes, and watches.",
     "arch75": "Staff angles: ZAB consensus protocol, strictly ordered updates, and handling split-brain scenarios."
   },
   "preamble": {
-    "prompt": "Design a distributed coordination service (ZooKeeper-style) for 1M znodes, 100K reads/sec, 10K writes/sec, and 50K long-lived client sessions — the CP backbone for Kafka, Hadoop, and legacy service discovery.",
+    "prompt": "Design a distributed coordination service (ZooKeeper-style) for 1M znodes, 100K reads/sec, 10K writes/sec, and 50K long-lived client sessions, acting as the CP backbone for Kafka, Hadoop, and legacy service discovery.",
     "clarifyingQuestions": [
       {
         "question": "Is this optimized for reads or writes?",
@@ -136,8 +137,8 @@ export const content: ProblemContent = {
       "level": "senior"
     },
     {
-      "question": "When would you choose etcd/Kubernetes over ZooKeeper today?",
-      "answer": "Greenfield service discovery and config: Kubernetes EndpointSlice + etcd (Raft) replaced many ZK use cases — simpler ops, gRPC APIs, native K8s integration. Keep ZooKeeper when coordinating legacy stacks (Kafka < 3.3, Hadoop) or when you need sequential znodes + one-time watches as first-class primitives. etcd: strongly consistent reads by default; ZK: sequential consistency on followers unless sync(). Both are CP — unavailable during minority partition.",
+      "question": "When would you choose etcd or Kubernetes over ZooKeeper today?",
+      "answer": "For greenfield service discovery and configuration, Kubernetes EndpointSlice and etcd (Raft) replaced many ZooKeeper use cases due to simpler operations, gRPC APIs, and native Kubernetes integration. Keep ZooKeeper when coordinating legacy stacks like Kafka prior to version 3.3 or Hadoop, or when you need sequential znodes and one-time watches as first-class primitives. etcd provides strongly consistent reads by default, whereas ZooKeeper offers sequential consistency on followers unless sync() is called. Both are CP systems that become unavailable during a minority partition.",
       "level": "staff"
     }
   ],
@@ -225,7 +226,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer which coordination primitives are in scope — leader election, distributed locks, or configuration management — and whether the entire znode tree must fit in RAM on every ensemble member. Confirm ensemble size (3 vs 5 nodes) before discussing quorum math.</p>
+          <p>Start by asking your interviewer which coordination primitives are in scope, such as leader election, distributed locks, or configuration management, and whether the entire znode tree must fit in RAM on every ensemble member. Confirm ensemble size (3 versus 5 nodes) before discussing quorum math.</p>
           <ul>
           <li><strong>Hierarchical Namespace</strong>: Data is organized in a file-system-like tree of nodes (called <code>znodes</code>).</li>
           <li><strong>Znode Types</strong>: Support Persistent, Ephemeral (deleted when client session ends), and Sequential (auto-incrementing suffix) znodes.</li>
@@ -241,10 +242,10 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test write scalability through a single Leader and whether reads from Followers can be slightly stale. They will also probe split-brain prevention during network partition — minority partition goes unavailable rather than serving divergent data.</p>
+          <p>Your interviewer will stress-test write scalability through a single Leader and whether reads from Followers can be slightly stale. They will also probe split-brain prevention during a network partition, where a minority partition becomes unavailable rather than serving divergent data.</p>
           <ul>
           <li><strong>High Availability</strong>: The service must remain available as long as a majority (quorum) of servers are alive.</li>
-          <li><strong>Strict Ordering</strong>: All updates are strictly ordered. A client never sees the system go "backwards" in time.</li>
+          <li><strong>Strict Ordering</strong>: All updates are strictly ordered. A client never sees the system go &quot;backwards&quot; in time.</li>
           <li><strong>High Read Throughput</strong>: Typical workloads are 10:1 read-to-write ratio. Reads must be extremely fast and scalable.</li>
           <li><strong>Linearizable Writes</strong>: Writes must be serializable and strongly consistent.</li>
         </ul>
@@ -257,12 +258,12 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>The entire znode tree must fit in RAM on every ensemble member — size in-memory dataset before assuming you can store arbitrary payloads in znodes.</p>
+          <p>The entire znode tree must fit in RAM on every ensemble member, so size the in-memory dataset before assuming arbitrary payloads can be stored in znodes.</p>
           <CapacityTable rows={capacityRows} />
           <p>
             The entire znode tree must fit in RAM on every ensemble member (~500 MB for 1M small znodes).
-            Write throughput is capped by single-Leader serialization + quorum fsync (~10K writes/s is healthy; beyond that, consider sharding coordination domains or moving high-churn data to etcd/Consul).
-            Observer nodes scale reads without enlarging write quorum — add Observers when read:write exceeds 100:1.
+            Write throughput is capped by single-Leader serialization plus quorum fsync (~10K writes/s is healthy; beyond that, consider sharding coordination domains or moving high-churn data to etcd or Consul).
+            Observer nodes scale reads without enlarging write quorum. Add Observers when the read-to-write ratio exceeds 100:1.
           </p>
         </>
       ),
@@ -274,20 +275,20 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            ZooKeeper is the CP coordination backbone for systems that need small, strongly consistent metadata —
-            leader election, distributed locks, service discovery — not bulk data storage. Every ensemble member
-            holds the full znode tree in RAM; writes funnel through a single Leader via ZAB quorum while reads
+            ZooKeeper is the CP coordination backbone for systems that need small, strongly consistent metadata such as
+            leader election, distributed locks, and service discovery, rather than bulk data storage. Every ensemble member
+            holds the full znode tree in RAM. Writes funnel through a single Leader via ZAB quorum while reads
             scale horizontally across Followers and Observer nodes.
           </p>
           <p>
             At 100K reads/sec and 10K writes/sec, the architecture trades write scalability for strict ordering:
             adding nodes increases read capacity but slightly slows writes because quorum size grows. Watches push
-            change notifications over long-lived TCP sessions so clients never poll for lock release or config updates.
+            change notifications over long-lived TCP sessions so clients never poll for lock release or configuration updates.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Frame ZooKeeper as CP coordination for small in-memory metadata — not a database, not a message queue. Ask what happens if a client stores a 10 MB blob in a znode; the entire tree must fit in RAM on every node.</p>
+            <p className="text-sm mt-1">Frame ZooKeeper as CP coordination for small in-memory metadata, not a database or a message queue. Ask what happens if a client stores a 10 MB blob in a znode, because the entire tree must fit in RAM on every node.</p>
           </div>
         </div>
       ),
@@ -299,14 +300,16 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            ZooKeeper&apos;s primitives — persistent, ephemeral, and sequential znodes plus one-time watches — map
+            ZooKeeper primitives, including persistent, ephemeral, and sequential znodes alongside one-time watches, map
             directly to distributed systems patterns. The sections below connect the in-memory tree model to ZAB
-            consensus, read/write consistency guarantees, watch-driven notification, and the WAL/snapshot recovery
+            consensus, read and write consistency guarantees, watch-driven notifications, and the Write-Ahead Log recovery
             path that survives cluster-wide power loss.
           </p>
           <section>
-            <p>The hierarchical znode tree is ZooKeeper&apos;s data model — persistent, ephemeral, and sequential node types map directly to config, failure detection, and fair lock ordering.</p>
             <h3>1. The Data Model (Znode Tree)</h3>
+            <p>
+              The hierarchical znode tree forms ZooKeeper&apos;s data model, where persistent, ephemeral, and sequential node types map directly to configuration storage, failure detection, and fair lock ordering.
+            </p>
             <p>
               Unlike a standard key-value store, ZooKeeper organizes keys in a tree structure mimicking a file system. 
               The entire tree is kept in <strong>memory</strong> on every server to guarantee extremely fast reads.
@@ -314,16 +317,15 @@ export const content: ProblemContent = {
             <AsciiDiagram diagram={znodeTreeAscii} />
             <ul>
               <li><strong>Persistent Znodes</strong>: Remain in the tree until explicitly deleted. Used for static configuration.</li>
-              <li><strong>Ephemeral Znodes</strong>: Bound to the client's session. If the client disconnects or crashes (and misses heartbeat deadlines), the znode is automatically deleted. Critical for failure detection and service discovery.</li>
-              <li><strong>Sequential Znodes</strong>: ZooKeeper automatically appends a monotonically increasing 10-digit counter to the name (e.g., <code>node-00000001</code>). Critical for implementing distributed queues and fair locks.</li>
+              <li><strong>Ephemeral Znodes</strong>: Bound to the client&apos;s session. If the client disconnects or crashes (and misses heartbeat deadlines), the znode is automatically deleted. Critical for failure detection and service discovery.</li>
+              <li><strong>Sequential Znodes</strong>: ZooKeeper automatically appends a monotonically increasing 10-digit counter to the name (for example, <code>node-00000001</code>). Critical for implementing distributed queues and fair locks.</li>
             </ul>
           </section>
 
           <section>
-            <p>ZAB is ZooKeeper&apos;s consensus protocol — all writes funnel through a single Leader and require quorum acknowledgment before commit.</p>
             <h3>2. ZAB Protocol (ZooKeeper Atomic Broadcast) ⭐</h3>
             <p>
-              ZAB is ZooKeeper's consensus protocol, ensuring all nodes in the ensemble agree on the exact sequence of state changes. It operates in two main phases: Broadcast and Recovery.
+              ZAB is ZooKeeper&apos;s consensus protocol, ensuring all nodes in the ensemble agree on the exact sequence of state changes through leader election and atomic proposal broadcast. It operates in two main phases: Broadcast and Recovery, detailed in our guide on <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>.
             </p>
             <CodeBlock language="text" code={zabAscii} />
             <p>
@@ -332,46 +334,56 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <p>Write and read paths have different consistency guarantees — writes are linearizable through the Leader; reads from Followers may be slightly stale unless the client calls sync() first.</p>
             <h3>3. Read & Write Paths</h3>
+            <p>
+              Write and read paths provide distinct consistency guarantees. Writes are linearizable through the Leader, whereas reads from Followers may be slightly stale unless the client issues a sync command first. Explore the trade-offs further in <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and Consistency Models</Link>.
+            </p>
             <CodeBlock language="text" code={readWritePaths} />
             <p>
-              <strong>Wait, aren't reads stale?</strong> Yes, ZooKeeper provides <em>Sequential Consistency</em>, not Strict Consistency. A read from a follower might return slightly stale data if it hasn't applied the latest commit. However, a client will never see time go backward. If a client absolutely needs the latest data, it can call <code>sync()</code> before reading, which forces the follower to catch up with the leader.
+              <strong>Wait, aren&apos;t reads stale?</strong> Yes, ZooKeeper provides <em>Sequential Consistency</em>, not Strict Consistency. A read from a follower might return slightly stale data if it has not applied the latest commit. However, a client will never see time go backward. If a client absolutely needs the latest data, it can call <code>sync()</code> before reading, which forces the follower to catch up with the leader.
             </p>
           </section>
 
           <section>
-            <p>Watches eliminate polling but are one-time triggers — clients must re-register, and lock implementations should watch only the immediate predecessor to avoid herd effects.</p>
             <h3>4. Watches & Push Notifications</h3>
             <p>
-              Polling for changes (e.g., polling for a lock release every 100ms) would overwhelm the cluster. ZooKeeper provides <strong>Watches</strong> for event-driven updates.
+              Watches eliminate polling through push notifications but act as one-time triggers. Clients must re-register after an event fires, and lock implementations should watch only their immediate predecessor to avoid thundering herd storms.
+            </p>
+            <p>
+              Polling for changes (for example, polling for a lock release every 100ms) would overwhelm the cluster. ZooKeeper provides <strong>Watches</strong> for event-driven updates.
             </p>
             <ul>
-              <li>When a client calls <code>getData("/config", true)</code>, the server records the client's session as interested in <code>/config</code>.</li>
+              <li>When a client calls <code>getData(&quot;/config&quot;, true)</code>, the server records the client&apos;s session as interested in <code>/config</code>.</li>
               <li>If another client updates <code>/config</code>, the server pushes a watch event to the client over its persistent TCP connection.</li>
-              <li><strong>Herd Effect Prevention</strong>: Watches are one-time triggers. After firing, the client must set a new watch. Furthermore, in distributed locks, clients should only watch the specific znode immediately preceding their own in the sequence, rather than all clients watching the lock holder.</li>
+              <li><strong>Herd Effect Prevention</strong>: Watches are one-time triggers. After firing, the client must set a new watch. Furthermore, in distributed locks, clients should only watch the specific znode immediately preceding their own in the sequence, rather than having all clients watch the lock holder.</li>
             </ul>
           </section>
 
           <section>
-            <p>Because the tree lives in RAM, WAL plus fuzzy snapshots are how ZooKeeper survives cluster-wide power loss without losing committed writes.</p>
             <h3>5. Persistence & Snapshots</h3>
+            <p>
+              Because the tree lives in RAM, write-ahead logging combined with fuzzy snapshots enables ZooKeeper to survive cluster-wide power loss without losing committed writes, following principles covered in <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">Write-Ahead Logging and Data Durability</Link> and <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>.
+            </p>
             <p>
               Since the tree is in RAM, a cluster-wide power loss would erase everything. ZooKeeper prevents this using dual disk persistence:
             </p>
             <ul>
               <li><strong>Transaction Log</strong>: Every write proposal is sequentially appended to a write-ahead log on disk. It must be flushed (fsync) before acknowledging the leader.</li>
-              <li><strong>Fuzzy Snapshots</strong>: Periodically, the in-memory tree is serialized and dumped to disk. It's "fuzzy" because writes continue while the dump happens, meaning the snapshot isn't point-in-time perfect.</li>
-              <li><strong>Recovery</strong>: On boot, a server loads the latest fuzzy snapshot, then replays the transaction log from the snapshot's start point to restore the exact state. Idempotency guarantees this is safe.</li>
+              <li><strong>Fuzzy Snapshots</strong>: Periodically, the in-memory tree is serialized and dumped to disk. It is &quot;fuzzy&quot; because writes continue while the dump happens, meaning the snapshot is not point-in-time perfect.</li>
+              <li><strong>Recovery</strong>: On boot, a server loads the latest fuzzy snapshot, then replays the transaction log from the snapshot start point to restore the exact state. Idempotency guarantees this is safe.</li>
             </ul>
           </section>
           <section>
-            <p>Greenfield systems often choose etcd and Kubernetes over ZooKeeper — acknowledge that displacement while explaining why legacy Kafka and Hadoop stacks still depend on ZAB semantics.</p>
             <h3>6. etcd, Kubernetes, and the Displacement Context</h3>
             <p>
+              Greenfield systems often choose etcd and Kubernetes over ZooKeeper. Acknowledge this displacement while explaining why legacy Kafka and Hadoop stacks continue to depend on ZAB semantics.
+            </p>
+            <p>
               Modern greenfield systems often skip ZooKeeper: <strong>etcd</strong> (Raft, gRPC watch API) backs Kubernetes; the apiserver exposes <strong>EndpointSlice</strong> objects so pods discover services without a separate coordination cluster.
-              ZooKeeper remains critical for legacy Kafka broker metadata (pre-KRaft), Hadoop YARN, and HBase — teams operating those stacks still need ZAB, ephemeral sequential nodes, and one-time watch semantics.
-              Interview framing: ZK = CP coordination for small in-memory metadata; not a database, not a message queue.
+              ZooKeeper remains critical for legacy <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka broker metadata</Link> (prior to KRaft), Hadoop YARN, and HBase, where teams operating those stacks still rely on ZAB, ephemeral sequential nodes, and one-time watch semantics. High-availability databases like <Link prefetch={false} href="/system-design/problems/105-relational-database-postgresql" className="content-internal-link">PostgreSQL clusters managed by Patroni</Link> similarly utilize DCS backends like etcd or ZooKeeper for leader election.
+            </p>
+            <p>
+              Interview framing: ZooKeeper provides CP coordination for small in-memory metadata rather than acting as a database or a message queue.
             </p>
           </section>
         </div>
@@ -440,25 +452,22 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>In-memory znode tree (8 min)</li>
-                <li>Writes</li>
-                <li>Leader</li>
-                <li>ZAB quorum (9 min)</li>
-                <li>Reads from any follower (sequential consistency) (8 min)</li>
-              </ul>
-            </li>
-              <li>Frame as CP coordination for small metadata (config, locks, leader election) — not a database or queue.</li>
-              <li>Explain znode types: persistent (config), ephemeral (session-bound failure detection), sequential (fair lock ordering).</li>
-              <li>Write path: all writes → Leader → ZAB quorum → commit; reads from any follower (may be slightly stale).</li>
-              <li>Watches are one-time — client must re-register; use sequential watch on predecessor for locks to avoid herd.</li>
-              <li>5-node ensemble tolerates 2 failures; minority partition goes unavailable (split-brain prevention).</li>
-              <li>Acknowledge etcd/K8s displacement for greenfield; ZK still backs Kafka/Hadoop legacy stacks.</li>
-              <li>Common pitfall: storing large payloads in znodes — entire tree must fit in RAM on every node.</li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip deep architectural variants unless targeting staff level.</p>
+                <ul className="minute-cut-list">
+                  <li>In-memory znode tree data model and RAM footprint (8 min)</li>
+                  <li>Write path routing through the leader with ZAB quorum consensus (9 min)</li>
+                  <li>Read path execution from followers and sequential consistency semantics (8 min)</li>
+                </ul>
+              </li>
+              <li>Frame the system as CP coordination for small metadata (such as configuration, locks, and leader election) rather than a general database or queue.</li>
+              <li>Explain znode types: persistent for static configuration, ephemeral for session-bound failure detection, and sequential for fair lock ordering. For detailed locking implementations, consult <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Distributed Coordination and Partitioning</Link>.</li>
+              <li>Write path: all writes route to the Leader, require a ZAB quorum before commit, and reads execute against any follower with sequential consistency.</li>
+              <li>Watches are one-time triggers where the client must re-register after notification; lock implementations should watch only the immediate predecessor node to avoid herd storms.</li>
+              <li>A 5-node ensemble tolerates 2 node failures, and any minority partition halts writes to prevent split-brain inconsistencies.</li>
+              <li>Acknowledge etcd and Kubernetes displacement for modern greenfield stacks while noting that ZooKeeper still backs legacy Kafka and Hadoop clusters.</li>
+              <li>Common pitfall: storing large payloads in znodes when the entire tree must fit in RAM on every ensemble member.</li>
             </ul>
           </section>
         </div>
@@ -473,13 +482,13 @@ export const content: ProblemContent = {
           <section>
             <h3>In-Memory Data vs. Data Size</h3>
             <p>
-              Because the entire Znode tree must fit in RAM, ZooKeeper is NOT a general-purpose database. It is designed to store megabytes, not gigabytes, of data (e.g., config strings, host IP addresses). A single znode should generally not exceed 1 MB. Attempting to store large binaries in ZooKeeper will cause severe GC pauses and network saturation during snapshot synchronization.
+              Because the entire Znode tree must fit in RAM, ZooKeeper is not a general-purpose database. It is designed to store megabytes, not gigabytes, of data (for example, configuration strings and host IP addresses). A single znode should generally not exceed 1 MB. Attempting to store large binaries in ZooKeeper will cause severe garbage collection pauses and network saturation during snapshot synchronization.
             </p>
           </section>
           <section>
             <h3>Read Scalability vs. Write Bottlenecks</h3>
             <p>
-              ZooKeeper scales reads beautifully—just add more Follower nodes or Observers (nodes that serve reads but don't vote in quorums). However, writes hit a hard bottleneck because every write must be serialized through the single Leader and acknowledged by a quorum.
+              ZooKeeper scales reads effectively by adding Follower nodes or Observers (nodes that serve reads but do not participate in voting quorums). However, writes encounter a bottleneck because every write must be serialized through the single Leader and acknowledged by a quorum.
             </p>
           </section>
           <section>

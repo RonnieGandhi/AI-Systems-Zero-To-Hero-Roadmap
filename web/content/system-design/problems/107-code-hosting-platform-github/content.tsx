@@ -1,4 +1,5 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { architectureAscii, gitObjectAscii, storageLayerAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
@@ -88,7 +89,7 @@ const mergeConflictFlow = `PR merge conflict resolution:
 5. On "Merge" click:
    - Fast-forward or merge commit pushed via receive-pack
    - Kafka event triggers CI, webhooks, branch protection checks
-6. Scale: diff computation is O(changed files) — cache by (base_sha, head_sha) pair`;
+6. Scale: diff computation is O(changed files); cache by (base_sha, head_sha) pair`;
 
 const commonApiErrors = buildApiErrors([], []);
 
@@ -102,12 +103,12 @@ export const content: ProblemContent = {
   "slug": "107-code-hosting-platform-github",
   "targetLevel": "staff",
   "sheetGuidance": {
-    "arch25": "Git RPC (Gitaly) not NFS. Router maps repo → storage shard. Metadata in PG, objects on NVMe.",
+    "arch25": "Git RPC architecture rather than NFS. Router maps repository to storage shard. Metadata in PostgreSQL, objects on local NVMe.",
     "arch50": "Focus on how Git objects are stored and transferred over the network (SSH/HTTPS).",
     "arch75": "Staff angles: How to scale a monolithic Git repo (like Linux kernel), replication strategies (Gitaly), and handling massive clone traffic."
   },
   "preamble": {
-    "prompt": "Design GitHub for 200M repositories, 100M developers, ~35K git read ops/sec peak, 100+ PB of Git object storage, and 50M open pull requests — separating web metadata from Git RPC storage tier.",
+    "prompt": "Design GitHub for 200M repositories, 100M developers, ~35K git read ops/sec peak, 100+ PB of Git object storage, and 50M open pull requests, separating web metadata from the Git RPC storage tier.",
     "clarifyingQuestions": [
       {
         "question": "What scale are we designing for?",
@@ -157,7 +158,7 @@ export const content: ProblemContent = {
     },
     {
       "question": "How do you detect and surface merge conflicts in a pull request at scale?",
-      "answer": "Background worker computes merge-base and runs trial merge (merge-tree) when PR opens or base branch advances. Store result in hidden ref refs/pull/{id}/merge. Conflicts → 3-way diff UI (base/ours/theirs). Clean merge → cache diff HTML keyed by (base_sha, head_sha). At 50M open PRs, never recompute on every page view — invalidate cache only when head or base moves. Merge button pushes via receive-pack after branch protection checks pass.",
+      "answer": "A background worker computes merge-base and runs a trial merge using git merge-tree when a PR opens or the base branch advances. The system stores the result in hidden reference refs/pull/{id}/merge. When conflicts arise, the UI renders a 3-way diff between base, ours, and theirs. For a clean merge, the diff HTML is cached in Redis keyed by the (base_sha, head_sha) pair. With 50M open PRs, the server never recomputes diffs on each page view, invalidating the cache only when the head or base branch advances. Clicking Merge pushes via receive-pack once branch protection checks succeed.",
       "level": "staff"
     }
   ],
@@ -247,11 +248,10 @@ export const content: ProblemContent = {
         <>
           <div className="p-4 rounded-xl border border-line bg-panel mb-4">
             <p className="text-sm">
-              <strong>Git hosting only</strong> — Gitaly storage, PRs, web UI. Full CI/CD platform (runners, DAG,
-              artifacts): <strong>#118 CI/CD Platform (GitLab CI / GitHub Actions)</strong>.
+              <strong>Git hosting only</strong>: Gitaly storage, pull requests, and web UI. Full CI/CD platform capabilities (runners, DAG execution, and build artifacts) are covered in <Link prefetch={false} href="/system-design/problems/118-cicd-platform-gitlab-github-actions" className="content-internal-link">CI/CD Platform (GitLab CI / GitHub Actions)</Link>.
             </p>
           </div>
-          <p>Start by asking your interviewer whether CI/CD is in scope — for this round it is explicitly out (see #118). Confirm monorepo scale, fork deduplication requirements, and whether Git LFS is needed before splitting web metadata from Git RPC storage.</p>
+          <p>Start by asking your interviewer whether CI/CD is in scope; for this discussion it is treated as a separate system (as covered in our <Link prefetch={false} href="/system-design/problems/118-cicd-platform-gitlab-github-actions" className="content-internal-link">CI/CD Platform</Link> design). Confirm monorepo scale, fork deduplication requirements, and whether Git LFS is needed before splitting web metadata from Git RPC storage.</p>
         <ul>
           <li><strong>Git Operations</strong>: Support <code>git push</code>, <code>git pull</code>, and <code>git clone</code> over SSH and HTTPS.</li>
           <li><strong>Web Interface</strong>: Users can browse the repository file tree, view commit history, and read file contents.</li>
@@ -283,12 +283,12 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Size the Git RPC tier for peak clone traffic, not average — a viral open-source release can spike packfile generation 100× while push rate stays flat.</p>
+          <p>Size the Git RPC tier for peak clone traffic rather than average volume, because a viral open-source release can spike packfile generation 100-fold while the push rate remains steady.</p>
           <CapacityTable rows={capacityRows} />
           <p>
-            Read:write ratio is ~20:1 for Git operations. A viral open-source release can spike clone traffic 100× —
-            packfile generation is CPU-bound (~500ms–2s per clone); cache packfiles for popular refs and serve from CDN edge.
-            Fork deduplication via object pools means 10K forks of a 3 GB repo cost ~3 GB + deltas, not 30 TB.
+            The read-to-write ratio is approximately 20:1 for Git operations. A viral open-source release can spike clone traffic 100-fold.
+            Because packfile generation is CPU-bound (taking 500ms to 2s per clone), cache pre-computed packfiles for popular references and serve them directly from the CDN edge.
+            Fork deduplication via object pools means 10K forks of a 3 GB repo cost ~3 GB plus deltas, rather than 30 TB.
           </p>
         </>
       ),
@@ -302,18 +302,18 @@ export const content: ProblemContent = {
           <p>
             GitHub is two products sharing a URL: a web application for metadata (PRs, issues, permissions) and
             a Git RPC storage tier for content-addressable object graphs. Push and pull are I/O-intensive protocol
-            operations that cannot run through a shared NFS mount — the storage node executes native Git binaries
+            operations that cannot run through a shared NFS mount. Instead, the storage node executes native Git binaries
             on local NVMe and returns aggregated results over gRPC.
           </p>
           <p>
             Read traffic dominates (~20:1 clone-to-push ratio); a viral open-source release can spike packfile
-            generation 100×. The router maps each repository to a storage shard with three-way replication; PostgreSQL
-            holds only pointers and relational metadata while Kafka fans out post-receive hooks to webhooks and CI triggers.
+            generation 100-fold. The router maps each repository to a storage shard with three-way replication; PostgreSQL
+            holds only pointers and relational metadata while <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka</Link> fans out post-receive hooks to webhooks and CI triggers.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Split web tier (PostgreSQL metadata, PRs) from Git storage tier (Gitaly RPC on local NVMe) in your first sketch. Serving git from shared NFS is the classic pitfall — random I/O over the network kills clone latency at scale.</p>
+            <p className="text-sm mt-1">Split the web tier (PostgreSQL metadata, PRs) from the Git storage tier (Gitaly RPC on local NVMe) in your first sketch. Serving git from shared NFS is the classic pitfall, because random I/O over the network degrades clone latency at scale.</p>
           </div>
         </div>
       ),
@@ -325,41 +325,49 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            The interview narrative moves from Git internals (blobs, trees, commits, refs) through the NFS-to-RPC
+            The interview narrative moves from Git internals (blobs, trees, commits, and refs) through the NFS-to-RPC
             storage evolution, sharded routing, and the PR merge path where trial merges and diff caching prevent
-            O(changed files) recomputation on every page view across 50M open pull requests.
+            recomputation on every page view across 50M open pull requests.
           </p>
           <section>
-            <p>Git is content-addressable storage — blob, tree, commit, and ref are the four object types every push and pull operation manipulates.</p>
             <h3>1. Understanding Git Internals (Content-Addressable Storage)</h3>
+            <p>
+              Git is content-addressable storage where blobs, trees, commits, and refs form the four primary object types that every push and pull operation manipulates, structured as a directed acyclic graph as discussed in <Link prefetch={false} href="/system-design/core-concepts/27-merkle-tree" className="content-internal-link">Merkle Tree</Link> architectures.
+            </p>
             <p>Git is fundamentally a content-addressable file system. Every piece of data is hashed (SHA-1/SHA-256) and stored as an immutable object in a key-value store where the key is the hash.</p>
             <AsciiDiagram diagram={gitObjectAscii} />
             <ul>
               <li><strong>Blob</strong>: The raw binary contents of a file. Filenames are NOT stored here.</li>
               <li><strong>Tree</strong>: A directory listing. It maps filenames and permissions to Blob SHAs or other sub-Tree SHAs.</li>
               <li><strong>Commit</strong>: Immutable metadata (author, message, timestamp, parent commit SHA) and a pointer to the root Tree SHA representing the state of the repository at that exact moment.</li>
-              <li><strong>Ref (Branch/Tag)</strong>: A mutable, human-readable pointer (e.g., <code>refs/heads/main</code>) pointing to a specific Commit SHA. Pushing to a branch just updates this text file pointer.</li>
+              <li><strong>Ref (Branch/Tag)</strong>: A mutable, human-readable pointer (for example, <code>refs/heads/main</code>) pointing to a specific Commit SHA. Pushing to a branch just updates this text file pointer.</li>
             </ul>
           </section>
 
           <section>
-            <p>The NFS-to-RPC evolution is the staff-level story — move the Git binary to the storage node so random DAG traversal hits local NVMe, not network-mounted disks.</p>
             <h3>2. The Storage Layer Evolution (NFS vs RPC) ⭐</h3>
             <p>
-              Originally, GitHub and GitLab stored raw `.git` folders on massive Network File Systems (NFS/NAS). 
-              Stateless Web workers would mount the NFS drive over the network and run Git binaries locally. 
-              <br/><strong>The Bottleneck:</strong> Git commands (like <code>git log</code>) perform thousands of tiny, random disk reads to traverse the commit DAG. Doing this over a network mount introduces massive latency per file read, causing severe IOPS starvation on the NFS appliance.
+              The NFS-to-RPC evolution represents a core architectural pivot: moving the Git binary directly to the storage node ensures that random DAG traversals hit local NVMe rather than contending over network-mounted disks, aligning with modern <Link prefetch={false} href="/system-design/core-concepts/21-storage-types-block-file-object" className="content-internal-link">Block, File, and Object Storage</Link> design.
+            </p>
+            <p>
+              Originally, GitHub and GitLab stored raw <code>.git</code> folders on massive Network File Systems (NFS/NAS). 
+              Stateless Web workers would mount the NFS drive over the network and run Git binaries locally.
+            </p>
+            <p>
+              <strong>The Bottleneck:</strong> Git commands (like <code>git log</code>) perform thousands of tiny, random disk reads to traverse the commit DAG. Doing this over a network mount introduces massive latency per file read, causing severe IOPS starvation on the NFS appliance.
             </p>
             <p>
               <strong>The RPC Solution (Gitaly / DGit):</strong> 
-              Move the Git binary <em>to</em> the storage node. Instead of mounting a disk over the network, the Web Worker makes a single gRPC call to the Storage Node (e.g., <code>GetCommitHistory()</code>). The Storage Node runs the native Git binary directly on its local SSD/NVMe and returns the final aggregated result over the wire. This eliminated network IOPS bottlenecks entirely.
+              Move the Git binary to the storage node. Instead of mounting a disk over the network, the Web Worker makes a single gRPC call to the Storage Node (such as <code>GetCommitHistory()</code>). The Storage Node runs the native Git binary directly on its local SSD/NVMe and returns the final aggregated result over the wire, eliminating network IOPS bottlenecks entirely.
             </p>
             <AsciiDiagram diagram={storageLayerAscii} />
           </section>
 
           <section>
-            <p>Repositories shard across thousands of storage nodes — the Git Router maps repo URL to storage shard via a cached routing table.</p>
             <h3>3. Routing and Sharding (Git Router)</h3>
+            <p>
+              Repositories shard across thousands of storage nodes, with an intelligent Git Router mapping each repository URL to its corresponding storage shard using a cached routing table.
+            </p>
             <p>
               A single massive cluster cannot hold all repositories. Repositories must be sharded across thousands of Storage Nodes.
             </p>
@@ -371,8 +379,10 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <p>PR pages are read-heavy — trial merge and diff caching by (base_sha, head_sha) prevent O(changed files) recomputation on every page view across 50M open pull requests.</p>
-            <h3>5. Pull Requests, Merge Conflicts, and Diff Caching</h3>
+            <h3>4. Pull Requests, Merge Conflicts, and Diff Caching</h3>
+            <p>
+              Pull request pages are read-heavy, where asynchronous trial merges and diff caching by (base_sha, head_sha) pairs prevent expensive recomputation on every page view across 50M open pull requests. Learn more about effective caching tiers in <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link>.
+            </p>
             <p>
               PR pages are read-heavy; merge computation is write-once per (base_sha, head_sha) pair. A background
               worker runs trial merges when the PR opens or the base branch advances, caches clean diffs in Redis,
@@ -382,24 +392,27 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <p>Forks use object pools via alternates — O(1) fork time and storage cost of deltas only, not full repository duplication.</p>
-            <h3>6. Forking (Zero-Cost Copy via Object Pools)</h3>
+            <h3>5. Forking (Zero-Cost Copy via Object Pools)</h3>
             <p>
-              If 10,000 users fork an open-source repository (e.g., Linux kernel at ~3GB), duplicating the repository 10,000 times would waste 30 Terabytes of expensive SSD storage.
+              Forks utilize shared object pools via Git alternates, achieving instant fork creation and restricting storage overhead to net-new deltas rather than duplicating entire repository histories.
+            </p>
+            <p>
+              If 10,000 users fork an open-source repository (for example, the Linux kernel at ~3GB), duplicating the repository 10,000 times would waste 30 Terabytes of expensive SSD storage.
             </p>
             <ul>
-              <li><strong>Git Alternates / Object Pools</strong>: When you click "Fork", GitHub does not copy the Git objects. It creates an empty repository that symlinks (via <code>objects/info/alternates</code>) to a shared "Object Pool" belonging to the upstream repository network.</li>
+              <li><strong>Git Alternates / Object Pools</strong>: When you click &quot;Fork&quot;, GitHub does not copy the Git objects. It creates an empty repository that symlinks (via <code>objects/info/alternates</code>) to a shared &quot;Object Pool&quot; belonging to the upstream repository network.</li>
               <li>When a user pushes a new commit uniquely to their fork, only that new delta is saved in their isolated folder.</li>
               <li>This deduplication makes forking instantaneous (O(1) time complexity) and incredibly storage-efficient.</li>
             </ul>
           </section>
 
           <section>
-            <p>Push must hit the primary replica for strong consistency; clone and fetch load-balance across secondaries to absorb CI herd traffic.</p>
-            <h3>7. Read Replica Offloading for Clone Traffic</h3>
+            <h3>6. Read Replica Offloading for Clone Traffic</h3>
             <p>
-              Push traffic must hit the primary replica (strong consistency). Clone/fetch can load-balance across secondary replicas —
-              critical during CI herds where thousands of runners clone the same commit simultaneously.
+              Push traffic routes strictly to the primary replica for strong consistency, while clone and fetch requests load-balance across read secondaries to absorb CI thundering herd traffic.
+            </p>
+            <p>
+              Push traffic must hit the primary replica for strong consistency. Clone and fetch requests load-balance across secondary replicas, which is critical during CI herds where thousands of runners clone the same commit simultaneously.
             </p>
           </section>
         </div>
@@ -461,24 +474,22 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Git RPC (Gitaly) not NFS (8 min)</li>
-                <li>Router maps repo</li>
-                <li>storage shard (9 min)</li>
-                <li>Metadata in PG, objects on NVMe (8 min)</li>
-              </ul>
-            </li>
-              <li>Split web tier (PostgreSQL metadata, PRs, issues) from Git storage tier (Gitaly RPC on local NVMe).</li>
-              <li>Explain content-addressable storage: blob → tree → commit → ref; push only updates ref pointer.</li>
-              <li>Why NFS failed: random I/O over network for git log; move git binary to storage node.</li>
-              <li>Router maps repo URL → storage shard; 3-way replication with quorum before push ACK.</li>
-              <li>Forks use object pools (alternates) — O(1) fork, storage = deltas only.</li>
-              <li>PR diffs: trial merge in background, cache by (base_sha, head_sha), never recompute per page view.</li>
-              <li>Common pitfall: serving git from shared NFS — IOPS starvation kills clone latency at scale.</li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip deep architectural variants unless targeting staff level.</p>
+                <ul className="minute-cut-list">
+                  <li>Git RPC architecture versus network file systems (8 min)</li>
+                  <li>Git router routing and repository sharding (9 min)</li>
+                  <li>Relational metadata in PostgreSQL and object storage on NVMe (8 min)</li>
+                </ul>
+              </li>
+              <li>Split the web tier (PostgreSQL metadata, PRs, and issues) from the Git storage tier (Gitaly RPC on local NVMe).</li>
+              <li>Explain content-addressable storage: blobs point to trees, trees point to commits, and refs act as mutable pointers updated on push.</li>
+              <li>Why NFS failed: random I/O over the network during Git log DAG traversal caused severe IOPS starvation; moving the Git binary to the storage node resolved it.</li>
+              <li>Router maps repository URLs to storage shards, enforcing 3-way replication with quorum consensus before acknowledging pushes.</li>
+              <li>Forks leverage object pools and alternates for instant O(1) creation where storage costs reflect deltas only.</li>
+              <li>PR diffs: run trial merges in the background, cache diff outputs by (base_sha, head_sha) pair, and never recompute on individual page views.</li>
+              <li>Common pitfall: attempting to serve Git repositories over shared NFS mounts, where network IOPS starvation destroys clone and fetch latency at scale.</li>
             </ul>
           </section>
         </div>
@@ -494,13 +505,13 @@ export const content: ProblemContent = {
             <h3>Strong Consistency vs. Eventual Consistency</h3>
             <p>
               Git <strong>must</strong> be strongly consistent. If a developer pushes a commit to <code>main</code> and a CI server immediately clones the repo 100 milliseconds later, the new commit <em>must</em> be present. 
-              Therefore, code hosting platforms cannot use asynchronous eventual consistency for repository storage. They must use synchronous distributed transactions (e.g., three-phase commit or Raft consensus) to replicate the push across a quorum of storage nodes before returning an HTTP 200 "Success" to the user's <code>git push</code> command. This trades write latency for absolute correctness.
+              Therefore, code hosting platforms cannot use asynchronous eventual consistency for repository storage. They must use synchronous distributed transactions (such as three-phase commit or Raft consensus) to replicate the push across a quorum of storage nodes before returning an HTTP 200 success code to the client&apos;s <code>git push</code> command. This trades write latency for absolute correctness.
             </p>
           </section>
           <section>
             <h3>Monorepo vs. Multirepo Architecture</h3>
             <p>
-              While GitHub handles millions of small repositories efficiently, giant monorepos (like those at Google/Meta) break standard Git architecture. Checking out a 100GB repository to an engineer's laptop is impossible.
+              While GitHub handles millions of small repositories efficiently, giant monorepos (like those at Google or Meta) break standard Git architecture. Checking out a 100GB repository to an engineer&apos;s laptop is impossible.
               To support monorepos, systems trade full decentralization for Virtual File Systems (VFS for Git / Scalar), where the client only downloads the specific files they are actively editing, lazily fetching objects from the server on-demand.
             </p>
           </section>

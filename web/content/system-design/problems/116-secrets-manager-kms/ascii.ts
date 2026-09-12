@@ -4,7 +4,7 @@ export const architectureAscii = `
 │ (workload)   │  │ (deploy)     │  │ (operators)  │
 └──────┬───────┘  └──────┬───────┘  └──────┬───────┘
        │ mTLS + IAM      │ OIDC token      │ SSO + MFA
-┌──────▼──────────────────▼──────────────────▼────────────────────────────┐
+┌──────▼─────────────────▼─────────────────▼──────────────────────────────┐
 │                         API Gateway / Edge                              │
 │              (AuthN, RBAC policy check, rate limit, audit correlation)  │
 └──────┬──────────────────────────────────────────────────────────────────┘
@@ -29,12 +29,12 @@ export const architectureAscii = `
 │  - CMK in HSM     │   │  secrets,       │   │  ciphertext + wrapped   │
 │  - Encrypt/Decrypt│   │  versions,      │   │  DEK per version        │
 │  - Key rotation   │   │  leases, ACLs   │   │                         │
-│  - FIPS 140-2 L3  │   │  (#23 WAL)      │   │                         │
+│  - FIPS 140-2 L3  │   │  WAL replication│   │                         │
 └─────────┬─────────┘   └────────┬────────┘   └────────────┬────────────┘
           │                      │                         │
 ┌─────────▼──────────────────────▼─────────────────────────▼─────────────┐
 │  Kafka: secret-access-events → Audit Service → ClickHouse (immutable)  │
-│  Regional replication bus (#08 leader-elected replicator per region)   │
+│  Regional replication bus (leader-elected replication per region)       │
 └────────────────────────────────────────────────────────────────────────┘
 `;
 
@@ -50,7 +50,7 @@ WRITE (store secret):
   │ Ciphertext  │───────────────────────────────────────────┐
   └─────────────┘                                           │
          │                                                  │
-         │ 3. KMS.Encrypt(DEK, CMK_id) — DEK wrapped in HSM │
+         │ 3. KMS.Encrypt(DEK, CMK_id): DEK wrapped in HSM  │
          ▼                                                  ▼
   ┌─────────────┐                              ┌─────────────────────────┐
   │ Wrapped DEK │                              │ Persist to blob store   │
@@ -74,6 +74,6 @@ READ (get secret value):
 
 CMK ROTATION (no secret re-encryption required immediately):
   - New CMK version signs future wraps; old version unwraps existing DEKs
-  - Background re-wrap job: decrypt DEK with old CMK ver → wrap with new ver
+  - Background re-wrap job: decrypt DEK with old CMK ver, then wrap with new ver
   - Secret plaintext never leaves envelope during re-wrap
 `;

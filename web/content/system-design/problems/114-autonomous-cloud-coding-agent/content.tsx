@@ -3,17 +3,18 @@ import { architectureAscii, reactLoopAscii, snapshotAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
+import Link from "@/components/link";
 
 const agentSystemPrompt = `System: You are an autonomous software engineering agent.
 You operate inside an isolated cloud sandbox. You may use tools without asking the user.
 
 Available tools:
-1. read_file(path, start_line?, end_line?) — max 500 lines per call
-2. write_file(path, content) — creates or overwrites
-3. shell(command, timeout_sec=120) — runs in /workspace; network egress filtered
-4. browser_navigate(url) — headless Chromium; screenshots returned as refs
-5. git_clone(url, branch?) — clones into /workspace; credentials injected by platform
-6. search_docs(query) — optional RAG over framework docs (#111)
+1. read_file(path, start_line?, end_line?): max 500 lines per call
+2. write_file(path, content): creates or overwrites
+3. shell(command, timeout_sec=120): runs in /workspace with filtered network egress
+4. browser_navigate(url): headless Chromium with screenshots returned as refs
+5. git_clone(url, branch?): clones into /workspace with credentials injected by platform
+6. search_docs(query): optional RAG over framework and internal documentation
 
 Rules:
 - Maintain a scratchpad of your plan and key findings.
@@ -69,7 +70,7 @@ event: completed
 data: {"status": "COMPLETED", "pr_url": "https://github.com/acme/auth-service/pull/42"}`;
 
 const eventStoreSchema = `-- Event-sourced agent state (append-only, replayable)
--- Pattern: #19 ride lifecycle events, #103 Temporal history
+-- Pattern: ride lifecycle events and workflow execution history
 
 CREATE TABLE agent_events (
     session_id    UUID NOT NULL,
@@ -148,36 +149,36 @@ export const content: ProblemContent = {
     targetLevel: "staff",
     sheetGuidance: {
       arch25:
-        "Cloud agent = MicroVM sandbox (#104) + ReAct loop + LLM gateway (#108) + SSE/WebSocket stream to UI.",
+        "Cloud agent = MicroVM sandbox with isolated execution, ReAct loop, LLM gateway, and SSE/WebSocket streaming to the web UI.",
       arch50:
-        "Event-sourced state machine, scratchpad context management, tool output truncation, multi-day Temporal workflows (#103).",
+        "Event-sourced state machine, scratchpad context management, tool output truncation, and multi-day durable workflows.",
       arch75:
-        "Staff: contrast #109 local copilot vs cloud autonomy; egress filtering, tenant isolation, cost caps, optional Kafka audit, optional #111 docs RAG.",
+        "Staff: contrast local copilot vs cloud autonomy; egress filtering, tenant isolation, cost caps, optional Kafka audit, and optional documentation RAG.",
     },
     preamble: {
       prompt:
-        "Design an autonomous cloud coding agent (Devin / SWE-agent style) for 50K teams, 20K concurrent sandbox sessions, multi-hour to multi-day tasks, and full tool access (filesystem, shell, browser, git) inside hardware-isolated MicroVMs — streamed to a web UI with strict multi-tenant isolation and cost controls.",
+        "Design an autonomous cloud coding agent (Devin / SWE-agent style) for 50K teams, 20K concurrent sandbox sessions, multi-hour to multi-day tasks, and full tool access (filesystem, shell, browser, git) inside hardware-isolated MicroVMs, with execution streamed to a web UI alongside strict multi-tenant isolation and cost controls.",
       clarifyingQuestions: [
         {
-          question: "How is this different from #109 (Cursor / local IDE copilot)?",
-          why: "#109 is human-in-the-loop with local filesystem/LSP access. #114 runs unsupervised in cloud MicroVMs — different trust model, persistence, and isolation requirements.",
+          question: "How is this different from a local IDE coding assistant?",
+          why: "Local IDE coding assistants operate with a human in the loop accessing local filesystems and language servers, whereas cloud coding agents run unsupervised in cloud MicroVMs with different trust models, persistence guarantees, and isolation requirements.",
         },
         {
           question: "What does 'autonomous' mean for approval and safety?",
-          why: "Agent may run shell, write files, and push git without per-step user approval. Safety comes from MicroVM isolation (#104), egress allowlists, and session budgets — not HitL gates.",
+          why: "The agent may execute shell commands, write files, and push git commits without per-step user approval. Safety originates from MicroVM isolation, egress network allowlists, and strict session budgets rather than human-in-the-loop gates.",
         },
         {
           question: "How long can a session run?",
-          why: "Tasks span minutes to days. Requires event-sourced state (#19, #103), MicroVM pause/resume via snapshots, and idle-timeout policies.",
+          why: "Tasks span minutes to days, requiring event-sourced state, MicroVM pause and resume via disk snapshots, and durable workflow idle-timeout policies.",
         },
         {
           question: "Where does the LLM run and how is spend controlled?",
-          why: "All reasoning goes through #108 LLM gateway with per-tenant token metering, model routing, and hard budget caps per session.",
+          why: "All model reasoning routes through an LLM gateway with per-tenant token metering, model routing, and hard budget caps per session.",
         },
       ],
       inScope: [
         "ReAct observe-plan-act orchestration loop",
-        "Firecracker/gVisor MicroVM per session (#104 sandbox patterns)",
+        "Firecracker or gVisor MicroVM sandbox per session",
         "Event-sourced agent state machine with replay",
         "Context management: scratchpad, truncation, tool output limits",
         "Tools: read/write files, shell, headless browser, git clone",
@@ -187,13 +188,13 @@ export const content: ProblemContent = {
       ],
       outOfScope: [
         "Training foundation coding models",
-        "Local IDE extension and Fast Apply (#109)",
-        "General-purpose chat without sandbox (#108 alone)",
+        "Local IDE extension and Fast Apply (covered in AI Coding Assistant)",
+        "General-purpose chat without sandbox execution",
       ],
       assumptions: [
         "User provides git repo URL and task description via web UI",
         "Each session gets one dedicated MicroVM; no shared filesystem between tenants",
-        "LLM API via managed gateway (#108); agent never holds provider API keys",
+        "LLM API calls route through a managed gateway; the agent never holds raw provider credentials",
         "Enterprise customers may require Kafka audit trail of all tool calls",
       ],
     },
@@ -201,65 +202,65 @@ export const content: ProblemContent = {
       {
         question: "Walk through one ReAct turn end to end.",
         answer:
-          "Orchestrator loads scratchpad + last events from append-only log. OBSERVE: assemble context (pinned scratchpad, recent tool results, truncated history). PLAN: call #108 gateway with tool schemas; LLM returns thought + planned tool call(s). Stream thought to UI via WebSocket. ACT: dispatch tool to MicroVM agent-sidecar over vsock; cap output (8K stdout, spill rest to blob store). Append ToolCallStarted/Completed events. REFLECT: if tests pass and PR opened, emit SessionCompleted; else loop. Max retries per error class (3) before escalating to FAILED.",
+          "The orchestrator loads the pinned scratchpad and recent events from the append-only log. OBSERVE: assemble context from the pinned scratchpad, recent tool outputs, and truncated history. PLAN: call the LLM gateway with tool schemas, and the LLM returns its thought and planned tool invocation while streaming thoughts to the UI via WebSockets. ACT: dispatch the tool to the MicroVM sidecar over vsock, capping output at 8KB and spilling the remainder to blob storage, followed by appending ToolCallStarted and ToolCallCompleted events. REFLECT: if tests pass and a pull request is created, emit SessionCompleted, otherwise loop with a maximum of 3 retries per error class before failing.",
         level: "senior",
       },
       {
         question: "Why MicroVMs instead of Docker containers?",
         answer:
-          "Agent runs arbitrary LLM-generated shell — equivalent to malicious untrusted code (#104). Firecracker MicroVMs provide KVM hardware virtualization with <125ms boot; kernel attack surface is tiny vs shared-host containers. gVisor is an alternative (syscall interception) with faster density but different threat model. Per-session VM means blast radius is one tenant workspace; destroy VM on session end. Pre-warm VM pool for p99 provision < 2s.",
+          "The agent runs arbitrary LLM-generated shell commands, which represent untrusted code execution. Firecracker MicroVMs provide KVM hardware virtualization with sub-125ms boot times and a minimal kernel attack surface compared to shared-host containers. gVisor offers syscall interception with higher density under an alternate threat model. Dedicated per-session VMs isolate the blast radius to a single tenant workspace and are terminated on session completion. Pre-warmed VM pools keep provisioning latency under 2 seconds.",
         level: "senior",
       },
       {
         question: "How do you persist a session across days?",
         answer:
-          "Dual persistence: (1) Event log is source of truth — every LLM turn, tool call, state transition appended (#103 Temporal history pattern; #19 lifecycle events). On resume, worker replays events to rebuild orchestrator state. (2) MicroVM snapshot (memory + disk) to S3 on idle timeout — avoids re-cloning 5GB repos. Snapshot is optimization; if corrupt, replay events + git_clone again. Long-running orchestration delegated to Temporal (#103): durable timers for idle, retry policies for LLM 429s.",
+          "Dual persistence ensures both correctness and speed. First, the append-only event log is the authoritative source of truth: every LLM turn, tool call, and state transition is appended, allowing workers to replay events on resume to rebuild orchestrator state. Second, MicroVM disk and memory snapshots save to S3 on idle timeouts to avoid re-cloning large multi-gigabyte repositories. Snapshots serve as a latency optimization; if corrupt, the system replays events and clones fresh. Long-running orchestration is managed via durable workflow engines like Temporal, providing resilient timers and retry policies.",
         level: "staff",
       },
       {
         question: "Context window is full after 30 tool calls. What do you do?",
         answer:
-          "Scratchpad is always pinned: plan summary, key file paths, last error signature, current branch. Older tool outputs replaced with 1-line summaries; full output in blob store addressable by ref. Summarize turns 1–20 with cheap model into scratchpad.key_facts, drop raw messages. Never truncate latest failing test stderr. Tool design enforces limits: read_file max 500 lines, grep instead of cat. Interview tip: autonomous agents fail without aggressive context discipline — unlike #109 where user can point at files.",
+          "The scratchpad is permanently pinned with the plan summary, key file paths, last error signature, and active branch. Older tool outputs are condensed into single-line summaries while full outputs reside in addressable blob storage. Early turns are summarized using a lightweight model into scratchpad facts. Crucially, the latest failing test output is never truncated. Unlike local IDE assistants where users point directly to relevant files, autonomous agents require aggressive context discipline to avoid catastrophic context overflow.",
         level: "senior",
       },
       {
         question: "How do you prevent one tenant from exhausting sandbox fleet or LLM budget?",
         answer:
-          "Per-tenant quotas: max concurrent sessions, max tokens/day, max wall-clock hours. Session-level hard cap enforced by orchestrator — gateway returns 402 when exceeded. Sandbox scheduler uses weighted fair queue across tenants. Alert on single tenant > 20% fleet. Egress proxy rate-limits outbound git/npm. Optional: spot/preemptible VMs for free tier with checkpoint resume.",
+          "Per-tenant quotas enforce maximum concurrent sessions, daily token allotments, and total wall-clock execution hours. The orchestrator enforces hard session-level caps, prompting the gateway to return HTTP 402 once budgets are exhausted. The sandbox scheduler applies a weighted fair queue across tenants, raising automated alerts if any single tenant consumes over 20% of fleet capacity. In addition, an egress proxy rate-limits outbound git and package operations, while optional spot or preemptible VMs can serve lower-tier workloads with checkpoint resumption.",
         level: "staff",
       },
       {
-        question: "Network egress from the sandbox — how is it secured?",
+        question: "How is network egress from the sandbox secured?",
         answer:
-          "Default deny. All outbound traffic via tenant-aware egress proxy. Allowlist: github.com, npm registry, PyPI, docs CDNs. Block metadata endpoints (169.254.169.254), internal RFC1918 ranges, and crypto mining pools. Browser tool uses same proxy. Per-tenant credential injection for private git (short-lived token, scoped to repo). Log every egress attempt to optional Kafka audit topic.",
+          "Default deny. All outbound traffic routes through a tenant-aware egress proxy with an allowlist including github.com, public package registries, and documentation CDNs. Cloud provider metadata endpoints (such as 169.254.169.254), internal RFC1918 private subnets, and known cryptocurrency pools are strictly blocked. The browser automation tool routes through the identical proxy. Private repository access utilizes short-lived, repository-scoped credentials injected per session, and every egress attempt is logged to an audit topic.",
         level: "staff",
       },
       {
-        question: "When would you add optional docs RAG (#111)?",
+        question: "When would you add optional docs RAG?",
         answer:
-          "When agent frequently hallucinates framework APIs (e.g., internal SDK, obscure Terraform provider). search_docs tool queries tenant-scoped vector index (#113) over uploaded docs — not the whole internet. Keep optional: cloning repo + reading source is often sufficient. RAG adds latency (~200ms) and ingest cost; enable per session flag. Cross-link: #111 owns chunking/ACL; #113 stores vectors; agent only calls search_docs API.",
+          "Add documentation RAG when the agent frequently hallucinates internal SDKs or obscure framework APIs. The search_docs tool queries a tenant-scoped vector database over indexed documentation rather than searching the open internet. This remains optional because cloning the repository and reading source code directly is often sufficient. Documentation RAG adds roughly 200ms of retrieval latency and ingestion overhead, so it is controlled via a session flag.",
         level: "senior",
       },
     ],
     evolution: [
       {
-        phase: "Phase 1 — Synchronous sandbox agent",
+        phase: "Phase 1: Synchronous sandbox agent",
         description:
           "Single-region API spins Docker container per session, synchronous ReAct loop, SSE stream, 1-hour max duration. No snapshots.",
         components: ["API", "Container sandbox", "LLM API", "SSE"],
         trigger: "Sessions exceed 1 hour; container escapes are unacceptable at scale",
       },
       {
-        phase: "Phase 2 — MicroVM fleet + event sourcing",
+        phase: "Phase 2: MicroVM fleet and event sourcing",
         description:
-          "Firecracker per session (#104). Append-only event log. Scratchpad context manager. Temporal for durable orchestration (#103).",
+          "Firecracker MicroVM per session, append-only event log, scratchpad context manager, and Temporal for durable workflow orchestration.",
         components: ["MicroVM pool", "Event store", "Temporal workflows", "Context manager"],
         trigger: "Multi-day tasks, pause/resume, enterprise audit requirements",
       },
       {
-        phase: "Phase 3 — Multi-tenant platform",
+        phase: "Phase 3: Multi-tenant platform",
         description:
-          "Per-tenant quotas, egress proxy, snapshot tiering, optional Kafka audit, optional #111 docs RAG, cross-region snapshot replication.",
+          "Per-tenant quotas, egress proxy, snapshot tiering, optional Kafka audit trail, optional documentation RAG, and cross-region snapshot replication.",
         components: ["Egress proxy", "Quota service", "Kafka audit", "Snapshot GC", "Docs RAG"],
         trigger: "50K teams, compliance (SOC2), cost attribution per engineering org",
       },
@@ -269,10 +270,10 @@ export const content: ProblemContent = {
         {
           metric: "MicroVM provision p99",
           target: "< 2s",
-          rationale: "User sees 'Agent starting...' — long waits feel broken",
+          rationale: "Users see an 'Agent starting...' status, making long initialization delays detrimental to user experience",
         },
         {
-          metric: "Thought stream latency (LLM → UI)",
+          metric: "Thought stream latency (LLM to UI)",
           target: "< 500ms p95",
           rationale: "Autonomous agents must feel 'alive' even without user typing",
         },
@@ -305,13 +306,13 @@ export const content: ProblemContent = {
         },
       ],
       costDrivers: [
-        "LLM tokens (dominant — 12K × 40 turns × $/M)",
+        "LLM tokens represent the dominant cost driver (12K context × 40 turns × cost per million tokens)",
         "MicroVM fleet RAM-hours (20K × 4GB)",
         "Snapshot S3 storage and egress",
         "Optional Kafka audit retention",
       ],
       multiRegion:
-        "Control plane multi-region active-active. Sandbox fleet regional (data residency). Snapshots replicate within region; cross-region only for enterprise DR. LLM calls route to nearest #108 gateway region.",
+        "Control plane multi-region active-active. Sandbox fleet regional (data residency). Snapshots replicate within region; cross-region only for enterprise DR. LLM calls route to nearest LLM gateway region.",
     },
   } as any,
   title: "Design an Autonomous Cloud Coding Agent (Devin / SWE-agent)",
@@ -323,33 +324,45 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer how this differs from a local IDE copilot (#109). Clarify autonomous execution in an isolated MicroVM, multi-day persistence, and whether the agent runs unsupervised without per-step approval.</p>
+          <p>Start by asking your interviewer how this differs from a local IDE copilot. Clarify autonomous execution in an isolated MicroVM, multi-day persistence, and whether the agent runs unsupervised without per-step approval.</p>
           <ul>
           <li>
             <strong>Autonomous task execution</strong>: User describes a goal (e.g., fix bug, add feature, open PR);
-            agent plans and executes without per-step approval — the cloud counterpart to the local HitL copilot in{" "}
-            <strong>#109</strong>.
+            agent plans and executes without per-step approval, representing the cloud counterpart to the local human-in-the-loop copilot in{" "}
+            <Link prefetch={false} href="/system-design/problems/109-ai-coding-assistant-cursor" className="content-internal-link">
+              AI Coding Assistant
+            </Link>.
           </li>
           <li>
-            <strong>Isolated cloud sandbox</strong>: Each session runs in a dedicated MicroVM with full dev
-            environment: git clone, read/write files, shell, and headless browser — reuse isolation patterns from{" "}
-            <strong>#104</strong> (Firecracker / gVisor).
+            <strong>Isolated cloud sandbox</strong>: Each session runs in a dedicated MicroVM with a full dev
+            environment (git clone, file reads and writes, shell execution, and headless browser navigation), building on isolation patterns from{" "}
+            <Link prefetch={false} href="/system-design/problems/104-online-judge-leetcode" className="content-internal-link">
+              Online Code Execution Sandbox
+            </Link>{" "}
+            using Firecracker or gVisor.
           </li>
           <li>
-            <strong>ReAct loop</strong>: Observe repository state and tool results → plan next steps → act via tools →
+            <strong>ReAct loop</strong>: Observe repository state and tool results, plan next steps, act via tools, and
             reflect until done or budget exhausted.
           </li>
           <li>
-            <strong>Multi-day persistence</strong>: Pause idle sessions, snapshot VM disk, resume days later with
-            event replay — durable orchestration via <strong>#103 Temporal</strong>-style workflows.
+            <strong>Multi-day persistence</strong>: Pause idle sessions, snapshot VM disk state, and resume days later with
+            event replay through durable orchestration via{" "}
+            <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">
+              Workflow Orchestrator (Temporal)
+            </Link>{" "}
+            workflows.
           </li>
           <li>
             <strong>Live streaming UI</strong>: WebSocket/SSE stream of agent thoughts, tool calls, and file diffs to
             a web dashboard (not an IDE extension).
           </li>
           <li>
-            <strong>Optional docs retrieval</strong>: <strong>#111</strong> RAG for framework/internal docs when repo
-            alone is insufficient.
+            <strong>Optional docs retrieval</strong>: Optional{" "}
+            <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">
+              Document QA Platform (RAG)
+            </Link>{" "}
+            retrieval for framework and internal documentation when repository source code alone is insufficient.
           </li>
         </ul>
         </>
@@ -361,7 +374,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test MicroVM isolation and default-deny egress — the agent runs arbitrary LLM-generated shell without human approval. Sandbox fleet RAM and LLM token spend usually dominate cost; model routing through #108 is your primary spend lever.</p>
+          <p>Your interviewer will stress-test MicroVM isolation and default-deny egress policies because the agent runs arbitrary LLM-generated shell commands without human approval. Sandbox fleet RAM and LLM token spend usually dominate cost, making model routing through an LLM gateway your primary spend control lever.</p>
           <ul>
           <li>
             <strong>Strong isolation</strong>: One MicroVM per session; no shared filesystem between tenants; destroy
@@ -372,16 +385,20 @@ export const content: ProblemContent = {
             docs CDNs only.
           </li>
           <li>
-            <strong>Cost governance</strong>: Per-session token and wall-clock budgets enforced at{" "}
-            <strong>#108 LLM gateway</strong>; per-tenant concurrent session caps.
+            <strong>Cost governance</strong>: Per-session token and wall-clock budgets enforced at the{" "}
+            <Link prefetch={false} href="/system-design/problems/108-llm-chat-application-chatgpt" className="content-internal-link">
+              LLM Gateway
+            </Link>, alongside per-tenant concurrent session caps.
           </li>
           <li>
             <strong>Auditability</strong>: Append-only event log per session; optional Kafka fan-out for compliance
             replay of every tool invocation.
           </li>
           <li>
-            <strong>Availability</strong>: Session state survives orchestrator crashes via event sourcing (
-            <strong>#19</strong> lifecycle event pattern).
+            <strong>Availability</strong>: Session state survives orchestrator crashes via event sourcing, following the pattern established in{" "}
+            <Link prefetch={false} href="/system-design/problems/19-ride-hailing-uber" className="content-internal-link">
+              Ride Hailing
+            </Link>.
           </li>
         </ul>
         </>
@@ -393,14 +410,14 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Sandbox fleet RAM and LLM token volume are your two dominant cost lines — run this math before sizing the control plane. Concurrent sessions × average turns × tokens per turn tells you gateway throughput; MicroVM count tells you infra spend.</p>
+          <p>Sandbox fleet RAM and LLM token volume are your two dominant cost lines: run this math before sizing the control plane. Concurrent sessions multiplied by average turns and tokens per turn reveals gateway throughput, while MicroVM count dictates infrastructure spend.</p>
           <CapacityTable rows={capacityRows} />
           <p>
             Sandbox fleet dominates infra cost: 20K concurrent MicroVMs × 4 GB ≈ 80 TB RAM. Pre-warmed pools and
-            aggressive idle pause (snapshot + terminate VM) keep average occupancy closer to 30–40% of peak. LLM cost
-            still exceeds compute: 200K sessions/day × 40 turns × 12K tokens ≈ 96B tokens/day — model routing (Sonnet
-            for coding, Haiku for summarization/truncation) cuts spend 30–50%. Event store at ~500 events/sec is modest
-            PostgreSQL/Cassandra workload; snapshot storage grows with paused sessions (~60 TB/month at given assumptions).
+            aggressive idle pause (snapshot plus terminating the VM) keep average occupancy closer to 30–40% of peak. LLM cost
+            still exceeds compute: 200K sessions/day × 40 turns × 12K tokens ≈ 96B tokens/day. Model routing (Sonnet
+            for coding, Haiku for summarization and truncation) cuts spend by 30–50%. Event store at ~500 events/sec is a modest
+            PostgreSQL workload, while snapshot storage grows with paused sessions (~60 TB/month at given assumptions).
           </p>
         </>
       ),
@@ -412,18 +429,32 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Open with the contrast to <strong>#109</strong>: local copilot has filesystem and LSP fidelity; cloud agent trades that for safety and autonomy in a disposable MicroVM. The user describes a task; the agent plans and executes without per-step approval.
+            Open with the contrast to an{" "}
+            <Link prefetch={false} href="/system-design/problems/109-ai-coding-assistant-cursor" className="content-internal-link">
+              AI Coding Assistant
+            </Link>: a local copilot preserves filesystem and LSP fidelity, while a cloud agent trades that for safety and autonomy in a disposable MicroVM. The user describes a task, and the agent plans and executes without per-step approval.
           </p>
           <p>
-            The control plane owns orchestration, billing, and streaming; the data plane is an ephemeral dev environment the LLM controls through a narrow tool API. Every model call routes through <strong>#108</strong>; the orchestrator never holds provider keys.
+            The control plane owns orchestration, billing, and streaming, while the data plane is an ephemeral dev environment the LLM controls through a narrow tool API. Every model call routes through the{" "}
+            <Link prefetch={false} href="/system-design/problems/108-llm-chat-application-chatgpt" className="content-internal-link">
+              LLM Gateway
+            </Link>{" "}
+            so the orchestrator never holds provider keys.
           </p>
           <p>
-            I draw three layers: session API and stream gateway, ReAct orchestrator with event-sourced state, and a per-session Firecracker VM with a tool sidecar. Persistence is dual — append-only events as source of truth (#19, #103), VM snapshots as a latency optimization on resume.
+            Structure the design into three layers: session API and stream gateway, ReAct orchestrator with event-sourced state, and a per-session Firecracker VM with a tool sidecar. Persistence is dual: append-only events serve as the source of truth as seen in{" "}
+            <Link prefetch={false} href="/system-design/problems/19-ride-hailing-uber" className="content-internal-link">
+              Ride Hailing
+            </Link>{" "}
+            and{" "}
+            <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">
+              Workflow Orchestrator (Temporal)
+            </Link>, while VM snapshots act as a latency optimization on session resumption.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Say: &quot;This is not remote desktop copilot — isolation and multi-day persistence are the hard parts.&quot; If they ask about context limits, pivot to scratchpad pinning and tool output caps before mentioning model choice.</p>
+            <p className="text-sm mt-1">Say: &quot;This is not a remote desktop copilot, because isolation and multi-day persistence are the hardest engineering challenges.&quot; If asked about context limits, pivot to scratchpad pinning and tool output caps before mentioning model choice.</p>
           </div>
         </div>
       ),
@@ -434,136 +465,123 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box. The ReAct loop and context manager are where autonomous agents succeed or fail — interviewers probe both before sandbox hardware details.</p>
+          <p>Next we walk through each box. The ReAct loop and context manager are where autonomous agents succeed or fail, and interviewers probe both before diving into sandbox hardware details.</p>
           <section>
-            <p>Each turn is idempotent: state derives from the event log, thoughts stream immediately, tool execution may take minutes.</p>
-            <h3>1. ReAct Loop: Observe → Plan → Act ⭐</h3>
+            <h3>1. ReAct Loop: Observe, Plan, Act ⭐</h3>
             <p>
-              The orchestrator implements a durable ReAct cycle. Each iteration is idempotent: state is derived from
-              the event log, not mutable in-memory fields alone. Thoughts stream to the UI immediately; tool execution
-              may take seconds to minutes.
+              Each turn is idempotent: state derives from the event log, thoughts stream immediately, and tool execution runs asynchronously inside the sandbox.
             </p>
             <AsciiDiagram diagram={reactLoopAscii} />
             <CodeBlock language="text" code={agentSystemPrompt} />
           </section>
 
           <section>
-            <p>Agent-generated shell is untrusted — Firecracker MicroVMs (#104) give hardware isolation that shared containers cannot match at this threat model.</p>
-            <h3>2. MicroVM Sandbox Fleet (#104 patterns)</h3>
+            <h3>2. MicroVM Sandbox Fleet</h3>
             <p>
-              Agent-generated shell is untrusted — same threat model as LeetCode submissions. Use Firecracker MicroVMs
-              (or gVisor for higher density) with per-session <code>/workspace</code>, injected git credentials, and
-              no host mounts.
+              Agent-generated shell commands are untrusted, matching the isolation threat model described in{" "}
+              <Link prefetch={false} href="/system-design/problems/104-online-judge-leetcode" className="content-internal-link">
+                Online Code Execution Sandbox
+              </Link>. Use Firecracker MicroVMs or gVisor with per-session <code>/workspace</code> isolation, injected git credentials, and no host filesystem mounts.
             </p>
             <ul>
               <li>
-                <strong>Provisioning</strong>: Scheduler assigns VM from warm pool; clone repo via{" "}
-                <code>git_clone</code> tool; install language runtimes from cached layer.
+                <strong>Provisioning</strong>: Scheduler assigns a VM from a warm pool, clones the repo via the <code>git_clone</code> tool, and installs cached language runtimes.
               </li>
               <li>
-                <strong>Tool sidecar</strong>: Lightweight agent inside VM receives gRPC/vsock commands — read_file,
-                write_file, shell — and returns capped output.
+                <strong>Tool sidecar</strong>: Lightweight agent inside the VM receives gRPC and vsock commands (read_file, write_file, shell) and returns capped output.
               </li>
               <li>
-                <strong>Browser</strong>: Headless Chromium for CI logs, issue trackers, or docs; screenshots stored as
-                blob refs, not raw pixels in LLM context.
+                <strong>Browser</strong>: Headless Chromium accesses CI logs, issue trackers, and documentation, storing screenshots as blob references rather than raw pixels in the LLM context.
               </li>
               <li>
-                <strong>Teardown</strong>: On COMPLETED/FAILED/CANCELLED, destroy VM; retain event log and optional
-                snapshot for audit window (7–30 days).
+                <strong>Teardown</strong>: On COMPLETED, FAILED, or CANCELLED status, destroy the VM while retaining event logs and snapshots for the audit retention window.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Every transition appends to an immutable event log — the log is the state machine, not mutable in-memory fields alone.</p>
-            <h3>3. Event-Sourced State Machine (#19, #103)</h3>
+            <h3>3. Event-Sourced State Machine</h3>
             <p>
-              Every transition — session created, VM provisioned, LLM turn, tool result, idle pause, resume — appends an
-              immutable event. The log <em>is</em> the state machine, analogous to ride lifecycle events in{" "}
-              <strong>#19</strong> and workflow history in <strong>#103 Temporal</strong>.
+              Every transition (session created, VM provisioned, LLM turn, tool result, idle pause, and resume) appends an immutable event. The log is the definitive state machine, analogous to ride lifecycle events in{" "}
+              <Link prefetch={false} href="/system-design/problems/19-ride-hailing-uber" className="content-internal-link">
+                Ride Hailing
+              </Link>{" "}
+              and workflow execution history in{" "}
+              <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">
+                Workflow Orchestrator (Temporal)
+              </Link>.
             </p>
             <AsciiDiagram diagram={snapshotAscii} />
             <ul>
               <li>
-                <strong>Replay</strong>: New orchestrator worker crashes mid-session → replay events, rebuild scratchpad,
-                reattach to live or restored VM.
+                <strong>Replay</strong>: If an orchestrator worker crashes mid-session, a replacement worker replays events to rebuild scratchpad state and reattaches to the sandbox VM.
               </li>
               <li>
-                <strong>Temporal integration</strong>: Long idle timers, LLM retry with backoff, and human
-                &quot;cancel session&quot; signals map cleanly to durable workflows.
+                <strong>Temporal integration</strong>: Long idle timers, LLM exponential backoff, and user cancellation signals map cleanly into durable workflows.
               </li>
               <li>
-                <strong>Snapshots</strong>: Checkpoint disk (not a substitute for events) for fast resume; store in S3
-                with <code>event_id_at_snapshot</code> for causal consistency.
+                <strong>Snapshots</strong>: Checkpoint VM disk state for rapid resumption, storing images in S3 with <code>event_id_at_snapshot</code> for causal consistency.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Autonomous agents burn context fast — a pinned scratchpad and aggressive truncation are not optional optimizations.</p>
             <h3>4. Context Management ⭐</h3>
             <p>
-              Autonomous agents burn context fast — 40+ tool calls per session is normal. Without discipline, the model
-              forgets the plan. A pinned <strong>scratchpad</strong> (plan + key facts) survives truncation passes.
+              Autonomous agents burn context quickly across 40 or more tool calls per session. A pinned <strong>scratchpad</strong> containing the active plan and key facts survives truncation passes to prevent the model from drifting.
             </p>
             <CodeBlock language="text" code={contextTruncationPolicy} />
             <ul>
               <li>
-                <strong>Scratchpad</strong>: LLM updates <code>plan_summary</code> and <code>key_facts</code> each turn;
-                orchestrator enforces max size (2K tokens).
+                <strong>Scratchpad</strong>: The LLM updates <code>plan_summary</code> and <code>key_facts</code> each turn, with the orchestrator capping scratchpad size at 2K tokens.
               </li>
               <li>
-                <strong>Tool output caps</strong>: Large stdout spills to blob store; LLM sees preview + ref. Forces
-                agent to use <code>grep</code> and targeted <code>read_file</code> ranges.
+                <strong>Tool output caps</strong>: Verbose stdout spills to blob storage while the LLM receives a brief preview and blob reference, forcing targeted <code>grep</code> and line-range reads.
               </li>
               <li>
-                <strong>Summarization pass</strong>: Cheap model compresses old turns into scratchpad before dropping
-                them — same role Haiku plays in #109&apos;s context pruning, but automated.
+                <strong>Summarization pass</strong>: A lightweight model compresses older turns into the scratchpad before raw messages are dropped, similar to automated context pruning in an{" "}
+                <Link prefetch={false} href="/system-design/problems/109-ai-coding-assistant-cursor" className="content-internal-link">
+                  AI Coding Assistant
+                </Link>.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Users watch the agent work for minutes or hours — SSE/WebSocket push beats polling for perceived liveness.</p>
             <h3>5. Streaming to UI (WebSocket / SSE)</h3>
             <p>
-              Users watch the agent work over minutes or hours. Push beats poll: open SSE or WebSocket on session
-              create; gateway fans out events from orchestrator via Redis pub/sub.
+              Users observe agent progress over minutes or hours, where push updates over SSE or WebSocket connections deliver far superior perceived liveness compared to polling.
             </p>
             <ul>
               <li>
-                <strong>Event types</strong>: <code>thought</code>, <code>tool_call</code>, <code>tool_result</code>,{" "}
-                <code>file_diff</code>, <code>state</code>, <code>completed</code>.
+                <strong>Event types</strong>: <code>thought</code>, <code>tool_call</code>, <code>tool_result</code>, <code>file_diff</code>, <code>state</code>, and <code>completed</code>.
               </li>
               <li>
-                <strong>Reconnect</strong>: Client sends <code>Last-Event-ID</code>; server replays missed events from
-                short TTL buffer (Redis stream, 1 hour).
+                <strong>Reconnect</strong>: Clients reconnect using <code>Last-Event-ID</code>, and the server replays missed events from a Redis stream buffer.
               </li>
               <li>
-                <strong>Backpressure</strong>: Thought tokens batched every 50ms to avoid flooding mobile clients.
+                <strong>Backpressure</strong>: Thought tokens are batched every 50ms to prevent client rendering stutter.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>One tenant must not exhaust the sandbox fleet or LLM budget — quotas and egress allowlists are product requirements, not ops nice-to-haves.</p>
-            <h3>6. Multi-Tenant Isolation &amp; Cost Controls</h3>
+            <h3>6. Multi-Tenant Isolation and Cost Controls</h3>
+            <p>
+              Multi-tenant safety requires that individual tenants cannot starve sandbox capacity or exceed token budgets, making quotas and egress policies fundamental product boundaries.
+            </p>
             <ul>
               <li>
-                <strong>Tenant boundary</strong>: <code>tenant_id</code> on every session; scheduler never co-locates
-                two tenants on same VM; API keys scoped to org.
+                <strong>Tenant boundary</strong>: Every session carries a <code>tenant_id</code>, and the scheduler never co-locates two tenants within the same VM.
               </li>
               <li>
-                <strong>Quotas</strong>: Max concurrent sessions, daily tokens, snapshot GB — enforced before VM
-                provision.
+                <strong>Quotas</strong>: Enforce maximum concurrent sessions, daily token allotments, and snapshot storage caps before provisioning VMs.
               </li>
               <li>
-                <strong>Egress proxy</strong>: Allowlist per tenant tier; block lateral movement to cloud metadata APIs.
+                <strong>Egress proxy</strong>: Restrict outbound networking to an allowlist of package registries and git hosts while blocking cloud metadata endpoints.
               </li>
               <li>
-                <strong>Optional Kafka audit</strong>: Fan-out <code>ToolCallCompleted</code> events for SIEM; not on hot
-                path — async producer with at-least-once delivery.
+                <strong>Optional Kafka audit</strong>: Fan out <code>ToolCallCompleted</code> events to SIEM systems asynchronously without blocking hot execution paths.
               </li>
             </ul>
           </section>
@@ -576,7 +594,9 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Session create returns a stream URL immediately — clients open SSE/WebSocket before the MicroVM finishes provisioning. Budget caps on the create request are enforced by the orchestrator and #108 gateway together.</p>
+          <p>
+            Session creation returns a stream URL immediately so that clients can open Server-Sent Events or WebSockets before the MicroVM finishes provisioning. Budget caps on the create request are enforced jointly by the orchestrator and the <Link prefetch={false} href="/system-design/problems/108-llm-chat-application-chatgpt" className="content-internal-link">LLM Gateway</Link>.
+          </p>
           <section>
             <h3>Create Session</h3>
             <CodeBlock language="http" code={createSessionApi} />
@@ -586,7 +606,7 @@ export const content: ProblemContent = {
             <CodeBlock language="http" code={sseStreamExample} />
           </section>
           <section>
-            <h3>Tool Dispatch (internal, orchestrator → VM sidecar)</h3>
+            <h3>Tool Dispatch (Internal Orchestrator to VM Sidecar)</h3>
             <CodeBlock
               language="json"
               code={`POST /sidecar/v1/tools/invoke
@@ -608,8 +628,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Event-sourced tables are the core. Scratchpad is materialized state updated each turn. Snapshots are
-            blob metadata only — bytes live in S3.
+            Event-sourced tables form the persistence core. The scratchpad represents materialized state updated on each turn, while snapshot records store blob metadata pointing to raw bytes in S3.
           </p>
           <CodeBlock language="sql" code={eventStoreSchema} />
         </div>
@@ -627,27 +646,27 @@ export const content: ProblemContent = {
               {
                 "Failure Case": "Orchestrator crash mid-turn",
                 "System Solution Design":
-                  "Temporal/workflow worker replays event log; idempotent tool calls use dedup keys; resume from last completed event.",
+                  "Temporal workflow workers replay the event log using deduplication keys for idempotent tool invocations, resuming execution from the last completed event.",
               },
               {
                 "Failure Case": "MicroVM OOM during npm install",
                 "System Solution Design":
-                  "Sidecar catches OOM; return truncated error to LLM; orchestrator may retry with NODE_OPTIONS=--max-old-space-size or suggest incremental install.",
+                  "The VM sidecar catches out-of-memory signals and returns a truncated error to the LLM, allowing the orchestrator to retry with NODE_OPTIONS=--max-old-space-size or suggest incremental package installation.",
               },
               {
                 "Failure Case": "LLM rate limit (429)",
                 "System Solution Design":
-                  "Exponential backoff via #108 gateway queue; emit 'waiting for model' state event; do not count backoff time against wall-clock budget.",
+                  "Exponential backoff managed by the LLM gateway queue, emitting a 'waiting for model' state event and exempting backoff time from the wall-clock budget.",
               },
               {
                 "Failure Case": "Context overflow despite truncation",
                 "System Solution Design":
-                  "Emergency summarize-all-old-turns pass; if still over, fail gracefully with partial PR and summary for human takeover.",
+                  "Execute an emergency full-history summarization pass across older turns, failing gracefully with a partial pull request and handoff summary if the payload still exceeds token limits.",
               },
               {
                 "Failure Case": "Snapshot restore corruption",
                 "System Solution Design":
-                  "Fall back to event replay + fresh git_clone; slower but correct; alert if restore failure rate > 0.1%.",
+                  "Fall back to replaying events from a fresh repository clone, which is slower but guarantees correctness, while raising an alert if snapshot restore failure rates exceed 0.1%.",
               },
             ]}
           />
@@ -663,33 +682,28 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>contrast: #109 local HitL copilot (LSP, Fast Apply,… (5 min)</li>
-                <li>ReAct loop: observe</li>
-                <li>plan</li>
-                <li>act</li>
-                <li>reflect; event… (6 min)</li>
-                <li>Sandbox: Firecracker per session (#104); why not… (5 min)</li>
-                <li>Persistence: event log + Temporal (#103) + optional VM… (5 min)</li>
-                <li>Context: scratchpad pinned; tool output caps;… (4 min)</li>
-              </ul>
-            </li>
-              <li>
-                Open with contrast: <strong>#109</strong> local HitL copilot (LSP, Fast Apply, shadow workspace) vs{" "}
-                <strong>#114</strong> cloud autonomous agent (MicroVM, unsupervised, multi-day).
+                <strong>25-minute interview pacing:</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip deep internal scheduler algorithms unless targeting staff-level evaluation.</p>
+                <ul className="minute-cut-list">
+                  <li>5 minutes: Contrast with local copilots like <Link prefetch={false} href="/system-design/problems/109-ai-coding-assistant-cursor" className="content-internal-link">AI Coding Assistant (Cursor)</Link>, highlighting LSP, Fast Apply, and shadow workspaces.</li>
+                  <li>6 minutes: ReAct loop, explaining the observe, plan, act, and reflect cycle with event append operations per step.</li>
+                  <li>5 minutes: Sandbox isolation via Firecracker microVMs per session as covered in <Link prefetch={false} href="/system-design/problems/104-online-judge-leetcode" className="content-internal-link">Online Judge (LeetCode)</Link>, explaining why Docker alone is insufficient.</li>
+                  <li>5 minutes: Persistence architecture combining event logs with <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration (Temporal)</Link> and optional VM snapshots.</li>
+                  <li>4 minutes: Context window management including pinned scratchpad, tool output truncation caps, and multi-turn summarization.</li>
+                </ul>
               </li>
-              <li>Draw ReAct loop: observe → plan → act → reflect; event append per step.</li>
-              <li>Sandbox: Firecracker per session (#104); why not Docker alone for arbitrary shell.</li>
-              <li>Persistence: event log + Temporal (#103) + optional VM snapshot; replay on resume.</li>
-              <li>Context: scratchpad pinned; tool output caps; summarize old turns — autonomous agents die without this.</li>
-              <li>Streaming: SSE/WebSocket for thoughts and tool events; Redis fan-out.</li>
-              <li>Security: egress allowlist, tenant isolation, per-session budgets via #108 gateway.</li>
-              <li>Optional: Kafka audit trail; #111 docs RAG for framework hallucinations.</li>
-              <li>Common pitfall: treating cloud agent like #109 with a remote desktop — isolation and persistence are the hard parts.</li>
+              <li>
+                Open with architectural contrast: <Link prefetch={false} href="/system-design/problems/109-ai-coding-assistant-cursor" className="content-internal-link">AI Coding Assistant</Link> focuses on local human-in-the-loop developer velocity (LSP, Fast Apply, shadow workspace), whereas an <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link> runs unsupervised in disposable microVMs across multi-day execution tasks.
+              </li>
+              <li>Detail the ReAct execution loop covering observe, plan, act, and reflect cycles with event appends after every step.</li>
+              <li>Isolate sandbox execution: dedicate a Firecracker microVM per session (referencing <Link prefetch={false} href="/system-design/problems/104-online-judge-leetcode" className="content-internal-link">Online Judge</Link>) and explain why standard Docker containers cannot safely isolate untrusted shell scripts.</li>
+              <li>Durable persistence model: maintain an append-only event log orchestrated by <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration</Link> paired with disk snapshots to ensure deterministic replay upon resumption.</li>
+              <li>Context window management: pin the scratchpad, cap raw tool output size, and summarize older turns because unbounded autonomous loops quickly exhaust context limits.</li>
+              <li>Streaming telemetry: publish thoughts and tool events over Server-Sent Events or WebSockets backed by Redis Pub/Sub fan-out.</li>
+              <li>Security and governance: enforce egress domain allowlists, strict tenant isolation boundaries, and per-session token budgets via the <Link prefetch={false} href="/system-design/problems/108-llm-chat-application-chatgpt" className="content-internal-link">LLM Gateway</Link>.</li>
+              <li>Optional enterprise enhancements: stream audit trails to Kafka and integrate documentation retrieval through <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">Document QA Platform (RAG)</Link> to combat library API hallucinations.</li>
+              <li>Common interview pitfall: mistaking a cloud autonomous agent for a remote desktop copilot, when in reality secure sandbox isolation and durable state persistence represent the primary engineering hurdles.</li>
             </ul>
           </section>
         </div>
@@ -702,36 +716,27 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Cloud Autonomous (#114) vs Local Copilot (#109)</h3>
+            <h3>Autonomous Cloud Coding Agent vs Local Coding Copilot</h3>
             <p>
-              <strong>#109</strong> wins on environment fidelity: uncommitted local changes, private VPNs, active dev
-              servers, sub-100ms Fast Apply. <strong>#114</strong> wins on safety and autonomy: destructive commands
-              stay inside a disposable MicroVM; agent can run for hours without user attention. Trade-off: cloud agent
-              must git-clone and cannot see local-only state — tasks must be expressible against remote repos.
+              A local copilot such as <Link prefetch={false} href="/system-design/problems/109-ai-coding-assistant-cursor" className="content-internal-link">AI Coding Assistant</Link> excels at local environment fidelity by accessing uncommitted file diffs, local VPN services, active dev servers, and sub-100ms Fast Apply edits. Conversely, an <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link> excels at sandbox safety and independence because destructive shell commands run within isolated disposable microVMs without requiring human monitoring. The trade-off is that cloud agents must clone remote git branches and lack visibility into uncommitted local editor buffers, requiring engineering tasks to be fully expressible against remote repositories.
             </p>
           </section>
           <section>
-            <h3>Firecracker vs gVisor vs Containers</h3>
+            <h3>Firecracker vs gVisor vs Traditional Containers</h3>
             <p>
-              Firecracker: strongest isolation, ~125ms boot, lower density. gVisor: syscall interception, faster
-              churn, Google-scale proven. Containers: highest density but unacceptable for arbitrary LLM shell — cite
-              #104 kernel-escape risk. Interview answer: Firecracker default; gVisor for cost-sensitive batch tier.
+              Firecracker provides the strongest hardware-level virtualization with approximately 125ms boot latency at the cost of lower host density. gVisor implements user-space syscall interception to allow rapid container churn with production-proven multi-tenancy. Standard Linux containers offer the highest packing density but are unsuitable for arbitrary LLM-generated shell execution due to kernel-escape risks discussed in <Link prefetch={false} href="/system-design/problems/104-online-judge-leetcode" className="content-internal-link">Online Judge</Link>. A balanced production strategy uses Firecracker as the default isolation layer and reserves gVisor for cost-sensitive batch evaluation tiers.
             </p>
           </section>
           <section>
             <h3>Event Log vs Snapshot-Only Checkpointing</h3>
             <p>
-              Snapshots alone cannot reconstruct <em>why</em> the agent chose a path — bad for audit and replay debugging.
-              Events alone can resume logic but re-cloning large repos is slow. Production uses both: events as source of
-              truth (#19, #103), snapshots as latency optimization.
+              Disk snapshots alone cannot reconstruct why an agent selected a specific tool path, making audit compliance and replay debugging difficult. Conversely, relying solely on event logs requires re-cloning repositories and re-running long setup scripts during recovery. Robust architectures combine both approaches: append-only event logs serve as the authoritative source of truth (as explored in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link> and <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration</Link>), while disk snapshots act as latency optimizations for fast warm recovery.
             </p>
           </section>
           <section>
-            <h3>Sync vs Async Audit (Kafka)</h3>
+            <h3>Synchronous vs Asynchronous Audit Streaming</h3>
             <p>
-              Synchronous audit on every tool call adds 10–30ms and couples availability to Kafka. Default: append to
-              PostgreSQL event store (durable), async Kafka fan-out for enterprise SIEM. Sync only for regulated tenants
-              with compliance SLA.
+              Synchronously emitting audit logs on every tool call adds 10 to 30ms of latency and couples agent availability to the messaging broker. The standard design appends state changes directly to the durable relational event store and asynchronously fans out events to Kafka for enterprise SIEM ingestion. Synchronous streaming is reserved exclusively for highly regulated tenants requiring strict compliance guarantees.
             </p>
           </section>
         </div>

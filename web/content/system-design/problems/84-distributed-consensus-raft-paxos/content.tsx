@@ -1,18 +1,19 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
+import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "Cluster size", calculation: "Given (assumption documented in value)", value: "3 (dev), 5 (prod), 7 (highly critical)" },
-  { metric: "Writes / sec", calculation: "From Writes / day ÷ 86400 (+ peak factor in value)", value: "10K–100K" },
+  { metric: "Writes / sec", calculation: "From Writes / day ÷ 86400 (+ peak factor in value)", value: "10K to 100K" },
   { metric: "Read / sec", calculation: "From Read / day ÷ 86400 (+ peak factor in value)", value: "100K+ (with read-only followers)" },
-  { metric: "Log entry size", calculation: "Given", value: "~100–500 bytes" },
+  { metric: "Log entry size", calculation: "Given", value: "~100 to 500 bytes" },
   { metric: "Log growth", calculation: "100K entries/sec × 200 bytes", value: "20 MB/sec" },
   { metric: "Snapshot interval", calculation: "Given (assumption documented in value)", value: "Every 10K entries or 100 MB" },
-  { metric: "Leader election time", calculation: "Given (assumption documented in value)", value: "150–300ms (Raft election timeout)" },
-  { metric: "Heartbeat interval", calculation: "Given (assumption documented in value)", value: "50–100ms" },
+  { metric: "Leader election time", calculation: "Given (assumption documented in value)", value: "150 to 300ms (Raft election timeout)" },
+  { metric: "Heartbeat interval", calculation: "Given (assumption documented in value)", value: "50 to 100ms" },
 ];
 
 const comparisonRows = [
@@ -26,7 +27,7 @@ const comparisonRows = [
 
 
 
-const kafkaEventDesign = `Kafka KRaft Controller Log (Raft in Production — NOT a generic event bus)
+const kafkaEventDesign = `Kafka KRaft Controller Log (Raft in Production: NOT a generic event bus)
 
 Kafka metadata quorum (KRaft mode, since Kafka 3.3):
   - 3-5 controller nodes run Raft consensus on metadata log
@@ -44,7 +45,7 @@ Compared to application-level Raft (etcd, Consul):
   - etcd Raft: optimized for small KV config stores (thousands ops/sec)
   - Both: single leader per term, majority quorum, linearizable writes
 
-This problem designs consensus primitives — Kafka is an example consumer of Raft, not a user-facing event bus here`;
+This problem designs consensus primitives; Kafka is an example consumer of Raft, not a user-facing event bus here`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -57,7 +58,7 @@ export const content: ProblemContent = {
     "slug": "84-distributed-consensus-raft-paxos",
     "targetLevel": "staff",
     "sheetGuidance": {
-      "arch25": "Theoretical backbone — staff interviewers expect you to explain leader election, log replication, and safety without hand-waving. Know Raft's Figure 2 rules.",
+      "arch25": "Theoretical backbone: staff interviewers expect you to explain leader election, log replication, and safety without hand-waving. Know Raft's Figure 2 rules.",
       "arch50": "Compare Raft vs Multi-Paxos vs Zab (ZooKeeper). When to build vs use etcd/consul.",
       "arch75": "Membership changes (joint consensus), split-brain prevention, and operational failure scenarios."
     },
@@ -73,8 +74,8 @@ export const content: ProblemContent = {
           "why": "Building Raft is the interview; using etcd is the production answer."
         },
         {
-          "question": "What values are we agreeing on — config changes, client writes, or both?",
-          "why": "Membership changes require joint consensus — hardest part of Raft."
+          "question": "What values are we agreeing on: config changes, client writes, or both?",
+          "why": "Membership changes require joint consensus, the hardest part of Raft."
         },
         {
           "question": "Synchronous or asynchronous network model?",
@@ -90,7 +91,7 @@ export const content: ProblemContent = {
       "outOfScope": [
         "Byzantine fault tolerance (PBFT)",
         "Full production KV store on top (mention as application layer)",
-        "Performance optimization (batching, pipeline) — mention briefly"
+        "Performance optimization (batching, pipeline), mention briefly"
       ],
       "assumptions": [
         "Crash-stop failures only (not malicious nodes)",
@@ -110,8 +111,8 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "Raft vs Multi-Paxos — when would you choose each?",
-        "answer": "Raft: easier to understand and implement correctly; strong leader simplifies reasoning; used in etcd, CockroachDB, TiKV. Multi-Paxos: no strong leader required (less efficient but more flexible); harder to implement; used in Chubby. For interviews: default to Raft unless asked about leaderless consensus. Production: use etcd — don't build consensus from scratch.",
+        "question": "Raft vs Multi-Paxos: when would you choose each?",
+        "answer": "Raft: easier to understand and implement correctly; strong leader simplifies reasoning; used in etcd, CockroachDB, TiKV. Multi-Paxos: no strong leader required (less efficient but more flexible); harder to implement; used in Chubby. For interviews: default to Raft unless asked about leaderless consensus. Production: use etcd; do not build consensus from scratch.",
         "level": "staff"
       },
       {
@@ -120,8 +121,8 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "Leader election takes too long — how do you tune it?",
-        "answer": "Randomized election timeout (150-300ms typical). If too short: spurious elections under load. If too long: failover latency. Pre-vote (etcd enhancement): candidate checks if it can win before starting election — prevents disrupted follower from triggering unnecessary elections. Heartbeat interval = election timeout / 10.",
+        "question": "Leader election takes too long: how do you tune it?",
+        "answer": "Randomized election timeout (150-300ms typical). If too short: spurious elections under load. If too long: failover latency. Pre-vote (etcd enhancement): candidate checks if it can win before starting election to prevent disrupted followers from triggering unnecessary elections. Heartbeat interval = election timeout / 10.",
         "level": "senior"
       },
       {
@@ -132,7 +133,7 @@ export const content: ProblemContent = {
     ],
     "evolution": [
       {
-        "phase": "Phase 1 — Single leader + followers (basic Raft)",
+        "phase": "Phase 1: Single leader + followers (basic Raft)",
         "description": "5 nodes, leader handles all client writes, followers replicate. In-memory state machine for demo.",
         "components": [
           "Leader election",
@@ -143,7 +144,7 @@ export const content: ProblemContent = {
         "trigger": "Need linearizable reads or membership changes"
       },
       {
-        "phase": "Phase 2 — Production hardening",
+        "phase": "Phase 2: Production hardening",
         "description": "Snapshotting for log compaction, pre-vote, lease-based reads, batching AppendEntries.",
         "components": [
           "Snapshot + InstallSnapshot RPC",
@@ -154,7 +155,7 @@ export const content: ProblemContent = {
         "trigger": "Log grows beyond disk; election storms under load"
       },
       {
-        "phase": "Phase 3 — Application layer (KV store / config service)",
+        "phase": "Phase 3: Application layer (KV store / config service)",
         "description": "State machine applies committed log entries. Watch API for config changes. Multi-DC with witness nodes.",
         "components": [
           "KV state machine",
@@ -180,7 +181,7 @@ export const content: ProblemContent = {
         {
           "metric": "Log replication lag",
           "target": "< 100ms p99",
-          "rationale": "Follower behind leader — affects read consistency"
+          "rationale": "Follower behind leader, which affects read consistency"
         }
       ],
       "incidents": [
@@ -236,7 +237,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about safety vs liveness. Safety is non-negotiable — no split-brain commits. Liveness requires a majority quorum; articulate both before drawing nodes.</p>
+          <p>Your interviewer will care most about safety versus liveness, tying directly to <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem &amp; Consistency Models</Link>. Safety is non-negotiable: no split-brain commits. Liveness requires a majority quorum; articulate both before drawing nodes.</p>
           <ul>
             <li><strong>Safety</strong>: Never return incorrect results, even during partitions (no split-brain)</li>
             <li><strong>Liveness</strong>: System makes progress as long as majority of nodes are alive (N/2 + 1)</li>
@@ -266,12 +267,12 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: default to Raft in the interview — leader election plus log replication is easier to whiteboard than Paxos phases.</p>
+            <p className="text-sm text-muted">In the room: default to Raft in the interview; leader election plus log replication is easier to whiteboard than Paxos phases.</p>
           </div>
 
           <p>
-            Walk your interviewer through leader election and log replication as the two core loops. Consensus algorithms elect a single leader per term, replicate a totally ordered log to a majority of nodes,
-            and apply committed entries to a state machine. Raft is the interview default — easier to explain than Paxos —
+            Walk your interviewer through leader election and log replication as the two core loops, foundational to <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover &amp; Leader Election</Link>. Consensus algorithms elect a single leader per term, replicate a totally ordered log to a majority of nodes,
+            and apply committed entries to a state machine. Raft is the interview default (easier to explain than Paxos),
             but staff probes expect you to articulate safety (no split-brain commits) and liveness (leader election on failure). I draw one leader, N followers, and the majority commit quorum explicitly.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
@@ -314,8 +315,8 @@ Leader failure:
         <div className="stack-md">
           <p>Next we walk through each box on the diagram. I start with the Raft state machine because follower → candidate → leader transitions are what your interviewer will whiteboard first.</p>
           <section>
-            <p>Walk through the three states and the safety invariant — committed entries must appear in all future leader logs.</p>
             <h3>Raft State Machine (Follower → Candidate → Leader)</h3>
+            <p>Walk through the three states and the safety invariant: committed entries must appear in all future leader logs.</p>
             <CodeBlock language="text" code={`FOLLOWER: Accept AppendEntries from leader; reset election timer on heartbeat.
 CANDIDATE: On election timeout → increment term, vote for self, RequestVote RPC.
 LEADER: Send heartbeats; replicate client writes via AppendEntries; commit when majority ack.
@@ -325,11 +326,12 @@ Safety invariant: if entry committed in term T, it appears in logs of all future
           <section>
             <h3>Log Matching &amp; Consistency Check</h3>
             <CodeBlock language="text" code={`AppendEntries carries prev_log_index + prev_log_term.
-Follower rejects if its log doesn't match at that index — forces leader to decrement until logs align.
+Follower rejects if its log doesn't match at that index, forcing the leader to decrement until logs align.
 This overwrites conflicting uncommitted entries on minority partitions after heal.`} />
           </section>
           <section>
             <h3>Snapshotting &amp; Log Compaction</h3>
+            <p>Snapshotting prevents unbounded log growth on disk and accelerates restart recovery, linking to <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">Write-Ahead Logging (WAL) and Data Durability</Link>.</p>
             <CodeBlock language="text" code={`Without snapshots: log grows unbounded → replay on restart takes minutes.
 InstallSnapshot RPC: leader sends compressed state machine snapshot + last included index/term.
 Follower discards log prefix before snapshot index. Trade-off: snapshot frequency vs replay time.`} />
@@ -522,13 +524,13 @@ Challenge: Cross-range transactions need 2PC on top of Raft`} />
                   <li>Know AppendEntries prev_log_index alignment rules (8 min)</li>
                 </ul>
               </li>
-              <li>State the goal first: agree on a totally ordered log across unreliable nodes — one leader, majority quorum, linearizable writes.</li>
+              <li>State the goal first: agree on a totally ordered log across unreliable nodes with one leader, a majority quorum, and linearizable writes.</li>
               <li>Walk through Raft leader election: heartbeat timeout → increment term → RequestVote → majority wins; at most one leader per term.</li>
-              <li>Explain log replication via AppendEntries with <code>prev_log_index</code> + <code>prev_log_term</code> — follower rejects mismatches, leader backtracks until logs align.</li>
-              <li>Split-brain prevention: minority partition (2 of 5 nodes) cannot elect a leader — majority overlap guarantees safety.</li>
-              <li>Cover snapshots for log compaction and joint consensus for membership changes — never change quorum size in a single step.</li>
-              <li>Mention real deployments: etcd (Kubernetes), Consul, CockroachDB Multi-Raft — interviewers want concrete examples, not just theory.</li>
-              <li>Common pitfall: starting with Paxos notation — Raft&apos;s explicit leader model is easier to explain and what most production systems actually implement.</li>
+              <li>Explain log replication via AppendEntries with <code>prev_log_index</code> + <code>prev_log_term</code>: follower rejects mismatches, leader backtracks until logs align.</li>
+              <li>Split-brain prevention: minority partition (2 of 5 nodes) cannot elect a leader, because majority overlap guarantees safety.</li>
+              <li>Cover snapshots for log compaction and joint consensus for membership changes: never change quorum size in a single step.</li>
+              <li>Mention real deployments: etcd (Kubernetes), Consul, CockroachDB Multi-Raft; interviewers want concrete examples, not just theory, often integrated into <Link prefetch={false} href="/system-design/problems/88-service-discovery" className="content-internal-link">Service Discovery</Link>.</li>
+              <li>Common pitfall: starting with Paxos notation; Raft&apos;s explicit leader model is easier to explain and what most production systems actually implement.</li>
             </ul>
           </section>
         </div>
@@ -540,9 +542,9 @@ Challenge: Cross-range transactions need 2PC on top of Raft`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Consensus trades write throughput against fault tolerance — odd-sized clusters and leader bottleneck.</p>
           <section>
             <h3>Raft vs Paxos vs ZAB Comparison</h3>
+            <p>Consensus trades write throughput against fault tolerance, introducing odd-sized clusters and a leader bottleneck.</p>
             <ContentTable
               headers={["Aspect", "Raft", "Multi-Paxos", "ZAB (ZooKeeper)"]}
               rows={comparisonRows}

@@ -26,12 +26,12 @@ export const architectureAscii = `
 ┌───────▼──────┐  ┌────────▼──────────────────▼──────────────────────┐
 │Elasticsearch │  │  PostgreSQL (Primary DB)                         │
 │              │  │                                                  │
-│ - Hotel      │  │  - room_inventory (calendar-based, per room-night│
-│   profiles   │  │  - reservations (booking records)                │
-│ - Geo index  │  │  - hotels, room_types (master data)              │
-│ - Amenities  │  │  - cancellation_policies                         │
-│ - Reviews    │  │                                                  │
-│ - Facets     │  │  SELECT ... FOR UPDATE for race condition prevent│
+│ - Hotel      │  │  - room_inventory (calendar-based per night)     │
+│ - Geo index  │  │  - reservations (booking records)                │
+│ - Amenities  │  │  - hotels, room_types (master data)              │
+│ - Reviews    │  │  - cancellation_policies                         │
+│              │  │                                                  │
+│ - Facets     │  │  SELECT ... FOR UPDATE prevents race conditions  │
 └──────────────┘  └──────────────────────────────────────────────────┘
 
 ┌──────────────┐  ┌──────────────┐  ┌──────────────┐

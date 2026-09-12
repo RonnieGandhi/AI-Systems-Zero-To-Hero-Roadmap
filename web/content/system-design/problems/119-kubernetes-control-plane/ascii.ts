@@ -34,7 +34,7 @@ export const architectureAscii = `
 │  └────┬─────┘  └────┬─────┘  └────┬─────┘  │  VIPs)   │  └───────────────┘   │
 │       │             │             │        └──────────┘                      │
 │  ┌────▼─────────────▼─────────────▼──────────────────────────────────────┐   │
-│  │  Pods (500K max) — containers scheduled via bin packing on 10K nodes  │   │
+│  │  Pods (500K max): containers scheduled via bin packing on 10K nodes   │   │
 │  └───────────────────────────────────────────────────────────────────────┘   │
 └──────────────────────────────────────────────────────────────────────────────┘
 `;
@@ -85,7 +85,7 @@ SCHEDULER PIPELINE (per unscheduled pod):
               - VolumeBinding / PVC topology      Scoring (Priorities)
                                                         │
               ┌─────────────────────────────────────────▼──────────────┐
-              │ Node scores (0–100 weighted sum):                      │
+              │ Node scores (0-100 weighted sum):                      │
               │  • LeastAllocated (spread) vs MostAllocated (bin pack) │
               │  • Pod topology spread constraints                     │
               │  • Image locality (already pulled on node)             │

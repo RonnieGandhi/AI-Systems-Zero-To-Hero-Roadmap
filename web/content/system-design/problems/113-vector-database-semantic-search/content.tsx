@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { architectureAscii, hnswIndexAscii, filteredAnnAscii } from "./ascii";
 
 const capacityRows = [
@@ -17,32 +18,32 @@ const capacityRows = [
 ];
 
 const ftRows = [
-  { concern: "Hot namespace overloads single shard", solution: "Monitor per-shard QPS. Re-shard large namespaces across multiple shards. Rate-limit ingest per tenant" },
-  { concern: "Index stale after vector upsert", solution: "Eventually consistent ingest via Kafka. Query router checks vector version; stale reads return metadata flag. Strong consistency option: wait for index ack" },
-  { concern: "Filtered ANN returns zero results", solution: "Pre-filtering (not post-filtering). If filter too restrictive, fall back to relaxed filter with warning. Monitor zero-result rate per namespace" },
-  { concern: "HNSW index corruption on node crash", solution: "Replicate index segments to 3 nodes. WAL for upsert log. Rebuild index from WAL on recovery. Periodic snapshot to S3" },
-  { concern: "Embedding dimension mismatch", solution: "Namespace-level index config locks dimension at creation. Reject upserts with wrong dimension (400 Bad Request)" },
-  { concern: "Cross-tenant data leak", solution: "namespace_id mandatory on every upsert and query. Shard router validates API key → namespace mapping. Integration tests for tenant isolation" },
+  { concern: "Hot namespace overloads single shard", solution: "Monitor per-shard QPS. Re-shard large namespaces across multiple shards, and rate-limit ingest per tenant." },
+  { concern: "Index stale after vector upsert", solution: "Eventually consistent ingest via Kafka. Query router checks vector version where stale reads return a metadata flag, with a strong consistency option waiting for index ack." },
+  { concern: "Filtered ANN returns zero results", solution: "Enforce pre-filtering instead of post-filtering. If the filter is overly restrictive, fall back to a relaxed filter with a warning, and monitor zero-result rates per namespace." },
+  { concern: "HNSW index corruption on node crash", solution: "Replicate index segments to 3 nodes. Maintain a WAL for the upsert log, rebuild the index from WAL on recovery, and periodically snapshot to S3." },
+  { concern: "Embedding dimension mismatch", solution: "Namespace-level index configuration locks dimensions at creation time, rejecting upserts with incorrect dimensions using 400 Bad Request." },
+  { concern: "Cross-tenant data leak", solution: "Enforce mandatory namespace_id on every upsert and query. The shard router validates API key to namespace mappings with integration tests for tenant isolation." },
 ];
 
-const hybridSearchPipeline = `Hybrid Search Pipeline (used by #111 RAG and #48 RecSys):
+const hybridSearchPipeline = `Hybrid Search Pipeline (used by RAG Platform and Recommendation System):
 
-Stage 1 — Parallel recall:
+Stage 1 - Parallel recall:
   Dense ANN (HNSW):     query_vector → Top-100 candidates    ~15ms
   Sparse BM25:          query_text  → Top-100 candidates    ~20ms
 
-Stage 2 — Fusion:
+Stage 2 - Fusion:
   Reciprocal Rank Fusion (RRF):
     score(d) = Σ 1/(k + rank_i(d))   where k=60, rank_i from each retriever
   Output: Top-50 unified candidates                              ~2ms
 
-Stage 3 — Optional re-rank (downstream in #111):
+Stage 3 - Optional re-rank (downstream in RAG Platform):
   Cross-encoder: 50 → Top-10                                    ~150ms
 
 When to use hybrid vs dense-only:
-  - SKU, serial number, legal citation → hybrid mandatory
-  - Semantic Q&A, recommendation similarity → dense often sufficient
-  - #48 RecSys candidate generation → dense ANN on item embeddings`;
+  - SKU, serial number, legal citation: hybrid mandatory
+  - Semantic Q&A, recommendation similarity: dense often sufficient
+  - Recommendation System candidate generation: dense ANN on item embeddings`;
 
 const namespaceIsolation = `Multi-Tenant Namespace Model:
 
@@ -60,8 +61,7 @@ const namespaceIsolation = `Multi-Tenant Namespace Model:
     Tier 2 (dedicated shard): Large tenants get own shard
     Tier 3 (dedicated cluster): Enterprise SLA, isolated hardware
 
-  #35 Live Likes (#35 problem) uses a similar high-write Kafka buffer pattern; embedding math in concept #35
-    uses same Kafka → batch → index pattern as reaction aggregation`;
+  Live Likes Reactions uses a similar high-write Kafka buffer pattern, and embedding math in Vector Embeddings and ANN Search uses the same Kafka to batch to index pattern as reaction aggregation.`;
 
 const upsertApiExample = `POST /v1/namespaces/{namespace_id}/vectors/upsert
 Authorization: Bearer <api_key>
@@ -160,23 +160,23 @@ export const content: ProblemContent = {
       arch50:
         "Add filtered ANN (pre-filtering), hybrid search (dense + sparse), sharded ingest pipeline, multi-tenant quotas.",
       arch75:
-        "Staff: 10B vectors, 50K ingest QPS, HNSW tuning (ef/M), cross-link #111 RAG retrieval layer and #48 RecSys ANN candidate generation.",
+        "Staff: 10B vectors, 50K ingest QPS, HNSW tuning (ef/M), cross-link Document QA Platform (RAG) retrieval layer and Recommendation System ANN candidate generation.",
     },
     preamble: {
       prompt:
         "Design a managed vector database (Pinecone/Milvus-style) for 10B vectors, 100K tenant namespaces, 50K peak ingest QPS, 20K query QPS. Support HNSW approximate nearest neighbor search, metadata filtering, hybrid dense+sparse search, and multi-tenant isolation.",
       clarifyingQuestions: [
         {
-          question: "Is this a standalone product or the retrieval layer for #111 RAG?",
-          why: "#111 RAG is the application (chunk → embed → retrieve → LLM). This is the infrastructure layer — a managed vector DB that #111, #48 RecSys, and others consume via API.",
+          question: "Is this a standalone product or the retrieval layer for a RAG platform?",
+          why: "The Document QA Platform (RAG) is the application layer that chunks, embeds, retrieves, and prompts the LLM. This is the infrastructure layer: a managed vector database that RAG platforms, Recommendation Systems, and other services consume via API.",
         },
         {
           question: "What vector dimensions and distance metrics?",
-          why: "1536-dim (OpenAI embeddings) with cosine similarity is the default. Dimension locks at namespace creation — can't mix 768 and 1536 in same index.",
+          why: "1536 dimensions with cosine similarity is standard for OpenAI embeddings. The dimension locks at namespace creation, preventing mixed dimensionality in the same index.",
         },
         {
           question: "Exact or approximate nearest neighbor?",
-          why: "Exact (brute force) is O(n) — impossible at 10B vectors. ANN via HNSW trades ~1-2% recall for 1000× speedup. Interviewers probe ef/M tuning.",
+          why: "Exact brute-force search is O(n), which is intractable at 10B vectors. ANN via HNSW trades 1-2% recall for a 1000x speedup. Interviewers frequently probe ef and M parameter tuning.",
         },
         {
           question: "How is multi-tenancy enforced?",
@@ -194,9 +194,9 @@ export const content: ProblemContent = {
       ],
       outOfScope: [
         "Embedding model training or inference (upstream service)",
-        "LLM generation (#111 RAG orchestration layer)",
-        "Full-text search engine (Elasticsearch) — integrate for sparse leg of hybrid",
-        "Reranking models (downstream in #111)",
+        "LLM generation (handled by Document QA Platform orchestration layer)",
+        "Full-text search engine (Elasticsearch) integrated for the sparse leg of hybrid search",
+        "Reranking models (downstream in Document QA Platform)",
       ],
       assumptions: [
         "10B vectors, 1536 dimensions, 100K namespaces",
@@ -209,63 +209,63 @@ export const content: ProblemContent = {
       {
         question: "How does HNSW work and what are the tuning knobs?",
         answer:
-          "HNSW builds a multi-layer navigable small-world graph. Layer 0 is dense (all vectors); upper layers are sparse skip-list-like structures. Query: enter at top layer, greedy nearest-neighbor walk, descend layer by layer. Tuning: M (max edges per node, default 16) — higher M = better recall, more memory. efConstruction (build-time search width) — higher = better index quality, slower build. efSearch (query-time search width) — higher = better recall, slower query. At 10B vectors, index build is offline/batch; tuning efSearch is the runtime knob.",
+          "HNSW builds a multi-layer navigable small-world graph. Layer 0 is dense containing all vectors, while upper layers are sparse skip-list-like structures. Queries enter at the top layer, perform a greedy nearest-neighbor walk, and descend layer by layer. Key tuning parameters include M (maximum edges per node, default 16, where higher values improve recall at the cost of more memory), efConstruction (build-time candidate evaluation width, where higher values improve graph quality but slow index construction), and efSearch (query-time candidate queue size, where higher values increase recall at the expense of query latency). At 10B vectors, index construction runs in offline batches, making efSearch the primary runtime knob.",
         level: "senior",
       },
       {
-        question: "Pre-filtering vs post-filtering — why does it matter?",
+        question: "Pre-filtering vs post-filtering: why does it matter?",
         answer:
-          "Post-filter: ANN returns top-100 globally, then discard vectors failing metadata filter. If top-100 are all from wrong tenant/category, you get 0 results despite relevant vectors existing. Pre-filter (⭐): apply metadata filter BEFORE graph traversal, restricting search to authorized subset. Pinecone/Milvus implement inverted index on metadata fields combined with HNSW. Always pre-filter for multi-tenant (#111 ACL) and category filters. Monitor zero-result rate.",
+          "Post-filtering runs global ANN to return top candidates, then discards vectors failing the metadata filter. If the global candidates all belong to the wrong tenant or category, the query returns zero results even when relevant matching vectors exist in the corpus. Pre-filtering applies the metadata filter before graph traversal, restricting the search space strictly to authorized candidates. Systems like Pinecone and Milvus combine an inverted metadata index with HNSW. Pre-filtering is essential for multi-tenant access control and category filtering.",
         level: "senior",
       },
       {
-        question: "How does this relate to #111 Document Q&A (RAG)?",
+        question: "How does this relate to the Document QA Platform (RAG)?",
         answer:
-          "#111 is the application: parse PDF → chunk → embed → store in vector DB → query → re-rank → LLM. #113 is the vector DB that #111 calls. #111 owns chunking strategy, ACL metadata, re-ranking, and prompt building. #113 owns HNSW index, sharding, filtered ANN, hybrid search API, and namespace isolation. Separation: #111 = retrieval orchestration; #113 = vector storage and search infrastructure.",
+          "The Document QA Platform is the application: parse PDF documents, chunk text, generate embeddings, store in a vector database, query, re-rank, and send context to the LLM. The vector database is the underlying storage and retrieval engine that the RAG platform calls. The RAG application owns chunking strategies, access control metadata, re-ranking models, and prompt building. The vector database owns HNSW indexing, horizontal sharding, filtered ANN execution, hybrid search APIs, and tenant namespace isolation.",
         level: "senior",
       },
       {
         question: "Design the ingest pipeline for 50K vectors/sec.",
         answer:
-          "Upsert API accepts batch (up to 1000 vectors). Ingest Coordinator validates dimension + namespace quota, publishes to Kafka topic vector-upsert partitioned by namespace_id. Index Builder consumers batch upserts (100ms window or 10K vectors), apply to in-memory HNSW segment, flush segment to disk, replicate to followers. Pattern mirrors #35 Live Likes: high write throughput via async Kafka buffering, batch aggregation before durable write. Backpressure: 429 when namespace exceeds upsert QPS quota. Large backfill: async 202 + job_id polling.",
+          "The Upsert API accepts batches up to 1000 vectors. The Ingest Coordinator validates vector dimensions and namespace quotas, then publishes to a Kafka topic partitioned by namespace ID. Index Builder consumers batch incoming upserts over a 100ms window or 10K vectors, apply them to an in-memory HNSW segment, flush segments to disk, and replicate to followers. This pattern mirrors the Live Likes Reactions architecture with async Kafka buffering and batch aggregation before durable persistence. Backpressure returns HTTP 429 when namespace ingest quotas are exceeded, while large backfills use asynchronous 202 Accepted responses with job polling.",
         level: "staff",
       },
       {
-        question: "How does #48 Recommendation System use vector search?",
+        question: "How does the Recommendation System use vector search?",
         answer:
-          "#48 two-tower model produces user_embedding and item_embeddings offline. At query time: user_embedding → ANN search over item index → top-3000 candidates in ~30ms. Same HNSW infrastructure (#113), different namespace (items vs documents). #48 adds ranking stage (DNN) after ANN recall. Vector DB is shared infrastructure; namespaces and metadata schemas differ per use case.",
+          "A two-tower recommendation model produces user embeddings and item embeddings offline. At query time, the user embedding is queried against the item index using ANN search to retrieve top candidates in approximately 30ms. The vector database provides the shared HNSW indexing infrastructure while namespaces and metadata schemas differ per use case.",
         level: "staff",
       },
       {
         question: "How do you shard 10B vectors across a cluster?",
         answer:
-          "Consistent hash on namespace_id → shard_id (100 shards, ~100M vectors each). Large enterprise tenants get dedicated shards. Each shard: primary + 2 replicas for read scaling and failover. Query router: hash(namespace_id) → route to shard leader. Cross-shard query (search all namespaces): scatter-gather — only for admin/analytics, not tenant queries. Re-sharding: dual-write to old + new shard, backfill, cutover — similar to Cassandra.",
+          "Use consistent hashing on namespace ID to map tenants across 100 shards, each holding approximately 100M vectors. Large enterprise tenants receive dedicated shards. Each shard maintains one leader for writes and two replicas for read scaling and failover. The query router hashes the namespace ID to target the appropriate shard replica. Scatter-gather queries across all shards are restricted to administrative analytics rather than customer tenant queries. Re-sharding uses dual-writing to old and new shards followed by backfill and cutover.",
         level: "staff",
       },
       {
-        question: "Hybrid search — when and how?",
+        question: "Hybrid search: when and how?",
         answer:
-          "Dense ANN alone fails on exact keywords (SKUs, acronyms, names). Hybrid: parallel dense ANN + sparse BM25, merge with Reciprocal Rank Fusion (RRF). Sparse vectors stored alongside dense in same record (Pinecone hybrid). Alternative: external Elasticsearch for sparse leg, merge in query coordinator. #111 RAG uses hybrid for enterprise docs with part numbers. #48 RecSys typically dense-only for item similarity. Hybrid adds ~20ms latency but dramatically improves recall on keyword-heavy queries.",
+          "Dense ANN alone struggles on exact keywords such as SKUs, acronyms, and product codes. Hybrid search runs dense ANN and sparse BM25 retrieval in parallel, merging candidate lists with Reciprocal Rank Fusion (RRF). Sparse vectors can be stored alongside dense vectors in the same record or delegated to Elasticsearch and fused in the query coordinator. The Document QA Platform uses hybrid search for enterprise documents with technical identifiers, whereas recommendation systems typically rely on dense-only similarity. Hybrid search adds roughly 20ms of latency while significantly boosting recall on keyword-heavy queries.",
         level: "staff",
       },
     ],
     evolution: [
       {
-        phase: "Phase 1 — Single-node FAISS/HNSW",
+        phase: "Phase 1: Single-node FAISS/HNSW",
         description:
-          "Single server with in-memory HNSW index. Sync upsert API. Single namespace. Suitable for < 10M vectors, prototype RAG (#111 Phase 1).",
+          "Single server with in-memory HNSW index. Synchronous upsert API. Single namespace. Suitable for under 10M vectors and prototype RAG systems.",
         components: ["FAISS/HNSW lib", "REST API", "Local disk persistence"],
         trigger: "Multi-tenant demand, > 100M vectors, ingest exceeds single-node write throughput",
       },
       {
-        phase: "Phase 2 — Sharded cluster with async ingest",
+        phase: "Phase 2: Sharded cluster with async ingest",
         description:
           "Kafka ingest pipeline, consistent-hash sharding, namespace isolation, metadata pre-filtering. Replicated shards for HA.",
         components: ["Kafka ingest", "Shard router", "HNSW per shard", "Metadata index", "Replication"],
         trigger: "10B vectors, hybrid search requirement, 50K ingest QPS",
       },
       {
-        phase: "Phase 3 — Managed multi-tenant platform",
+        phase: "Phase 3: Managed multi-tenant platform",
         description:
           "Hybrid dense+sparse search, per-tenant quotas and SLAs, dedicated shards for enterprise, cross-region replication, admin API for index management.",
         components: [
@@ -283,7 +283,7 @@ export const content: ProblemContent = {
         {
           metric: "Query p99 latency (ANN)",
           target: "< 50ms",
-          rationale: "#111 RAG budget: 50ms ANN + 200ms re-rank + 800ms LLM TTFT",
+          rationale: "RAG latency budget: 50ms ANN + 200ms re-rank + 800ms LLM time-to-first-token",
         },
         {
           metric: "Ingest visibility lag",
@@ -298,12 +298,12 @@ export const content: ProblemContent = {
         {
           metric: "Tenant isolation",
           target: "100%",
-          rationale: "Cross-tenant data leak is catastrophic — zero tolerance",
+          rationale: "Cross-tenant data leakage is catastrophic, requiring strict zero-tolerance enforcement",
         },
       ],
       incidents: [
         {
-          scenario: "Hot namespace saturates shard — query latency spikes for all tenants on shard",
+          scenario: "Hot namespace saturates shard: query latency spikes for all tenants on shard",
           detection: "p99 latency > 200ms on shard-42; QPS dashboard shows one namespace at 10× normal",
           mitigation:
             "Rate-limit hot namespace; migrate to dedicated shard; scale read replicas; alert tenant on quota exceeded",
@@ -316,13 +316,13 @@ export const content: ProblemContent = {
         },
         {
           scenario: "Filtered query returns zero results for valid data",
-          detection: "Zero-result rate spike for namespace; #111 RAG faithfulness drops",
+          detection: "Zero-result rate spike for namespace, causing RAG answer faithfulness to drop",
           mitigation:
             "Check metadata index consistency; verify pre-filter field types; re-index affected namespace; fall back to relaxed filter",
         },
       ],
       costDrivers: [
-        "RAM for HNSW index (~9 TB across 100 shards at 10B vectors — dominant cost)",
+        "RAM for HNSW index (~9 TB across 100 shards at 10B vectors, representing dominant cost)",
         "Kafka ingest pipeline storage and compute",
         "Cross-region replication bandwidth",
         "Enterprise dedicated shard hardware",
@@ -340,7 +340,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer whether you are designing the RAG application (#111) or the vector infrastructure beneath it. Clarify ANN vs hybrid search, namespace isolation, and recall@K targets before discussing HNSW tuning.</p>
+          <p>Start by asking your interviewer whether you are designing the application layer such as a <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">Document QA Platform (RAG)</Link> or the vector infrastructure beneath it. Clarify ANN versus hybrid search, namespace isolation, and recall@K targets before discussing HNSW tuning.</p>
           <ul>
           <li>
             <strong>Vector upsert</strong>: Insert or update dense vectors (and optional sparse vectors) with
@@ -379,7 +379,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test p99 query latency under 50ms and recall@10 above 98%. They will also probe pre-filtering vs post-filtering — post-filter after ANN can return zero results for valid queries when the global top-K belongs to another tenant.</p>
+          <p>Your interviewer will stress-test p99 query latency under 50ms and recall@10 above 98%. They will also probe pre-filtering versus post-filtering, because post-filtering after ANN can return zero results for valid queries when the global top-K belongs to another tenant.</p>
           <ul>
           <li>
             <strong>Low query latency</strong>: p99 &lt; 50ms for ANN search (excluding client network)
@@ -413,11 +413,11 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>HNSW indexes live in RAM — shard count and vectors per shard drive your biggest cost line. Ingest QPS tells you whether sync upsert is viable or you need a Kafka async pipeline.</p>
+          <p>HNSW indexes live in RAM, so shard count and vectors per shard drive your biggest cost line. Ingest QPS determines whether synchronous upsert is viable or if a Kafka async pipeline is required.</p>
           <CapacityTable rows={capacityRows} />
           <p>
             100 shards × ~100M vectors each. Each shard needs ~90 GB RAM for HNSW index + metadata index.
-            Query: 20K QPS ÷ 100 shards = 200 QPS/shard — well within HNSW capacity (~1K QPS/shard on modern
+            Query: 20K QPS ÷ 100 shards = 200 QPS/shard, well within HNSW capacity (~1K QPS/shard on modern
             hardware). Ingest: 50K upserts/sec via Kafka with 50 Index Builder consumer groups batching at 100ms
             windows.
           </p>
@@ -431,7 +431,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Walk your interviewer through scope first: this is <strong>infrastructure</strong>, not the RAG app. <strong>#111 Document Q&amp;A</strong> and <strong>#48 Recommendation System</strong> are consumers — they call upsert and query APIs; this system owns storage, HNSW indexing, and filtered ANN.
+            Walk your interviewer through scope first: this is <strong>infrastructure</strong>, not the application layer. The <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">Document QA Platform (RAG)</Link> and <Link prefetch={false} href="/system-design/problems/48-recommendation-system" className="content-internal-link">Recommendation System</Link> are consumers that invoke upsert and query APIs, while this system owns storage, HNSW indexing, and filtered ANN search.
           </p>
           <p>
             Writes and reads have different shapes. Ingest at 50K vectors/sec flows through an async Kafka pipeline into per-shard HNSW segments; queries at 20K QPS hit a shard router that applies metadata pre-filters before graph traversal. Embedding generation and LLM orchestration stay upstream.
@@ -442,7 +442,7 @@ export const content: ProblemContent = {
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Clarify immediately: &quot;I am designing Pinecone/Milvus infrastructure, not the RAG pipeline.&quot; If they mention SKUs or acronyms, pivot to hybrid search — dense ANN alone will miss exact keyword matches.</p>
+            <p className="text-sm mt-1">Clarify immediately: &quot;I am designing vector database infrastructure rather than the RAG pipeline.&quot; If the interviewer mentions SKUs or acronyms, pivot to hybrid search because dense ANN alone will miss exact keyword matches.</p>
           </div>
         </div>
       ),
@@ -453,44 +453,39 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box. HNSW and pre-filtering are the two topics interviewers spend the most time on — have tuning knobs and the post-filter failure mode ready.</p>
+          <p>Next we walk through each box. HNSW and pre-filtering are the two topics interviewers spend the most time on: have tuning knobs and the post-filter failure mode ready.</p>
           <section>
-            <p>HNSW is the industry default for billion-scale ANN — explain layers, greedy walk, and efSearch as your runtime recall knob.</p>
             <h3>1. HNSW Index ⭐</h3>
+            <p>HNSW is the industry default for billion-scale ANN, using multi-layer graphs and greedy walks where efSearch serves as the primary runtime recall knob.</p>
             <AsciiDiagram diagram={hnswIndexAscii} />
             <p>
               HNSW (Hierarchical Navigable Small World) is the industry-standard ANN algorithm used by FAISS,
               Pinecone, Milvus, and Qdrant. It builds a multi-layer graph where upper layers enable coarse
-              navigation and Layer 0 provides fine-grained nearest-neighbor search. Sub-millisecond query times
+              navigation and Layer 0 provides fine-grained nearest-neighbor search, delivering sub-millisecond query times
               over millions of vectors per shard.
             </p>
           </section>
 
           <section>
-            <p>Pre-filtering restricts HNSW traversal to authorized vectors — critical for #111 ACL enforcement and category-scoped queries.</p>
             <h3>2. Filtered ANN (Pre-filtering)</h3>
+            <p>Pre-filtering restricts HNSW traversal to authorized vectors, which is critical for access control enforcement in the <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">Document QA Platform (RAG)</Link> and category-scoped queries.</p>
             <AsciiDiagram diagram={filteredAnnAscii} />
             <p>
-              Critical for multi-tenant isolation and ACL enforcement in #111 RAG. Metadata fields indexed in
-              an inverted index (like Elasticsearch field index). Query planner applies filter first, then
-              restricts HNSW traversal to the filtered candidate set.
+              Metadata fields are indexed in an inverted index. The query planner evaluates metadata filters first to construct a candidate set, and subsequently restricts HNSW graph traversal strictly within those candidates.
             </p>
           </section>
 
           <section>
-            <p>Hybrid search runs dense and sparse recall in parallel, then fuses with RRF — mandatory when queries contain part numbers, SKUs, or legal citations.</p>
             <h3>3. Hybrid Search Pipeline</h3>
+            <p>Hybrid search runs dense and sparse recall in parallel and fuses candidates with Reciprocal Rank Fusion, which is essential when queries contain part numbers, SKUs, or legal citations.</p>
             <CodeBlock language="text" code={hybridSearchPipeline} />
           </section>
 
           <section>
-            <p>High-throughput writes cannot be synchronous — Kafka buffering and batch index updates mirror the #35 Live Likes write pattern.</p>
             <h3>4. Async Ingest Pipeline</h3>
+            <p>High-throughput writes cannot be synchronous, so Kafka buffering and batch index updates mirror the write pattern found in <Link prefetch={false} href="/system-design/problems/35-live-likes-reactions" className="content-internal-link">Live Likes Reactions</Link>.</p>
             <p>
-              High-throughput writes (50K vectors/sec) cannot be synchronous. Upsert API validates and enqueues
-              to Kafka. Index Builder consumers batch-apply to HNSW segments. Same architectural pattern as{" "}
-              <strong>#35 Live Likes</strong>: Kafka buffer → batch aggregation → durable write. Large backfills
-              return 202 Accepted with job_id for polling.
+              High-throughput writes (50K vectors/sec) enqueue to Kafka before being batch-applied to HNSW segments by Index Builder workers. Large backfills return 202 Accepted with a job ID for status polling.
             </p>
             <CodeBlock
               language="text"
@@ -505,26 +500,26 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <p>API keys map to namespaces; namespaces map to shards — isolation is enforced at every layer, not just the API gateway.</p>
             <h3>5. Multi-Tenant Namespace Isolation</h3>
+            <p>API keys map to namespaces and namespaces map to shards, ensuring tenant isolation is enforced at every layer of the architecture.</p>
             <CodeBlock language="text" code={namespaceIsolation} />
           </section>
 
           <section>
-            <p>Consistent hash on namespace_id routes queries and upserts; large tenants bypass the shared pool with dedicated shard assignment.</p>
-            <h3>6. Shard Router & Replication</h3>
+            <h3>6. Shard Router and Replication</h3>
+            <p>Consistent hashing on namespace IDs routes queries and upserts, while high-volume enterprise tenants bypass shared pools through dedicated shard assignments.</p>
             <ul>
               <li>
                 Consistent hash: <code>shard_id = hash(namespace_id) % num_shards</code>
               </li>
               <li>
-                Each shard: 1 leader (writes) + 2 read replicas. Query router sends reads to nearest replica.
+                Each shard contains 1 leader for writes and 2 read replicas, with the query router routing queries to the nearest replica.
               </li>
               <li>
-                Large tenants (&gt; 10M vectors): dedicated shard assignment, bypassing shared pool
+                Large tenants exceeding 10M vectors receive dedicated shard assignments to prevent noisy neighbor degradation.
               </li>
               <li>
-                WAL per shard for crash recovery; periodic HNSW segment snapshots to object storage (S3)
+                Write-ahead logs per shard support crash recovery, paired with periodic HNSW segment snapshots to cloud object storage.
               </li>
             </ul>
           </section>
@@ -537,7 +532,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Every API call is namespace-scoped — upsert and query both require <code>namespace_id</code> in the path. Dimension locks at namespace creation; reject mismatched vectors with 400 before they corrupt the index.</p>
+          <p>Every API call is namespace-scoped, meaning upsert and query operations both require <code>namespace_id</code> in the path. Dimension count locks at namespace creation, allowing the system to reject mismatched vectors with a 400 status before they corrupt the index.</p>
           <section>
             <h3>Upsert Vectors</h3>
             <CodeBlock language="http" code={upsertApiExample} />
@@ -660,39 +655,43 @@ Topic: index-segment-snapshot
       content: (
         <div className="stack-md">
           <section>
-            <h3>Relationship to #111 RAG</h3>
+            <h3>Relationship to Document QA Platform (RAG)</h3>
             <p>
-              <strong>#111</strong> is the application: document parsing, chunking, embedding, re-ranking, LLM
-              prompt building, and citation. <strong>#113</strong> is the retrieval infrastructure #111 calls
-              via upsert/query API. #111 decides chunk size, overlap, and ACL metadata; #113 stores vectors and
-              executes filtered ANN. In an interview, #111 = &quot;design RAG&quot;; #113 = &quot;design the
-              vector DB that RAG depends on.&quot;
+              The{" "}
+              <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">
+                Document QA Platform (RAG)
+              </Link>{" "}
+              is the application layer that performs document parsing, chunking, embedding generation, re-ranking, LLM prompt construction, and citation. The vector database is the retrieval infrastructure called via upsert and query APIs. The RAG application decides chunk sizing, overlap boundaries, and access control metadata, while the vector database stores embeddings and executes filtered ANN search.
             </p>
           </section>
           <section>
-            <h3>Relationship to #48 Recommendation System</h3>
+            <h3>Relationship to Recommendation System</h3>
             <p>
-              #48 uses the same ANN infrastructure for candidate generation: user_embedding → query item index
-              → top-3000 candidates. Different namespace and metadata schema (item_id, category, price vs
-              document_id, page_number, access_level). Vector DB is shared platform; use cases configure their
-              own namespaces.
+              A{" "}
+              <Link prefetch={false} href="/system-design/problems/48-recommendation-system" className="content-internal-link">
+                Recommendation System
+              </Link>{" "}
+              uses the same ANN infrastructure for candidate generation, querying an item index with user embeddings to retrieve top candidates in approximately 30ms. The vector database serves as shared infrastructure, while different use cases configure isolated namespaces with domain-specific metadata schemas.
             </p>
           </section>
           <section>
-            <h3>Relationship to concept #35 (Vector Embeddings) and #35 Live Likes (write pattern)</h3>
+            <h3>Relationship to Core Concepts and High-Write Ingestion</h3>
             <p>
-              Concept <strong>#35 Vector Embeddings</strong> covers HNSW/IVF and hybrid retrieval — this problem is the
-              managed infrastructure that hosts those indexes at scale. For ingest throughput, the Kafka batch-write
-              pattern parallels <strong>problem #35 Live Likes</strong>: buffer writes, aggregate, then durable persist.
-              Write-heavy ingest is distinct from read-heavy ANN query (HNSW graph traversal).
+              The{" "}
+              <Link prefetch={false} href="/system-design/core-concepts/35-vector-embeddings-and-ann-search" className="content-internal-link">
+                Vector Embeddings and ANN Search
+              </Link>{" "}
+              concept details HNSW graph mathematics, IVF clustering, and hybrid retrieval formulas. For ingest throughput, the Kafka batch-buffering pattern parallels{" "}
+              <Link prefetch={false} href="/system-design/problems/35-live-likes-reactions" className="content-internal-link">
+                Live Likes Reactions
+              </Link>, where high-velocity incoming writes are buffered asynchronously and aggregated before durable persistence.
             </p>
           </section>
           <section>
-            <h3>Index Rebuild & Migration</h3>
+            <h3>Index Rebuild and Migration</h3>
             <p>
-              Changing HNSW parameters (M, efConstruction) or embedding dimensions requires full index rebuild.
-              Strategy: create new index version, dual-write upserts to old + new, backfill from WAL, validate
-              recall@10 on sample queries, cutover query router, decommission old index.
+              Changing HNSW parameters (such as M and efConstruction) or embedding dimensions requires a full index rebuild.
+              The migration strategy involves creating a new index version, dual-writing upserts to both old and new indexes, backfilling from the WAL, validating recall@10 on sample queries, cutting over the query router, and finally decommissioning the old index.
             </p>
           </section>
           <section>
@@ -703,37 +702,36 @@ Topic: index-segment-snapshot
               <strong>25-minute cut</strong>
               <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
               <ul className="minute-cut-list">
-                <li>Clarify: this is infrastructure (Pinecone/Milvus), not… (5 min)</li>
-                <li>HNSW for ANN (6 min)</li>
-                <li>Pre-filtering (not post-filtering) for multi-tenant… (5 min)</li>
-                <li>Hybrid search: dense ANN + sparse BM25, merge with RRF (5 min)</li>
-                <li>Ingest at 50K/sec: Kafka async pipeline, batch index… (4 min)</li>
+                <li>Clarify: infrastructure vs application layer (5 min)</li>
+                <li>HNSW for ANN graph indexing (6 min)</li>
+                <li>Pre-filtering for multi-tenant isolation (5 min)</li>
+                <li>Hybrid search: dense ANN plus sparse BM25 via RRF (5 min)</li>
+                <li>Ingest at 50K/sec: Kafka async pipeline with batching (4 min)</li>
               </ul>
             </li>
               <li>
-                Clarify: this is infrastructure (Pinecone/Milvus), not the RAG app (#111) or recommender (#48).
+                Clarify scope: this is infrastructure (Pinecone or Milvus style) rather than the RAG application or recommendation service.
               </li>
               <li>
-                HNSW for ANN — explain layers, greedy walk, tuning knobs (M, efConstruction, efSearch).
+                Explain HNSW for ANN, detailing graph layers, greedy nearest-neighbor walking, and runtime tuning knobs like efSearch.
               </li>
               <li>
-                Pre-filtering (not post-filtering) for multi-tenant isolation and metadata constraints.
+                Detail pre-filtering rather than post-filtering for multi-tenant isolation and metadata constraints.
               </li>
               <li>
-                Hybrid search: dense ANN + sparse BM25, merge with RRF — mandatory for keyword-heavy queries.
+                Walk through hybrid search combining dense ANN and sparse BM25 merged with Reciprocal Rank Fusion for keyword-heavy queries.
               </li>
               <li>
-                Ingest at 50K/sec: Kafka async pipeline, batch index updates (#35 write pattern).
+                Explain the 50K per second ingest pipeline with Kafka async buffering and batch index updates.
               </li>
               <li>
-                Sharding: consistent hash on namespace_id, dedicated shards for large tenants.
+                Describe sharding using consistent hashing on namespace ID, along with dedicated shards for large enterprise tenants.
               </li>
               <li>
-                Cross-link #111 (RAG retrieval layer), #48 (ANN candidate generation), #35 (high-write ingest).
+                Cross-link the Document QA Platform for RAG retrieval, Recommendation Systems for candidate generation, and Live Likes Reactions for high-throughput write buffering.
               </li>
               <li>
-                Common pitfall: brute-force exact search at 10B scale, or post-filtering that returns zero
-                results for valid queries.
+                Highlight common pitfalls like attempting brute-force exact search at 10B scale, or post-filtering that returns zero results for valid queries.
               </li>
             </ul>
           </section>
@@ -749,46 +747,31 @@ Topic: index-segment-snapshot
           <section>
             <h3>HNSW vs IVF vs Flat (Exact) Index</h3>
             <p>
-              Flat (brute force): 100% recall, O(n) — impossible at 10B vectors. IVF (Inverted File Index):
-              clusters vectors, searches nearest clusters — faster build, lower memory, but lower recall at
-              scale. HNSW (⭐): best recall/latency trade-off for high-dimensional vectors. Higher memory
-              footprint (~1.5× raw vector size). Industry default for production vector DBs.
+              Flat brute-force search guarantees 100% recall with O(n) complexity, which is impossible at 10B vectors. Inverted File Index (IVF) clusters vectors and searches nearest centroids, offering faster builds and lower memory usage but reduced recall at scale. HNSW (⭐) provides the best recall and latency trade-off for high-dimensional vectors despite a higher memory footprint (~1.5× raw vector size), making it the industry standard for production vector databases.
             </p>
           </section>
           <section>
             <h3>Pre-filtering vs Post-filtering</h3>
             <p>
-              Post-filtering is simpler to implement but fails when the global top-K vectors don&apos;t match
-              the filter — common in multi-tenant systems where one tenant&apos;s vectors dominate the index.
-              Pre-filtering (⭐) restricts the search space before graph traversal. Slightly slower when filter
-              is very broad, but guarantees results are from the authorized set. Always pre-filter for #111 ACL.
+              Post-filtering is simpler to implement but fails when global top-K vectors belong to another tenant or category, which is common in multi-tenant environments. Pre-filtering (⭐) restricts the search space before graph traversal. Although slightly slower when filters are broad, it guarantees results belong strictly to the authorized tenant set. Always enforce pre-filtering for multi-tenant access control and tenant isolation.
             </p>
           </section>
           <section>
             <h3>Sync vs Async Ingest</h3>
             <p>
-              Sync upsert (write → immediately searchable): simpler API contract, but caps throughput at ~1K
-              vectors/sec per shard (HNSW insert is expensive). Async ingest (⭐): API returns 202, vector
-              searchable within 5s. Enables 50K/sec via Kafka batching. Most managed vector DBs use async for
-              bulk and sync for small batches (&lt; 100 vectors).
+              Synchronous upserts ensure immediate searchability but cap throughput at approximately 1K vectors/sec per shard due to expensive graph insertion. Asynchronous ingest (⭐) returns HTTP 202 Accepted and makes vectors searchable within 5 seconds, enabling 50K vectors/sec via Kafka batching. Most managed vector databases use async ingest for bulk operations and sync ingest only for small interactive updates under 100 vectors.
             </p>
           </section>
           <section>
             <h3>Shared Shards vs Dedicated Shards</h3>
             <p>
-              Shared: cost-efficient, good for small tenants (&lt; 1M vectors). Risk: noisy neighbor (hot
-              namespace degrades co-located tenants). Dedicated: enterprise SLA, predictable performance, 3×
-              cost. Tiered approach (⭐): shared by default, auto-promote to dedicated when namespace exceeds
-              10M vectors or QPS quota.
+              Shared shards are cost-efficient for smaller tenants with under 1M vectors, but carry noisy-neighbor risks when a hot tenant monopolizes shard compute. Dedicated shards guarantee predictable enterprise SLAs at roughly 3× the cost. A tiered strategy (⭐) provides shared tenancy by default and auto-promotes tenants to dedicated shards when vector count exceeds 10M or query traffic surpasses allocated quotas.
             </p>
           </section>
           <section>
             <h3>Cosine Similarity vs Dot Product vs Euclidean</h3>
             <p>
-              Cosine (⭐): measures angle between vectors, invariant to magnitude — best for text embeddings
-              where document length varies. Dot product: equivalent to cosine for normalized vectors, slightly
-              faster (no normalization step). Euclidean (L2): measures absolute distance — better for
-              image/face embeddings where magnitude matters. Lock metric at namespace creation; cannot mix.
+              Cosine similarity (⭐) measures the angle between vectors and is invariant to magnitude, making it optimal for text embeddings where document length varies. Dot product is equivalent to cosine for normalized vectors and is slightly faster by omitting the normalization step. Euclidean distance (L2) measures absolute distance, which is better suited for image and face embeddings where vector magnitude carries semantic meaning. The distance metric is locked at namespace creation and cannot be mixed within an index.
             </p>
           </section>
         </div>

@@ -1,4 +1,5 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { architectureAscii, reactLoopAscii, sandboxAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
@@ -61,28 +62,28 @@ export const content: ProblemContent = {
   "slug": "109-ai-coding-assistant-cursor",
   "targetLevel": "staff",
   "sheetGuidance": {
-    "arch25": "Local IDE extension + cloud LLM. Hot path: hybrid codebase search (BM25 + vectors) → context assembly → streaming diff apply.",
+    "arch25": "Local IDE extension with cloud LLM. Hot path: hybrid codebase search combining BM25 and vectors, context assembly, and streaming diff application.",
     "arch50": "Shadow workspace linting, Fast Apply fuzzy merge, LSP-injected types, token budget pruning.",
-    "arch75": "Contrast with cloud-only agents (Devin): local env access vs sandbox isolation; privacy of local index vs cloud RAG."
+    "arch75": "Contrast with cloud-only agents like Devin: local environment access versus sandbox isolation, and privacy of local index versus cloud RAG."
   },
   "preamble": {
     "prompt": "Design an AI coding assistant integrated into the IDE (like Cursor or Claude Code). The user stays in the loop: the agent reads local context, streams edits into open files, and validates changes in a shadow workspace before showing diffs.",
     "clarifyingQuestions": [
       {
         "question": "Local extension vs cloud-only autonomous agent?",
-        "why": "Cursor runs locally with filesystem/LSP access; Devin-style agents run in MicroVMs — different trust, latency, and context models."
+        "why": "Cursor runs locally with filesystem and LSP access, whereas Devin-style agents run in MicroVMs, leading to different trust, latency, and context models."
       },
       {
         "question": "How is codebase context selected for the LLM?",
-        "why": "A 10K-file repo cannot fit in context — hybrid search + LSP symbol extraction is the core design problem."
+        "why": "A 10K-file repository cannot fit in context, making hybrid search and LSP symbol extraction the core design problem."
       },
       {
-        "question": "How are edits applied — full file rewrite or diffs?",
+        "question": "How are edits applied: full file rewrite or diffs?",
         "why": "SEARCH/REPLACE blocks are fast but fragile; full-file output is reliable but expensive on TTFT and tokens."
       },
       {
         "question": "What runs locally vs in the cloud?",
-        "why": "Indexing, fuzzy apply, and shadow compile are local; reasoning LLM is cloud — split affects privacy and offline behavior."
+        "why": "Indexing, fuzzy apply, and shadow compilation are local while the reasoning LLM runs in the cloud, affecting privacy and offline behavior."
       }
     ],
     "inScope": [
@@ -97,7 +98,7 @@ export const content: ProblemContent = {
       "Fully autonomous multi-day cloud sandbox tasks (see Devin-style agents)"
     ],
     "assumptions": [
-      "VS Code–class extension or local CLI with repo access",
+      "VS Code-class extension or local CLI with repository access",
       "Cloud LLM API (Claude/GPT) for reasoning; local embeddings optional",
       "User reviews every applied diff; terminal commands require explicit approval"
     ]
@@ -105,45 +106,45 @@ export const content: ProblemContent = {
   "probes": [
     {
       "question": "How does the agent find the right files in a monorepo without sending the whole tree to the LLM?",
-      "answer": "Maintain a local index: chunk files by AST boundaries, embed chunks into SQLite/LanceDB, combine BM25 (ripgrep-style keyword) with vector similarity. On each user message, retrieve top-K chunks, then expand via LSP (go-to-definition on symbols in those chunks). Cap injected context at ~80% of model window; drop lowest-relevance chunks first. Re-index on file save using content hash — only changed files re-embed.",
+      "answer": "Maintain a local index: chunk files by AST boundaries, embed chunks into SQLite/LanceDB, combine BM25 (ripgrep-style keyword) with vector similarity. On each user message, retrieve top-K chunks, then expand via LSP (go-to-definition on symbols in those chunks). Cap injected context at ~80% of model window; drop lowest-relevance chunks first. Re-index on file save using a content hash so that only changed files re-embed.",
       "level": "senior"
     },
     {
-      "question": "Explain Fast Apply — why not have the LLM rewrite the entire file?",
-      "answer": "Full-file rewrite for a 1-line fix on a 2K-line file wastes tokens and adds 5–10s TTFT. Prompt for SEARCH/REPLACE or unified-diff hunks; local extension fuzzy-matches SEARCH block (indentation-tolerant) and applies in <100ms. On match failure, fall back to smaller hunks or ask user — never silently apply to wrong lines.",
+      "question": "Explain Fast Apply: why not have the LLM rewrite the entire file?",
+      "answer": "A full-file rewrite for a 1-line fix on a 2K-line file wastes tokens and adds 5 to 10 seconds of TTFT. By prompting for SEARCH/REPLACE or unified-diff hunks, the local extension fuzzy-matches the SEARCH block (with indentation tolerance) and applies edits in under 100ms. On match failure, it falls back to smaller hunks or prompts the user, never silently applying edits to the wrong lines.",
       "level": "senior"
     },
     {
       "question": "What is a shadow workspace and why does it matter?",
-      "answer": "Hidden copy of project (or git worktree) where the agent applies speculative edits and runs tsc/eslint/tests. Compiler errors feed back into a short auto-fix loop (max 3 retries) before the diff appears in the user's editor. User never sees broken syntax from a hallucinated import — trade-off is 2–5s extra latency on complex edits.",
+      "answer": "A hidden copy of the project or a git worktree where the agent applies speculative edits and executes tsc, eslint, or unit tests. Compiler errors feed back into a short auto-fix loop (maximum 3 retries) before the diff appears in the user's editor. The user never sees broken syntax from a hallucinated import, trading 2 to 5 seconds of additional latency on complex edits for correctness.",
       "level": "staff"
     },
     {
       "question": "Security: the agent wants to run `rm -rf` or curl a malicious URL. What do you do?",
-      "answer": "Terminal tool gated on explicit user approval per command (or per session). Optional allowlist for safe commands (npm test, git status). Network from local extension uses user's VPN/corp policy — unlike cloud sandboxes, you cannot hardware-isolate; document that Cursor-style tools are pairing partners, not arbitrary code execution sandboxes. For untrusted automation, route to cloud MicroVM (different product mode).",
+      "answer": "The terminal tool is gated on explicit user approval per command or per session, with an optional allowlist for safe read commands like npm test or git status. Network requests from the local extension follow the user's VPN and corporate policy. Unlike cloud sandboxes, you cannot provide hardware isolation, so document that Cursor-style tools serve as pairing partners rather than arbitrary code execution sandboxes. For untrusted automation, route execution to a cloud MicroVM.",
       "level": "staff"
     },
     {
       "question": "What is the first thing that breaks as agent adoption grows 10×?",
-      "answer": "Cloud LLM token spend and context bloat — 10× requests with undisciplined full-repo context can 50× token cost. Fix: hybrid BM25+vector retrieval cap at 80% window, LSP expansion only on retrieved symbols, model routing (Haiku for search, Opus for refactor). Local index freshness: alert when embed lag > 30s after save.",
+      "answer": "Cloud LLM token spend and context bloat, where 10-fold request growth with undisciplined full-repo context can cause a 50-fold surge in token costs. Remediate this with hybrid BM25 and vector retrieval capped at 80% of the model window, LSP expansion only on retrieved symbols, and model routing using faster models for search and stronger models for refactoring. For local index freshness, trigger alerts when embedding lag exceeds 30 seconds after save.",
       "level": "senior"
     }
   ],
   "evolution": [
     {
-      "phase": "Phase 1 — Inline completions",
+      "phase": "Phase 1: Inline completions",
       "description": "Ghost-text completions from cloud LLM with minimal context (current file + imports). No repo index.",
       "components": ["Extension", "Cloud LLM API", "Local tokenizer"],
       "trigger": "Users need multi-file edits and 'fix this bug' across the repo"
     },
     {
-      "phase": "Phase 2 — Local index + chat agent",
+      "phase": "Phase 2: Local index and chat agent",
       "description": "Hybrid retrieval, LSP-augmented prompts, SEARCH/REPLACE apply, user-in-the-loop chat panel.",
       "components": ["Local vector index", "BM25", "LSP bridge", "Diff applier"],
       "trigger": "Hallucinated APIs on large repos; need shadow validation"
     },
     {
-      "phase": "Phase 3 — Shadow workspace + rules",
+      "phase": "Phase 3: Shadow workspace and rules",
       "description": "Speculative compile/lint, project rules (.cursorrules), multi-model routing (fast model for search, strong model for refactor).",
       "components": ["Shadow worktree", "Auto-fix loop", "Rules engine", "Model router"],
       "trigger": "Enterprise asks for audit logs and optional cloud-only mode for sensitive repos"
@@ -201,7 +202,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer whether this is a local IDE extension with filesystem access or a cloud-only autonomous agent — Cursor-style tools run locally; Devin-style agents run in MicroVMs. Confirm codebase indexing scope, edit application latency, and whether cloud LLM calls are in scope.</p>
+          <p>Start by asking your interviewer whether this is a local IDE extension with filesystem access or a cloud-only autonomous agent, because Cursor-style tools run locally while Devin-style agents run in MicroVMs. Confirm codebase indexing scope, edit application latency, and whether cloud LLM calls are in scope.</p>
           <ul>
           <li><strong>IDE Integration</strong>: The agent operates directly within the user's local IDE (e.g., VSCode extension) or local terminal.</li>
           <li><strong>Codebase Context</strong>: The agent can automatically find and index relevant local files across a massive repository without manual user uploading.</li>
@@ -217,7 +218,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test context window efficiency on a 10K-file monorepo and whether Fast Apply stays under 100 ms. They will also probe the security model for terminal commands — local extensions are pairing partners, not hardware-isolated sandboxes.</p>
+          <p>Your interviewer will stress-test context window efficiency on a 10K-file monorepo and whether Fast Apply stays under 100 ms. They will also probe the security model for terminal commands, recognizing that local extensions serve as pairing partners rather than hardware-isolated sandboxes.</p>
           <ul>
           <li><strong>Low Latency (Fast Apply)</strong>: Applying a 500-line diff must feel instantaneous (&lt; 100ms) so as not to break the developer's flow.</li>
           <li><strong>Context Window Efficiency</strong>: Intelligently selecting which files to send to the LLM to avoid blowing out context limits or racking up massive API bills.</li>
@@ -232,12 +233,12 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Cloud LLM token cost dominates at scale — model routing (fast model for retrieval planning, strong model for refactor) and an 80% context-window cap are how you keep spend from scaling linearly with adoption.</p>
+          <p>Cloud LLM token costs dominate at scale, so model routing (fast models for retrieval planning and strong models for refactoring) and an 80% context-window cap keep operational spend from scaling linearly with adoption.</p>
           <CapacityTable rows={capacityRows} />
           <p>
             Indexing is embarrassingly parallel per repo but bounded by local disk and embedding API rate limits.
-            Initial index of a 500 MB repo (~250K chunks) takes 5–15 min background; incremental re-embed on save is &lt; 1s per file.
-            Cloud cost dominates: 12K agent requests/sec × 8K tokens ≈ 96M tokens/sec — model routing (fast model for retrieval planning, strong model for refactor) cuts spend 40–60%.
+            Initial indexing of a 500 MB repository (~250K chunks) takes 5 to 15 minutes in the background, while incremental re-embedding on save completes in under 1 second per file.
+            Cloud cost dominates with 12K agent requests/sec × 8K tokens equaling approximately 96M tokens/sec. Model routing with fast models for retrieval planning and strong models for refactoring cuts token spend by 40% to 60%.
           </p>
         </>
       ),
@@ -255,14 +256,14 @@ export const content: ProblemContent = {
             100ms while still leveraging frontier models for multi-file refactors.
           </p>
           <p>
-            A 10K-file monorepo cannot fit in any context window — hybrid BM25 + vector search, LSP symbol
+            A 10K-file monorepo cannot fit in any context window, so hybrid BM25 plus vector search, LSP symbol
             expansion, and shadow-workspace validation form the core design. The user reviews every diff and
             approves terminal commands explicitly, keeping the agent a pairing partner rather than arbitrary code execution.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Contrast local IDE agent (Cursor) vs cloud sandbox agent (Devin) in the first two minutes. The core design problem is context retrieval on a 10K-file repo — hybrid BM25 + vector search, not sending the whole tree to the cloud LLM.</p>
+            <p className="text-sm mt-1">Contrast local IDE agents (such as Cursor) with cloud sandbox agents (such as Devin) in the first two minutes. The core design problem is context retrieval on a 10K-file repository: use hybrid BM25 and vector search rather than sending the entire directory tree to the cloud LLM.</p>
           </div>
         </div>
       ),
@@ -274,60 +275,65 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            The agent loop runs locally: parse intent → retrieve relevant chunks → augment with LSP types → stream
-            SEARCH/REPLACE diffs → validate in shadow workspace before surfacing to the editor. Token budgeting
-            and model routing (fast model for retrieval planning, strong model for refactors) are what keep cloud
-            cost from scaling linearly with adoption.
+            The agent loop runs locally by parsing intent, retrieving relevant codebase chunks, augmenting the context with LSP types, streaming SEARCH/REPLACE diffs, and validating changes in a shadow workspace before surfacing them to the editor. Token budgeting and model routing (employing fast models for retrieval planning and strong models for refactors) prevent cloud inference costs from scaling linearly with user adoption.
           </p>
           <section>
-            <p>The agent loop is human-in-the-loop — speculative execution in a shadow workspace validates edits before the user sees them in the editor.</p>
             <h3>1. Human-in-the-Loop (HitL) Copilot Flow</h3>
+            <p>
+              The agent loop keeps the human in the loop, using speculative execution in a shadow workspace to validate edits before the user sees them in the editor.
+            </p>
             <p>
               Instead of a pure autonomous ReAct loop, modern IDE agents use a guided flow. They use speculative execution to test code in the background before presenting it to the user.
             </p>
             <AsciiDiagram diagram={reactLoopAscii} />
             <p>
-              The Orchestrator runs locally. It parses the user's request, uses local tools (LSP, ripgrep) to gather context, and sends a highly optimized prompt to the cloud LLM.
+              The Orchestrator runs locally. It parses the user&apos;s request, uses local tools (LSP, ripgrep) to gather context, and sends a highly optimized prompt to the cloud LLM.
             </p>
             <CodeBlock language="text" code={agentPrompt} />
           </section>
 
           <section>
-            <p>A 10K-file repository cannot fit in any context window — local hybrid BM25 + vector indexing with LSP symbol expansion is the core retrieval problem.</p>
             <h3>2. Local Codebase Context Indexing ⭐</h3>
+            <p>
+              A 10K-file repository cannot fit in any context window. Local hybrid BM25 and vector indexing combined with LSP symbol expansion resolves the core retrieval challenge, utilizing patterns discussed in <Link prefetch={false} href="/system-design/core-concepts/35-vector-embeddings-and-ann-search" className="content-internal-link">Vector Embeddings and Approximate Nearest Neighbor Search</Link>.
+            </p>
             <p>
               An LLM cannot see a 10,000-file repository. The agent must build an incredibly fast local index of the codebase.
             </p>
             <AsciiDiagram diagram={sandboxAscii} />
             <ul>
               <li><strong>Local Vector DB</strong>: Upon opening a project, the extension uses a fast local embedding model (or a batch cloud API) to vectorize all files and store them in a local SQLite/LanceDB instance.</li>
-              <li><strong>BM25 + Vector Hybrid Search</strong>: When a user asks "Fix the auth bug", the agent performs a hybrid search locally to find the top 5 most relevant files to inject into the LLM context window.</li>
+              <li><strong>BM25 + Vector Hybrid Search</strong>: When a user asks &quot;Fix the auth bug&quot;, the agent performs a hybrid search locally to find the top 5 most relevant files to inject into the LLM context window.</li>
               <li><strong>LSP Integration</strong>: Before sending, the agent queries the local <code>tsserver</code> (Language Server) to find exact type definitions and interface signatures used in those 5 files, drastically reducing LLM hallucinations.</li>
             </ul>
           </section>
 
           <section>
-            <p>Shadow workspaces let the agent run tsc/eslint on speculative edits and auto-fix compiler errors before surfacing diffs — the user never sees broken syntax from a hallucinated import.</p>
             <h3>3. Shadow Workspaces & Predictive Compilation</h3>
+            <p>
+              Shadow workspaces let the agent run compiler and linter checks on speculative edits and auto-fix errors before surfacing diffs, ensuring the user never sees broken syntax from a hallucinated import.
+            </p>
             <p>
               How does the agent know if its generated code actually works before showing it to you? 
             </p>
             <ul>
-              <li>The agent maintains a <strong>Shadow Workspace</strong>: a hidden, synchronized copy of the project in a temporary directory.</li>
-              <li>As the LLM streams the code, the agent applies it to the Shadow Workspace and runs the local compiler/linter (e.g., <code>tsc --noEmit</code>) in the background.</li>
-              <li>If the compiler throws an error, the agent intercepts it, auto-prompts the LLM with the error, and fixes it before ever rendering the final diff to the user's actual editor.</li>
+              <li>The agent maintains a <strong>Shadow Workspace</strong>: a hidden, synchronized copy of the project in a temporary directory or Git worktree.</li>
+              <li>As the LLM streams the code, the agent applies it to the Shadow Workspace and runs the local compiler/linter (for example, <code>tsc --noEmit</code>) in the background.</li>
+              <li>If the compiler throws an error, the agent intercepts it, auto-prompts the LLM with the error, and fixes it before ever rendering the final diff to the user&apos;s actual editor.</li>
             </ul>
           </section>
 
           <section>
-            <p>Fast Apply uses SEARCH/REPLACE blocks with fuzzy matching locally in under 100 ms — never ask the LLM to rewrite an entire 1,000-line file for a one-line fix.</p>
             <h3>4. Fast Apply (Diff Application Algorithm)</h3>
+            <p>
+              Fast Apply uses SEARCH/REPLACE blocks with local fuzzy matching in under 100ms, avoiding the need for the LLM to rewrite an entire 1,000-line file for a single-line fix.
+            </p>
             <p>
               LLMs output text sequentially. If an LLM needs to change 1 line in a 1,000-line file, making it rewrite the entire 1,000 lines is slow and expensive.
             </p>
             <ul>
               <li><strong>Unified Diff Format</strong>: The LLM is prompted to output standard Git-style diffs or specific SEARCH/REPLACE blocks.</li>
-              <li><strong>Fuzzy Matching</strong>: Because LLMs often make slight indentation mistakes in their SEARCH blocks, the local IDE extension uses algorithms (like Myers Diff or Hunt-Szymanski) with fuzzy heuristic matching to cleanly merge the LLM's intent into the actual local file.</li>
+              <li><strong>Fuzzy Matching</strong>: Because LLMs often make slight indentation mistakes in their SEARCH blocks, the local IDE extension uses algorithms (like Myers Diff or Hunt-Szymanski) with fuzzy heuristic matching to cleanly merge the LLM&apos;s intent into the actual local file.</li>
             </ul>
           </section>
         </div>
@@ -339,7 +345,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>The local orchestrator injects available tools into the system prompt before calling the cloud LLM — show tool definitions and the streaming diff format as one cohesive agent contract.</p>
+          <p>The local orchestrator injects available tools into the system prompt before calling the cloud LLM, presenting tool definitions and the streaming diff format as one cohesive agent contract.</p>
           <section>
             <h3>Agent System Prompt</h3>
             <p>The local orchestrator injects available tools into the system prompt before calling the cloud LLM.</p>
@@ -390,26 +396,25 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>local IDE agent (Cursor) vs cloud sandbox agent… (5 min)</li>
-                <li>Context problem: hybrid BM25 + vector index locally;… (6 min)</li>
-                <li>Fast Apply: SEARCH/REPLACE fuzzy match locally in… (5 min)</li>
-                <li>Shadow workspace: speculative compile/lint in git… (5 min)</li>
-                <li>Terminal commands require explicit human approval (4 min)</li>
-              </ul>
-            </li>
-              <li>Contrast local IDE agent (Cursor) vs cloud sandbox agent (Devin): local has perfect env access, cloud has hardware isolation.</li>
-              <li>Context problem: hybrid BM25 + vector index locally; expand via LSP go-to-definition; cap at ~80% of model window.</li>
-              <li>Fast Apply: SEARCH/REPLACE fuzzy match locally in &lt;100ms — never full-file rewrite for small fixes.</li>
-              <li>Shadow workspace: speculative compile/lint in git worktree before user sees diff.</li>
-              <li>Terminal commands require explicit human approval — local extension is not a sandbox.</li>
-              <li>Index incrementally on file save (content hash); respect .gitignore/.cursorignore.</li>
-              <li>Common pitfall: sending entire monorepo to cloud LLM — cost and latency explode; retrieval is the core design problem.</li>
-              <li>For fully autonomous cloud sandbox agents, see <strong>#114</strong>.</li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip deep architectural variants unless targeting staff level.</p>
+                <ul className="minute-cut-list">
+                  <li>Local IDE extension versus cloud sandbox agent architecture (5 min)</li>
+                  <li>Context indexing with hybrid BM25 and vector search (6 min)</li>
+                  <li>Fast Apply with fuzzy matching in under 100ms (5 min)</li>
+                  <li>Shadow workspace speculative compilation and linting (5 min)</li>
+                  <li>Terminal security and human-in-the-loop approvals (4 min)</li>
+                </ul>
+              </li>
+              <li>Contrast local IDE agents (such as Cursor) with cloud sandbox agents (such as Devin): local extensions have direct environment access, whereas cloud environments rely on hardware isolation.</li>
+              <li>Context problem: build hybrid BM25 and vector indexes locally, expand via LSP go-to-definition, and cap injected context at ~80% of the model window.</li>
+              <li>Fast Apply: perform fuzzy matching locally in under 100ms using SEARCH/REPLACE blocks, avoiding full-file rewrites for small fixes.</li>
+              <li>Shadow workspace: run speculative compilation and linting in a git worktree before the user reviews diffs in the editor.</li>
+              <li>Terminal commands require explicit human approval because the local extension is a pairing partner rather than an isolated sandbox.</li>
+              <li>Index incrementally on file save using content hashing while strictly respecting .gitignore and .cursorignore rules.</li>
+              <li>Common pitfall: sending an entire monorepo to the cloud LLM where cost and latency explode; local context retrieval is the core design problem.</li>
+              <li>For fully autonomous cloud sandbox agents, see <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link>.</li>
             </ul>
           </section>
         </div>
@@ -424,13 +429,13 @@ export const content: ProblemContent = {
           <section>
             <h3>Local Execution vs Cloud Sandbox</h3>
             <p>
-              Fully autonomous cloud agents (Devin) run in secure Firecracker VMs. This allows them to run destructive bash commands safely without wrecking the user's machine, but limits their access to the user's uncommitted local state, active dev servers, and private VPNs. Cursor/Claude Code run locally: they have perfect access to the user's exact environment, but running arbitrary LLM-generated bash scripts locally carries a massive security risk, necessitating strict "Human-in-the-Loop" approval for terminal commands.
+              Fully autonomous cloud agents run in secure Firecracker microVMs, as detailed in our <Link prefetch={false} href="/system-design/problems/104-online-judge-leetcode" className="content-internal-link">Online Judge (LeetCode)</Link> sandbox architecture. This allows them to run destructive shell commands safely without risk to the user machine, but limits access to the user uncommitted local edits, active dev servers, and private corporate VPNs. Cursor and Claude Code run locally: they have direct access to the developer environment, but executing arbitrary LLM-generated shell scripts locally carries severe security risk, necessitating strict human-in-the-loop approval for terminal operations.
             </p>
           </section>
           <section>
             <h3>Diff Output vs Full File Output</h3>
             <p>
-              Asking the LLM to output full files reduces complex diff-matching bugs but vastly increases Time-To-First-Token (TTFT) and token costs. Asking the LLM to output SEARCH/REPLACE blocks is incredibly fast and cheap, but highly fragile if the LLM hallucinates the SEARCH block or misinterprets indentation.
+              Asking the LLM to output full files avoids complex diff-matching failures but significantly inflates Time-To-First-Token (TTFT) and token consumption. In contrast, prompting for SEARCH/REPLACE blocks is fast and inexpensive, but requires robust fuzzy matching in the local IDE extension to handle minor indentation drift or whitespace mismatches. Token streaming foundations are explored further in <Link prefetch={false} href="/system-design/problems/108-llm-chat-application-chatgpt" className="content-internal-link">LLM Chat Application (ChatGPT)</Link>.
             </p>
           </section>
         </div>

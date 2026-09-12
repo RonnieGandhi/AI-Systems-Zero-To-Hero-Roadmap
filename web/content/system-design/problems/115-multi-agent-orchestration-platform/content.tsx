@@ -1,3 +1,4 @@
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, stateGraphAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
@@ -15,11 +16,11 @@ Shared state (authoritative):
   hitl_pending: boolean
 
 Available next nodes:
-  - researcher  — web search, #111 RAG, summarize sources
-  - coder       — draft/edit documents; may invoke #114 sandbox for code
-  - reviewer    — policy check, redline, compliance flags
-  - human_gate  — pause until operator approves (required before external send)
-  - END         — task complete; emit final artifact
+  - researcher: web search, document RAG, summarize sources
+  - coder: draft and edit documents, optional cloud sandbox execution
+  - reviewer: policy check, redline, compliance flags
+  - human_gate: pause until operator approves (required before external send)
+  - END: task complete, emit final artifact
 
 Rules:
   - Never route to coder until researcher has at least one cited source (unless task is code-only).
@@ -85,7 +86,7 @@ data: {"step": 7, "node": "reviewer", "latency_ms": 4200, "tokens": 6200}
 event: completed
 data: {"status": "COMPLETED", "final_artifact_ref": "blob://memo_final", "cost_usd": 4.82}`;
 
-const graphStateSchema = `-- Shared graph state + durable checkpoints (#19 event log, #103 workflow history)
+const graphStateSchema = `-- Shared graph state and durable checkpoints (event log and workflow history)
 
 CREATE TABLE graph_runs (
     run_id           UUID PRIMARY KEY,
@@ -113,7 +114,7 @@ CREATE TABLE graph_events (
     event_id         BIGINT NOT NULL,
     event_type       TEXT NOT NULL,          -- NodeStarted, StatePatched, HitlSignaled, ...
     payload          JSONB NOT NULL,
-    idempotency_key  TEXT UNIQUE,            -- #34 exactly-once side effects
+    idempotency_key  TEXT UNIQUE,            -- exactly-once side effects
     created_at       TIMESTAMPTZ DEFAULT now(),
     PRIMARY KEY (run_id, event_id)
 );
@@ -129,22 +130,22 @@ CREATE TABLE hitl_approvals (
 
 const nodeBudgetPolicy = `Per-node cost/latency budgets (enforced before dispatch):
 
-Node            Max tokens   Max latency   Model tier (via #108)
-────────────────────────────────────────────────────────────────
-supervisor      4K           3s p95        fast router (Haiku/GPT-4o-mini)
-researcher      32K          60s p95        Sonnet + tool calls
-coder           48K          120s p95       Sonnet; #114 sandbox billed separately
-reviewer        16K          30s p95        Sonnet or dedicated compliance model
-human_gate      0            24h SLA       no LLM — Temporal timer (#103)
+Node            Max tokens   Max latency   Model tier (via LLM Gateway)
+────────────────────────────────────────────────────────────────────────
+supervisor      4K           3s p95        fast router (Haiku / GPT-4o-mini)
+researcher      32K          60s p95       Sonnet + tool calls
+coder           48K          120s p95      Sonnet, cloud sandbox billed separately
+reviewer        16K          30s p95       Sonnet or dedicated compliance model
+human_gate      0            24h SLA       no LLM, Temporal timer
 
 Global run budget is waterfall: child nodes cannot exceed run.tokens_remaining.
 On breach: supervisor forced-routes to END with partial artifact + budget_exhausted flag.
 
 Checkpoint every N=5 steps (configurable):
   - Persist full shared state to graph_checkpoints
-  - Append GraphCheckpointCreated to graph_events (#19 append-only)
-  - Temporal activity completes → worker crash resumes from last checkpoint
-  - N too low: write amplification; N too high: replay cost on failure`;
+  - Append GraphCheckpointCreated to graph_events (append-only log)
+  - Temporal activity completes, so worker crashes resume from last checkpoint
+  - Low N causes write amplification, while high N increases replay cost on failure`;
 
 const capacityRows = [
   { metric: "Enterprise tenants", calculation: "Given", value: "5K" },
@@ -158,7 +159,7 @@ const capacityRows = [
   { metric: "Shared state size (avg)", calculation: "Given", value: "64 KB JSON" },
   { metric: "Checkpoint storage / month", calculation: "500K runs × 2.4 ckpts × 64 KB", value: "~73 GB (hot); S3 tier for history" },
   { metric: "HitL waits concurrently", calculation: "10% of peak runs", value: "~1K Temporal signals pending" },
-  { metric: "Message bus throughput", calculation: "10K runs × 3 events/node × 12 nodes / hr", value: "~100K events/min (#17)" },
+  { metric: "Message bus throughput", calculation: "10K runs × 3 events/node × 12 nodes / hr", value: "~100K events/min (message queues)" },
 ];
 
 const commonApiErrors = buildApiErrors(
@@ -190,27 +191,27 @@ export const content: ProblemContent = {
     targetLevel: "staff",
     sheetGuidance: {
       arch25:
-        "LangGraph-style state graph: supervisor routes to researcher/coder/reviewer; shared state store; #108 gateway for all LLM calls; SSE stream.",
+        "LangGraph-style state graph: supervisor routes to specialized agents (researcher, coder, reviewer); shared state store; LLM gateway for all model calls; live SSE stream.",
       arch50:
-        "Temporal (#103) durable execution, checkpoint every N steps, per-node token/latency budgets, HitL gates with signals, idempotent tool dispatch (#34).",
+        "Temporal durable execution, checkpointing every N steps, per-node token and latency budgets, HitL gates with signals, and idempotent tool dispatch guarantees.",
       arch75:
-        "Staff: shared state vs message passing trade-off; 10K concurrent runs sharding; contrast #114 single-agent ReAct vs multi-agent graph; #111/#113 tool integration; queue backpressure (#17).",
+        "Staff: shared state versus message passing trade-off; horizontal sharding for 10K concurrent runs; contrast single-agent ReAct versus multi-agent graph; tool integration with RAG and sandboxes; message queue backpressure.",
     },
     preamble: {
       prompt:
-        "Design a multi-agent orchestration platform (LangGraph / supervisor-worker) for 5K enterprise tenants, 10K concurrent graph runs, specialized agents (researcher, coder, reviewer), human-in-the-loop checkpoints, durable execution with checkpointing every N steps, and strict per-node cost/latency budgets — integrating with an LLM gateway (#108), optional RAG (#111), vector search (#113), and cloud sandboxes (#114).",
+        "Design a multi-agent orchestration platform (LangGraph / supervisor-worker architecture) for 5K enterprise tenants, 10K concurrent graph runs, specialized agents (researcher, coder, reviewer), human-in-the-loop checkpoints, durable execution with checkpointing every N steps, and strict per-node cost and latency budgets, integrating with an LLM gateway, optional RAG, vector search, and cloud sandboxes.",
       clarifyingQuestions: [
         {
-          question: "How is this different from #114 (autonomous cloud coding agent)?",
-          why: "#114 is a single ReAct loop in one MicroVM. #115 coordinates multiple specialized agents via an explicit state graph, shared state, and supervisor routing — closer to LangGraph / AutoGen orchestration.",
+          question: "How is this different from an autonomous cloud coding agent?",
+          why: "An autonomous cloud coding agent runs a single ReAct loop inside one isolated microVM. A multi-agent orchestration platform coordinates multiple specialized agents via an explicit state graph, shared state, and supervisor routing, reflecting LangGraph and AutoGen architectures.",
         },
         {
           question: "Shared state store or message passing between agents?",
-          why: "Core design fork. Shared state enables any agent to read full context; message passing scales better but loses global view. Production hybrids: authoritative shared state + append-only event log (#19).",
+          why: "This is a core design fork. Shared state enables any agent to read full context, whereas message passing scales better but loses global view. Production hybrid designs pair an authoritative shared state store with an append-only event log.",
         },
         {
           question: "Where does durable execution live?",
-          why: "Graph runs span minutes to days (HitL waits). Requires #103 Temporal workflows for timers, retries, and crash recovery — not an in-memory asyncio loop.",
+          why: "Graph runs span minutes to days due to human-in-the-loop waits. This requires Temporal workflows for timers, retries, and crash recovery rather than an in-memory asyncio loop.",
         },
         {
           question: "What triggers human-in-the-loop?",
@@ -218,29 +219,29 @@ export const content: ProblemContent = {
         },
         {
           question: "How are cost and latency controlled per node?",
-          why: "Multi-agent graphs burn tokens fast. Each node type gets budget caps enforced at #108 gateway; supervisor must route to END when global budget is low.",
+          why: "Multi-agent graphs consume tokens rapidly. Each node type receives strict budget caps enforced at the LLM gateway, and the supervisor must route to the END node when global budgets run low.",
         },
       ],
       inScope: [
         "Supervisor-worker state graph execution (LangGraph-style)",
         "Specialized agents: researcher, coder, reviewer with tool routing",
-        "Authoritative shared state store + append-only graph events (#19)",
+        "Authoritative shared state store with append-only graph events",
         "Graph checkpointing every N steps with resume on worker crash",
-        "Durable orchestration via #103 Temporal workflows",
+        "Durable orchestration via Temporal workflows",
         "Human-in-the-loop gates with approve/reject signals",
-        "Per-node and per-run token/USD/latency budgets via #108",
-        "SSE/WebSocket streaming of node transitions and state patches",
-        "Integration hooks: #111 RAG, #113 vectors, #114 sandbox",
+        "Per-node and per-run token, USD, and latency budgets via the LLM gateway",
+        "SSE and WebSocket streaming of node transitions and state patches",
+        "Integration hooks: document RAG, vector search, and cloud sandboxes",
       ],
       outOfScope: [
         "Training foundation models or fine-tuning agent policies",
-        "Building a general IDE copilot (#109 local HitL editing)",
-        "Defining the LLM gateway itself (#108) — consume it as dependency",
+        "Building a general IDE copilot with local human-in-the-loop editing",
+        "Defining the LLM gateway itself, consuming it as an upstream dependency",
         "Authoring UI for graph DSL (assume graphs pre-registered)",
       ],
       assumptions: [
         "Tenants register graph definitions (nodes, edges, HitL gates) via admin API",
-        "All LLM inference routes through #108; orchestrator holds no provider keys",
+        "All LLM inference routes through the LLM gateway; orchestrator holds no provider keys",
         "Tool calls that mutate external systems require HitL unless tenant disables gates",
         "Checkpoint store is strongly consistent per run_id; cross-run analytics async",
       ],
@@ -249,65 +250,65 @@ export const content: ProblemContent = {
       {
         question: "Walk through one supervisor routing cycle.",
         answer:
-          "Worker loads shared state from latest checkpoint (or run start). SUPERVISOR node calls #108 with compact state summary + routing schema. LLM returns next_node + state_patch. Runtime validates patch (schema, ACL), merges into shared state, appends StatePatched event (#19). Tool router dispatches to researcher/coder/reviewer activity — each an idempotent Temporal activity with idempotency_key (#34). On completion, worker increments step counter; if step % N == 0, persist checkpoint. Supervisor runs again until END or budget exhausted. Stream node_started/node_completed to UI via SSE.",
+          "Worker loads shared state from the latest checkpoint or run start. The supervisor node queries the LLM gateway with a compact state summary and routing schema. The LLM returns next_node and state_patch. The runtime validates the patch schema and permissions, merges it into shared state, and appends a StatePatched event. The tool router dispatches work to the researcher, coder, or reviewer activity, each running as an idempotent Temporal activity with an idempotency key. Upon completion, the worker increments the step counter and persists a checkpoint when step modulo N equals zero. The supervisor repeats this cycle until reaching END or exhausting budgets, while streaming node transition events to the client over Server-Sent Events.",
         level: "senior",
       },
       {
-        question: "Shared state store vs message passing — when do you pick each?",
+        question: "Shared state store vs message passing: when do you pick each?",
         answer:
-          "Shared state wins when agents need the same artifacts (memo draft, citations, review comments) and supervisor must see global progress — typical LangGraph pattern. Message passing wins at very high fan-out (100+ micro-agents) or strict isolation between teams. Production hybrid: Redis/PostgreSQL holds authoritative JSON state; agents also emit domain events to Kafka (#17) for audit and async consumers. Never rely on chat transcript alone — it grows unbounded and hides structured fields. Interview tip: cite #19 materialized view from event log for state rebuild.",
+          "Shared state excels when agents need access to common artifacts such as memo drafts, citations, and review comments, and the supervisor requires a holistic view of progress, matching the typical LangGraph pattern. Message passing excels at very high fan-out with over one hundred micro-agents or when strict isolation is required between organizational teams. A production hybrid leverages Redis or PostgreSQL for authoritative JSON state while agents emit domain events to Kafka for audit logging and asynchronous consumers. Never rely on raw chat transcripts alone because they grow unbounded and obscure structured fields. Rebuilding state from event logs provides a clean disaster recovery path.",
         level: "staff",
       },
       {
         question: "How do you checkpoint every N steps without killing throughput?",
         answer:
-          "Checkpoint is async after activity success: write state_blob to PostgreSQL, upload large artifacts to blob store, append GraphCheckpointCreated. Default N=5 balances replay cost (~5 nodes re-executed on crash) vs write load (~600 checkpoints/sec at 10K runs). Use state_hash to skip no-op writes. Temporal activity heartbeats during long researcher tool chains. For read-heavy state, diff patches instead of full snapshot when state > 256 KB. Cold checkpoints to S3 after run completes; hot store retains last 3 per active run.",
+          "Checkpointing executes asynchronously after activity completion: write state_blob to PostgreSQL, upload large artifacts to blob storage, and append a GraphCheckpointCreated event. The default N=5 frequency balances replay overhead (re-executing roughly five nodes on worker failure) against database write load (about 600 checkpoints per second at 10K runs). A state hash prevents redundant writes when state is unchanged. In addition, Temporal activities emit heartbeats during lengthy tool chains, diff patches replace full snapshots when state exceeds 256 KB, and cold checkpoints transition to S3 upon run completion while the hot database retains the latest three per active run.",
         level: "senior",
       },
       {
-        question: "How does human-in-the-loop work with Temporal (#103)?",
+        question: "How does human-in-the-loop work with Temporal?",
         answer:
-          "HitL gate is a graph node mapped to workflow.awaitCondition or signal handler. Runtime sets status WAITING_HITL, streams hitl_required event with preview_ref, starts timer (24h SLA). UI calls POST /runs/{id}/hitl/{gate}/approve with Idempotency-Key. Signal unblocks workflow; supervisor routes based on approve/reject. Reject may loop to coder with reviewer comments in state_patch. Critical: external side effects (send email, merge PR) only in activities after HitL approved — activities use idempotency keys (#34) so duplicate signals do not double-send.",
+          "A human-in-the-loop gate is a graph node mapped to a Temporal workflow wait condition or signal handler. The runtime sets status to WAITING_HITL, streams a hitl_required event with preview references, and starts an expiration timer with a 24-hour SLA. The client invokes the approval API with an idempotency key. The received signal unblocks the workflow, allowing the supervisor to route based on approval or rejection. Rejections can loop back to the coder with reviewer comments embedded in the state patch. Crucially, external side effects such as sending emails or merging pull requests execute only in activities triggered after approval, and activities enforce idempotency keys to ensure duplicate signals never double-execute.",
         level: "staff",
       },
       {
         question: "How do you enforce per-node cost and latency budgets?",
         answer:
-          "Pre-dispatch: orchestrator checks run.tokens_remaining and node-type ceiling (see node budget table). #108 gateway enforces hard stop — returns 402 when exceeded. Per-node latency: Temporal start-to-close timeout per activity type; on timeout, supervisor gets ToolTimeout event and may retry once with smaller scope or route to END. Emit cost report per node in completed event for tenant dashboards. Supervisor system prompt biased to END when budget < 10%. Optional: downgrade model tier dynamically (Sonnet → Haiku) for reviewer summarization only.",
+          "Pre-dispatch checks verify remaining run tokens and node-type ceilings against the budget table. The LLM gateway enforces hard limits and returns HTTP 402 once budgets are exhausted. For per-node latency, Temporal enforces start-to-close timeouts per activity type; upon timeout, the supervisor receives a ToolTimeout event and can retry with a narrower scope or route to the END node. Node completion events emit cost reports to feed tenant dashboards. The supervisor system prompt is biased toward termination when remaining budget drops below 10%, and model tiers can optionally downgrade dynamically, such as from Sonnet to Haiku, for summary-only passes.",
         level: "senior",
       },
       {
-        question: "How do researcher, coder, and reviewer share tools without chaos?",
+        question: "How do researcher, coder, and reviewer agents share tools safely?",
         answer:
-          "Tool router exposes allowlisted tools per agent role: researcher → web_search, #111 retrieve, read_blob; coder → write_blob, optional #114 sandbox session; reviewer → policy_check, diff_artifacts (no web). Supervisor cannot call tools directly — only routes. Sandboxed code execution delegates to #114 API (separate budget line item). RAG queries hit #111 which uses #113 internally — orchestrator passes tenant_id + ACL scope. Prevents reviewer from exfiltrating data via web_search.",
+          "The tool router exposes role-scoped allowlists: the researcher can call web search, RAG retrieval, and blob reading; the coder can write blobs and optionally spawn cloud sandbox sessions; and the reviewer can run policy checks and diff artifacts without web access. The supervisor cannot invoke tools directly, only route between nodes, preventing LLM privilege escalation. Sandboxed code execution delegates to the cloud sandbox service with a distinct billing line item. RAG queries hit the document QA platform, which uses vector search under the hood, while the orchestrator enforces tenant isolation and access control scopes. This prevents the reviewer from exfiltrating confidential data through open web searches.",
         level: "senior",
       },
       {
-        question: "10K concurrent runs — how do you scale the runtime?",
+        question: "10K concurrent runs: how do you scale the runtime?",
         answer:
-          "Shard runs by tenant_id hash across Temporal task queues (#103). Stateless graph executor workers scale horizontally; all coordination via checkpoint store + workflow. Shared state hot keys: partition Redis by run_id (one run never splits). LLM load dominates: #108 gateway global queue with fair scheduling across tenants. Message bus (#17) for fan-out telemetry — not on critical path. Cap concurrent researcher activities per tenant to prevent one graph from spawning 50 parallel searches. Pre-warm worker pool for p99 node dispatch < 500ms.",
+          "Shard runs by hashing tenant identifiers across Temporal task queues. Stateless graph executor workers scale horizontally while coordinating exclusively through the checkpoint store and workflow engine. For shared state, hot keys partition Redis by run identifier so that a single run is never split across nodes. LLM traffic dominates runtime load, requiring the LLM gateway to maintain a global queue with tenant-fair scheduling. An asynchronous message bus handles telemetry fan-out off the critical execution path. In addition, cap concurrent researcher activities per tenant to prevent a single graph from launching dozens of unthrottled searches, and pre-warm worker pools to maintain sub-500ms node dispatch latency.",
         level: "staff",
       },
     ],
     evolution: [
       {
-        phase: "Phase 1 — Single-process graph executor",
+        phase: "Phase 1: Single-process graph executor",
         description:
-          "In-memory LangGraph-style loop, one Postgres table for state, synchronous LLM calls via #108, SSE stream, no HitL, 1-hour max runs.",
-        components: ["Graph API", "In-memory executor", "PostgreSQL state", "LLM gateway (#108)"],
+          "In-memory LangGraph-style loop, a single relational table for state, synchronous LLM calls via the LLM gateway, Server-Sent Events streaming, no human-in-the-loop gates, and 1-hour maximum run duration.",
+        components: ["Graph API", "In-memory executor", "PostgreSQL state", "LLM gateway"],
         trigger: "Worker crashes lose runs; customers need approval gates and multi-day workflows",
       },
       {
-        phase: "Phase 2 — Durable execution + checkpointing",
+        phase: "Phase 2: Durable execution and checkpointing",
         description:
-          "Temporal workflows (#103) per run. Checkpoint every N steps. Append-only graph_events (#19). HitL signals. Per-node budgets. Tool router to #111/#114.",
+          "Dedicated Temporal workflows per run, checkpointing every N steps, append-only graph event log, human-in-the-loop signals, per-node budgets, and a tool router connecting to RAG and sandbox platforms.",
         components: ["Temporal", "Checkpoint store", "Event log", "HitL service", "Tool router"],
-        trigger: "10K concurrent runs; compliance requires audit replay and exactly-once external effects (#34)",
+        trigger: "10K concurrent runs, compliance requiring audit replay, and exactly-once external side-effect guarantees",
       },
       {
-        phase: "Phase 3 — Multi-tenant platform at scale",
+        phase: "Phase 3: Multi-tenant platform at scale",
         description:
-          "Tenant-fair LLM scheduling, Kafka telemetry (#17), cross-region read replicas for checkpoints, graph versioning, cost attribution dashboards, optional #113 semantic cache for researcher.",
+          "Tenant-fair LLM scheduling, Kafka telemetry, cross-region read replicas for checkpoints, graph versioning, cost attribution dashboards, and optional semantic caching for the researcher.",
         components: ["Kafka bus", "Quota service", "Multi-region PG", "Graph registry", "Semantic cache"],
         trigger: "5K enterprises, SLO disputes, runaway token spend from supervisor loops",
       },
@@ -325,7 +326,7 @@ export const content: ProblemContent = {
           rationale: "Must not block next supervisor turn on critical path",
         },
         {
-          metric: "SSE event latency (node → UI)",
+          metric: "SSE event latency (node to UI)",
           target: "< 300ms p95",
           rationale: "Operators watch graphs execute; stale UI erodes trust in HitL previews",
         },
@@ -337,7 +338,7 @@ export const content: ProblemContent = {
       ],
       incidents: [
         {
-          scenario: "Supervisor infinite loop (researcher ↔ reviewer forever)",
+          scenario: "Supervisor infinite loop (researcher and reviewer cycling repeatedly)",
           detection: "Same node pair > 6 times; token burn rate alert",
           mitigation: "Graph-level circuit breaker; force END with escalation flag; tenant graph version rollback",
         },
@@ -349,7 +350,7 @@ export const content: ProblemContent = {
         {
           scenario: "Duplicate external send after HitL approve double-click",
           detection: "Idempotency_key collision logs",
-          mitigation: "#34 dedup at activity layer; UI disables button after first approve",
+          mitigation: "Activity-layer deduplication using idempotency keys; UI disables button after first approval click",
         },
         {
           scenario: "Temporal task queue backlog during peak",
@@ -358,14 +359,14 @@ export const content: ProblemContent = {
         },
       ],
       costDrivers: [
-        "LLM tokens across supervisor + worker nodes (dominant)",
-        "Researcher tool calls (#111 ingest/query, web search APIs)",
-        "#114 sandbox minutes when coder node enabled",
-        "Checkpoint + event storage retention",
-        "Temporal workflow history storage for long HitL waits",
+        "LLM tokens across supervisor and worker nodes (dominant)",
+        "Researcher tool calls (document RAG ingestion, vector queries, and web search APIs)",
+        "Cloud sandbox minutes when coder node is active",
+        "Checkpoint and event log storage retention",
+        "Temporal workflow history storage for long human-in-the-loop approval waits",
       ],
       multiRegion:
-        "Control plane active-active. Temporal namespaces per region (runs pinned to tenant home region for data residency). Checkpoint store with regional PostgreSQL + cross-region async replica for DR. #108 gateway routes to nearest inference region. HitL UI must approve in same region as run state.",
+        "Control plane operates active-active across regions. Temporal namespaces are configured per region with runs pinned to tenant home regions for data residency. Checkpoint storage utilizes regional PostgreSQL with asynchronous cross-region replicas for disaster recovery. The LLM gateway routes requests to the nearest inference region, while the human-in-the-loop interface approves within the same region as the run state.",
     },
   } as any,
   title: "Design a Multi-Agent Orchestration Platform (LangGraph / Supervisor-Worker)",
@@ -377,35 +378,29 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer how this differs from a single autonomous agent (#114). Clarify supervisor routing, human-in-the-loop gates, shared state vs message passing, and per-run token budgets before listing worker agent types.</p>
+          <p>
+            Start by distinguishing this design from an <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link>. Clarify supervisor routing, human-in-the-loop gates, shared state versus message passing, and per-run token budgets before detailing worker agent roles.
+          </p>
           <ul>
-          <li>
-            <strong>State-graph execution</strong>: Tenants run registered graphs (nodes + edges) in a
-            LangGraph-style engine — supervisor decides the next node from shared state, not a fixed pipeline.
-          </li>
-          <li>
-            <strong>Specialized worker agents</strong>: Tool router dispatches to <em>researcher</em> (web,{" "}
-            <strong>#111</strong> RAG), <em>coder</em> (draft artifacts, optional <strong>#114</strong> sandbox), and{" "}
-            <em>reviewer</em> (policy, redlines) — each with role-scoped tools.
-          </li>
-          <li>
-            <strong>Shared state store</strong>: Authoritative JSON state (task, artifacts, budgets, open questions)
-            merged via validated patches; append-only graph events for replay (<strong>#19</strong>).
-          </li>
-          <li>
-            <strong>Human-in-the-loop checkpoints</strong>: Graph pauses at configured gates until an operator
-            approves or rejects via UI — unlike unsupervised <strong>#114</strong> or local <strong>#109</strong>{" "}
-            copilot loops.
-          </li>
-          <li>
-            <strong>Durable runs</strong>: Multi-hour and multi-day execution with crash recovery via{" "}
-            <strong>#103 Temporal</strong> workflows and checkpointing every N steps.
-          </li>
-          <li>
-            <strong>Live observability</strong>: SSE/WebSocket stream of node transitions, state patches, checkpoints,
-            and HitL prompts.
-          </li>
-        </ul>
+            <li>
+              <strong>State-graph execution</strong>: Tenants run registered graphs (nodes and edges) inside a LangGraph-style engine where the supervisor dynamically chooses the next node from shared state rather than traversing a static pipeline.
+            </li>
+            <li>
+              <strong>Specialized worker agents</strong>: The tool router dispatches tasks to a <em>researcher</em> (web search and <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">Document QA Platform (RAG)</Link>), a <em>coder</em> (drafting artifacts with an optional <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link> sandbox), and a <em>reviewer</em> (policy validation and redlines), each constrained to role-scoped tools.
+            </li>
+            <li>
+              <strong>Shared state store</strong>: Authoritative JSON state (task description, artifacts, budgets, and open questions) merged through validated patches, backed by an append-only graph event log for replay as discussed in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>.
+            </li>
+            <li>
+              <strong>Human-in-the-loop checkpoints</strong>: The execution graph halts at designated gates until an operator approves or rejects through the UI, unlike the unsupervised loop in an <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link> or the continuous inline suggestions of an <Link prefetch={false} href="/system-design/problems/109-ai-coding-assistant-cursor" className="content-internal-link">AI Coding Assistant</Link>.
+            </li>
+            <li>
+              <strong>Durable execution</strong>: Multi-hour and multi-day runs survive worker crashes and approval pauses through <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration (Temporal)</Link> workflows paired with checkpointing every N steps.
+            </li>
+            <li>
+              <strong>Live observability</strong>: Stream node transitions, state patches, checkpoints, and approval prompts to client applications via Server-Sent Events and WebSockets.
+            </li>
+          </ul>
         </>
       ),
     },
@@ -415,32 +410,29 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test LLM throughput through #108 at 400K tokens/sec peak and fair-queue across tenants. Checkpoint frequency, Temporal workflow history for multi-day HitL waits, and exactly-once side effects (#34) after approval are the staff-level probes.</p>
+          <p>
+            Interviewers will stress-test LLM throughput through the <Link prefetch={false} href="/system-design/problems/108-llm-chat-application-chatgpt" className="content-internal-link">LLM Gateway</Link> at 400K tokens per second peak with tenant-fair queuing. Checkpoint frequency, Temporal workflow history growth during multi-day waits, and <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link> following approval represent the key staff-level topics.
+          </p>
           <ul>
-          <li>
-            <strong>Scale</strong>: 10K concurrent graph runs; 500K runs/day across 5K tenants.
-          </li>
-          <li>
-            <strong>Per-node budgets</strong>: Token, USD, and latency ceilings per node type enforced at{" "}
-            <strong>#108 LLM gateway</strong>; global run budget waterfall.
-          </li>
-          <li>
-            <strong>Exactly-once side effects</strong>: External writes (email, API mutations) use idempotency keys
-            (<strong>#34</strong>) — especially after HitL approval.
-          </li>
-          <li>
-            <strong>Auditability</strong>: Full replay from graph_events + checkpoints; optional Kafka fan-out (
-            <strong>#17</strong>) for SIEM.
-          </li>
-          <li>
-            <strong>Tenant isolation</strong>: State, tools, and RAG scopes partitioned by <code>tenant_id</code>; no
-            cross-tenant artifact refs.
-          </li>
-          <li>
-            <strong>Availability</strong>: Worker crash resumes from last checkpoint without re-running completed
-            idempotent activities.
-          </li>
-        </ul>
+            <li>
+              <strong>Scale</strong>: 10K concurrent graph runs and 500K runs per day across 5K enterprise tenants.
+            </li>
+            <li>
+              <strong>Per-node budgets</strong>: Token, dollar, and latency caps per node type enforced at the <Link prefetch={false} href="/system-design/problems/108-llm-chat-application-chatgpt" className="content-internal-link">LLM Gateway</Link> under a waterfall run budget.
+            </li>
+            <li>
+              <strong>Exactly-once side effects</strong>: External writes such as emails and API mutations require idempotency keys (covered in <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>), especially upon resuming after operator approval.
+            </li>
+            <li>
+              <strong>Auditability</strong>: Full execution replay from graph event logs and checkpoints, with optional fan-out to <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues</Link> for SIEM compliance.
+            </li>
+            <li>
+              <strong>Tenant isolation</strong>: State, tools, and retrieval scopes are partitioned by <code>tenant_id</code> to prevent cross-tenant artifact access.
+            </li>
+            <li>
+              <strong>High availability</strong>: Crashed workers resume from the latest checkpoint without re-executing completed idempotent activities.
+            </li>
+          </ul>
         </>
       ),
     },
@@ -450,14 +442,12 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>LLM tokens through #108 dominate — size gateway fair-queue before PostgreSQL. Checkpoint write rate and shared state blob size tell you whether every-N-steps checkpointing needs tuning per tenant.</p>
+          <p>
+            LLM tokens passing through the <Link prefetch={false} href="/system-design/problems/108-llm-chat-application-chatgpt" className="content-internal-link">LLM Gateway</Link> dominate capacity requirements, making tenant-fair queue sizing essential before database tuning. Checkpoint write throughput and shared state blob sizes dictate whether checkpoint intervals require per-tenant customization.
+          </p>
           <CapacityTable rows={capacityRows} />
           <p>
-            LLM throughput dominates: ~400K tokens/sec peak through <strong>#108</strong> — gateway fair-queue across
-            tenants is mandatory. Checkpoint writes (~600/s) are modest PostgreSQL if state stays ~64 KB; artifact
-            bytes live in blob store. Temporal handles ~10K long-lived workflows plus ~1K HitL waits concurrently;
-            workflow history growth is a cost driver for 24h gates. Message bus at ~100K events/min is light Kafka
-            workload for observability, not routing-critical path.
+            LLM throughput represents the primary bottleneck with approximately 400K tokens per second peak routed through the <Link prefetch={false} href="/system-design/problems/108-llm-chat-application-chatgpt" className="content-internal-link">LLM Gateway</Link>, necessitating fair-share scheduling across tenants. Checkpoint write traffic (~600 writes per second) is easily handled by PostgreSQL when state payloads average 64 KB, while larger artifacts are offloaded to blob storage. Temporal manages roughly 10K long-lived workflows alongside 1K concurrent approval waits, where workflow history retention serves as the main cost driver for 24-hour gates. The message bus handles roughly 100K events per minute as an asynchronous observability pipeline rather than a synchronous routing dependency.
           </p>
         </>
       ),
@@ -469,18 +459,20 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Frame the problem as a state graph, not a fixed pipeline. Unlike <strong>#114</strong>&apos;s single ReAct loop in one sandbox, a <em>supervisor</em> LLM reads shared state and routes to specialized workers — researcher, coder, reviewer — in loops until the task completes or budget exhausts.
+            Frame the system as a state graph rather than a linear pipeline. Unlike the single ReAct loop inside a microVM featured in <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link>, a supervisor LLM inspects shared state and dynamically routes tasks to specialized workers (researcher, coder, and reviewer) until goals are met or budgets are exhausted.
           </p>
           <p>
-            The runtime persists authoritative shared state and checkpoints every N steps; durability delegates to <strong>#103 Temporal</strong> so multi-hour and multi-day runs survive worker crashes and HitL waits. All inference flows through <strong>#108</strong>; retrieval tools call <strong>#111</strong> / <strong>#113</strong> as needed.
+            The runtime persists authoritative shared state and records checkpoints every N steps, delegating durability to <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration (Temporal)</Link> so multi-day runs survive worker restarts and operator review pauses. All LLM inference routes through the <Link prefetch={false} href="/system-design/problems/108-llm-chat-application-chatgpt" className="content-internal-link">LLM Gateway</Link>, while retrieval tools query the <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">Document QA Platform (RAG)</Link> and <Link prefetch={false} href="/system-design/problems/113-vector-database-semantic-search" className="content-internal-link">Vector Database</Link> as needed.
           </p>
           <p>
-            I draw three boxes: graph API and stream gateway, supervisor-worker executor with tool router, and checkpoint/event store. HitL gates are first-class graph nodes — regulated workflows pause until an operator approves external side effects.
+            The architecture divides into three tiers: the graph API and streaming gateway, the supervisor-worker executor with tool routing, and the checkpoint and event store. Human-in-the-loop gates act as first-class graph nodes, pausing regulated workflows until operators approve external side effects.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Contrast with #114 early: &quot;Multi-agent adds supervisor routing overhead, but gives composable expertise and selective HitL.&quot; If they ask shared state vs messaging, defend authoritative JSON state plus append-only events (#19).</p>
+            <p className="text-sm mt-1">
+              Contrast with <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link> early: multi-agent architectures introduce supervisor routing overhead but enable composable domain expertise and selective approval gates. If asked about shared state versus messaging, advocate for authoritative JSON state complemented by append-only event logs as detailed in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>.
+            </p>
           </div>
         </div>
       ),
@@ -491,123 +483,111 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box. Supervisor routing and durable execution are the core — tool allowlists per role prevent privilege escalation by the LLM.</p>
+          <p>
+            Next we explore each architectural component. Supervisor routing and durable execution form the operational core, while role-scoped tool allowlists prevent privilege escalation by underlying models.
+          </p>
           <section>
-            <p>The graph is a state machine with loops — control returns to the supervisor after every worker completes.</p>
             <h3>1. Supervisor-Worker State Graph ⭐</h3>
             <p>
-              The graph is a state machine, not a DAG batch job. After each worker completes, control returns to the
-              supervisor node which decides the next hop — including loops (coder → reviewer → coder) and terminal END.
+              The graph operates as a state machine rather than a DAG batch pipeline. After each worker completes, control returns to the supervisor node, which evaluates the updated shared state and determines the next hop, including cycles between coder and reviewer or routing to the terminal END state.
             </p>
             <AsciiDiagram diagram={stateGraphAscii} />
             <CodeBlock language="text" code={supervisorSystemPrompt} />
           </section>
 
           <section>
-            <p>Shared state is the LangGraph default — one JSON document per run, patched after each node; Kafka complements for audit, not correctness.</p>
             <h3>2. Shared State vs Message Passing</h3>
             <p>
-              <strong>Shared state</strong> (chosen default): one JSON document per run, patched after each node.
-              Supervisor and workers read the same artifacts and budgets. Scales to ~256 KB per run comfortably.
+              Shared state serves as the architectural default: a single structured JSON document exists per run and is patched after each node execution. Both the supervisor and worker agents inspect the same artifacts and budget meters, comfortably scaling to roughly 256 KB of structured metadata per run.
             </p>
             <ul>
               <li>
-                <strong>Pros</strong>: Simple mental model (LangGraph <code>StateGraph</code>); supervisor sees global
-                picture; easy HitL previews.
+                <strong>Pros</strong>: Presents a clean mental model (matching LangGraph <code>StateGraph</code>), provides the supervisor with a global view of task progress, and simplifies human-in-the-loop preview generation.
               </li>
               <li>
-                <strong>Cons</strong>: Hot-row writes per step; large artifacts stored as blob refs, not inline.
+                <strong>Cons</strong>: Creates a hot database row requiring frequent transactional updates, necessitating that large artifacts are stored as blob references rather than embedded inline.
               </li>
               <li>
-                <strong>Message passing complement</strong>: Append graph_events to Kafka (<strong>#17</strong>) for
-                analytics; workers do not depend on Kafka for correctness.
+                <strong>Message passing complement</strong>: Appends events to <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues</Link> for analytics and downstream ingestion, ensuring worker execution never depends on broker availability for correctness.
               </li>
               <li>
-                <strong>Replay</strong>: Rebuild state from events (<strong>#19</strong>) if checkpoint corrupt.
+                <strong>Replay recovery</strong>: Reconstructs state from the event log via <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link> in the event of checkpoint corruption.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Role-scoped tool allowlists prevent the reviewer from exfiltrating data via web search or spawning sandboxes.</p>
-            <h3>3. Tool Router &amp; Specialized Agents</h3>
+            <h3>3. Tool Router and Specialized Agents</h3>
+            <p>
+              Role-scoped tool allowlists enforce strict least privilege across workers, preventing sensitive data exfiltration or unintended resource allocation.
+            </p>
             <ul>
               <li>
-                <strong>Researcher</strong>: <code>web_search</code>, <code>rag_query</code> (
-                <strong>#111</strong> over <strong>#113</strong>), <code>summarize</code>. No write access to external
-                systems.
+                <strong>Researcher</strong>: Restricted to <code>web_search</code>, <code>rag_query</code> (via <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">Document QA Platform</Link> backed by <Link prefetch={false} href="/system-design/problems/113-vector-database-semantic-search" className="content-internal-link">Vector Database</Link>), and <code>summarize</code>, with no mutation rights on external systems.
               </li>
               <li>
-                <strong>Coder</strong>: <code>write_artifact</code>, <code>edit_section</code>; optional{" "}
-                <code>spawn_sandbox</code> delegating to <strong>#114</strong> for code execution tasks.
+                <strong>Coder</strong>: Authorized for <code>write_artifact</code> and <code>edit_section</code>, with optional access to <code>spawn_sandbox</code> delegating to an <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link> environment for code validation.
               </li>
               <li>
-                <strong>Reviewer</strong>: <code>policy_check</code>, <code>redline</code>,{" "}
-                <code>append_review_comments</code> into shared state — cannot invoke web or sandbox.
+                <strong>Reviewer</strong>: Permitted to run <code>policy_check</code>, <code>redline</code>, and append review comments into shared state, with network and sandbox tools completely blocked.
               </li>
               <li>
-                <strong>Supervisor</strong>: routing only — no direct tool calls; prevents privilege escalation by LLM.
+                <strong>Supervisor</strong>: Limited exclusively to routing decisions without direct tool invocation capabilities, eliminating the risk of LLM privilege escalation.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Each graph run is one Temporal workflow — node executions are activities with timeouts, heartbeats, and idempotent side effects (#34).</p>
-            <h3>4. Durable Execution (#103) &amp; Checkpointing ⭐</h3>
+            <h3>4. Durable Execution via Temporal and Checkpointing ⭐</h3>
             <p>
-              Each graph run maps to one Temporal workflow. Node executions are activities with timeouts, heartbeats,
-              and retry policies. Checkpoint every N steps materializes state for fast resume.
+              Each graph run maps directly to a dedicated <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration (Temporal)</Link> workflow. Node executions run as discrete activities equipped with timeouts, heartbeats, and retry policies. Checkpointing every N steps materializes shared state to ensure rapid worker recovery.
             </p>
             <CodeBlock language="text" code={nodeBudgetPolicy} />
             <ul>
               <li>
-                <strong>Workflow</strong>: Orchestrates supervisor → activity → checkpoint loop; survives process restarts.
+                <strong>Workflow lifecycle</strong>: Coordinates the supervisor loop, activity dispatch, and checkpoint persistence across process restarts.
               </li>
               <li>
-                <strong>Activities</strong>: Idempotent where side effects exist (<strong>#34</strong> keys on tool
-                calls).
+                <strong>Idempotent activities</strong>: Uses idempotency keys (as detailed in <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>) on tool executions to avoid duplicate side effects upon retry.
               </li>
               <li>
-                <strong>Signals</strong>: HitL approve/reject; cancel run; inject operator hint into state_patch.
+                <strong>Signals</strong>: Handles external events such as approval, rejection, run cancellation, or runtime operator steering hints merged into the state patch.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>HitL is selective governance — unlike #109&apos;s continuous inline approval or #114&apos;s full autonomy.</p>
             <h3>5. Human-in-the-Loop Gates</h3>
             <p>
-              HitL nodes block the workflow until a signal arrives. Contrast <strong>#109</strong> (human approves every
-              edit inline) and <strong>#114</strong> (fully autonomous): here approval is a first-class graph node for
-              regulated steps only.
+              Human-in-the-loop nodes suspend workflow execution until an external signal arrives. Unlike the continuous inline suggestions of an <Link prefetch={false} href="/system-design/problems/109-ai-coding-assistant-cursor" className="content-internal-link">AI Coding Assistant</Link> or the fully autonomous execution of an <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link>, here operator review represents a first-class graph node reserved for sensitive or regulated actions.
             </p>
             <ul>
               <li>
-                <strong>Triggers</strong>: Before external send, PR merge, or high-risk tool invocations.
+                <strong>Triggers</strong>: Activated prior to outbound email dispatch, pull request merges, or high-risk tool operations.
               </li>
               <li>
-                <strong>UI</strong>: Shows <code>preview_ref</code> from shared state; approve/reject calls signal API.
+                <strong>Reviewer UI</strong>: Presents artifact previews referenced directly from shared state, where approve or reject button clicks invoke the signaling endpoint.
               </li>
               <li>
-                <strong>Timeout</strong>: 24h default; escalate or fail run per tenant policy.
+                <strong>Timeouts</strong>: Applies a configurable 24-hour SLA to either escalate to an alternate reviewer or gracefully fail the run according to tenant policy.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Operators watch graphs execute — stale SSE erodes trust in HitL previews, so node transitions must stream within hundreds of milliseconds.</p>
-            <h3>6. Streaming &amp; Observability</h3>
+            <h3>6. Streaming and Observability</h3>
+            <p>
+              Operators watch multi-agent graphs execute in real time. Stale telemetry degrades trust in approval previews, requiring node transitions to stream with sub-second latency.
+            </p>
             <ul>
               <li>
-                <strong>Events</strong>: <code>node_started</code>, <code>state_patch</code>, <code>checkpoint</code>,{" "}
-                <code>hitl_required</code>, <code>node_completed</code>, <code>completed</code>.
+                <strong>Event stream</strong>: Emits granular events including <code>node_started</code>, <code>state_patch</code>, <code>checkpoint</code>, <code>hitl_required</code>, <code>node_completed</code>, and <code>completed</code>.
               </li>
               <li>
-                <strong>Reconnect</strong>: <code>Last-Event-ID</code> with Redis stream buffer (1h TTL).
+                <strong>Reconnection handling</strong>: Uses the <code>Last-Event-ID</code> header backed by a Redis stream buffer with a one-hour time-to-live to ensure gapless replay upon client reconnection.
               </li>
               <li>
-                <strong>Cost attribution</strong>: Each <code>node_completed</code> carries tokens, usd, latency_ms for
-                tenant billing.
+                <strong>Cost attribution</strong>: Appends consumed tokens, computed dollar cost, and elapsed execution latency to every <code>node_completed</code> event for real-time tenant quota tracking.
               </li>
             </ul>
           </section>
@@ -620,7 +600,9 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Graph run create carries budget caps and checkpoint policy — the orchestrator enforces waterfall spend across supervisor and worker nodes. HitL approve/reject uses Idempotency-Key (#34) so double-clicks do not double-send.</p>
+          <p>
+            Graph run initialization includes budget ceilings and checkpoint intervals, with the orchestrator enforcing waterfall spending limits across the supervisor and worker nodes. Human-in-the-loop approval and rejection endpoints enforce idempotency keys (as explored in <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>) to ensure repeated clicks cannot cause duplicate external actions.
+          </p>
           <section>
             <h3>Create Graph Run</h3>
             <CodeBlock language="http" code={createRunApi} />
@@ -663,9 +645,7 @@ Response: 200 OK
       content: (
         <div className="stack-md">
           <p>
-            Graph runs own authoritative shared state in <code>graph_checkpoints</code>;{" "}
-            <code>graph_events</code> is the append-only audit log (<strong>#19</strong>). HitL decisions are durable
-            rows linked to Temporal signals.
+            Graph runs persist authoritative shared state snapshots inside <code>graph_checkpoints</code>, while <code>graph_events</code> records an append-only audit log adhering to <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link> principles. Approval records maintain durable state transitions linked directly to Temporal workflow signal histories.
           </p>
           <CodeBlock language="sql" code={graphStateSchema} />
         </div>
@@ -683,32 +663,32 @@ Response: 200 OK
               {
                 "Failure Case": "Graph executor worker crash mid-node",
                 "System Solution Design":
-                  "Temporal retries activity from last ack; if node completed, replay from checkpoint; idempotent tools skip duplicate side effects (#34).",
+                  "Temporal automatically retries the failed activity from the last acknowledgement. If the node had already completed, execution replays from the latest checkpoint while idempotent tools suppress duplicate external side effects.",
               },
               {
                 "Failure Case": "Supervisor routes to invalid node",
                 "System Solution Design":
-                  "Schema validation rejects bad next_node; retry supervisor with error injected; fail run after 3 invalid routes.",
+                  "Schema validation rejects malformed node destinations, triggering a retry with the routing error feedback injected into prompt context and failing the run if three invalid routes occur consecutively.",
               },
               {
                 "Failure Case": "Shared state patch conflict",
                 "System Solution Design":
-                  "Optimistic versioning on state_hash; reject stale patch; supervisor re-reads latest checkpoint.",
+                  "Optimistic version checks on the state hash reject stale patches, prompting the supervisor to re-read the latest validated checkpoint.",
               },
               {
-                "Failure Case": "LLM 429 from #108 gateway",
+                "Failure Case": "LLM rate limit (429) from model gateway",
                 "System Solution Design":
-                  "Activity backoff; emit waiting event to UI; do not count backoff against node latency SLO.",
+                  "The activity enters exponential backoff and emits a waiting status event to client streams without penalizing the node latency budget.",
               },
               {
-                "Failure Case": "HitL signal lost",
+                "Failure Case": "Human-in-the-loop signal delivery failure",
                 "System Solution Design":
-                  "Approve API is idempotent; Temporal signal dedup by Idempotency-Key; UI polls run status.",
+                  "The approval endpoint is idempotent, using unique idempotency keys to safely deduplicate signals while the client interface polls run state.",
               },
               {
-                "Failure Case": "Checkpoint DB unavailable",
+                "Failure Case": "Checkpoint database unavailable",
                 "System Solution Design":
-                  "Fail closed: pause new dispatches; in-flight activities complete; resume when store healthy; alert if lag > 60s.",
+                  "The runtime fails closed by pausing new activity dispatches while letting in-flight activities complete, resuming processing once the database recovers and raising an alert if downtime exceeds 60 seconds.",
               },
             ]}
           />
@@ -724,35 +704,43 @@ Response: 200 OK
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>vs #114: multi-agent graph + supervisor vs single… (5 min)</li>
-                <li>graph: supervisor</li>
-                <li>researcher/coder/reviewer</li>
-                <li>back… (6 min)</li>
-                <li>Shared state store + event log (#19); why not… (5 min)</li>
-                <li>Durable execution: #103 Temporal, checkpoint every N… (5 min)</li>
-                <li>Per-node budgets at #108; global run waterfall;… (4 min)</li>
-              </ul>
-            </li>
-              <li>
-                Frame vs <strong>#114</strong>: multi-agent graph + supervisor vs single ReAct sandbox agent.
+                <strong>25-minute interview pacing:</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip internal scheduler algorithms unless targeting staff-level evaluation.</p>
+                <ul className="minute-cut-list">
+                  <li>5 minutes: Contrast with <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link>, highlighting multi-agent supervisor coordination versus single-sandbox ReAct loops.</li>
+                  <li>6 minutes: State graph architecture covering supervisor routing, specialized agents (researcher, coder, reviewer), and human-in-the-loop gates.</li>
+                  <li>5 minutes: Shared state store paired with event logging (<Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing</Link>), contrasting against chat transcript histories.</li>
+                  <li>5 minutes: Durable execution using <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration (Temporal)</Link> and checkpointing intervals.</li>
+                  <li>4 minutes: Per-node budget waterfall at the <Link prefetch={false} href="/system-design/problems/108-llm-chat-application-chatgpt" className="content-internal-link">LLM Gateway</Link> and supervisor fallback strategies.</li>
+                </ul>
               </li>
               <li>
-                Draw state graph: supervisor → researcher/coder/reviewer → back to supervisor; HitL as blocking node.
+                Frame architectural trade-offs versus an <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link>: multi-agent graphs introduce supervisor routing overhead but enable composable specialist models and selective governance.
               </li>
-              <li>Shared state store + event log (#19); why not chat-only history.</li>
-              <li>Durable execution: #103 Temporal, checkpoint every N steps, resume story.</li>
-              <li>Per-node budgets at #108; global run waterfall; supervisor forced END.</li>
-              <li>HitL: Temporal signals, idempotent approve API (#34).</li>
-              <li>Tool integration: #111 RAG, #113 vectors, #114 sandbox — role-scoped allowlists.</li>
-              <li>Scale: 10K concurrent runs, shard by tenant, Kafka (#17) for telemetry only.</li>
               <li>
-                Contrast <strong>#109</strong>: local IDE copilot is continuous HitL; platform HitL is selective graph
-                gates.
+                Illustrate the state graph: supervisor evaluates shared state, delegates to researcher, coder, or reviewer, and loops until completion, with approval gates acting as blocking nodes.
+              </li>
+              <li>
+                Authoritative shared state store backed by event logs (<Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing</Link>), justifying why raw chat histories break down at scale.
+              </li>
+              <li>
+                Durable execution: explain how <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration (Temporal)</Link> manages multi-day wait timers, retries, and checkpoint restoration upon worker crashes.
+              </li>
+              <li>
+                Cost governance: enforce strict token and dollar ceilings at the <Link prefetch={false} href="/system-design/problems/108-llm-chat-application-chatgpt" className="content-internal-link">LLM Gateway</Link> with automated supervisor termination on budget depletion.
+              </li>
+              <li>
+                Human-in-the-loop mechanics: leverage workflow signals and ensure <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency Guarantees</Link> on approval APIs.
+              </li>
+              <li>
+                Integration ecosystem: route retrieval to <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">Document QA Platform (RAG)</Link> and <Link prefetch={false} href="/system-design/problems/113-vector-database-semantic-search" className="content-internal-link">Vector Database</Link>, and sandbox execution to <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link>, maintaining role-based tool allowlists.
+              </li>
+              <li>
+                Scale to 10K runs: shard by tenant across workflow queues and isolate telemetry onto <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues</Link> off the critical path.
+              </li>
+              <li>
+                Contrast with local developer copilots: an <Link prefetch={false} href="/system-design/problems/109-ai-coding-assistant-cursor" className="content-internal-link">AI Coding Assistant</Link> relies on continuous inline human approval, whereas orchestration platforms apply selective gates for high-stakes actions.
               </li>
             </ul>
           </section>
@@ -766,35 +754,27 @@ Response: 200 OK
       content: (
         <div className="stack-md">
           <section>
-            <h3>Multi-Agent Graph (#115) vs Single Agent (#114)</h3>
+            <h3>Multi-Agent Graph vs Single Autonomous Agent</h3>
             <p>
-              <strong>#114</strong> optimizes for deep autonomous coding in one environment. <strong>#115</strong>{" "}
-              optimizes for composable expertise and governance — researcher and reviewer can use different models,
-              tools, and budgets. Trade-off: supervisor routing adds latency and token overhead; simple tasks should
-              stay on a single-agent graph or #114 directly.
+              An <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link> optimizes for deep autonomous coding within a single environment. In contrast, an <Link prefetch={false} href="/system-design/problems/115-multi-agent-orchestration-platform" className="content-internal-link">orchestration platform</Link> optimizes for composable expertise and modular governance, allowing the researcher and reviewer to employ different models, prompts, and budget tiers. The trade-off is that supervisor routing adds latency and token overhead, meaning simpler tasks should remain on single-agent loops.
             </p>
           </section>
           <section>
             <h3>Shared State vs Pure Message Passing</h3>
             <p>
-              Shared state simplifies supervisor reasoning and HitL previews but centralizes writes. Pure actor
-              messaging scales horizontally for swarm patterns but makes global budget accounting harder. Hybrid
-              (authoritative state + event bus) is the production answer for enterprise orchestration platforms.
+              Shared state simplifies supervisor routing decisions and approval preview generation, though it centralizes transactional database writes. Pure actor message passing scales horizontally for massive agent swarms but complicates global budget enforcement and deterministic audits. A hybrid design featuring authoritative relational state alongside an asynchronous event bus provides the optimal production architecture.
             </p>
           </section>
           <section>
             <h3>Checkpoint Frequency (N)</h3>
             <p>
-              Low N improves recovery RPO but amplifies DB writes. High N reduces cost but replays more LLM turns on
-              crash (expensive). N=5 is a common default; dynamic N when state size &gt; 128 KB.
+              A low checkpoint interval improves recovery point objectives but amplifies database write throughput. A high interval reduces write overhead but forces the system to replay more costly LLM turns after a worker crash. Checkpointing every N=5 steps serves as a robust baseline, transitioning dynamically to delta patching when state exceeds 128 KB.
             </p>
           </section>
           <section>
-            <h3>Sync HitL vs Always-Autonomous (#114)</h3>
+            <h3>Synchronous Approval vs Fully Autonomous Execution</h3>
             <p>
-              Selective HitL gates add days of wall-clock time but unlock regulated workflows. Fully autonomous mode
-              (skip gates) suits internal drafts; default-on gates for external communications. Product toggle per
-              graph edge, not global flag.
+              Selective approval gates can introduce days of wall-clock latency while waiting for humans, yet they are essential for regulated and high-risk workflows. Fully autonomous execution suits internal exploratory drafts, whereas approval gates remain enabled by default for external communications. This behavior is configured per graph edge rather than through a global toggle.
             </p>
           </section>
         </div>

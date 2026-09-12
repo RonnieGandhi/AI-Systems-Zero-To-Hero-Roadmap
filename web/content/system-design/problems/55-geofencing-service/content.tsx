@@ -1,4 +1,5 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
@@ -17,7 +18,7 @@ const capacityRows = [
 
 const createGeofence = `POST /api/v1/geofences
 {
-  "name": "Downtown Store #42",
+  "name": "Downtown Store 42",
   "type": "polygon",
   "coordinates": [
     {"lat": 37.7749, "lng": -122.4194},
@@ -81,11 +82,9 @@ const clickhouseSchema = `CREATE TABLE geofence_events (
 PARTITION BY toYYYYMM(timestamp)
 ORDER BY (app_id, fence_id, timestamp);`;
 
-
-
 const kafkaEventDesign = `Topics:
-  location-updates — partition key: device_id (high-volume GPS stream)
-  geofence-triggers — partition key: geofence_id (exit/enter events)
+  location-updates: partition key: device_id (high-volume GPS stream)
+  geofence-triggers: partition key: geofence_id (exit and enter events)
   Partitions: 256 / 32; Retention: 48h / 7 days; RF=3
 
 Producer events:
@@ -93,9 +92,9 @@ Producer events:
   geofence-triggers: { device_id, geofence_id, event: enter|exit, timestamp }
 
 Consumer groups:
-  1. geofence-evaluator — Flink spatial join against R-tree index → emit triggers
-  2. trigger-delivery — webhooks, push, SMS via Trigger Delivery Service
-  3. event-store — append to ClickHouse for audit and analytics
+  1. geofence-evaluator: Flink spatial join against R-tree index to emit triggers
+  2. trigger-delivery: webhooks, push notifications, and SMS via Trigger Delivery Service
+  3. event-store: append to ClickHouse for audit and analytics
 
 Sync path: POST /location → Kafka location-updates → 202 (never block on evaluation)
 Point-in-polygon query path: Geofence Query Service uses in-memory spatial index
@@ -113,7 +112,7 @@ export const content: ProblemContent = {
     "slug": "55-geofencing-service",
     "targetLevel": "senior",
     "sheetGuidance": {
-      "arch25": "Start with R-tree coarse filter + ray-casting point-in-polygon. Explain enter/exit state in Redis per device-fence pair.",
+      "arch25": "Start with R-tree coarse filter plus ray-casting point-in-polygon. Explain enter/exit state in Redis per device-fence pair.",
       "arch50": "Add Flink streaming at 5M location updates/sec, dwell timers with hysteresis, and webhook delivery within 5s.",
       "arch75": "Staff: geohash partitioning of 100M fences, false-trigger rate from GPS jitter, and ClickHouse event analytics at 50K triggers/sec."
     },
@@ -133,7 +132,7 @@ export const content: ProblemContent = {
           "why": "Dwell adds Redis TTL timers and hysteresis buffers to filter GPS jitter near boundaries."
         },
         {
-          "question": "How do clients send location — streaming or batched?",
+          "question": "How do clients send location: streaming or batched?",
           "why": "Batch uploads from mobile with spotty connectivity change Kafka ingest pattern and state reconciliation."
         }
       ],
@@ -146,7 +145,7 @@ export const content: ProblemContent = {
         "Multi-tenant fence management"
       ],
       "outOfScope": [
-        "Turn-by-turn navigation (#54)",
+        "Turn-by-turn navigation (covered in Map Rendering and Navigation)",
         "Full fleet dispatch and routing",
         "Device firmware and GPS hardware"
       ],
@@ -159,39 +158,39 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "How do you evaluate a location against 100M geofences in under 10ms?",
-        "answer": "You don't scan 100M fences. Phase 1: R-tree on bounding boxes returns ~10–50 candidates in O(log N). Phase 2: ray-casting point-in-polygon on each candidate — 6 vertices × 50 candidates is ~300 edge checks, microseconds total. Partition the R-tree by geohash region so each Flink worker loads only fences in its metro cell. Total per-update budget: < 1ms compute, rest is Kafka + Redis state lookup.",
+        "answer": "You do not scan 100M fences sequentially. In Phase 1, an R-tree on bounding boxes returns 10 to 50 candidates in O(log N) time. In Phase 2, ray-casting point-in-polygon checks run on each candidate, where 6 vertices across 50 candidates requires approximately 300 edge checks, taking only microseconds. Partitioning the R-tree by geohash region ensures each Flink worker loads only fences in its metro cell. The total per-update budget is under 1ms compute, with remaining time allocated to Kafka and Redis state lookups.",
         "level": "senior"
       },
       {
         "question": "How do enter/exit events work without duplicate triggers?",
-        "answer": "Redis stores device_fence:{device_id}:{fence_id} as a hash with state (inside/outside) and entered_at. On each location update, compare new inside/outside against stored state. State change inside→outside emits EXIT; outside→inside emits ENTER. Same state → no-op. Idempotent webhook delivery uses event_id dedup. At 5M updates/sec and ~50K triggers/sec, most updates are no-ops — that's expected.",
+        "answer": "Redis stores device_fence:{device_id}:{fence_id} as a hash containing state (inside or outside) and entered_at timestamp. On each location update, compare the new spatial state against stored state. A state transition from inside to outside emits an EXIT event, while outside to inside emits an ENTER event. Unchanged states result in a no-op. Idempotent webhook delivery uses event_id deduplication. At 5M updates/sec and approximately 50K triggers/sec, most updates are no-ops, which is expected.",
         "level": "senior"
       },
       {
         "question": "How does dwell detection avoid false triggers from GPS jitter?",
-        "answer": "Hysteresis: enter threshold requires point > 10m inside boundary; exit requires > 10m outside. The 10m dead zone prevents oscillation at the edge. On ENTER, SET dwell_timer:{device}:{fence} with TTL = dwell_seconds (e.g. 120s). Each update inside checks if timer expired → emit DWELL. EXIT before expiry deletes the timer. Without hysteresis, a device hovering on a store boundary could fire 20 enter/exit events per minute.",
+        "answer": "The system applies hysteresis: the enter threshold requires the point to be more than 10 meters inside the boundary, while the exit threshold requires the point to be more than 10 meters outside. The 10-meter dead zone prevents oscillation right at the perimeter. On ENTER, set dwell_timer:{device}:{fence} with TTL equal to dwell_seconds (for example, 120s). Each update inside verifies if the timer expired to emit DWELL. An EXIT prior to expiry deletes the timer. Without hysteresis, a device hovering on a store boundary could fire dozens of spurious enter and exit events per minute.",
         "level": "senior"
       },
       {
         "question": "Why Flink instead of evaluating geofences in the API handler?",
-        "answer": "5M location updates/sec cannot synchronously hit PostGIS per request — the API would melt. Clients POST batch locations to Kafka (partitioned by device_id). Flink consumes, queries the regional R-tree sidecar, updates Redis state, and emits trigger events to a separate topic. Webhook workers consume triggers async. API returns 202 immediately. End-to-end trigger latency: Kafka (~50ms) + Flink (~200ms) + webhook (~2s) fits the 5s SLO.",
+        "answer": "Handling 5M location updates/sec cannot synchronously hit PostGIS per request because database connections would exhaust immediately. Instead, clients post batch locations to Kafka partitioned by device_id. Flink consumes the stream, queries the regional R-tree sidecar, updates Redis state, and emits trigger events to a separate topic. Webhook workers consume triggers asynchronously while the API returns HTTP 202 immediately. End-to-end trigger latency easily satisfies the 5-second SLO with Kafka (around 50ms), Flink (around 200ms), and webhooks (under 2 seconds).",
         "level": "staff"
       },
       {
         "question": "What breaks when a dense urban cell has 500K fences?",
-        "answer": "R-tree candidate set balloons from 50 to 500+ per query. Flink task CPU saturates, consumer lag rises, triggers miss the 5s SLO. Fix: sub-partition fences by app_id within the cell, use H3 resolution-10 cells for even finer sharding, and alert on p99 candidate count per geohash. Worst case: pre-filter by active_hours JSON so nighttime updates skip closed-store fences.",
+        "answer": "The R-tree candidate set balloons from 50 to more than 500 candidates per query. Flink task CPU saturates, consumer lag rises, and triggers breach the 5-second SLO. Mitigations include sub-partitioning fences by app_id within the cell, using H3 resolution-10 cells for finer sharding, and alerting on p99 candidate count per geohash. In addition, the engine can pre-filter by active_hours JSON so nighttime updates skip closed commercial fences.",
         "level": "senior"
       },
       {
         "question": "How do you store 100M fence definitions efficiently?",
-        "answer": "PostGIS stores polygon geometry with GIST index — ~500 bytes per fence × 100M = 50 GB, manageable. Hot fences for active metros load into in-memory R-tree replicas per Flink worker. Fence updates publish to Kafka; workers refresh their local index within 30s. Circle fences (center + radius) skip polygon storage and use haversine distance check in phase 2 only.",
+        "answer": "PostGIS stores polygon geometry with a GIST index at roughly 500 bytes per fence, totaling 50 GB across 100M fences, which fits comfortably in memory across the cluster. Hot fences for active metropolitan areas load into in-memory R-tree replicas per Flink worker. Fence updates publish to Kafka, allowing workers to refresh their local index within 30 seconds. Circle fences (center coordinates and radius) skip polygon storage and use haversine distance checks in phase 2 only.",
         "level": "staff"
       }
     ],
     "evolution": [
       {
-        "phase": "Phase 1 — PostGIS synchronous evaluation",
-        "description": "Fence definitions in PostgreSQL + PostGIS. Location API runs ST_Contains per update. Redis caches last known state. Works for thousands of devices, not millions.",
+        "phase": "Phase 1: PostGIS synchronous evaluation",
+        "description": "Fence definitions reside in PostgreSQL with PostGIS. The location API runs ST_Contains per update while Redis caches the last known state. This works for thousands of devices but cannot scale to millions.",
         "components": [
           "PostGIS geofences table",
           "Synchronous Location API",
@@ -201,8 +200,8 @@ export const content: ProblemContent = {
         "trigger": "PostGIS query p99 exceeds 10ms at 50K updates/sec; connection pool exhausted"
       },
       {
-        "phase": "Phase 2 — Kafka + Flink streaming pipeline",
-        "description": "Location batches ingest to Kafka. Flink evaluates with regional R-tree sidecars. Enter/exit/dwell events to trigger topic. ClickHouse for analytics.",
+        "phase": "Phase 2: Kafka and Flink streaming pipeline",
+        "description": "Location batches ingest into Kafka. Flink evaluates positions using regional R-tree sidecars and emits enter, exit, and dwell events to a trigger topic, with ClickHouse storing analytics.",
         "components": [
           "Kafka location-updates (256 partitions)",
           "Flink geofence evaluation job",
@@ -212,8 +211,8 @@ export const content: ProblemContent = {
         "trigger": "5M updates/sec peak; 100M active fences; trigger latency SLO breaches"
       },
       {
-        "phase": "Phase 3 — Global multi-tenant scale",
-        "description": "Geohash-based worker assignment. Per-app rate limits and fence quotas. Active-hours filtering. Cross-region fence replication for global apps.",
+        "phase": "Phase 3: Global multi-tenant scale",
+        "description": "Geohash-based worker assignment with per-app rate limits, fence quotas, active-hours filtering, and cross-region fence replication for global enterprise applications.",
         "components": [
           "Geohash-partitioned Flink cluster",
           "Per-tenant webhook delivery queues",
@@ -269,7 +268,7 @@ export const content: ProblemContent = {
         "PostGIS storage: 50 GB fence data + GIST index overhead",
         "ClickHouse: 50K trigger events/sec × 90-day retention for analytics"
       ],
-      "multiRegion": "Fence definitions replicate to regional PostGIS replicas — apps set fences in their home region. Location evaluation runs in the region where the device is active (geo-DNS on ingest endpoint). Cross-region triggers only when a fence spans a border — rare; use parent-region R-tree for those cells."
+      "multiRegion": "Fence definitions replicate to regional PostGIS replicas so applications configure fences in their home region. Location evaluation executes in the region where the device is active using Geo-DNS routing on the ingest endpoint. Cross-region triggers occur only when a fence spans an administrative boundary, which is rare. The system evaluates those border cells using the parent-region R-tree index."
     }
   } as any,
   title: "Design a Geofencing Service",
@@ -281,9 +280,9 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Clarify fence shapes, trigger events, and device update rate. You&apos;ll want create geofence, location updates from devices, and enter/exit event delivery.</p>
+          <p>Clarify fence shapes, trigger events, and device update rate. The service requires geofence registration, streaming location ingestion from devices, and reliable enter, exit, and dwell event delivery.</p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: GPS jitter at the boundary causes enter/exit flapping — mention hysteresis buffers.</p>
+            <p className="text-sm text-muted">In the room: GPS jitter at the boundary causes enter and exit flapping, so emphasize why hysteresis buffers and dead zones are necessary.</p>
           </div>
           <ul>
             <li><strong>Create geofences</strong>: Define virtual geographic boundaries with metadata</li>
@@ -325,7 +324,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Device count × update frequency × fence count drives spatial index and event processing throughput.</p>
+          <p>Device count multiplied by update frequency and fence volume drives the throughput of the spatial index and stream evaluation workers.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -337,10 +336,10 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Geofencing matches streaming GPS points against fence polygons. We index fences in an R-tree (or geohash grid) for coarse filtering, run point-in-polygon on candidates, and track enter/exit state per (device, fence) pair in Redis with hysteresis buffers to absorb GPS jitter at boundaries.
+            Geofencing matches streaming GPS points against fence polygons, sharing ingest patterns with <Link prefetch={false} href="/system-design/problems/58-realtime-vehicle-tracking" className="content-internal-link">Real-Time Vehicle Tracking</Link> and spatial partitioning with <Link prefetch={false} href="/system-design/problems/54-map-rendering-navigation" className="content-internal-link">Map Rendering & Navigation</Link>. We index fences in an R-tree or geohash grid for coarse filtering, run point-in-polygon algorithms on candidate fences, and track enter or exit state per device-fence pair in Redis with hysteresis buffers to absorb GPS jitter at boundaries.
           </p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: sync inline evaluation works for tens of fences; at thousands per device, move to async stream processing with pre-filtered candidates.</p>
+            <p className="text-sm text-muted">In the room: synchronous inline evaluation works for dozens of fences; at thousands per device, move to asynchronous stream processing with pre-filtered candidates.</p>
           </div>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -352,12 +351,15 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Walk GPS update → spatial query → state transition (inside/outside) → event. Hysteresis prevents boundary flutter.</p>
-          <p>
-            The expensive part is not the polygon math — ray casting on 6 vertices is microseconds. The hard part
-            is narrowing 100M geofences to a handful of candidates per location update, then tracking per-device
-            state so enter and exit events fire exactly once.
-          </p>
+          <section>
+            <h3>Two-Phase Spatial Evaluation Flow</h3>
+            <p>
+              GPS updates flow from ingestion through spatial candidate queries, state transition evaluations (inside versus outside), and downstream event delivery. Hysteresis buffers prevent boundary flutter caused by noisy GPS readings.
+            </p>
+            <p>
+              The expensive part is not the polygon geometry math, because ray casting across 6 vertices completes in microseconds. The primary scalability challenge is narrowing 100M global geofences down to a handful of local candidates per location update, followed by tracking per-device state so enter and exit events fire exactly once. For the underlying stream processing architecture, see <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link>.
+            </p>
+          </section>
           <section>
             <h3>Spatial Index: Two-Phase Filtering</h3>
             <CodeBlock language="text" code={`Phase 1: Coarse filtering with spatial index (R-tree or Geohash)
@@ -417,7 +419,10 @@ GPS Jitter handling: Hysteresis buffer
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Show register-fence, report-location, and webhook for enter/exit events.</p>
+          <section>
+            <h3>Geofence Lifecycle APIs</h3>
+            <p>The service exposes endpoints to register virtual boundaries, stream batched client locations, retrieve event history, and inspect active devices inside a fence perimeter.</p>
+          </section>
           <section><h3>Create Geofence</h3><CodeBlock language="http" code={createGeofence} /></section>
           <section><h3>Batch Location Update</h3><CodeBlock language="http" code={batchLocation} /></section>
           <section><h3>Get Geofence Events</h3><CodeBlock language="http" code={getEvents} /></section>
@@ -436,15 +441,15 @@ GPS Jitter handling: Hysteresis buffer
       icon: "◫",
       content: (
         <div className="stack-md">
-          <section><h3>PostgreSQL + PostGIS — Geofence Definitions</h3><CodeBlock language="sql" code={pgSchema} /></section>
+          <section><h3>PostgreSQL and PostGIS: Geofence Definitions</h3><CodeBlock language="sql" code={pgSchema} /></section>
           <section>
-            <h3>Redis: Device State + Dwell Timers</h3>
+            <h3>Redis: Device State and Dwell Timers</h3>
             <CodeBlock language="text" code={`device_fence:{device_id}:{fence_id} → Hash { state, entered_at }
 dwell_timer:{device_id}:{fence_id} → "1" (TTL: dwell_seconds)
 device_loc:{device_id} → Hash { lat, lng, accuracy, timestamp }
 fence_device_count:{fence_id} → INT`} />
           </section>
-          <section><h3>ClickHouse — Event Analytics</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
+          <section><h3>ClickHouse: Event Analytics</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
         </div>
       ),
     },
@@ -456,12 +461,12 @@ fence_device_count:{fence_id} → INT`} />
         <ContentTable
           headers={["Concern", "Solution"]}
           rows={[
-            { concern: "Evaluation engine failure", solution: "Flink checkpointing; consumer group rebalance" },
+            { concern: "Evaluation engine failure", solution: "Flink checkpointing and consumer group rebalance" },
             { concern: "Spatial index crash", solution: "Rebuild from PostGIS (2-3 min for 100M fences); replicas serve during rebuild" },
             { concern: "Redis state loss", solution: "Redis Cluster with AOF persistence" },
-            { concern: "Webhook delivery failure", solution: "Exponential backoff retry (max 5); DLQ" },
-            { concern: "Duplicate triggers", solution: "Idempotent processing: dedup by (device, fence, type, 5-min window)" },
-            { concern: "GPS accuracy poor", solution: "Ignore updates with accuracy > 100m" },
+            { concern: "Webhook delivery failure", solution: "Exponential backoff retry (max 5); dead letter queue routing" },
+            { concern: "Duplicate triggers", solution: "Idempotent processing: deduplicate by (device, fence, type, 5-min window)" },
+            { concern: "GPS accuracy poor", solution: "Ignore updates with accuracy greater than 100 meters" },
           ]}
         />
       ),
@@ -493,7 +498,7 @@ Inside fence (dwell): update every 30 sec → ~2%/hr`} />
             <h3>Per-Subscription Fence Subsets</h3>
             <p>
               Scanning 100M global fences per GPS update does not scale. Index fences by geohash cell; for each device
-              subscription, maintain only the fence IDs that intersect the user&apos;s recent cells (typically 20–50).
+              subscription, maintain only the fence IDs that intersect the user&apos;s recent cells (typically 20 to 50).
               Push that subset to the client for offline enter/exit; server reconciles on reconnect.
             </p>
           </section>
@@ -501,25 +506,23 @@ Inside fence (dwell): update every 30 sec → ~2%/hr`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-
               <li>
                 <strong>25-minute cut</strong>
-                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50 and arch75 depth unless interviewing for a staff-level role.</p>
                 <ul className="minute-cut-list">
-                  <li>as point-in-polygon or radius check against geofence… (5 min)</li>
-                  <li>geohash grid indexing to narrow candidate fences… (6 min)</li>
-                  <li>event-driven triggers: location update</li>
-                  <li>match fences… (5 min)</li>
-                  <li>sync inline evaluation (low latency, limited fences)… (5 min)</li>
-                  <li>fence versioning when businesses update boundaries (4 min)</li>
+                  <li>Point-in-polygon and radius checks against geofence definitions (5 min)</li>
+                  <li>Geohash grid indexing to narrow candidate fences before evaluation (6 min)</li>
+                  <li>Event-driven triggers: location ingestion, candidate matching, and queue delivery (5 min)</li>
+                  <li>Synchronous inline evaluation versus asynchronous stream processing trade-offs (5 min)</li>
+                  <li>Fence versioning when businesses update geographical boundaries (4 min)</li>
                 </ul>
               </li>
-              <li>Frame as point-in-polygon or radius check against geofence definitions — batch pre-filter before exact geometry.</li>
-              <li>Explain geohash grid indexing to narrow candidate fences before precise intersection test.</li>
-              <li>Cover event-driven triggers: location update → match fences → publish enter/exit events to a queue.</li>
-              <li>Discuss sync inline evaluation (low latency, limited fences) vs async (millions of fences, seconds delay).</li>
-              <li>Mention fence versioning when businesses update boundaries — in-flight trips need consistent fence set.</li>
-              <li>Common pitfall: brute-force checking every fence globally — spatial index is non-negotiable at scale.</li>
+              <li>Frame the core evaluation as a point-in-polygon or radius check against geofence definitions, using a batch spatial pre-filter before executing exact geometry algorithms.</li>
+              <li>Explain geohash grid indexing to narrow candidate fences before running precise intersection tests.</li>
+              <li>Cover event-driven triggers where incoming location updates match candidate fences and publish enter or exit events directly to a streaming queue.</li>
+              <li>Discuss synchronous inline evaluation with low latency for limited fences versus asynchronous evaluation for millions of fences with seconds of delay.</li>
+              <li>Mention fence versioning when businesses update boundaries because in-flight trips and active evaluations require a consistent fence snapshot.</li>
+              <li>Common pitfall: brute-force checking every fence globally fails at scale; using a hierarchical spatial index is non-negotiable.</li>
             </ul>
           </section>
         </div>
@@ -531,9 +534,11 @@ Inside fence (dwell): update every 30 sec → ~2%/hr`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Grid index vs R-tree, server-side vs client-side geofencing, and battery vs accuracy.</p>
           <section>
-            <h3>R-tree vs Geohash Grid vs Quadtree</h3>
+            <h3>Spatial Indexing Architecture: R-tree vs Geohash Grid vs Quadtree</h3>
+            <p>
+              Grid indexes, bounding volume hierarchies, and adaptive quadtrees offer distinct trade-offs across query throughput, memory overhead, and irregular polygon support. Compare with spatial partitioning patterns in <Link prefetch={false} href="/system-design/problems/56-foursquare-checkins" className="content-internal-link">Foursquare Check-ins</Link>.
+            </p>
             <ContentTable
               headers={["Index", "Characteristics", "Memory", "Best For"]}
               rows={[

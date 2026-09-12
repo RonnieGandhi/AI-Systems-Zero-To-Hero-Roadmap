@@ -1,4 +1,5 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
@@ -16,39 +17,39 @@ const capacityRows = [
 ];
 
 const logBasedCdc = `PostgreSQL Write-Ahead Log (WAL):
-  Every transaction → WAL entry before data pages modified
-  WAL is the source of truth for replication
+  Every transaction writes a WAL entry before data pages are modified
+  WAL is the fundamental source of truth for replication
 
 Logical Replication (PostgreSQL 10+):
   1. Create PUBLICATION: CREATE PUBLICATION my_pub FOR TABLE orders, users;
   2. Debezium creates a REPLICATION SLOT
   3. Debezium reads decoded WAL changes via replication protocol
-  4. Each change decoded into: {table, op, before, after, source_metadata}
+  4. Each change is decoded into: {table, op, before, after, source_metadata}
 
 Replication slot guarantees:
   PostgreSQL retains WAL segments until Debezium confirms consumption
-  ? No changes are ever lost
-  → BUT: if Debezium is down too long → WAL accumulates → disk fills up
-  → Monitor: pg_replication_slots → confirmed_flush_lsn lag
+  Guarantees that no committed changes are ever lost
+  Caution: If Debezium stays down for too long, WAL accumulates and exhausts disk space
+  Monitor: pg_replication_slots confirmed_flush_lsn lag
 
 Zero impact on production:
   Debezium reads the WAL (written anyway for crash recovery)
-  No extra queries, no triggers, no polling. CPU impact: < 1%.`;
+  No extra queries, triggers, or polling overhead. CPU impact: < 1%.`;
 
-const snapshotBootstrap = `Problem: When a CDC connector starts, table already has 100M rows.
+const snapshotBootstrap = `Problem: When a CDC connector starts, the target table already has 100M rows.
 
 Debezium Snapshot Flow:
-  1. LOCK table (briefly) for consistent snapshot position
+  1. Acquire a brief shared read lock to record the consistent snapshot position
   2. Read entire table with SELECT * (chunked by PK for large tables)
-  3. UNLOCK table (total lock time: < 1 second)
-  4. Switch to streaming mode: read WAL from snapshot position
+  3. Release lock immediately (total lock duration: < 1 second)
+  4. Switch to streaming mode: stream WAL records starting from snapshot position
 
 For very large tables (billions of rows):
   Incremental snapshot (Debezium 1.6+):
-  - No global table lock
+  - Avoids a global table lock entirely
   - Reads table in chunks (WHERE id BETWEEN 1 AND 10000)
-  - Interleaves snapshot reads with streaming reads
-  - Can take hours but never locks the table`;
+  - Interleaves snapshot chunk reads with live streaming reads
+  - Runs in background without blocking production writes`;
 
 const cdcEvent = `{
   "schema": {...},
@@ -70,65 +71,65 @@ const schemaEvolution = `Scenario: ALTER TABLE orders ADD COLUMN discount DECIMA
 What happens:
   1. Debezium reads DDL from WAL
   2. Generates new schema (v2) with discount field
-  3. Schema Registry: compatibility check → v2 compatible → registered
-  4. New events have discount field; old events do not
+  3. Schema Registry: compatibility check passes (v2 compatible), then registers schema
+  4. New events have discount field, while older events remain unchanged
   5. No pipeline restart needed
 
 Problematic DDL (breaks compatibility):
-  ALTER TABLE orders DROP COLUMN status → BACKWARD incompatible
-  Schema Registry REJECTS → Debezium pauses with error
+  ALTER TABLE orders DROP COLUMN status causes BACKWARD incompatibility
+  Schema Registry REJECTS the schema and Debezium pauses with an error
 
 Safe schema changes:
-  Add optional field with default ?
-  Rename field (with Avro alias) ?
-  Remove required field ?
-  Change field type ?`;
+  Add optional field with default: Supported (backward and forward compatible)
+  Rename field with Avro alias: Supported
+  Remove required field: Breaking change (incompatible)
+  Change field type: Breaking change unless widening with custom rules`;
 
-const exactlyOnce = `Source → Kafka: Debezium + Kafka acks=all → at-least-once (idempotent via PK key)
+const exactlyOnce = `Source to Kafka: Debezium with Kafka acks=all provides at-least-once delivery (idempotent via primary key)
 
-Kafka → Sink:
-  Elasticsearch: upsert by doc_id = PK → naturally idempotent
-  PostgreSQL: INSERT ON CONFLICT (pk) DO UPDATE → idempotent
+Kafka to Sink:
+  Elasticsearch: upsert by doc_id = PK is naturally idempotent
+  PostgreSQL: INSERT ON CONFLICT (pk) DO UPDATE is idempotent
   S3: Flink exactly-once file sink
-  Redis: SET key value → idempotent
+  Redis: SET key value is idempotent
 
 Net effect: exactly-once semantics without distributed transactions
-The pattern: at-least-once delivery + idempotent consumers = exactly-once`;
+The pattern: at-least-once delivery + idempotent consumers = effectively-once`;
 
-const outboxPattern = `Problem: Application needs to emit a DOMAIN EVENT (not just a row change)
+const outboxPattern = `Problem: Application needs to emit a DOMAIN EVENT (not just a raw row change)
   CDC captures: "order.status changed from 'pending' to 'shipped'"
-  But you need: "OrderShipped event with tracking_number, carrier"
+  However, downstream consumers need: "OrderShipped event with tracking_number and carrier"
 
 Solution: Outbox Pattern
-  1. In SAME database transaction:
+  1. In the SAME database transaction:
      UPDATE orders SET status='shipped' WHERE id=42;
      INSERT INTO outbox (aggregate_type, aggregate_id, event_type, payload)
        VALUES ('order', '42', 'OrderShipped', '{"tracking":"1Z999"}');
-  2. Debezium CDC on outbox table → rich domain events to Kafka
+  2. Debezium CDC on the outbox table emits rich domain events to Kafka
   3. Background cleaner: DELETE FROM outbox WHERE created_at < NOW() - INTERVAL '1 hour';
 
-Transactional guarantee: event is produced IF AND ONLY IF business action committed`;
+Transactional guarantee: the event is produced IF AND ONLY IF the business transaction commits`;
 
 const cdcVsOthers = `| Approach | How | Pros | Cons |
-|---|---|---|---|---|
-| CDC (log-based) ? | Read database WAL | Zero impact, complete, ordered, real-time | Operational complexity |
+|---|---|---|---|
+| CDC (log-based) | Read database WAL | Zero impact, complete, ordered, real-time | Operational complexity |
 | Dual writes | App writes to DB + Kafka | Simple | Race condition: DB succeeds, Kafka fails |
-| Outbox pattern | App writes to outbox → CDC on outbox | Transactional consistency | Extra table, cleanup needed |
+| Outbox pattern | App writes to outbox, CDC reads outbox | Transactional consistency | Extra table, cleanup needed |
 | Polling (query) | SELECT WHERE updated_at > last_poll | Simple | Misses deletes, not real-time, adds DB load |
 
-CDC wins for: real-time sync, search index, cache invalidation, analytics pipeline,
-event-driven microservices, CQRS read model updates`;
+CDC wins for: real-time sync, search index updates, cache invalidation, analytics pipelines,
+event-driven microservices, and CQRS read model updates`;
 
-const slotWalAccumulation = `Problem: Debezium is down for 6 hours → PostgreSQL retains 6 hours of WAL → disk full
-  ? PRODUCTION DATABASE DOWN
+const slotWalAccumulation = `Problem: Debezium is down for 6 hours, causing PostgreSQL to retain 6 hours of WAL until disk fills up.
+  Critical: Production database runs out of disk space.
 
 Mitigations:
-  1. Monitor: pg_stat_replication_slots → confirmed_flush_lsn lag
-     Alert if lag > 1 GB or 1 hour
-  2. max_slot_wal_keep_size = 100GB (PG 13+) → auto-invalidate slot
-     Debezium detects invalidation → triggers new snapshot automatically
-  3. Heartbeat table: Debezium writes every 30s ? advances WAL position
-  4. PagerDuty alert if connector status != RUNNING for > 5 minutes`;
+  1. Monitor: pg_stat_replication_slots confirmed_flush_lsn lag
+     Alert if lag exceeds 1 GB or 1 hour
+  2. max_slot_wal_keep_size = 100GB (PostgreSQL 13+) to auto-invalidate slot
+     Debezium detects invalidation and triggers a new snapshot automatically
+  3. Heartbeat table: Debezium writes every 30 seconds to advance the WAL position
+  4. PagerDuty alert if connector status != RUNNING for more than 5 minutes`;
 
 const kafkaApi = `# Create PostgreSQL CDC connector
 POST /connectors
@@ -147,11 +148,11 @@ POST /connectors
   }
 }
 
-GET    /connectors                    → List connectors
-GET    /connectors/{name}/status      → Connector health
-POST   /connectors/{name}/restart     → Restart connector
-PUT    /connectors/{name}/pause       → Stop reading WAL
-PUT    /connectors/{name}/resume      → Resume from last position`;
+GET    /connectors                    # List connectors
+GET    /connectors/{name}/status      # Connector health
+POST   /connectors/{name}/restart     # Restart connector
+PUT    /connectors/{name}/pause       # Stop reading WAL
+PUT    /connectors/{name}/resume      # Resume from last position`;
 
 
 
@@ -176,8 +177,8 @@ export const content: ProblemContent = {
     "clarifyingQuestions": [
       { "question": "Log-based CDC (Debezium) or query-based (timestamp polling)?", "why": "Log-based captures all changes with low source impact; polling misses deletes and adds query load." },
       { "question": "One Kafka topic per table or per database?", "why": "5,000 topics (one per table) enables independent consumer scaling but increases Kafka metadata overhead." },
-      { "question": "Schema evolution strategy — Avro with registry or schemaless JSON?", "why": "ALTER TABLE ADD COLUMN must not break downstream consumers; Avro registry handles compatibility." },
-      { "question": "Delivery guarantee — at-least-once or exactly-once to sinks?", "why": "At-least-once is simpler; exactly-once needs idempotent sinks or transactional writes." }
+      { "question": "Schema evolution strategy: Avro with registry or schemaless JSON?", "why": "ALTER TABLE ADD COLUMN must not break downstream consumers; Avro registry handles compatibility." },
+      { "question": "Delivery guarantee: at-least-once or exactly-once to sinks?", "why": "At-least-once is simpler; exactly-once needs idempotent sinks or transactional writes." }
     ],
     "inScope": [
       "End-to-end Cdc Pipeline flows and API contracts",
@@ -193,22 +194,22 @@ export const content: ProblemContent = {
     ],
     "assumptions": [
       "Clarify scale (DAU, QPS, data volume) for cdc pipeline in the first 5 minutes",
-      "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
+      "Standard reliability target 99.9% to 99.99% unless problem implies higher (payments, booking)",
       "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
     ]
   },
   "probes": [
-    { "question": "How does Debezium capture changes without impacting source DB?", "answer": "Invariant: zero write amplification on source databases. Debezium reads database transaction log (PostgreSQL WAL, MySQL binlog, MongoDB oplog) — no additional queries on source tables. One connector per source DB. 500K changes/sec across 100 databases = ~5K changes/sec per DB. Log reading is sequential I/O, minimal CPU impact. Alternative (timestamp polling) adds SELECT load and misses DELETE operations.", "level": "senior" },
+    { "question": "How does Debezium capture changes without impacting source DB?", "answer": "Invariant: zero write amplification on source databases. Debezium reads database transaction log (PostgreSQL WAL, MySQL binlog, MongoDB oplog) with no additional queries on source tables. One connector per source DB. 500K changes/sec across 100 databases = ~5K changes/sec per DB. Log reading is sequential I/O, minimal CPU impact. Alternative (timestamp polling) adds SELECT load and misses DELETE operations.", "level": "senior" },
     { "question": "How do you handle schema evolution across 5,000 tables?", "answer": "Invariant: ALTER TABLE doesn't break downstream consumers. Avro schema registry with BACKWARD compatibility. ADD COLUMN (nullable) = compatible. DROP COLUMN = register new schema version, consumers handle missing field. Schema change event published to Kafka before data events. 5,000 tables × occasional schema changes = ~10 schema updates/day.", "level": "senior" },
-    { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Kafka consumer lag on hot tables — 500K changes/sec becomes 5M; a single high-traffic table (orders) dominates one partition. Fix: increase partitions for hot topics (64 → 256), scale consumer groups, key by primary key for even distribution. Alert on consumer lag > 60s per topic.", "level": "senior" },
+    { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Kafka consumer lag on hot tables occurs when 500K changes/sec becomes 5M, and a single high-traffic table such as orders dominates one partition. Fix: increase partitions for hot topics (64 to 256), scale consumer groups, and key by primary key for even distribution. Alert on consumer lag > 60s per topic.", "level": "senior" },
     { "question": "How do you roll out a schema or API change without downtime?", "answer": "Schema registry compatibility check before registration. Phase 1: add nullable column in source DB. Phase 2: Debezium captures new column, registry accepts BACKWARD schema. Phase 3: consumers update to read new field. Phase 4: make column NOT NULL in source. Rollback: revert consumer, old schema still compatible.", "level": "staff" },
     { "question": "What would you monitor, and what page would you at 2am?", "answer": "Page when: consumer lag > 120s for any topic, Debezium connector status != RUNNING, or event throughput drops > 50%. First action: check if source DB had failover (WAL position reset). Monitor: 500K events/sec throughput, 250 MB/sec bandwidth, lag per topic, connector heartbeat.", "level": "staff" },
     { "question": "What would you do differently if you had 10× the budget? 1/10th?", "answer": "10×: exactly-once sinks (Kafka transactions + idempotent writes), dedicated Kafka cluster per source region, real-time schema validation. 1/10th: query-based polling (5-min lag), single Kafka cluster, no schema registry (schemaless JSON).", "level": "staff" }
   ],
   "evolution": [
-    { "phase": "Phase 1 — Polling-based CDC", "description": "Timestamp-based polling every 5 min. Misses deletes. Single Kafka cluster.", "components": ["Polling workers", "Kafka cluster", "Basic consumers"], "trigger": "5-min lag unacceptable; deletes not captured" },
-    { "phase": "Phase 2 — Log-based CDC at scale", "description": "Debezium connectors for 100 DBs, 5K topics, 500K changes/sec. Schema registry.", "components": ["Debezium connectors", "Kafka (5K topics)", "Avro schema registry", "Consumer groups"], "trigger": "Consumer lag exceeds 60s or Kafka storage exceeds 150 TB" },
-    { "phase": "Phase 3 — Enterprise CDC platform", "description": "Exactly-once sinks, cross-region replication, automated schema migration, self-service connector provisioning.", "components": ["Exactly-once sink framework", "Cross-region Kafka mirroring", "Self-service connector API", "Data lineage tracking"], "trigger": "Downstream consumers report duplicate/missing events" }
+    { "phase": "Phase 1: Polling-based CDC", "description": "Timestamp-based polling every 5 min. Misses deletes. Single Kafka cluster.", "components": ["Polling workers", "Kafka cluster", "Basic consumers"], "trigger": "5-min lag unacceptable; deletes not captured" },
+    { "phase": "Phase 2: Log-based CDC at scale", "description": "Debezium connectors for 100 DBs, 5K topics, 500K changes/sec. Schema registry.", "components": ["Debezium connectors", "Kafka (5K topics)", "Avro schema registry", "Consumer groups"], "trigger": "Consumer lag exceeds 60s or Kafka storage exceeds 150 TB" },
+    { "phase": "Phase 3: Enterprise CDC platform", "description": "Exactly-once sinks, cross-region replication, automated schema migration, self-service connector provisioning.", "components": ["Exactly-once sink framework", "Cross-region Kafka mirroring", "Self-service connector API", "Data lineage tracking"], "trigger": "Downstream consumers report duplicate/missing events" }
   ],
   "operational": {
     "slos": [
@@ -235,7 +236,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer which source databases you are capturing from and whether downstream consumers need exactly-once semantics or can tolerate at-least-once with idempotent sinks. Schema evolution and initial snapshot strategy are common staff follow-ups — nail those clarifying questions before drawing Kafka.</p>
+          <p>Start by asking your interviewer which source databases you are capturing from and whether downstream consumers need exactly-once semantics or can tolerate at-least-once with idempotent sinks. Schema evolution and initial snapshot strategy are common staff follow-ups, so nail those clarifying questions before drawing Kafka.</p>
           <ul>
           <li><strong>Capture every INSERT, UPDATE, DELETE</strong> from source databases in real-time</li>
           <li><strong>Propagate changes</strong> to downstream consumers with &lt; 5 second latency</li>
@@ -256,13 +257,13 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test zero impact on production databases and whether you can guarantee per-row ordering without polling. They will also probe replication-slot WAL accumulation when a connector stalls — say how you monitor slot lag and auto-invalidate before disk fills.</p>
+          <p>Your interviewer will stress-test zero impact on production databases and whether you can guarantee per-row ordering without polling. They will also probe replication slot WAL accumulation when a connector stalls, so explain how you monitor slot lag and auto-invalidate before disk fills.</p>
           <ul>
-          <li><strong>Low Latency</strong>: DB change → consumer in &lt; 5 seconds (p99)</li>
+          <li><strong>Low Latency</strong>: Database change reaches consumer in under 5 seconds (p99)</li>
           <li><strong>High Throughput</strong>: 100K+ changes/sec from a single source</li>
           <li><strong>Zero Impact on Source</strong>: No performance degradation of production DB</li>
-          <li><strong>Effectively-once delivery</strong>: At-least-once CDC with idempotent sinks and offset deduplication: no duplicate downstream effects</li>
-          <li><strong>Durability</strong>: No change event lost: every committed transaction captured</li>
+          <li><strong>Effectively-once delivery</strong>: At-least-once CDC with idempotent sinks and offset deduplication ensures zero duplicate downstream side effects</li>
+          <li><strong>Durability</strong>: No change event lost, with every committed transaction captured</li>
           <li><strong>Schema Resilient</strong>: Handle DDL changes without manual intervention</li>
         </ul>
         </>
@@ -285,13 +286,13 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <p>Walk left to right: source DB WAL → Debezium connector → Kafka (partitioned by PK) → schema registry → downstream sinks. We never query production tables for changes — log-based CDC keeps read load off the source.</p>
+          <p>Walk from left to right through the pipeline: source DB WAL, then Debezium connector, <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka</Link> partitioned by primary key, schema registry, and finally downstream sinks. We never query production tables for changes because log-based CDC keeps read load off the source database.</p>
           <p>Each connector reads a replication slot on its source database; the slot guarantees no WAL segment is discarded until Debezium acknowledges consumption. Partition Kafka by primary key so all changes for one row land in one partition and strict per-row ordering holds.</p>
-          <p>Downstream sinks — Elasticsearch upserts, PostgreSQL INSERT ON CONFLICT, S3 Parquet files — are idempotent by design. At-least-once delivery from Debezium plus idempotent consumers gives you effectively-once semantics without distributed transactions.</p>
+          <p>Downstream sinks, including Elasticsearch upserts, PostgreSQL INSERT ON CONFLICT statements, and S3 Parquet files, are idempotent by design. At-least-once delivery from Debezium plus idempotent consumers gives you effectively-once semantics without distributed transactions.</p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Ask what happens when Debezium is down for six hours — replication-slot WAL accumulation can fill the source disk and take production offline. Mention slot-lag monitoring and max_slot_wal_keep_size before they probe it.</p>
+            <p className="text-sm mt-1">Ask what happens when Debezium is down for six hours, because replication slot WAL accumulation can fill the source disk and take production offline. Mention slot-lag monitoring and max_slot_wal_keep_size before they probe it.</p>
           </div>
         </div>
       ),
@@ -304,48 +305,48 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <p>I start with log-based CDC mechanics, then initial snapshot + streaming handoff, then schema evolution and the outbox pattern for emitting business events atomically with DB writes.</p>
           <section>
-            <p>Log-based CDC is the only approach that captures DELETEs with zero write amplification — lead with WAL/binlog reading before comparing to polling or dual writes.</p>
             <h3>How Log-Based CDC Works</h3>
+            <p>Log-based CDC is the only approach that captures DELETE operations with zero write amplification, so lead with WAL and binlog reading before comparing to polling or dual writes.</p>
             <CodeBlock language="text" code={logBasedCdc} />
           </section>
 
           <section>
-            <p>Every new connector must bootstrap existing rows before streaming — explain the snapshot-to-streaming handoff and why incremental snapshot avoids global table locks on billion-row tables.</p>
             <h3>Initial Snapshot + Streaming</h3>
+            <p>Every new connector must bootstrap existing rows before streaming, so explain the snapshot-to-streaming handoff and why an incremental snapshot avoids global table locks on billion-row tables.</p>
             <CodeBlock language="text" code={snapshotBootstrap} />
           </section>
 
           <section>
-            <p>The Debezium envelope is what every downstream consumer deserializes — walk through before, after, op, and source metadata so your interviewer sees you understand the contract.</p>
             <h3>Change Event Format (Debezium Envelope)</h3>
+            <p>The Debezium envelope is what every downstream consumer deserializes, so walk through before, after, op, and source metadata to demonstrate a firm grasp of the event contract.</p>
             <CodeBlock language="json" code={cdcEvent} />
           </section>
 
           <section>
-            <p>Schema evolution is the staff follow-up that breaks naive pipelines — explain Avro registry compatibility before describing what happens on ALTER TABLE ADD COLUMN vs DROP COLUMN.</p>
             <h3>Schema Evolution Without Downtime</h3>
+            <p>Schema evolution is the staff follow-up that breaks naive pipelines, so explain Avro registry compatibility before describing what happens on ALTER TABLE ADD COLUMN versus DROP COLUMN.</p>
             <CodeBlock language="text" code={schemaEvolution} />
           </section>
 
           <section>
-            <p>Exactly-once end-to-end is achievable without two-phase commit — the pattern is at-least-once delivery plus idempotent sinks; say that explicitly so you do not over-engineer Kafka transactions.</p>
             <h3>Exactly-Once End-to-End</h3>
+            <p>Exactly-once end-to-end processing is achievable without two-phase commit by combining at-least-once delivery with idempotent sinks. State this explicitly to avoid over-engineering Kafka transactions.</p>
             <CodeBlock language="text" code={exactlyOnce} />
           </section>
 
           <section>
-            <p>CDC alone captures row changes, not domain events — the outbox pattern is how you emit rich business events atomically with the database write.</p>
             <h3>Outbox Pattern</h3>
+            <p>CDC alone captures row changes rather than domain events, which makes the <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Transactional Outbox Pattern</Link> essential for emitting rich business events atomically with the database write. Learn more about event streams in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>.</p>
             <CodeBlock language="text" code={outboxPattern} />
           </section>
           <section>
-            <p>At 5,000 Kafka topics, metadata overhead and ACL sprawl become operational risks — governance rules are how you keep the platform maintainable as teams self-serve connectors.</p>
             <h3>5,000-Topic Governance at Scale</h3>
+            <p>At 5,000 Kafka topics, metadata overhead and ACL sprawl become operational risks, which makes strict governance rules essential to keep the platform maintainable as teams self-serve connectors.</p>
             <p>
-              One Kafka topic per table across 100 databases yields ~5,000 topics — manageable but metadata-heavy.
-              Governance rules: naming convention <code>cdc.{'{db}'}.{'{schema}'}.{'{table}'}</code>; auto-register in schema registry; tag topics by tier (P0 orders vs P3 audit logs).
-              Retention tiers: P0 = 7 days hot + S3 archive; P3 = 24h compacted. ACL per consumer team (orders team cannot read HR tables).
-              Monitor: topic count growth, broker metadata size, under-replicated partitions. Cap new topics via Debezium allowlist — prevent runaway <code>CREATE TABLE</code> from spawning topics without review.
+              One Kafka topic per table across 100 databases yields approximately 5,000 topics, which is manageable but metadata-heavy.
+              Governance rules enforce the naming convention <code>cdc.{'{db}'}.{'{schema}'}.{'{table}'}</code>, ensure automatic registration in the schema registry, and categorize topics by priority tier, such as P0 for orders and P3 for audit logs.
+              Retention tiers range from 7 days of hot storage with cold S3 archival for P0 topics down to 24 hours of compacted storage for P3 topics. Access control lists isolate consumer teams so that service teams cannot inspect sensitive tables outside their domain.
+              Monitor topic count growth, broker metadata size, and under-replicated partitions. Cap new topics using a Debezium allowlist to prevent runaway <code>CREATE TABLE</code> statements from spawning topics without review.
             </p>
           </section>
         </div>
@@ -357,8 +358,9 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Kafka Connect REST APIs are operator-facing — show how you provision connectors, check health, and pause/resume WAL consumption without restarting the pipeline.</p>
           <section>
+            <h3>Kafka Connect Control Plane</h3>
+            <p>Kafka Connect REST APIs are operator-facing, making them ideal for showing how you provision connectors, inspect health, and pause or resume WAL consumption without restarting the pipeline.</p>
             <CodeBlock language="http" code={kafkaApi} />
           </section>
           <section>
@@ -377,10 +379,10 @@ export const content: ProblemContent = {
           <section>
             <h3>Kafka Topic Layout</h3>
             <CodeBlock language="text" code={`Topic per table (recommended):
-  pg-server1.public.orders     → partitioned by PK hash
-  pg-server1.public.users      → partitioned by PK hash
+  pg-server1.public.orders     -> partitioned by PK hash
+  pg-server1.public.users      -> partitioned by PK hash
 
-Key: serialized primary key (same row → same partition → ordering)
+Key: serialized primary key (same row -> same partition -> ordering)
 Value: Debezium change event envelope (before, after, source, op)`} />
           </section>
           <section>
@@ -389,7 +391,7 @@ Value: Debezium change event envelope (before, after, source, op)`} />
 Key: ["pg-ecommerce-connector", {"server": "pg-server1"}]
 Value: {"lsn": 987654321, "txId": 12345678}
 
-On restart: reads last offset → resumes WAL from that LSN`} />
+On restart: reads last offset -> resumes WAL from that LSN`} />
           </section>
         </div>
       ),
@@ -401,17 +403,17 @@ On restart: reads last offset → resumes WAL from that LSN`} />
       content: (
         <div className="stack-md">
           <section>
-            <h3>Slot WAL Accumulation: The #1 Operational Risk</h3>
+            <h3>Slot WAL Accumulation: The Primary Operational Risk</h3>
             <CodeBlock language="text" code={slotWalAccumulation} />
           </section>
 
           <ContentTable headers={["Concern", "Solution"]} rows={[
-            { concern: "Debezium crash", solution: "Restart → reads last offset → resumes from WAL position" },
-            { concern: "Source DB failure", solution: "Debezium reconnects; WAL retained until consumed" },
-            { concern: "Kafka broker failure", solution: "RF=3, min.ISR=2; events survive any single broker failure" },
-            { concern: "Schema change (DDL)", solution: "Detects DDL → new schema version → backward compatible" },
-            { concern: "Duplicate events", solution: "Kafka key = PK → log compaction; consumers use upsert" },
-            { concern: "Ordering violation", solution: "Partition by PK → all changes for same row → strict order" },
+            { concern: "Debezium crash", solution: "Restart connector, read last recorded offset, and resume from the saved WAL position" },
+            { concern: "Source DB failure", solution: "Debezium reconnects while WAL is retained on the source until consumed" },
+            { concern: "Kafka broker failure", solution: "Replication factor 3 with min.ISR 2 ensures events survive any single broker failure" },
+            { concern: "Schema change (DDL)", solution: "Detects DDL changes, registers a new schema version, and verifies backward compatibility" },
+            { concern: "Duplicate events", solution: "Key Kafka messages by primary key for log compaction, and use upserts on downstream consumers" },
+            { concern: "Ordering violation", solution: "Partition by primary key so all changes for the same row land on the same partition in strict order" },
           ]} />
         </div>
       ),
@@ -429,8 +431,8 @@ On restart: reads last offset → resumes WAL from that LSN`} />
 
           <section>
             <h3>Multi-Region CDC</h3>
-            <CodeBlock language="text" code={`Primary DB (us-east) → Debezium → Kafka → MirrorMaker → Kafka (eu-west)
-Latency: DB change → EU consumer = ~200ms`} />
+            <CodeBlock language="text" code={`Primary DB (us-east) -> Debezium -> Kafka -> MirrorMaker -> Kafka (eu-west)
+Latency: DB change to EU consumer = ~200ms`} />
           </section>
 
           <section>
@@ -446,12 +448,12 @@ Latency: DB change → EU consumer = ~200ms`} />
                 <li>At-least-once delivery (8 min)</li>
               </ul>
             </li>
-              <li>Explain CDC as reading database transaction log (WAL/binlog) — not polling or dual writes.</li>
+              <li>Explain CDC as reading the database transaction log such as PostgreSQL WAL or MySQL binlog rather than relying on polling or dual writes. For database internals, see <Link prefetch={false} href="/system-design/problems/105-relational-database-postgresql" className="content-internal-link">Relational Database Engine (PostgreSQL)</Link>.</li>
               <li>Cover exactly-once delivery to downstream sinks via idempotent consumers and offset tracking.</li>
-              <li>Discuss schema evolution: additive changes safe, column renames/deletes need careful migration.</li>
-              <li>Mention ordering guarantees per partition key when fanning out to search index or cache invalidation.</li>
+              <li>Discuss schema evolution: additive changes are safe, while column renames or deletions require coordinated multi-phase migrations.</li>
+              <li>Mention ordering guarantees per partition key when fanning out to downstream consumers like a <Link prefetch={false} href="/system-design/problems/12-search-engine" className="content-internal-link">Search Engine</Link> or cache invalidation layer.</li>
               <li>Cover lag monitoring and backfill strategy when adding a new downstream consumer.</li>
-              <li>Common pitfall: application-level dual write to DB and search index — inconsistency on partial failure is guaranteed.</li>
+              <li>Common pitfall: application-level dual writes to the database and search index guarantee data inconsistency when partial failures occur.</li>
             </ul>
           </section>
         </div>
@@ -467,28 +469,28 @@ Latency: DB change → EU consumer = ~200ms`} />
             <h3>Log Mining vs Query Polling vs Dual Write</h3>
             <CodeBlock language="text" code={`Approach           Latency         DB Impact              Completeness
 -------------------------------------------------------------------------
-Log Mining         Milliseconds    Minimal (read-only)    100% — DELETEs,
-(Debezium/WAL)                     Replication slot lag   UPDATEs, INSERTs
-                                   risk if consumer stalls captured in order
+Log Mining         Milliseconds    Minimal (read-only)    100% captures DELETEs,
+(Debezium/WAL)                     Replication slot lag   UPDATEs, and INSERTs
+                                   risk if consumer stalls in strict commit order
 
-Query Polling      Seconds–min     Adds SELECT load        Misses DELETEs,
+Query Polling      Seconds to min  Adds SELECT load        Misses DELETEs,
 (WHERE updated_at  (poll interval) on hot tables           misses rows updated
  > last_seen)                                              twice within gap
 
 Dual Write         Milliseconds    App-side complexity     Inconsistent if app
-(App → DB + Kafka)                 Two network calls       crashes after DB
-                                                            write but before Kafka`} />
+(App -> DB + Kafka)                Two network calls       crashes after DB
+                                                           write but before Kafka`} />
           </section>
 
           <section>
             <h3>Exactly-Once Delivery: When It Matters</h3>
-            <p>Critical: financial ledger, inventory decrement, email sends. Optional: analytics counters, search index updates, cache warming.</p>
-            <p>Techniques: Natural idempotency (Elasticsearch upsert, Redis SET), Dedup table, Kafka Transactions.</p>
+            <p>Exactly-once delivery is critical for financial ledgers, inventory decrement workflows, and outbound email dispatches. In contrast, it is optional for aggregate analytics counters, search index updates, and background cache warming.</p>
+            <p>Common mitigation techniques include natural idempotency (such as Elasticsearch upserts and Redis SET operations), deduplication tables keyed by transaction ID, and transactional Kafka producer semantics.</p>
           </section>
 
           <section>
             <h3>Schema Evolution in a Live Pipeline</h3>
-            <p>Safe multi-phase: (1) Add column nullable, no default. (2) Deploy consumer code handling both schemas. (3) Deploy writers. (4) After backfill, add NOT NULL. Dead Letter Queue for schema failures: never silently drop.</p>
+            <p>A safe multi-phase rollout proceeds in four ordered steps: first, add the column as nullable with no default in the source database; second, deploy updated consumer code capable of handling both schema variants; third, deploy writers that populate the new field; and fourth, apply a NOT NULL constraint after backfilling existing rows. All schema validation failures must route to a Dead Letter Queue so that messages are never silently dropped.</p>
           </section>
         </div>
       ),

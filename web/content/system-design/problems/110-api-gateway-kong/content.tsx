@@ -3,6 +3,7 @@ import { architectureAscii, rateLimiterAscii, authAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
+import Link from "@/components/link";
 
 const adminApiExample = `// Control Plane Admin API: Add a new route
 POST /admin/api/routes
@@ -66,22 +67,22 @@ const capacityRows = [
 
 const mtlsWafSection = `mTLS (service-to-service):
   - Edge gateway terminates public TLS from clients
-  - Gateway → upstream microservices over mTLS (SPIFFE/SPIRE or cert-manager)
-  - Each service presents workload identity cert; gateway validates SAN matches service name
+  - Gateway routes to upstream microservices over mTLS (SPIFFE/SPIRE or cert-manager)
+  - Each service presents a workload identity cert, and the gateway validates that the SAN matches the service name
   - Prevents lateral movement if a pod is compromised
 
 WAF / edge protection (before data plane):
-  Layer 1 — CDN/WAF (Cloudflare/AWS WAF):
+  Layer 1: CDN/WAF (Cloudflare/AWS WAF)
     OWASP Top 10 rules, SQLi/XSS blocking, geo-blocking
-    Bot scoring; challenge suspicious IPs before hitting origin
-  Layer 2 — Gateway plugins:
+    Bot scoring challenges suspicious IPs before they reach the origin
+  Layer 2: Gateway plugins
     IP rate limiting, JWT validation, request size caps
-    OWASP CRS via ModSecurity/ Coraza (Wasm plugin in Envoy)
-  Layer 3 — Backend:
+    OWASP CRS via ModSecurity or Coraza (Wasm plugin in Envoy)
+  Layer 3: Backend
     Authorization business logic (gateway only authenticates)
 
-DDoS: absorb at anycast edge (Tbps capacity); gateway sees cleaned traffic only.
-Fail open on Redis rate limiter outage; fail closed on auth plugin failure.`;
+DDoS: absorb at the anycast edge with terabits-per-second capacity so the gateway sees cleaned traffic only.
+Fail open on a Redis rate limiter outage, but fail closed on an auth plugin failure.`;
 
 const commonApiErrors = buildApiErrors([], []);
 
@@ -104,15 +105,15 @@ export const content: ProblemContent = {
     "clarifyingQuestions": [
       {
         "question": "Are we designing the data plane or the control plane?",
-        "why": "The data plane must be ultra-low latency; the control plane is a standard CRUD system."
+        "why": "The data plane must be ultra-low latency, whereas the control plane is a standard configuration management system."
       },
       {
         "question": "What scale of traffic must it handle?",
-        "why": "Determines if we need a highly optimized proxy core (like Nginx/Envoy) or if a Node.js/Go proxy is sufficient."
+        "why": "Determines if we need a highly optimized proxy core (like Nginx or Envoy) or if a Node.js or Go proxy is sufficient."
       },
       {
         "question": "What cross-cutting features are required?",
-        "why": "Rate limiting, auth, and logging require different integrations with external services (Redis, IAM, ELK)."
+        "why": "Rate limiting, authentication, and logging require different integrations with external services such as Redis, IAM, and OpenSearch."
       }
     ],
     "inScope": [
@@ -149,12 +150,12 @@ export const content: ProblemContent = {
     },
     {
       "question": "How do mTLS and WAF fit into the gateway architecture?",
-      "answer": "WAF sits in front of gateway at CDN/anycast edge — blocks OWASP attacks and bot floods before they reach origin (5M RPS gateway never sees raw DDoS). Gateway terminates client TLS, validates JWT, applies rate limits. Gateway → upstream over mTLS with SPIFFE workload identities — compromised backend cannot impersonate another service. Fail open if Redis rate limiter down; fail closed if JWT signature invalid.",
+      "answer": "A WAF sits in front of the gateway at the CDN anycast edge to block OWASP attacks and bot floods before they reach the origin, ensuring the 5M RPS gateway never sees raw DDoS traffic. The gateway terminates client TLS, validates JWTs, and applies rate limits. Upstream communication uses mTLS with SPIFFE workload identities so a compromised backend cannot impersonate another service. Rate limiting fails open if the Redis cluster is down, whereas requests fail closed if the JWT signature is invalid.",
       "level": "staff"
     },
     {
       "question": "What happens if a backend service is failing or extremely slow?",
-      "answer": "Circuit breaker on the gateway: track failure rate per upstream; trip open → immediate 503 without wasting connection pool slots. Combined with strict timeouts and retry only on idempotent GETs to healthy replicas.",
+      "answer": "A circuit breaker on the gateway tracks the failure rate per upstream and trips open to return an immediate 503 without wasting connection pool slots. This is combined with strict timeouts and retries restricted to idempotent GET requests against healthy replicas.",
       "level": "senior"
     }
   ],
@@ -243,12 +244,12 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer whether you are designing the data plane (request proxy) or the control plane (route configuration) — they have different SLOs. Confirm plugin requirements (JWT auth, rate limiting, circuit breaker) and whether hot reload without dropping connections is in scope.</p>
+          <p>Start by asking your interviewer whether you are designing the data plane (request proxy) or the control plane (route configuration), as they have different SLOs. Confirm plugin requirements (JWT auth, rate limiting, circuit breaker) and whether hot reload without dropping connections is in scope.</p>
           <ul>
           <li><strong>Routing</strong>: Route incoming HTTP requests to the correct backend microservice based on URL paths and headers.</li>
-          <li><strong>Authentication & Authorization</strong>: Validate tokens (e.g., JWT) before forwarding requests.</li>
-          <li><strong>Rate Limiting</strong>: Prevent abuse by limiting the number of requests per user/IP over a time window.</li>
-          <li><strong>Load Balancing & Retry</strong>: Distribute traffic across healthy backend instances and retry failed requests.</li>
+          <li><strong>Authentication & Authorization</strong>: Validate tokens (e.g., JWT) before forwarding requests to internal services.</li>
+          <li><strong>Rate Limiting</strong>: Prevent abuse by limiting the number of requests per user or IP over a time window, applying principles from an <Link prefetch={false} href="/system-design/problems/02-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link>.</li>
+          <li><strong>Load Balancing & Retry</strong>: Distribute traffic across healthy backend instances and retry failed idempotent requests.</li>
           <li><strong>Dynamic Configuration</strong>: Routes and limits must be updatable without restarting the gateway (zero downtime).</li>
         </ul>
         </>
@@ -260,12 +261,12 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test added latency on every request and whether you fail open or fail closed when Redis rate limiting is unavailable. They will also probe control-plane vs data-plane separation and zero-downtime config reload via xDS/etcd watch.</p>
+          <p>Your interviewer will stress-test added latency on every request and whether you fail open or fail closed when Redis rate limiting is unavailable. They will also probe control-plane vs data-plane separation and zero-downtime config reload via xDS or etcd watches.</p>
           <ul>
-          <li><strong>Ultra-Low Latency</strong>: The gateway sits in the critical path of <em>every</em> request. Overhead must be &lt; 2ms.</li>
+          <li><strong>Ultra-Low Latency</strong>: The gateway sits in the critical path of <em>every</em> request, so overhead must remain under 2ms.</li>
           <li><strong>High Throughput</strong>: Must handle tens of thousands of concurrent connections efficiently.</li>
-          <li><strong>Fault Tolerance</strong>: The gateway must not crash if backend services fail (Circuit Breaking).</li>
-          <li><strong>Scalability</strong>: Easily horizontally scalable by adding more gateway nodes behind an L4 Load Balancer.</li>
+          <li><strong>Fault Tolerance</strong>: The gateway must not crash if backend services fail, relying on the Circuit Breaker pattern.</li>
+          <li><strong>Scalability</strong>: Easily horizontally scalable by adding more gateway nodes behind an L4 <Link prefetch={false} href="/system-design/problems/30-load-balancer" className="content-internal-link">Load Balancer</Link>.</li>
         </ul>
         </>
       ),
@@ -276,12 +277,12 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>At 5M RPS globally, each of 2,000 nodes handles ~2,500 RPS — size Redis rate-limit ops from sampled checks, not every request, to keep added latency under 2 ms.</p>
+          <p>At 5M RPS globally, each of 2,000 nodes handles ~2,500 RPS, so size Redis rate-limit operations from sampled checks rather than evaluating every request synchronously to keep added latency under 2 ms.</p>
           <CapacityTable rows={capacityRows} />
           <p>
-            At 2,500 RPS/node on event-loop architecture (epoll), each node sustains ~50K concurrent keep-alive connections.
-            Added gateway latency budget: &lt; 2ms proxy + 1ms JWT verify + 1ms rate-limit check (local cache + async Redis flush).
-            Control plane pushes config via xDS/etcd watch — 100K routes reload in &lt; 100ms without dropping connections.
+            At 2,500 RPS/node on an event-loop architecture (epoll), each node sustains ~50K concurrent keep-alive connections.
+            The added gateway latency budget is structured as under 2ms proxy overhead, 1ms JWT verification, and 1ms rate-limit check using a local cache with asynchronous Redis flushes.
+            The control plane pushes configuration via xDS or etcd watches, allowing 100K routes to reload in under 100ms without dropping connections.
           </p>
         </>
       ),
@@ -293,20 +294,20 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            At 5M RPS globally, the API gateway is pure overhead on every request — added latency must stay in
-            single-digit milliseconds. The control plane owns route CRUD and plugin configuration; the data plane
-            owns connection handling, JWT verification, rate limiting, and upstream proxying with hot reload so
-            config changes never drop active keep-alive sessions.
+            At 5M RPS globally, the API gateway introduces overhead on every request, which means added latency must stay in
+            single-digit milliseconds. The control plane owns route CRUD and plugin configuration, whereas the data plane
+            manages connection handling, JWT verification, rate limiting, and upstream proxying with hot reload so
+            configuration changes never drop active keep-alive sessions.
           </p>
           <p>
-            WAF and anycast edge absorb raw DDoS before traffic reaches origin; the gateway terminates client TLS,
-            enforces auth and quotas, then forwards to microservices over mTLS with SPIFFE workload identities.
-            Redis holds distributed rate-limit state; local counter caches trade accuracy for 1–2ms shaved off every request.
+            The WAF and anycast edge absorb raw DDoS attacks before traffic reaches the origin, after which the gateway terminates client TLS,
+            enforces authentication and quotas, and forwards requests to microservices over mTLS with SPIFFE workload identities.
+            Redis holds distributed rate-limit state, while local counter caches trade strict precision to shave 1 to 2 ms off every request.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Separate control plane (route CRUD, admin API) from data plane (high-throughput proxy) in your first sketch. Say rate limiting fails open when Redis is down but JWT auth fails closed — that trade-off is what staff interviewers probe.</p>
+            <p className="text-sm mt-1">Separate the control plane (route CRUD, admin API) from the data plane (high-throughput proxy) in your first sketch. Clarify that rate limiting fails open when Redis is down but JWT auth fails closed, as that trade-off is what staff interviewers probe.</p>
           </div>
         </div>
       ),
@@ -318,14 +319,16 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Request flow crosses four concerns in sequence: terminate TLS, authenticate, rate-limit, route to a
-            healthy upstream — each implemented as an inline plugin on the event-loop proxy core. The sections
+            Request flow crosses four concerns in sequence: terminating TLS, authenticating, rate limiting, and routing to a
+            healthy upstream, with each step implemented as an inline plugin on the event-loop proxy core. The sections
             below connect async I/O architecture, zero-downtime config propagation, distributed rate limiting,
             stateless JWT auth, circuit breaking, and the edge security layers that sit in front of the gateway.
           </p>
           <section>
-            <p>Event-loop architecture with epoll/kqueue handles thousands of concurrent connections per worker thread — not thread-per-connection, which exhausts CPU via context switching.</p>
             <h3>1. The Data Plane (Asynchronous I/O)</h3>
+            <p>
+              An event-loop architecture with epoll or kqueue handles thousands of concurrent connections per worker thread rather than a thread-per-connection model, which quickly exhausts CPU through context switching.
+            </p>
             <p>
               To achieve high throughput (10,000+ requests/sec per node), gateways like Nginx (which Kong is based on) or Envoy do <strong>not</strong> use a thread-per-connection model (like older Apache or Tomcat servers), which would exhaust CPU and RAM via context-switching overhead. 
               Instead, they use an <strong>Event Loop</strong> architecture (epoll/kqueue) with non-blocking I/O. A single worker thread handles thousands of concurrent connections efficiently, dramatically reducing memory overhead.
@@ -333,8 +336,10 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <p>Dynamic configuration via etcd/xDS watch lets gateway nodes reload routing tables in RAM without restarting — existing connections drain on the old worker while new connections pick up updated config.</p>
             <h3>2. Dynamic Configuration (Control Plane) ⭐</h3>
+            <p>
+              Dynamic configuration via etcd or xDS watches lets gateway nodes reload routing tables in RAM without restarting, draining existing connections on the old worker while new connections pick up the updated configuration.
+            </p>
             <p>
               If an engineering team deploys a new microservice, the gateway needs to know the new route. If we have 50 gateway nodes, restarting them to update a YAML config file drops active connections and causes an outage. 
               Modern gateways solve this by separating the Control Plane from the Data Plane. Gateway nodes maintain a long-polling watch (via gRPC/xDS) on a highly available configuration store (like etcd, Consul, or PostgreSQL).
@@ -343,20 +348,24 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <p>Global rate limiting requires shared state across all gateway nodes — Redis with Lua scripts for atomic increment, optionally sampled with local counter caches to shave 1–2 ms per request.</p>
             <h3>3. Distributed Rate Limiting</h3>
+            <p>
+              Global rate limiting requires shared state across all gateway nodes, using Redis with Lua scripts for atomic increments and optional local counter caches to shave 1 to 2 ms per request.
+            </p>
             <p>
               Rate limiting prevents DDoS attacks and API abuse. It must be enforced globally across all gateway nodes to prevent an attacker from bypassing the limit by hitting different nodes. We use a centralized Redis cluster for this.
             </p>
             <AsciiDiagram diagram={rateLimiterAscii} />
             <p>
-              <strong>Optimization (Local Caching vs Accuracy)</strong>: Doing a synchronous Redis round-trip for <em>every</em> request adds 1-2ms of latency. To optimize, gateways often use asynchronous batching: they maintain local counters in RAM and flush them to Redis every second. This trades absolute rate-limit accuracy for much lower latency.
+              <strong>Optimization (Local Caching vs Accuracy)</strong>: Doing a synchronous Redis round-trip for <em>every</em> request adds 1-2ms of latency. To optimize, gateways often use asynchronous batching by maintaining local counters in RAM and flushing them to Redis every second. This trades absolute rate-limit accuracy for much lower latency.
             </p>
           </section>
 
           <section>
-            <p>Stateless JWT validation at the gateway avoids a database round-trip on every request — verify signature offline via JWKS and inject trusted headers for downstream services.</p>
             <h3>4. Authentication (Stateless JWT)</h3>
+            <p>
+              Stateless JWT validation at the gateway avoids a database round-trip on every request by verifying signatures offline using JWKS and injecting trusted headers for downstream services.
+            </p>
             <p>
               Making a database call to the User Service to validate a session token for every single API request would instantly crash the User Service database. 
               Instead, the gateway uses stateless JSON Web Tokens (JWT).
@@ -368,24 +377,28 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <p>Circuit breakers prevent a failing upstream from exhausting the gateway connection pool and causing cascading failure across the entire API platform.</p>
             <h3>5. Circuit Breaker Pattern</h3>
+            <p>
+              Circuit breakers prevent a failing upstream from exhausting the gateway connection pool and causing cascading failure across the entire API platform.
+            </p>
             <p>
               If the "Order Service" goes down, the gateway might queue up thousands of requests waiting for it to respond, eventually exhausting the gateway's own connection pool and causing a catastrophic cascading failure across the entire API platform.
             </p>
             <ul>
-              <li>The Circuit Breaker tracks failure rates (e.g., 50% failures in 10 seconds).</li>
+              <li>The Circuit Breaker tracks failure rates, such as 50% failures occurring in 10 seconds.</li>
               <li>If the threshold is crossed, the circuit <strong>Opens</strong>. The gateway instantly rejects new requests to the Order Service with <code>503 Service Unavailable</code> without even trying the network call, giving the backend time to recover.</li>
               <li>After a timeout, it shifts to <strong>Half-Open</strong>, allowing a small percentage of test requests through. If they succeed, it <strong>Closes</strong> the circuit.</li>
             </ul>
           </section>
           <section>
-            <p>Defense in depth spans three layers — CDN/WAF at the edge, gateway plugins for per-user quotas, and mTLS between gateway and upstream microservices.</p>
             <h3>6. mTLS Upstream & WAF at the Edge</h3>
+            <p>
+              Defense in depth spans three layers, consisting of a CDN and WAF at the edge, gateway plugins for per-user quotas, and mTLS between the gateway and upstream microservices.
+            </p>
             <p>
               Defense in depth spans three layers: CDN/WAF blocks OWASP attacks and bot floods before origin,
               gateway plugins enforce per-user quotas and JWT validation, and mTLS between gateway and upstreams
-              prevents lateral movement if a backend pod is compromised. Rate limiting fails open; auth fails closed.
+              prevents lateral movement if a backend pod is compromised. Rate limiting fails open, while auth fails closed.
             </p>
             <CodeBlock language="text" code={mtlsWafSection} />
           </section>
@@ -424,7 +437,7 @@ export const content: ProblemContent = {
             headers={["Failure Case", "System Solution Design"]}
             rows={[
               { "Failure Case": "Redis Rate Limiter Crash", "System Solution Design": "The Gateway must be configured to 'Fail Open'. If Redis is unreachable, allow the request through rather than taking down the entire API." },
-              { "Failure Case": "Control Plane Crash", "System Solution Design": "Data Plane nodes cache their routing rules heavily in local memory. If the Control Plane goes down, traffic keeps flowing normally; we just temporarily lose the ability to add new routes." },
+              { "Failure Case": "Control Plane Crash", "System Solution Design": "Data Plane nodes cache their routing rules heavily in local memory. If the Control Plane goes down, traffic keeps flowing normally, though we temporarily lose the ability to add new routes." },
               { "Failure Case": "Backend Service Timeout", "System Solution Design": "Gateway enforces strict timeouts. If a backend replica times out, the Gateway can automatically retry idempotent requests (like HTTP GET) against a different healthy backend replica." },
             ]}
           />
@@ -440,25 +453,24 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Separate control plane (config CRUD, admin API) from… (5 min)</li>
-                <li>Data plane uses event-loop + non-blocking I/O; not… (6 min)</li>
-                <li>Dynamic config via etcd/xDS watch (5 min)</li>
-                <li>Rate limiting: Redis Lua globally, with local counter… (5 min)</li>
-                <li>JWT validation offline at gateway; inject X-User-Id… (4 min)</li>
-              </ul>
-            </li>
-              <li>Separate control plane (config CRUD, admin API) from data plane (high-throughput proxy) — different SLOs.</li>
-              <li>Data plane uses event-loop + non-blocking I/O; not thread-per-connection.</li>
-              <li>Dynamic config via etcd/xDS watch — hot reload without dropping connections.</li>
-              <li>Rate limiting: Redis Lua globally, with local counter cache to shave 1–2ms.</li>
-              <li>JWT validation offline at gateway; inject X-User-Id headers for backends.</li>
-              <li>WAF at CDN edge absorbs DDoS; gateway adds mTLS to upstream microservices.</li>
-              <li>Common pitfall: synchronous Redis on every request — adds latency; batch or sample.</li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless interviewing for a staff or principal role.</p>
+                <ul className="minute-cut-list">
+                  <li>Separate control plane (config CRUD, admin API) from high-throughput data plane proxy (5 min)</li>
+                  <li>Data plane uses event-loop with non-blocking I/O rather than thread-per-connection (6 min)</li>
+                  <li>Dynamic config via etcd or xDS watch (5 min)</li>
+                  <li>Rate limiting: Redis Lua globally, with local counter cache (5 min)</li>
+                  <li>JWT validation offline at gateway, injecting X-User-Id downstream (4 min)</li>
+                </ul>
+              </li>
+              <li>Separate control plane (config CRUD, admin API) from data plane (high-throughput proxy), since they operate with different SLOs.</li>
+              <li>Data plane uses an event-loop with non-blocking I/O rather than thread-per-connection.</li>
+              <li>Dynamic config via etcd or xDS watch enables hot reload without dropping connections.</li>
+              <li>Rate limiting: Redis Lua globally, with a local counter cache to shave 1 to 2 ms.</li>
+              <li>JWT validation offline at gateway, injecting X-User-Id headers for backends.</li>
+              <li>WAF at the CDN edge absorbs DDoS, while the gateway adds mTLS to upstream microservices.</li>
+              <li>Common pitfall: synchronous Redis on every request adds latency, so batch or sample counter checks.</li>
             </ul>
           </section>
         </div>

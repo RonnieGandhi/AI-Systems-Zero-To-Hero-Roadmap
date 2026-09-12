@@ -1,8 +1,9 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "Active coupons", calculation: "Given", value: "100K" },
@@ -57,8 +58,6 @@ const ftRows = [
   { concern: "Redis/PG divergence", solution: "Periodic reconciliation; PG is source of truth" },
 ];
 
-
-
 const commonApiErrors = buildApiErrors(["payment"], []);
 
 const kafkaEventDesign = `Topic: coupon-events
@@ -70,12 +69,13 @@ Producer: Coupon Service on validate/apply/redemption
   Event: { event_id, coupon_id, user_id, action: "validated"|"applied"|"redeemed", discount_amount, cart_value }
 
 Consumer groups:
-  1. analytics — ClickHouse redemption rates, revenue impact, A/B test metrics
-  2. fraud-detection — multi-account same IP, velocity, coupon aggregator patterns
-  3. bulk-generator — async 1M code generation jobs from admin campaigns
+  1. analytics: ClickHouse redemption rates, revenue impact, and A/B test metrics
+  2. fraud-detection: multi-account detection from identical IPs, velocity checks, and aggregator patterns
+  3. bulk-generator: asynchronous 1M code generation jobs dispatched from admin campaigns
 
 Sync path: validate/apply in Redis + PostgreSQL < 10ms; publish event fire-and-forget
 DLQ: coupon-events-dlq`;
+
 export const content: ProblemContent = {
   slug: "72-coupon-discount-engine",
   category: "commerce-marketplace",
@@ -100,10 +100,10 @@ export const content: ProblemContent = {
         },
         {
           "question": "Can multiple coupons stack on one order?",
-          "why": "Stack groups and exclusive flags change evaluation order — wrong policy costs margin."
+          "why": "Stack groups and exclusive flags alter evaluation ordering, where an incorrect policy erodes profit margins."
         },
         {
-          "question": "Global limit vs per-user limit — what happens on concurrent checkout?",
+          "question": "For global limits versus per-user limits, what happens during concurrent checkouts?",
           "why": "Two users finishing checkout simultaneously for the last redemption slot needs Redis INCR + DB constraint."
         },
         {
@@ -152,7 +152,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "What is the first thing that breaks as traffic grows 10×?",
-        "answer": "Hot coupon keys in Redis — a viral SUMMER25 code gets 50K concurrent validations. Single key INCR becomes bottleneck. Fix: shard counter across Redis cluster; pre-allocate redemption slots in batches; for unlimited-use percentage coupons, skip global counter entirely and only track per-user limits.",
+        "answer": "Hot coupon keys in Redis: a viral code like SUMMER25 triggers 50K concurrent validations, creating lock contention on a single key counter. Mitigations include sharding counters across the Redis cluster, pre-allocating redemption batches to worker instances, and omitting global counters entirely for unlimited-use percentage discounts while enforcing per-user keys.",
         "level": "senior"
       },
       {
@@ -163,7 +163,7 @@ export const content: ProblemContent = {
     ],
     "evolution": [
       {
-        "phase": "Phase 1 — Simple percentage/fixed coupons",
+        "phase": "Phase 1: Simple Percentage and Fixed Coupons",
         "description": "PostgreSQL coupon table, synchronous validate endpoint, apply at checkout in same order transaction.",
         "components": [
           "PostgreSQL coupons + redemptions",
@@ -173,7 +173,7 @@ export const content: ProblemContent = {
         "trigger": "Marketing needs stacking, segments, and bulk codes"
       },
       {
-        "phase": "Phase 2 — Rules engine + Redis limits",
+        "phase": "Phase 2: Rules Engine and Redis Usage Limits",
         "description": "JSONB eligibility rules, Redis atomic counters, coupon cache. Auto-apply promotions without codes.",
         "components": [
           "Rule engine service",
@@ -184,7 +184,7 @@ export const content: ProblemContent = {
         "trigger": "Over-redemption incident or 5K validate/sec latency"
       },
       {
-        "phase": "Phase 3 — Campaign analytics and abuse prevention",
+        "phase": "Phase 3: Campaign Analytics and Abuse Prevention",
         "description": "Kafka events for redemption analytics. Abuse detection rules. Multi-region read replicas for validate path.",
         "components": [
           "Redemption event stream",
@@ -227,7 +227,7 @@ export const content: ProblemContent = {
         {
           "scenario": "Redis counter drift from PostgreSQL",
           "detection": "Hourly reconciliation diff > 0.1%",
-          "mitigation": "PG is source of truth — reset Redis from PG; extend TTL; audit INCR without matching commit"
+          "mitigation": "PostgreSQL serves as the source of truth; reconcile Redis from database state, extend cache TTLs, and audit uncommitted reservations"
         },
         {
           "scenario": "Viral coupon melts checkout",
@@ -252,7 +252,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer which coupon types and stacking rules are in scope. Confirm usage limits per coupon and per user — over-redemption is the failure mode they will probe.</p>
+          <p>Start by clarifying which coupon categories and stacking policies are in scope. Confirm total usage limits per coupon and per customer, because financial liability from over-redemption is the primary failure mode interviewers probe.</p>
           <ul>
             <li><strong>Create coupons</strong>: Percentage off, fixed amount, BOGO, free shipping, tiered discounts</li>
             <li><strong>Apply coupons</strong>: Validate and apply coupon code at checkout</li>
@@ -272,7 +272,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about checkout-path latency and atomic usage counting. Coupon validation blocks checkout — call out Redis INCR with Lua before they ask about race conditions.</p>
+          <p>Interviewers focus primarily on checkout-path latency and atomic usage counters. Because coupon validation sits on the critical checkout path, highlight atomic Redis operations with Lua scripting before race conditions are raised.</p>
           <ul>
             <li><strong>Low Latency</strong>: Coupon validation in &lt; 50 ms (in checkout critical path)</li>
             <li><strong>Strong Consistency</strong>: Usage count must be accurate: no over-redemption</li>
@@ -301,12 +301,11 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: split validate (read-only, fast) from redeem (atomic write) — users expect instant feedback before committing checkout.</p>
+            <p className="text-sm text-muted">In the interview: decouple validation (read-only and low-latency) from redemption (atomic transactional write), ensuring shoppers receive instant feedback before confirming their purchase.</p>
           </div>
 
           <p>
-            Walk your interviewer through the checkout critical path. Coupon validation runs on the checkout critical path: load rules from cache, evaluate eligibility against the
-            cart, atomically increment usage counters in Redis, and return the discount amount — all in under 20ms. I draw rule lookup, eligibility evaluation, and atomic INCR as three sequential hops.
+            Coupon validation runs directly on the checkout critical path, executing rule lookup, cart eligibility evaluation, and atomic usage checks in under 20 milliseconds. The architecture decouples synchronous validation from asynchronous redemption analytics and campaign code generation. For related transactional checkout patterns, see the <Link prefetch={false} href="/system-design/problems/67-shopping-cart-system" className="content-internal-link">Shopping Cart System</Link> and the <Link prefetch={false} href="/system-design/problems/68-flash-sale-system" className="content-internal-link">Flash Sale System</Link>. For distributed atomicity guarantees, see <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -317,10 +316,13 @@ export const content: ProblemContent = {
       title: "Coupon Rule Engine",
       icon: "⇌",
       content: (
-        <>
-          <p>Next we walk through each box on the diagram. I start with the rule engine because eligibility logic and usage limits must complete inside the checkout latency budget.</p>
-          <p>Coupons have complex eligibility rules. Validation must be fast (in checkout path): lookup coupon, check validity period, check usage limits via Redis atomic INCR, evaluate conditions against cart.</p>
-          <CodeBlock code={`Coupon definition:
+        <div className="stack-md">
+          <section>
+            <h3>Coupon Rule Engine and Eligibility Flow</h3>
+            <p>
+              Coupons require flexible, multi-attribute eligibility rules evaluated against real-time cart contents. Because validation executes on every cart update, the engine reads pre-cached rule JSON from Redis, verifies active validity windows, checks usage thresholds, and evaluates line-item constraints.
+            </p>
+            <CodeBlock language="text" code={`Coupon definition:
 {
   "coupon_id": "SUMMER25",
   "type": "percentage",
@@ -354,7 +356,8 @@ Discount calculation:
   bogo: discount = price of cheapest qualifying item
   tiered: spend $100 get $10 off, spend $200 get $30 off
   free_shipping: discount = shipping_cost`} />
-        </>
+          </section>
+        </div>
       ),
     },
     {
@@ -362,9 +365,13 @@ Discount calculation:
       title: "Stacking Rules",
       icon: "⇌",
       content: (
-        <>
-          <p>Stacking policy is a product decision with engineering consequences — clarify exclusive vs combinable coupons before coding the evaluator.</p>
-          <CodeBlock code={`User applies two coupons: "SUMMER25" (25% off) + "FREESHIP" (free shipping)
+        <div className="stack-md">
+          <section>
+            <h3>Coupon Stacking and Exclusivity Policies</h3>
+            <p>
+              Stacking policies balance promotional appeal against margin protection. The engine enforces stack groups and exclusivity flags to determine whether multiple discounts can combine on a single order.
+            </p>
+            <CodeBlock language="text" code={`User applies two coupons: "SUMMER25" (25% off) + "FREESHIP" (free shipping)
 
 Stacking policies:
   1. No stacking: only one coupon per order (simplest, Amazon's approach)
@@ -382,7 +389,8 @@ Implementation:
     Option A: Apply percentage THEN fixed: $100 - 25% = $75 - $10 = $65
     Option B: Apply fixed THEN percentage: $100 - $10 = $90 - 25% = $67.50
     Standard: apply most beneficial order for the customer`} />
-        </>
+          </section>
+        </div>
       ),
     },
     {
@@ -390,24 +398,26 @@ Implementation:
       title: "Race Condition: Coupon Usage Limit",
       icon: "⇌",
       content: (
-        <>
-          <p>This is the flash-sale pattern applied to coupons — your interviewer will expect the same Redis Lua atomicity argument.</p>
-          <CodeBlock code={`Coupon "FLASH50" has max_uses = 1000. 1,500 users try to use it simultaneously.
+        <div className="stack-md">
+          <section>
+            <h3>Atomic Usage Counters and Race Conditions</h3>
+            <p>
+              High-concurrency promotions face severe race conditions where hundreds of shoppers attempt to redeem the final remaining coupon slots simultaneously. Redis Lua scripts ensure atomic increment and rollback operations.
+            </p>
+            <CodeBlock language="lua" code={`-- Coupon "FLASH50" has max_uses = 1000. 1,500 users try to use it simultaneously.
+-- Without atomicity: 1,500 users all read count=999, all increment, all succeed, causing over-redemption.
 
-Without atomicity: 1,500 users all read count=999, all increment, all succeed -> oversold
+local current = redis.call('INCR', 'coupon_usage:FLASH50')
+if current > 1000 then
+  redis.call('DECR', 'coupon_usage:FLASH50')
+  return 0  -- exceeded limit
+end
+return 1  -- success reservation
 
-Solution: Redis INCR with Lua script (same pattern as flash sale):
-
-  local current = redis.call('INCR', 'coupon_usage:FLASH50')
-  if current > 1000 then
-    redis.call('DECR', 'coupon_usage:FLASH50')
-    return 0  -- exceeded
-  end
-  return 1  -- success
-
-If payment later fails -> DECR to release usage slot.
-Per-user: SETNX user_coupon:{user_id}:{coupon_id} with TTL.`} />
-        </>
+-- If payment subsequently fails, DECR releases the reserved usage slot.
+-- Per-user enforcement utilizes SETNX user_coupon:{user_id}:{coupon_id} with TTL.`} />
+          </section>
+        </div>
       ),
     },
     {
@@ -415,13 +425,17 @@ Per-user: SETNX user_coupon:{user_id}:{coupon_id} with TTL.`} />
       title: "Auto-Apply Promotions",
       icon: "⇌",
       content: (
-        <>
-          <p>Auto-apply promotions run on cart load, not checkout submit — explain how you evaluate all active promos without blocking the page.</p>
-          <CodeBlock code={`Site-wide: "10% off everything this weekend"
+        <div className="stack-md">
+          <section>
+            <h3>Auto-Apply Promotion Evaluation</h3>
+            <p>
+              Auto-apply discounts evaluate on cart page rendering rather than manual coupon entry, selecting the optimal combination of site-wide, category, or order-tier offers without slowing down page load times.
+            </p>
+            <CodeBlock language="text" code={`Site-wide: "10% off everything this weekend"
 Category: "Free shipping on electronics"
 Cart-value: "$15 off orders over $100"
 
-These are applied automatically — user doesn't enter a code.
+These promotions apply automatically without user code entry.
 
 Implementation:
   1. On cart page load / checkout initiation:
@@ -445,15 +459,30 @@ Edge case: auto-promo + manual coupon
   a. Manual coupon replaces auto-promo
   b. Both stack (more customer-friendly)
   c. Apply whichever gives bigger discount (best of both)
-  Standard: option (c) — show user the better deal.`} />
-        </>
+  Standard: option (c) selecting the superior discount for the shopper.`} />
+          </section>
+        </div>
       ),
     },
     {
       type: "api-design",
       title: "API Design",
       icon: "{ }",
-      content: <CodeBlock code={couponApis} />,
+      content: (
+        <div className="stack-md">
+          <section>
+            <h3>Coupon Validation and Administration APIs</h3>
+            <p>
+              The platform exposes RESTful endpoints to validate discounts against cart line items, apply confirmed promotions at checkout, and initiate bulk code generation batches.
+            </p>
+            <CodeBlock language="http" code={couponApis} />
+          </section>
+          <section>
+            <h3>Common Error Responses</h3>
+            <CodeBlock language="text" code={commonApiErrors} />
+          </section>
+        </div>
+      ),
     },
     {
       type: "data-model",
@@ -462,18 +491,22 @@ Edge case: auto-promo + manual coupon
       content: (
         <div className="stack-md">
           <section>
-            <>
-              <h4>PostgreSQL</h4>
-              <CodeBlock code={pgCoupons} />
-              <h4>Redis</h4>
-              <CodeBlock code={redisCoupons} />
-              <h4>Event Bus Design (Kafka)</h4>
-              <CodeBlock language="text" code={kafkaEventDesign} />
-            </>
+            <h3>PostgreSQL Schema: Coupons and Redemptions</h3>
+            <p>
+              PostgreSQL stores canonical coupon definitions, validity periods, stacking metadata, and individual customer redemption ledger records.
+            </p>
+            <CodeBlock language="sql" code={pgCoupons} />
           </section>
           <section>
-            <h3>Common Error Responses</h3>
-            <CodeBlock language="text" code={commonApiErrors} />
+            <h3>Redis: High-Velocity Caching and Atomic Counters</h3>
+            <p>
+              Redis caches hot coupon definitions to prevent database bottlenecks and enforces atomic usage counters and user redemption keys.
+            </p>
+            <CodeBlock language="text" code={redisCoupons} />
+          </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -493,7 +526,6 @@ Edge case: auto-promo + manual coupon
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-
               <li>
                 <strong>25-minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
@@ -505,13 +537,13 @@ Edge case: auto-promo + manual coupon
                   <li>Per-user unique codes for targeted campaigns (4 min)</li>
                 </ul>
               </li>
-              <li>Separate validate (read-only, fast) from redeem (write, atomic) — users expect instant feedback before committing checkout.</li>
+              <li>Separate validation (read-only and fast) from redemption (atomic write), because users require instant validation feedback before committing checkout.</li>
               <li>Walk through the rule engine: eligibility checks (min cart, category, user segment, expiry, usage limits) evaluated in deterministic order.</li>
-              <li>Explain atomic redemption in Redis via Lua script or PostgreSQL transaction — increment used_count only if under max_uses.</li>
+              <li>Explain atomic redemption in Redis via Lua scripts or PostgreSQL transactions, incrementing used_count strictly when below max_uses.</li>
               <li>Cover stacking rules: which coupons combine, which are mutually exclusive, and how to apply best-discount-first automatically.</li>
-              <li>Mention per-user unique codes for targeted campaigns — prevents viral sharing on coupon aggregator sites.</li>
+              <li>Mention per-user unique codes for targeted marketing campaigns, preventing viral leaks across coupon aggregator sites.</li>
               <li>Discuss abuse detection: velocity limits on invalid attempts, device fingerprint for multi-account farming, auto-disable on Reddit leaks.</li>
-              <li>Common pitfall: validating coupon at cart-add but not re-checking at payment capture — expired or exhausted codes slip through after a delay.</li>
+              <li>Highlight the common pitfall of validating coupons solely during cart addition without re-verifying during final payment capture, which allows expired or exhausted promotions to slip through after checkout delays.</li>
             </ul>
           </section>
         </div>
@@ -522,38 +554,50 @@ Edge case: auto-promo + manual coupon
       title: "Engineering Trade-offs",
       icon: "⇆",
       content: (
-        <>
-          <p>Coupon engines trade viral sharing against fraud control — universal codes vs per-user unique redemption keys.</p>
-          <h4>Personalized Coupons vs Universal Codes</h4>
-          <CodeBlock code={`Universal: "SAVE20" — anyone can use. Easy to share virally but hard to control.
-Unique per-user: "USR-A3F7K2" — generated per user. Prevents sharing.
-  Generate: prefix + random chars. Store: coupon_id -> user_id mapping.
-  Validate: check coupon belongs to requesting user.
+        <div className="stack-md">
+          <section>
+            <h3>Personalized Coupons vs Universal Codes</h3>
+            <p>
+              Promotional systems balance viral distribution velocity against margin loss from unauthorized code leaks, weighing universal shared codes against per-user unique keys.
+            </p>
+            <CodeBlock language="text" code={`Universal: "SAVE20" is usable by any shopper, facilitating viral sharing but proving difficult to control.
+Unique per-user: "USR-A3F7K2" is uniquely generated for individual recipients, preventing unauthorized redemption leaks.
+  Generation: prefix + cryptographically random characters. Storage: coupon_id to user_id mapping.
+  Validation: verify that the redemption request originates from the assigned user ID.
 
-For campaigns: generate 100K unique codes -> distribute via email/SMS.
-Each code is single-use + tied to recipient. Prevents coupon aggregator sites.`} />
-          <h4>Coupon Abuse Detection</h4>
-          <CodeBlock code={`Common abuse patterns:
+Campaign deployment: generate 100K unique single-use codes distributed via email or SMS, eliminating scraping by coupon aggregator extensions.`} />
+          </section>
+          <section>
+            <h3>Coupon Abuse Detection</h3>
+            <p>
+              Monitoring multi-account creation, abnormal redemption velocity, and excessive return patterns protects promotional budgets against automated exploitation.
+            </p>
+            <CodeBlock language="text" code={`Common abuse patterns:
 
-1. Code sharing on Reddit/coupon sites:
-   Detection: > 1000 unique users redeem same code within 1 hour
-   Action: auto-disable coupon; alert marketing team
+1. Code sharing on social media and coupon aggregation sites:
+   Detection: more than 1000 unique users redeem the same code within 1 hour
+   Action: automatically disable the coupon and alert the marketing operations team
 
 2. Multi-account abuse:
-   Same person creates 5 accounts to use "first-purchase" coupon 5x
-   Detection: same device fingerprint / IP / payment method across accounts
-   Action: flag accounts; revoke coupon benefit
+   Same person registers multiple accounts to redeem a first-purchase coupon repeatedly
+   Detection: correlate device fingerprints, IP subnets, and payment tokens across accounts
+   Action: flag coordinated accounts and revoke applied discount benefits
 
 3. Automated redemption bots:
-   Script tries thousands of coupon code variations
-   Detection: > 10 invalid coupon attempts per minute from same IP/session
-   Action: CAPTCHA + rate limit (max 5 coupon attempts per checkout session)
+   Scripts guess variations of promotional codes
+   Detection: more than 10 invalid attempts per minute from a single IP or session
+   Action: trigger CAPTCHA challenges and rate limit to 5 coupon attempts per session
 
-4. Returning after coupon:
-   Buy with 50% off coupon -> return item -> rebuy at full price with credit
-   Detection: track return rate per coupon; if > 30% return rate, flag coupon`} />
-          <h4>Coupon Analytics</h4>
-          <CodeBlock code={`Key metrics per coupon (ClickHouse queries):
+4. Post-coupon returns:
+   Purchasing items with large discounts followed by returning items for full-value store credit
+   Detection: track return rates per coupon; flag campaigns with return rates exceeding 30%`} />
+          </section>
+          <section>
+            <h3>Coupon Analytics</h3>
+            <p>
+              Aggregating redemption time-series in ClickHouse measures incremental revenue, customer acquisition cost, and average order value lift.
+            </p>
+            <CodeBlock language="text" code={`Key metrics per coupon (ClickHouse queries):
 
 1. Redemption rate = redemptions / unique_views_of_coupon_field
 2. Revenue impact = total_order_value_with_coupon - total_discount_given
@@ -561,7 +605,8 @@ Each code is single-use + tied to recipient. Prevents coupon aggregator sites.`}
 4. Average order value with coupon vs without
 5. Customer acquisition cost (for first-purchase coupons):
    CAC = total_discount / new_customers_acquired`} />
-        </>
+          </section>
+        </div>
       ),
     },
   ],

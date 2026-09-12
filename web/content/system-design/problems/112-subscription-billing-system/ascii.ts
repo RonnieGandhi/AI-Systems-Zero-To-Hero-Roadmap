@@ -25,7 +25,7 @@ export const architectureAscii = `
 └────────┼────────────────┼─────────────────┼──────────┘
          │                │                 │
 ┌────────▼────────┐ ┌─────▼───────┐    ┌────▼─────────┐
-│  PostgreSQL     │ │   Kafka     │    │  #24 Payment │
+│  PostgreSQL     │ │   Kafka     │    │  Payment     │
 │  (Plans, Subs,  │ │ subscription│    │  Gateway     │
 │   Invoices,     │ │ -events,    │    │  (one-time   │
 │   Event Log)    │ │ invoice-    │    │   charge API)│

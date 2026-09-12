@@ -1,8 +1,9 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "DAU", calculation: "Given (product assumption)", value: "500M" },
@@ -115,8 +116,6 @@ const ftRows = [
   { concern: "Thundering herd (homepage)", solution: "Pre-compute recommendations for active users every 5 minutes" },
 ];
 
-
-
 const kafkaEventDesign = `Topic: watch-events
   Partitions: 256
   Partition key: user_id (preserves per-user watch sequence for feature updates)
@@ -127,16 +126,16 @@ Producer: video player SDK (idempotent producer)
   Event: { user_id, video_id, watch_pct, duration_sec, timestamp, device }
 
 Consumer groups:
-  1. realtime-features — Flink: update user_features:{user_id} + user_watch_history List (last 50)
-  2. training-pipeline — batch to S3 → Spark feature engineering → weekly model retrain
-  3. ctr-computer — join recommendation-served + recommendation-clicked for A/B metrics
+  1. realtime-features: Flink updates user_features:{user_id} and user_watch_history List (last 50)
+  2. training-pipeline: batch to S3, followed by Spark feature engineering and weekly model retrain
+  3. ctr-computer: join recommendation-served and recommendation-clicked for A/B metrics
 
-Topic: video-published → trigger embedding generation + ANN index update
-Topic: model-events → A/B framework auto-rollback on regression
+Topic: video-published: triggers embedding generation and ANN index update
+Topic: model-events: A/B framework automated rollback upon metric regression
 
-Sync path: GET /recommendations reads Redis feature store + Faiss ANN < 50ms
-Async path: watch events never block playback; near-real-time features < 5 min
-DLQ: watch-events-dlq; alert when Flink lag > 300s`;
+Sync path: GET /recommendations reads Redis feature store and Faiss ANN in under 50ms
+Async path: watch events never block playback, and near-real-time features update in under 5 minutes
+DLQ: watch-events-dlq, with alerts when Flink consumer lag exceeds 300s`;
 
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
@@ -150,14 +149,14 @@ export const content: ProblemContent = {
     "slug": "65-video-recommendation-engine",
     "targetLevel": "senior",
     "sheetGuidance": {
-      "arch25": "Two-stage retrieve (FAISS/candidates) + rank (ML). Pre-compute recs for active users.",
-      "arch50": "Real-time feature updates from watch-events Kafka; cold start with trending.",
-      "arch75": "Staff: 200K req/sec, 50ms inference budget, 400 GB pre-compute cache, diversity injection, A/B rollback."
+      "arch25": "Two-stage retrieve with FAISS candidates and rank with ML, pre-computing recommendations for active users.",
+      "arch50": "Real-time feature updates from Kafka watch-events, with cold start fallback to trending content.",
+      "arch75": "Staff: 200K req/sec, 50ms inference budget, 400 GB pre-compute cache, diversity injection, and A/B rollback."
     },
     "preamble": {
       "prompt": "Design a video recommendation engine for a YouTube-scale platform: home feed, up-next, similar videos, driven by user watch behavior and video embeddings.",
       "clarifyingQuestions": [
-        { "question": "Homepage load QPS vs catalog size?", "why": "200K rec req/sec with 500M videos needs retrieval not brute force." },
+        { "question": "Homepage load QPS vs catalog size?", "why": "Serving 200K recommendation requests per second across 500M videos requires two-stage retrieval rather than brute-force scoring." },
         { "question": "Latency budget for ranking?", "why": "50ms inference budget splits retrieve vs rank phases." },
         { "question": "Cold start users and new videos?", "why": "Trending + content features until embeddings exist." },
         { "question": "Real-time vs batch feature refresh?", "why": "Watch-events stream updates user embedding near-real-time." }
@@ -167,17 +166,17 @@ export const content: ProblemContent = {
       "assumptions": ["500M DAU, 200K rec requests/sec, 50ms inference budget, 5B watches/day"]
     },
     "probes": [
-      { "question": "Two-stage retrieve + rank?", "answer": "Stage 1: FAISS ANN on user embedding → top 500 candidates in <10ms. Stage 2: ranking model scores 500 → top 20 in <40ms. Cannot score 500M videos per request. Pre-filter by region/language subscribed.", "level": "senior" },
-      { "question": "Pre-computed recommendations?", "answer": "Flink batch every 5 min for active users: write recs:{user_id}:{context} List 100 video_ids, TTL 300s. 500M users × 100 × 8B = 400 GB if all users — only DAU (~500M) hot subset in Redis. Homepage cache hit avoids retrieve+rank entirely.", "level": "senior" },
-      { "question": "Real-time feature updates?", "answer": "watch-events Kafka → Flink updates user_features:{user_id} embedding and user_watch_history List (last 50). Near-real-time for up-next; home feed uses 5-min batch. Feature store Redis 1 KB per user × 1B users = 1 TB.", "level": "senior" },
-      { "question": "Cold user / cold video?", "answer": "Cold user: trending:global Sorted Set + popular by country/language. Cold video: content embedding from title/description/category until watch data exists. similar:{video_id} pre-computed item-item nightly.", "level": "staff" },
-      { "question": "Diversity injection?", "answer": "After ranking, MMR re-rank to avoid 20 same-channel videos. Max 3 per channel in top 20. Trade watch time for discovery — A/B measure session length.", "level": "staff" },
-      { "question": "What breaks at 200K req/sec?", "answer": "Ranking model GPU pool exhausts on cache miss. FAISS shard hot. Mitigation: raise pre-compute coverage, serve trending on timeout, circuit-break ranker and return retrieval order.", "level": "senior" }
+      { "question": "Two-stage retrieve + rank?", "answer": "Stage 1 uses FAISS ANN on the user embedding to retrieve top 500 candidates in under 10ms. Stage 2 runs a ranking model that scores those 500 down to the top 20 in under 40ms. Scoring 500M videos per request is impossible, so the engine pre-filters by region, language, and subscribed channels.", "level": "senior" },
+      { "question": "Pre-computed recommendations?", "answer": "A Flink batch job runs every 5 minutes for active users to populate recs:{user_id}:{context} with 100 video IDs at a 300s TTL. Storing 100 entries at 8 bytes across 500M users requires roughly 400 GB, keeping only the hot DAU subset in Redis. Cache hits on the homepage bypass retrieval and ranking entirely.", "level": "senior" },
+      { "question": "Real-time feature updates?", "answer": "Watch events published to Kafka feed a Flink job that updates user_features:{user_id} embeddings and the last 50 entries in user_watch_history. This near-real-time update powers up-next suggestions, while the homepage uses 5-minute batch refreshes. The Redis feature store uses 1 KB per user across 1B users, totaling 1 TB.", "level": "senior" },
+      { "question": "Cold user / cold video?", "answer": "Cold users receive trending:global sorted sets and popular videos partitioned by country and language. Cold videos rely on content embeddings generated from title, description, and category until watch signals accumulate, with similar:{video_id} pre-computed nightly.", "level": "staff" },
+      { "question": "Diversity injection?", "answer": "After ranking, Maximal Marginal Relevance (MMR) re-ranks candidates to avoid clustering 20 videos from the same channel, capping any single channel at 3 videos in the top 20. This trades immediate watch time for catalog discovery, evaluated via session length A/B tests.", "level": "staff" },
+      { "question": "What breaks at 200K req/sec?", "answer": "At 200K requests per second, ranking model GPU pools can exhaust on cache misses, or FAISS shards may turn hot. Mitigate by increasing pre-compute cache coverage, serving trending fallbacks on timeout, and circuit-breaking the ranker to return candidate retrieval ordering.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1 — Trending + popular", "description": "Redis sorted sets by category; no personalization.", "components": ["Redis trending"], "trigger": "Product demands personalization" },
-      { "phase": "Phase 2 — Retrieve + rank", "description": "FAISS + GBDT ranker; batch pre-compute for DAU.", "components": ["FAISS", "Ranker", "Flink batch"], "trigger": "200K req/sec" },
-      { "phase": "Phase 3 — Real-time features + A/B", "description": "Streaming watch features, embedding refresh, auto-rollback on regression.", "components": ["Kafka watch-events", "Feature store", "A/B framework"], "trigger": "Up-next freshness; model regressions" }
+      { "phase": "Phase 1: Trending and Popular", "description": "Redis sorted sets by category; no personalization.", "components": ["Redis trending"], "trigger": "Product demands personalization" },
+      { "phase": "Phase 2: Retrieve and Rank", "description": "FAISS + GBDT ranker; batch pre-compute for DAU.", "components": ["FAISS", "Ranker", "Flink batch"], "trigger": "200K req/sec" },
+      { "phase": "Phase 3: Real-Time Features and A/B Testing", "description": "Streaming watch features, embedding refresh, auto-rollback on regression.", "components": ["Kafka watch-events", "Feature store", "A/B framework"], "trigger": "Up-next freshness; model regressions" }
     ],
     "operational": {
       "slos": [
@@ -203,7 +202,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer about the homepage latency budget and catalog size — you need the two-stage retrieve-then-rank funnel, not brute-force scoring.</p>
+          <p>Start by asking your interviewer about the homepage latency budget and catalog size. Serving recommendations across massive catalogs requires a two-stage funnel comprising candidate retrieval followed by heavy ranking, rather than brute-force scoring. The engine works in close coordination with the <Link prefetch={false} href="/system-design/problems/60-video-transcoding-pipeline" className="content-internal-link">Video Transcoding Pipeline</Link> for content ingestion and the <Link prefetch={false} href="/system-design/problems/64-podcast-delivery-platform" className="content-internal-link">Podcast Delivery Platform</Link> for cross-media syndication patterns.</p>
           <ul>
             <li><strong>Personalized recommendations</strong>: &quot;Videos you might like&quot; feed tailored to each user&apos;s watch history, likes, and preferences</li>
             <li><strong>&quot;Up Next&quot; recommendation</strong>: After watching a video, suggest what to watch next (autoplay)</li>
@@ -225,7 +224,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Watch time — not click-through rate — is the north star metric interviewers expect you to name. Call out the exploration/exploitation trade-off early: pure personalization creates filter bubbles; diversity and new-creator fairness are product constraints that shape ranking features.</p>
+          <p>Watch time, rather than click-through rate alone, is the north-star metric interviewers expect you to prioritize. Introduce the exploration versus exploitation tradeoff early: pure personalization risks filter bubbles, whereas catalog diversity and new-creator fairness serve as product constraints that shape ranking features.</p>
           <ul>
             <li><strong>Low Latency</strong>: Recommendations served in &lt; 200 ms</li>
             <li><strong>Scalability</strong>: 1B+ users, 500M+ videos, 5B+ watches/day</li>
@@ -244,7 +243,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>You cannot score 500M videos per request — size the candidate funnel instead. The numbers below justify ANN retrieval of ~500 candidates followed by a ranking model, not brute-force scoring.</p>
+          <p>Scoring 500M videos per request is computationally prohibitive, which is why system capacity hinges on the candidate funnel. The calculations below demonstrate why approximate nearest neighbor (ANN) retrieval of roughly 500 candidates followed by a specialized ranking model is required instead of brute-force scoring.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -256,19 +255,19 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: name the two-stage funnel before drawing — you cannot score 500M videos per homepage request; ANN retrieve then rank ~500.</p>
+            <p className="text-sm text-muted">In the room: name the two-stage funnel before drawing. Explain that you cannot score 500M videos per homepage request, so you must use ANN retrieval to shortlist roughly 500 candidates before ranking.</p>
           </div>
 
-          <p>In the interview, name the two-stage funnel before drawing: candidate generation (ANN, ~500 items, &lt;10ms) then ranking (cross-network model, &lt;40ms). Everything else — training, feature backfill, A/B tests — stays async via Kafka.</p>
+          <p>In the interview, define the two-stage funnel before drawing: candidate generation using ANN retrieval (approximately 500 items in under 10ms), followed by ranking using a cross-network model (under 40ms). Supporting operations such as training, feature backfills, and A/B experiments remain asynchronous via Kafka.</p>
           <p>
-            A YouTube-scale recommendation engine cannot score 500M videos per homepage load — it must funnel
-            the catalog through candidate retrieval (ANN on embeddings) into a ranking model that scores only
+            A YouTube-scale recommendation engine cannot score 500M videos per homepage load. It must funnel
+            the catalog through candidate retrieval on embeddings into a ranking model that scores only
             hundreds of candidates in under 50ms.
           </p>
           <p>
-            Active users get pre-computed feeds refreshed every few minutes; cold-start users and cache misses
+            Active users receive pre-computed feeds refreshed every few minutes, while cold-start users and cache misses
             fall back to trending and content-based signals. Watch events stream through Kafka to keep user
-            features fresh without blocking playback or the read path.
+            features fresh without blocking video playback or the primary read path.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -276,20 +275,23 @@ export const content: ProblemContent = {
     },
     {
       type: "component-deep-dive",
-      title: "Two-Stage Architecture: Candidate Generation → Ranking",
+      title: "Two-Stage Architecture: Candidate Generation to Ranking",
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>
-            The synchronous request path is a two-stage funnel: Stage 1 retrieves ~500 candidates from a FAISS
-            ANN index in under 10ms; Stage 2 runs a cross-network ranking model on that shortlist in under 40ms.
-            Everything else — feature updates, model training, A/B experiments — stays off the hot path via Kafka.
-          </p>
+          <section>
+            <h3>Two-Stage Retrieval and Ranking Funnel</h3>
+            <p>
+              The synchronous request path operates as a two-stage funnel: Stage 1 retrieves approximately 500 candidates from a FAISS
+              ANN index in under 10ms, while Stage 2 runs a cross-network ranking model on that shortlist in under 40ms.
+              All other processes, including feature updates, model training, and A/B experiments, remain off the hot path via Kafka.
+            </p>
+          </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>
-              Watch behavior is the lifeblood of personalization. The player SDK emits idempotent watch events;
-              Flink consumers update the Redis feature store in near real time while a separate training pipeline
+              Watch behavior is the lifeblood of personalization. The player SDK emits idempotent watch events,
+              and Flink consumers update the Redis feature store in near real time while a separate training pipeline
               batches historical data for nightly model retrains.
             </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
@@ -299,16 +301,18 @@ export const content: ProblemContent = {
     },
     {
       type: "component-deep-dive",
-      title: "Embedding-Based Retrieval & ANN Search",
+      title: "Embedding-Based Retrieval and ANN Search",
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>
-            User and video embeddings live in a shared 256-dim vector space. The two-tower model trains offline so that
-            dot(user_emb, video_emb) correlates with watch probability — this is what makes ANN search possible at
-            500M-video scale. Without separate towers you cannot pre-compute embeddings and search in sub-10ms.
-          </p>
-          <CodeBlock code={`User and video embeddings in 256-dim vector space.
+          <section>
+            <h3>Embedding-Based Retrieval and ANN Search</h3>
+            <p>
+              User and video embeddings reside in a shared 256-dimensional vector space. The two-tower model trains offline so that the
+              dot product of user and video embeddings correlates directly with watch probability. This mathematical alignment enables ANN search at
+              500M-video scale. Without separate user and item towers, pre-computing embeddings and searching in sub-10ms would be impossible.
+            </p>
+            <CodeBlock language="text" code={`User and video embeddings in 256-dim vector space.
 
 Two-Tower Model training:
   User tower: user_id embedding + avg watched video embeddings + demographics
@@ -320,6 +324,7 @@ ANN Index (FAISS IVF-PQ):
   IVF: cluster into 4096 groups → search nearest 50 groups
   PQ: compress each vector to 64 bytes (16× compression)
   Query time: < 5 ms per user embedding → serves 200K QPS across 10 replicas`} />
+          </section>
         </div>
       ),
     },
@@ -329,11 +334,13 @@ ANN Index (FAISS IVF-PQ):
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>
-            Recommendations feel fresh when user features update within minutes of a watch event. The streaming path
-            below updates lightweight features in Redis; the heavy two-tower retrain runs nightly and rebuilds the FAISS index.
-          </p>
-          <CodeBlock code={`User watches a video at 3:00 PM. By 3:05 PM, recommendations reflect this.
+          <section>
+            <h3>Near-Real-Time Feature Updates</h3>
+            <p>
+              Recommendations feel fresh when user features update within minutes of a watch event. The streaming path
+              updates lightweight features in Redis, while the heavy two-tower retraining job runs nightly and rebuilds the FAISS index.
+            </p>
+            <CodeBlock language="text" code={`User watches a video at 3:00 PM. By 3:05 PM, recommendations reflect this.
 
 Pipeline:
   1. User finishes video → watch event to Kafka
@@ -349,20 +356,23 @@ Full model retraining (daily):
   Train two-tower model on GPU cluster (4-8 hours)
   Generate new embeddings for ALL users and videos
   Build new FAISS index → blue-green deployment swap`} />
+          </section>
         </div>
       ),
     },
     {
       type: "component-deep-dive",
-      title: "Post-Ranking Filters — Diversity & Quality",
+      title: "Post-Ranking Filters: Diversity and Quality",
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>
-            The ranking model optimizes engagement; post-ranking filters enforce product constraints — diversity,
-            freshness, quality floors, and business rules — so the feed does not become a monoculture of one channel.
-          </p>
-          <CodeBlock code={`After ranking model outputs top 100 scored candidates:
+          <section>
+            <h3>Post-Ranking Filters: Diversity and Quality</h3>
+            <p>
+              The ranking model optimizes engagement, while post-ranking filters enforce essential product constraints such as diversity,
+              freshness, quality floors, and business rules so the feed does not devolve into a monoculture from a single channel.
+            </p>
+            <CodeBlock language="text" code={`After ranking model outputs top 100 scored candidates:
 
 1. Diversity filter: Max 3 videos per channel, 30% per category. MMR algorithm.
 2. Freshness boost: < 24h old → 1.2×, < 7 days → 1.1×
@@ -370,20 +380,23 @@ Full model retraining (daily):
 4. Explore vs Exploit: 90% exploitation + 10% exploration (ε-greedy)
 5. Business rules: Inject ads, boost premium, suppress blocked creators
 6. Dedup: Remove watched, too-similar (pHash), reuploads`} />
+          </section>
         </div>
       ),
     },
     {
       type: "component-deep-dive",
-      title: "Cold Start for New Users & New Videos",
+      title: "Cold Start for New Users and New Videos",
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>
-            Cold start is where most recommendation systems fail in interviews — you need a deliberate fallback ladder
-            (trending → content-based → collaborative) that hands off to personalization as watch history accumulates.
-          </p>
-          <CodeBlock code={`New User:
+          <section>
+            <h3>Cold Start for New Users and New Videos</h3>
+            <p>
+              Cold start is where many recommendation system designs stumble in interviews. Address this with a deliberate fallback ladder
+              (trending content, followed by content-based heuristics, and finally collaborative filtering) that gradually hands off to full personalization as watch history accumulates.
+            </p>
+            <CodeBlock language="text" code={`New User:
   - Onboarding: select interests → initialize interest vector
   - Fallback: popular by country, language, time of day, referral source
   - Progressive: 80% popular → 40% → 10% as watch history accumulates
@@ -394,6 +407,7 @@ New Video:
   - Exploration allocation: 10% slots for < 24h old videos
   - Multi-armed bandit (Thompson Sampling): learn CTR after ~1000 impressions
   - Blend: blended_emb = α × content_emb + (1-α) × collab_emb (α decays from 1.0 to 0.2)`} />
+          </section>
         </div>
       ),
     },
@@ -403,23 +417,22 @@ New Video:
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>
-            Home feed, up-next, similar videos, and explicit feedback each hit the same retrieval-and-rank
-            pipeline with different context headers. The examples below show the response shapes interviewers
-            expect — note the <code>reason</code> field for explainability and <code>source</code> for debugging
-            which candidate generator produced each item.
-          </p>
           <section>
-            <>
-              <h4>Get Home Feed Recommendations</h4>
-              <CodeBlock code={homeRecsApi} />
-              <h4>Get Up Next</h4>
-              <CodeBlock code={upNextApi} />
-              <h4>Get Similar Videos</h4>
-              <CodeBlock code={similarApi} />
-              <h4>Send Feedback</h4>
-              <CodeBlock code={feedbackApi} />
-            </>
+            <h3>Recommendation Endpoints</h3>
+            <p>
+              Home feed, up-next, similar videos, and explicit feedback each hit the same retrieval and ranking
+              pipeline with different context headers. The examples below show the response shapes interviewers
+              expect, including the <code>reason</code> field for explainability and <code>source</code> for debugging
+              which candidate generator produced each item.
+            </p>
+            <h4>Get Home Feed Recommendations</h4>
+            <CodeBlock language="http" code={homeRecsApi} />
+            <h4>Get Up Next</h4>
+            <CodeBlock language="http" code={upNextApi} />
+            <h4>Get Similar Videos</h4>
+            <CodeBlock language="http" code={similarApi} />
+            <h4>Send Feedback</h4>
+            <CodeBlock language="http" code={feedbackApi} />
           </section>
           <section>
             <h3>Common Error Responses</h3>
@@ -434,16 +447,20 @@ New Video:
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>
-            Redis serves double duty as a real-time feature store and a recommendation cache. User and video
-            embeddings, watch history, pre-computed similar-video lists, and per-context recommendation caches
-            all live here with TTLs tuned to freshness vs memory cost. Kafka topics on the right feed the
-            training loop and CTR measurement without touching the synchronous read path.
-          </p>
-          <h4>Redis: Feature Store + Cache</h4>
-          <CodeBlock code={redisRecs} />
-          <h4>Kafka Topics</h4>
-          <CodeBlock code={kafkaRecTopics} />
+          <section>
+            <h3>Redis: Feature Store and Cache</h3>
+            <p>
+              Redis serves double duty as a real-time feature store and a recommendation cache. User and video
+              embeddings, watch history, pre-computed similar-video lists, and per-context recommendation caches
+              all live here with TTLs tuned to freshness versus memory cost. Kafka topics feed the
+              training loop and CTR measurement without touching the synchronous read path.
+            </p>
+            <CodeBlock language="text" code={redisRecs} />
+          </section>
+          <section>
+            <h3>Kafka Topics</h3>
+            <CodeBlock language="text" code={kafkaRecTopics} />
+          </section>
         </div>
       ),
     },
@@ -462,25 +479,24 @@ New Video:
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-
               <li>
                 <strong>25-minute cut</strong>
-                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50 and arch75 depth unless interviewing for a staff-level role.</p>
                 <ul className="minute-cut-list">
-                  <li>Two-stage funnel: ANN retrieve ~500, rank top 20 (5 min)</li>
-                  <li>Two-tower model for Stage 1 embeddings + FAISS (6 min)</li>
-                  <li>Cross-network ranker on shortlist with Redis features (5 min)</li>
-                  <li>Pre-compute recs every 5 min for active users (5 min)</li>
-                  <li>Cold start: trending + content features; diversity injection (4 min)</li>
+                  <li>Two-stage funnel: ANN retrieval of roughly 500 candidates, ranking the top 20 (5 min)</li>
+                  <li>Two-tower model for Stage 1 embeddings and FAISS vector indexing (6 min)</li>
+                  <li>Cross-network ranker on shortlisted candidates using Redis feature stores (5 min)</li>
+                  <li>Pre-computing recommendations every 5 minutes for active users (5 min)</li>
+                  <li>Cold start handling: trending content, content features, and diversity injection (4 min)</li>
                 </ul>
               </li>
-              <li>Frame as a two-stage funnel: candidate generation (billions → hundreds) then ranking (hundreds → 20) — never rank the full catalog per request.</li>
-              <li>Explain the two-tower model for Stage 1: offline user/video embeddings with ANN search (FAISS/ScaNN) for sub-10 ms retrieval.</li>
-              <li>Cover Stage 2 cross-network ranking on ~200 candidates with fresh features from a Flink-updated feature store in Redis.</li>
-              <li>Discuss the hybrid pre-compute pattern: refresh base recs every 4 hours, re-rank on request with real-time watch signals.</li>
-              <li>Mention feedback loop: implicit signals (watch time, skip) weighted over CTR to avoid clickbait — log everything for model retraining.</li>
-              <li>Address filter bubble: ε-greedy exploration and diversity constraints (max 3 per channel, 30% per category).</li>
-              <li>Common pitfall: using a cross-network model for candidate generation — it cannot ANN-search and requires per-pair inference at billion scale.</li>
+              <li>Frame the architecture as a two-stage funnel: candidate generation (billions down to hundreds) followed by ranking (hundreds down to 20), never ranking the full catalog per request.</li>
+              <li>Explain the two-tower model for Stage 1: offline user and video embeddings paired with ANN search (FAISS or ScaNN) for sub-10ms retrieval.</li>
+              <li>Cover Stage 2 cross-network ranking on approximately 200 candidates using fresh features from a Flink-updated feature store in Redis.</li>
+              <li>Discuss the hybrid pre-compute pattern: refreshing base recommendations every 4 hours and re-ranking on demand using real-time watch signals.</li>
+              <li>Mention the feedback loop: weighting implicit signals (watch time, completion percentage, skips) over raw CTR to avoid clickbait, and logging all interactions for model retraining.</li>
+              <li>Address filter bubbles through epsilon-greedy exploration and diversity constraints (capping at 3 videos per channel and 30% per category).</li>
+              <li>Avoid the common pitfall of attempting to use a cross-network model for candidate generation, as it cannot be indexed with ANN and requires billions of forward passes per request.</li>
             </ul>
           </section>
         </div>
@@ -492,17 +508,13 @@ New Video:
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Recommendation systems trade model accuracy against inference latency — two-tower retrieval vs cross-network ranking is the core fork.</p>
           <section>
             <h3>Two-Tower vs Cross-Network</h3>
+            <p>Recommendation systems trade model accuracy against inference latency, making the choice between two-tower retrieval and cross-network ranking the foundational architectural fork.</p>
             <p>
-              Stage 1 and Stage 2 require different model architectures. A two-tower model pre-computes separate
-              user and video embeddings offline so FAISS can ANN-search billions of videos — but it cannot model
-              rich cross-features between user and item. A cross-network ranker handles that interaction modeling
-              on ~500 candidates per request. YouTube&apos;s production stack uses both: two-tower for retrieval,
-              Wide &amp; Deep for ranking.
+              Stage 1 and Stage 2 require fundamentally different model architectures. A two-tower model pre-computes separate user and video embeddings offline so FAISS can perform ANN searches across billions of videos, though it cannot model rich cross-features between user and item. A cross-network ranker handles that deep interaction modeling on approximately 500 candidates per request. YouTube&apos;s production stack employs both: two-tower models for candidate retrieval and Wide &amp; Deep models for final ranking.
             </p>
-            <CodeBlock code={`Two-Tower Model (candidate generation):
+            <CodeBlock language="text" code={`Two-Tower Model (candidate generation):
   ✓ Offline computation, ANN-searchable, scales to billions
   ✗ Limited interaction modeling (no cross-features)
   
@@ -516,11 +528,9 @@ YouTube's architecture: Two-Tower (Stage 1) + Wide & Deep (Stage 2)`} />
           <section>
             <h3>Watch Time vs CTR</h3>
             <p>
-              Optimizing click-through rate alone rewards clickbait — users click but leave immediately. Watch time
-              and watch percentage better capture satisfaction but bias toward long videos. Production systems use
-              a multi-objective blend weighted by likes, shares, and dislikes.
+              Optimizing click-through rate alone rewards sensational clickbait where users click but abandon playback almost immediately. Watch time and watch completion percentage capture true user satisfaction more effectively, though they introduce a bias toward long-form videos. Production recommendation engines balance these tradeoffs through a multi-objective loss function weighted by likes, shares, and survey feedback.
             </p>
-            <CodeBlock code={`CTR: Maximize P(click) → clickbait wins, low satisfaction
+            <CodeBlock language="text" code={`CTR: Maximize P(click) → clickbait wins, low satisfaction
 Watch Time: Maximize E[watch_time] → rewards engaging content
   ✗ Bias toward long videos (60 min × 50% = 30 > 5 min × 100% = 5)
 
@@ -530,11 +540,9 @@ YouTube 2019+: w1×E[watch_time] + w2×P(like) + w3×P(share) - w4×P(dislike)`}
           <section>
             <h3>Batch Pre-Computation vs Real-Time Inference</h3>
             <p>
-              Pure real-time inference at 200K req/sec exhausts GPU pools. The hybrid pattern pre-computes a base
-              candidate list every few hours, then re-ranks on request with Flink-updated features — achieving
-              sub-15ms latency with near-real-time personalization.
+              Executing full real-time inference at 200K requests per second quickly overwhelms GPU serving clusters. The hybrid pattern resolves this bottleneck by pre-computing a base candidate shortlist every few hours and re-ranking on demand using fresh Flink-updated features, achieving sub-15ms latencies alongside near-real-time personalization.
             </p>
-            <CodeBlock code={`Hybrid approach ⭐ (YouTube/Netflix):
+            <CodeBlock language="text" code={`Hybrid approach ⭐ (YouTube/Netflix):
   1. Pre-compute "base" recs every 4 hours (recs_base:{user_id} → top 200)
   2. Real-time personalization on request:
      - Read base from Redis
@@ -548,11 +556,9 @@ YouTube 2019+: w1×E[watch_time] + w2×P(like) + w3×P(share) - w4×P(dislike)`}
           <section>
             <h3>Filter Bubble Prevention</h3>
             <p>
-              Engagement-only ranking creates filter bubbles. ε-greedy exploration, Thompson Sampling on uncertain
-              predictions, and hard diversity constraints (max 3 videos per channel, 30% per category) trade a
-              small amount of watch time for discovery and creator fairness.
+              Engagement-only ranking inevitably creates ideological and thematic filter bubbles. Epsilon-greedy exploration, Thompson Sampling on uncertain predictions, and deterministic diversity constraints (limiting channels to 3 videos and categories to 30%) deliberately sacrifice marginal watch time in exchange for catalog discovery and creator ecosystem fairness.
             </p>
-            <CodeBlock code={`Strategies:
+            <CodeBlock language="text" code={`Strategies:
 1. ε-greedy: 10% random high-quality content
 2. Thompson Sampling: explore where model is uncertain
 3. Contextual Bandits: learn when to explore

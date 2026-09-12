@@ -3,6 +3,7 @@ import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
+import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "Accounts", calculation: "Given", value: "100M" },
@@ -22,8 +23,6 @@ const ftRows = [
   { concern: "Regulatory audit", solution: "7-year retention; partitioned tables with cold storage" },
 ];
 
-
-
 const commonApiErrors = buildApiErrors(["payment"], []);
 
 const kafkaEventDesign = `Topic: ledger-events
@@ -35,13 +34,14 @@ Producer: Ledger Service via transactional outbox after ACID posting
   Event: { txn_id, account_id, entries[], balance_after, idempotency_key, timestamp }
 
 Consumer groups:
-  1. notification — txn receipts, low-balance alerts
-  2. analytics — ClickHouse daily volumes, account trends, anomaly detection
-  3. reconciliation — nightly batch recompute balances from entries
+  1. notification: txn receipts, low-balance alerts
+  2. analytics: ClickHouse daily volumes, account trends, anomaly detection
+  3. reconciliation: nightly batch recompute balances from entries
 
 Sync path: double-entry posting with sum(entries)=0 in single ACID txn
 Async path: notifications and analytics never block posting < 50ms
 DLQ: ledger-events-dlq`;
+
 export const content: ProblemContent = {
   slug: "78-banking-ledger-system",
   category: "fintech-payments",
@@ -70,7 +70,7 @@ export const content: ProblemContent = {
         "Fraud ML",
         "Customer mobile app",
         "Building core banking from scratch",
-        "Consumer wallet UX flows (see problem #74 — top-up, P2P, KYC limits, merchant checkout)"
+        "Consumer wallet UX flows: top-up, P2P, KYC limits, and merchant checkout"
       ],
       "assumptions": [
         "100M accounts, 1B entries/day, 12K postings/sec",
@@ -81,15 +81,15 @@ export const content: ProblemContent = {
     "probes": [
       { "question": "How would you design double-entry bookkeeping?", "answer": "Every posting creates entries where SUM(amount)=0 per currency. Transfer $50: debit A, credit B. Platform fee adds third entry to revenue. Hourly check: global SUM(all entries)=0. 1B entries/day × 500 bytes ≈ 500 GB/day.", "level": "senior" },
       { "question": "How would you design the immutable append-only ledger?", "answer": "INSERT-only DB privileges; no UPDATE/DELETE. Corrections via reversing entries. Partition by month. WAL + sync replica. Entries are truth; balance is derived.", "level": "senior" },
-      { "question": "How would you design ACID at scale?", "answer": "All entries in one transaction — partial posting impossible. Idempotency_key UNIQUE on retry. Shard by account_id; cross-shard uses 2PC or compensating entries. 12K postings/sec with monthly partitions.", "level": "senior" },
-      { "question": "How would you design balance snapshot optimization?", "answer": "Nightly snapshot per account. Intraday balance = snapshot + SUM(entries since). 100K queries/sec without full scan. Not Google Docs OT — this is materialized balance from ledger entries.", "level": "staff" },
+      { "question": "How would you design ACID at scale?", "answer": "All entries in one transaction, making partial posting impossible. Idempotency_key UNIQUE on retry. Shard by account_id; cross-shard uses 2PC or compensating entries. 12K postings/sec with monthly partitions.", "level": "senior" },
+      { "question": "How would you design balance snapshot optimization?", "answer": "Nightly snapshot per account. Intraday balance = snapshot + SUM(entries since). 100K queries/sec without full scan. Not operational transformation, but rather materialized balance snapshots derived from ledger entries.", "level": "staff" },
       { "question": "How would you design regulatory audit?", "answer": "7-year retention; cold archive after 90 days. Export API by account + date range. Daily trial balance proving SUM=0. INSERT-only enforced at DB role.", "level": "staff" },
       { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Single PostgreSQL primary at 120K postings/sec. Shard by account_id, partition by day, archive cold data to S3.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1 — Single PostgreSQL ledger", "description": "Double-entry, nightly recompute, idempotent API.", "components": ["PostgreSQL", "Posting API", "Reconciliation"], "trigger": "100K balance reads/sec" },
-      { "phase": "Phase 2 — Snapshots + partitions", "description": "Monthly partitions, balance snapshots, read replicas.", "components": ["Partitions", "Snapshots", "Read replicas", "Cold archive"], "trigger": "Cross-ledger settlement needed" },
-      { "phase": "Phase 3 — Sharded ledger", "description": "Shard by account_id. 7-year compliance archive.", "components": ["Sharding", "Settlement", "Audit export", "Glacier"], "trigger": "180 TB/year storage cost" }
+      { "phase": "Phase 1: Single PostgreSQL ledger", "description": "Double-entry, nightly recompute, idempotent API.", "components": ["PostgreSQL", "Posting API", "Reconciliation"], "trigger": "100K balance reads/sec" },
+      { "phase": "Phase 2: Snapshots and partitions", "description": "Monthly partitions, balance snapshots, read replicas.", "components": ["Partitions", "Snapshots", "Read replicas", "Cold archive"], "trigger": "Cross-ledger settlement needed" },
+      { "phase": "Phase 3: Sharded ledger", "description": "Shard by account_id. 7-year compliance archive.", "components": ["Sharding", "Settlement", "Audit export", "Glacier"], "trigger": "180 TB/year storage cost" }
     ],
     "operational": {
       "slos": [
@@ -118,11 +118,10 @@ export const content: ProblemContent = {
         <>
           <div className="p-4 rounded-xl border border-line bg-panel mb-4">
             <p className="text-sm">
-              <strong>Ledger + compliance focus</strong> — double-entry bookkeeping, audit trails, regulatory reporting.
-              Consumer wallet product flows: <strong>#74 Digital Wallet</strong> (read that first for P2P/top-up UX).
+              <strong>Ledger + compliance focus</strong>: double-entry bookkeeping, audit trails, and regulatory reporting. For consumer wallet product flows, see <Link prefetch={false} href="/system-design/problems/74-digital-wallet-system" className="content-internal-link">Digital Wallet System</Link> (consult that guide first for P2P and top-up UX).
             </p>
           </div>
-          <p>Start by confirming whether you are designing institutional bookkeeping or a consumer wallet — this problem is ledger and compliance focused. Ask about chart of accounts, trial balance, and regulatory retention requirements.</p>
+          <p>Start by confirming whether you are designing institutional bookkeeping or a consumer wallet, as this problem is ledger and compliance focused. Ask about chart of accounts, trial balance, and regulatory retention requirements.</p>
           <ul>
             <li><strong>Double-entry bookkeeping</strong>: Every transaction creates debit and credit entries that sum to zero</li>
             <li><strong>Account management</strong>: Create accounts (checking, savings, loan, revenue, expense)</li>
@@ -142,7 +141,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about ACID posting and append-only immutability. State the double-entry invariant early — every transaction must balance to zero, and entries are never updated, only reversed.</p>
+          <p>Your interviewer will care most about ACID posting and append-only immutability. State the double-entry invariant early: every transaction must balance to zero, and entries are never updated, only reversed.</p>
           <ul>
             <li><strong>ACID Compliance</strong>: Every transaction is atomic, consistent, isolated, durable</li>
             <li><strong>Immutability</strong>: Ledger entries are append-only; no UPDATE or DELETE ever</li>
@@ -172,19 +171,14 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: state the double-entry invariant first — every posting must balance; trial-balance reconciliation is the audit backbone.</p>
+            <p className="text-sm text-muted">In the room: state the double-entry invariant first: every posting must balance, and trial-balance reconciliation serves as the audit backbone.</p>
           </div>
 
           <p>
-            Walk your interviewer through the posting API as the choke point first. A banking ledger is the institution&apos;s books of record — not a consumer wallet UI (see problem
-            #74). Every financial event posts as balanced double-entry lines across a chart of accounts; balances
-            are derived from an append-only ledger with nightly trial-balance reconciliation and 7-year
-            regulatory retention. I draw writes as a single ACID lane and reads via materialized balance snapshots.
+            Walk your interviewer through the posting API as the choke point first. A banking ledger is the institution&apos;s books of record, contrasting with the consumer-facing wallet flows in <Link prefetch={false} href="/system-design/problems/74-digital-wallet-system" className="content-internal-link">Digital Wallet System</Link> and cross-border settlement in <Link prefetch={false} href="/system-design/problems/79-multi-currency-payment" className="content-internal-link">Multi-Currency Payment</Link>. Every financial event posts as balanced double-entry lines across a chart of accounts; balances are derived from an append-only ledger with nightly trial-balance reconciliation and 7-year regulatory retention. I draw writes as a single ACID lane and reads via materialized balance snapshots. For distributed transaction orchestration across shards, review <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>.
           </p>
           <p>
-            The posting API is the choke point: each request must produce a self-balanced set of entries, update
-            materialized balances atomically, and emit an audit event — all in a single ACID transaction under
-            50ms at 12K postings per second.
+            The posting API is the choke point: each request must produce a self-balanced set of entries, update materialized balances atomically, and emit an audit event, all in a single ACID transaction under 50ms at 12K postings per second.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -196,18 +190,14 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box on the diagram. I start with the posting service because every financial event must produce balanced entries in one ACID transaction.</p>
-          <p>
-            The posting service is the choke point: each request must produce a self-balanced set of entries, update
-            materialized balances atomically, and emit an audit event — all in one transaction. Reads scale via nightly
-            snapshots; writes scale via sharding and monthly partitions.
-          </p>
           <section>
             <h3>Double-Entry Transaction Posting</h3>
+            <p>Next we walk through each box on the diagram. Starting with the posting service, every financial event must produce balanced entries in one ACID transaction.</p>
             <p>
-              Unlike a consumer wallet (#74) where the interview centers on P2P sagas and idempotency keys, banking
-              interviews probe whether you understand institutional bookkeeping: every posting must balance per currency,
-              map to the correct GL account, and leave an immutable audit trail regulators can replay.
+              The posting service is the choke point: each request must produce a self-balanced set of entries, update materialized balances atomically, and emit an audit event, all within a single transaction. Reads scale via nightly snapshots; writes scale via sharding and monthly partitions.
+            </p>
+            <p>
+              Unlike a consumer wallet in <Link prefetch={false} href="/system-design/problems/74-digital-wallet-system" className="content-internal-link">Digital Wallet System</Link> where the interview centers on P2P sagas and idempotency keys, banking interviews probe whether you understand institutional bookkeeping: every posting must balance per currency, map to the correct GL account, and leave an immutable audit trail regulators can replay.
             </p>
             <CodeBlock language="text" code={`Every financial event creates balanced entries:
 
@@ -228,10 +218,7 @@ Atomic posting (PostgreSQL transaction):
           <section>
             <h3>Balance Computation: Running Balance vs Calculated</h3>
             <p>
-              The ledger entries table is the source of truth; <code>account_balances</code> is a performance cache
-              updated in the same transaction as each posting. Summing all entries for a 10-year-old account on
-              every balance query is O(n) and unusable at 100K reads per second — so production systems maintain
-              a running balance per account and reconcile nightly against a full recompute.
+              The ledger entries table is the source of truth; <code>account_balances</code> is a performance cache updated in the same transaction as each posting. Summing all entries for a 10-year-old account on every balance query is O(n) and unusable at 100K reads per second; production systems maintain a running balance per account and reconcile nightly against a full recompute.
             </p>
             <CodeBlock language="text" code={`Approach 1: Calculated (sum all entries) - slow for old accounts
 Approach 2: Running balance in separate table - O(1), < 1ms
@@ -242,9 +229,7 @@ We use Approach 2 (running balance) for real-time + Approach 3 for reconciliatio
           <section>
             <h3>Immutability: How to &quot;Fix&quot; Errors</h3>
             <p>
-              Regulators require an append-only audit trail — no UPDATE or DELETE on ledger rows, ever. When an
-              entry is wrong, the correction is itself a new posting: a reversal entry that negates the original,
-              followed by the correct entry. The full history remains intact for auditors to replay.
+              Regulators require an append-only audit trail with no UPDATE or DELETE operations on ledger rows, ever. When an entry is wrong, the correction is itself a new posting: a reversal entry that negates the original, followed by the correct entry. The full history remains intact for auditors to replay.
             </p>
             <CodeBlock language="text" code={`Entry is wrong. Cannot UPDATE or DELETE. How to correct?
 Reversal: post a new entry that reverses the original.
@@ -264,16 +249,13 @@ Correct posting:
           <section>
             <h3>Chart of Accounts and Trial Balance</h3>
             <p>
-              Banks organize accounts into a chart of accounts (COA): assets, liabilities, equity, revenue, expense.
-              Each account has a type that determines normal balance (assets/expenses debit-normal; liabilities/revenue
-              credit-normal). A trial balance proves the books close: for each currency, SUM(debits) = SUM(credits) across
-              all accounts. Run hourly in production; daily export for finance close.
+              Banks organize accounts into a chart of accounts (COA): assets, liabilities, equity, revenue, expense. Each account has a type that determines normal balance (assets/expenses debit-normal; liabilities/revenue credit-normal). A trial balance proves the books close: for each currency, SUM(debits) = SUM(credits) across all accounts. Run hourly in production; daily export for finance close.
             </p>
             <CodeBlock language="text" code={`Chart of accounts (simplified):
-  1000 — Customer deposits (liability)
-  2000 — Suspense: cross-shard transfers (asset)
-  4000 — Fee revenue (revenue)
-  5000 — Operating expenses (expense)
+  1000: Customer deposits (liability)
+  2000: Suspense: cross-shard transfers (asset)
+  4000: Fee revenue (revenue)
+  5000: Operating expenses (expense)
 
 Trial balance check (hourly cron):
   SELECT currency,
@@ -287,10 +269,7 @@ Trial balance check (hourly cron):
           <section>
             <h3>Cross-Ledger Settlement and Regulatory Close</h3>
             <p>
-              Large banks run multiple internal ledgers (retail, corporate, card network). Inter-company transfers post
-              to suspense accounts on each ledger; a nightly settlement batch nets positions and posts clearing entries.
-              Month-end close freezes postings to prior periods; corrections use reversing entries dated in the current
-              period. Audit export API returns immutable entry streams by account and date range for 7+ years.
+              Large banks run multiple internal ledgers (retail, corporate, card network). Inter-company transfers post to suspense accounts on each ledger; a nightly settlement batch nets positions and posts clearing entries. Month-end close freezes postings to prior periods; corrections use reversing entries dated in the current period. Audit export API returns immutable entry streams by account and date range for 7+ years.
             </p>
             <CodeBlock language="text" code={`Cross-ledger transfer (retail → card network):
   Retail ledger:  DEBIT customer:alice $100, CREDIT suspense:outgoing $100
@@ -309,12 +288,11 @@ Regulatory export: SELECT * FROM ledger_entries WHERE account_id IN (...)
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>
-            Three endpoints cover the core ledger API: atomic posting with an idempotency key, real-time balance
-            reads from the materialized cache, and statement export for any date range. All writes require
-            <code>Idempotency-Key</code> to survive client retries.
-          </p>
           <section>
+            <h3>Core Ledger Posting and Balance APIs</h3>
+            <p>
+              Three endpoints cover the core ledger API: atomic posting with an idempotency key, real-time balance reads from the materialized cache, and statement export for any date range. All writes require <code>Idempotency-Key</code> headers to survive client retries safely.
+            </p>
             <CodeBlock language="http" code={`POST /api/v1/ledger/post
 Idempotency-Key: "txn-uuid-123"
 {
@@ -370,9 +348,7 @@ CREATE TABLE account_balances (
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>
-              Posting commits synchronously through a transactional outbox; Kafka consumers handle everything
-              that does not need to block the 50ms posting SLO — customer notifications, analytics sinks, and
-              nightly reconciliation batches.
+              Posting commits synchronously through a transactional outbox; Kafka consumers handle everything that does not need to block the 50ms posting SLO: customer notifications, analytics sinks, and nightly reconciliation batches.
             </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
@@ -396,7 +372,6 @@ CREATE TABLE account_balances (
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-
               <li>
                 <strong>25-minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
@@ -406,14 +381,14 @@ CREATE TABLE account_balances (
                   <li>INSERT-only DB permissions on ledger table (8 min)</li>
                 </ul>
               </li>
-              <li>Lead with double-entry bookkeeping: every transaction produces balanced debit and credit entries — the sum of all entries is always zero.</li>
-              <li>Differentiate from problem #74 (digital wallet): #74 is consumer flows; this article is institutional books — chart of accounts, trial balance, regulatory close, cross-ledger settlement.</li>
+              <li>Lead with double-entry bookkeeping: every transaction produces balanced debit and credit entries, ensuring the sum of all entries is always zero.</li>
+              <li>Differentiate from <Link prefetch={false} href="/system-design/problems/74-digital-wallet-system" className="content-internal-link">Digital Wallet System</Link>: that article focuses on consumer product flows, whereas this design centers on institutional books of record: chart of accounts, trial balance, regulatory close, and cross-ledger settlement.</li>
               <li>Explain append-only ledger_entries as immutable source of truth; account_balances is a derived cache updated in the same transaction.</li>
               <li>Walk through idempotent posting: check idempotency_key → insert processed_requests → post entries + update balance atomically.</li>
-              <li>Cover cross-shard transfers via saga with suspense accounts — each shard posts a self-balanced transaction, ops reconciles if a shard fails.</li>
+              <li>Cover cross-shard transfers via saga with suspense accounts, where each shard posts a self-balanced transaction and operations reconciles if a shard fails.</li>
               <li>Mention pessimistic locking (<code>SELECT ... FOR UPDATE</code>) plus CHECK (balance &gt;= 0) for concurrent withdrawal race conditions.</li>
               <li>Discuss hot-account aggregation: batch merchant deposits in Redis, flush as a single ledger entry every 5 seconds to reduce row contention.</li>
-              <li>Common pitfall: storing only the balance column without an append-only ledger — disputes and audits have no transaction history to reconstruct.</li>
+              <li>Common pitfall: storing only the balance column without an append-only ledger, because disputes and audits have no transaction history to reconstruct.</li>
             </ul>
           </section>
         </div>
@@ -425,17 +400,14 @@ CREATE TABLE account_balances (
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Ledgers trade posting latency against audit completeness — synchronous double-entry vs async event sourcing.</p>
           <section>
             <h3>Why PostgreSQL (Not Blockchain/DynamoDB)</h3>
+            <p>Ledgers trade posting latency against audit completeness, comparing synchronous double-entry validation against asynchronous event sourcing.</p>
             <p>
-              Blockchain solves decentralized trust between untrusted parties — but a bank <em>is</em> the trusted
-              authority and needs 12K+ TPS with multi-row atomic writes. DynamoDB cannot atomically post a debit
-              and credit in one transaction. PostgreSQL gives ACID, serializable isolation, CHECK constraints,
-              and native partitioning — the right foundation for a financial ledger.
+              Blockchain solves decentralized trust between untrusted parties, but a bank <em>is</em> the trusted authority and needs 12K+ TPS with multi-row atomic writes. DynamoDB cannot atomically post a debit and credit in one transaction. PostgreSQL gives ACID, serializable isolation, CHECK constraints, and native partitioning, providing the right foundation for a financial ledger.
             </p>
             <CodeBlock language="text" code={`Blockchain: decentralized trust, but 7-30 TPS for Bitcoin.
-  Banking ledger doesn't need decentralized trust — the bank IS the trusted authority.
+  Banking ledger doesn't need decentralized trust; the bank IS the trusted authority.
   PostgreSQL: 12K TPS easily.
 
 DynamoDB: no multi-row transactions. Can't atomically post debit + credit entries.
@@ -447,9 +419,7 @@ PostgreSQL: ACID, serializable isolation, CHECK constraints, partitioning.
           <section>
             <h3>Cross-Shard Transfers</h3>
             <p>
-              A single PostgreSQL transaction cannot span two shards. Cross-shard transfers use a saga with
-              suspense accounts: each shard posts a self-balanced transaction locally, and operations reconciles
-              suspense balances if a downstream shard fails. Stripe, Square, and PayPal all use this pattern.
+              A single PostgreSQL transaction cannot span two shards. Cross-shard transfers use a saga with suspense accounts: each shard posts a self-balanced transaction locally, and operations reconciles suspense balances if a downstream shard fails. Stripe, Square, and PayPal all use this pattern.
             </p>
             <CodeBlock language="text" code={`Problem: Account A (Shard 3) to Account B (Shard 11).
   Single PostgreSQL transaction can't span two shards.
@@ -468,9 +438,7 @@ Solution: Saga Pattern with suspense accounts
           <section>
             <h3>Idempotent Posting: Preventing Double Charges</h3>
             <p>
-              Network retries are inevitable on a payment API. An idempotency key checked before insert — backed
-              by a UNIQUE constraint on <code>processed_requests</code> — ensures duplicate POSTs return the
-              original result instead of posting twice.
+              Network retries are inevitable on a payment API. An idempotency key checked before insert, backed by a UNIQUE constraint on <code>processed_requests</code>, ensures duplicate POSTs return the original result instead of posting twice.
             </p>
             <CodeBlock language="text" code={`Flow:
   1. Check: SELECT transaction_id FROM processed_requests WHERE idempotency_key = ?
@@ -483,10 +451,7 @@ The UNIQUE constraint on idempotency_key is the final safety net.`} />
           <section>
             <h3>Race Condition: Concurrent Withdrawals</h3>
             <p>
-              Two simultaneous ATM withdrawals against the same account require pessimistic row locking —
-              <code>SELECT ... FOR UPDATE</code> — plus a <code>CHECK (balance &gt;= 0)</code> constraint as a
-              belt-and-suspenders guard. Hot merchant accounts that receive thousands of deposits per second
-              batch in Redis and flush as a single ledger entry every few seconds to reduce row contention.
+              Two simultaneous ATM withdrawals against the same account require pessimistic row locking (<code>SELECT ... FOR UPDATE</code>), plus a <code>CHECK (balance &gt;= 0)</code> constraint as a belt-and-suspenders guard. Hot merchant accounts that receive thousands of deposits per second batch in Redis and flush as a single ledger entry every few seconds to reduce row contention.
             </p>
             <CodeBlock language="text" code={`Account A balance: $500. Two ATM withdrawals simultaneously: $400 each.
 

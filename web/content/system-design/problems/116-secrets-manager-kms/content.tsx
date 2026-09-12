@@ -1,3 +1,4 @@
+import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
@@ -20,59 +21,59 @@ const capacityRows = [
 
 const ftRows = [
   {
-    concern: "KMS / HSM unavailable during read",
+    concern: "KMS or HSM unavailable during read",
     solution:
-      "Cache wrapped DEKs in regional Redis (TTL 5 min, encrypted at rest). Reads degrade to cached unwrap only for hot secrets. Fail closed if cache miss + KMS down. Multi-AZ HSM cluster with automatic failover (#08)",
+      "Cache wrapped DEKs in regional Redis instances with five-minute TTL and encryption at rest. Reads degrade to cached unwrapped keys for hot secrets, while failing closed on cache misses during KMS outages. Multi-AZ HSM clusters ensure automated hardware failover.",
   },
   {
     concern: "Rotation breaks running workloads",
     solution:
-      "Versioned secrets: new version marked CURRENT; old version DEPRECATED with 24–72h grace. Clients use version-aware SDK or polling. Dynamic secrets: old lease valid until TTL; no in-place password swap",
+      "Versioned secrets maintain the new version as CURRENT while keeping the previous version DEPRECATED with a 24 to 72 hour grace window. Clients use version-aware SDKs or polling. Dynamic secrets leave existing leases valid until TTL expiration rather than executing in-place password swaps.",
   },
   {
-    concern: "Cross-region read after write",
+    concern: "Cross-region read after write inconsistency",
     solution:
-      "Metadata replicated via PostgreSQL logical replication (#08). Blob store cross-region replication (S3 CRR). Read-your-writes: route to primary region or wait for replication lag < 1s before ACK on PUT",
+      "Metadata replicates via PostgreSQL logical replication, while blob storage leverages cross-region object replication. Read-your-writes guarantees route traffic to the primary region or await replication lag under one second before acknowledging write requests.",
   },
   {
-    concern: "Tenant A reads tenant B secret",
+    concern: "Tenant cross-access attempt",
     solution:
-      "tenant_id enforced at API + row-level security in PostgreSQL. CMK per tenant (or per-env). Policy engine denies cross-tenant principal. Integration tests for isolation on every deploy",
+      "The tenant identifier is validated at the API layer and enforced via row-level security in PostgreSQL. Dedicated customer master keys isolate cryptographic envelopes per tenant, and policy engines reject cross-tenant principals with automated integration tests verifying isolation on each deploy.",
   },
   {
     concern: "Insider exfiltration via bulk read",
     solution:
-      "Rate limits per principal (100 reads/min default). Anomaly detection on audit stream (impossible volume). Break-glass requires dual approval + 1h max TTL. DLP: alert on unusual export patterns",
+      "Per-principal rate limits restrict volume to 100 reads per minute by default. Real-time anomaly detection flags abnormal retrieval patterns on the audit stream, while emergency break-glass procedures mandate two-person approval and one-hour maximum token lifetimes.",
   },
   {
-    concern: "CMK compromise",
+    concern: "Customer master key compromise",
     solution:
-      "HSM root keys never exportable. Disable compromised CMK version; re-wrap all DEKs with new version. Force rotation of all secrets under CMK. Incident runbook with customer notification SLA",
+      "HSM root keys are physically non-exportable. Compromised key versions are immediately disabled, triggering a background job to re-wrap all data encryption keys under a newly generated key version alongside automated secret rotation runbooks.",
   },
   {
     concern: "Audit log tampering",
     solution:
-      "Append-only Kafka → ClickHouse with WORM storage tier. Hash chain per partition (#23). Separate security account owns audit pipeline. SIEM export with independent credentials",
+      "Audit records stream to Kafka and persist in ClickHouse using Write-Once-Read-Many (WORM) storage tiers with cryptographic hash chaining per partition. A segregated security account governs the audit pipeline with separate credentials.",
   },
 ];
 
 const kafkaEventDesign = `Topic: secret-access-events
-  Partitions: 128 (partition by tenant_id — per-tenant ordering for compliance export)
+  Partitions: 128 (partition by tenant_id for per-tenant ordering during compliance export)
   Retention: 7 years (SOC 2 / PCI audit)
   Events: secret.read, secret.write, secret.rotate, dynamic_lease.issued, dynamic_lease.revoked,
           break_glass.access, kms.decrypt, policy.denied
-  Payload: { event_id, tenant_id, secret_id, version, principal, ip, trace_id (#29), outcome, timestamp }
+  Payload: { event_id, tenant_id, secret_id, version, principal, ip, trace_id, outcome, timestamp }
 
 Consumer groups:
-  1. audit-indexer — ClickHouse immutable store, compliance dashboards
-  2. siem-forwarder — Splunk/Datadog security analytics
-  3. anomaly-detector — bulk read, geo anomaly, break-glass usage
-  4. billing-metering — API call counts per tenant (optional)
+  1. audit-indexer: ClickHouse immutable store, compliance dashboards
+  2. siem-forwarder: Splunk/Datadog security analytics
+  3. anomaly-detector: bulk read, geo anomaly, break-glass usage
+  4. billing-metering: API call counts per tenant (optional)
 
 Sync path: GET /secrets/{id} → authZ → KMS unwrap → decrypt → audit (async publish, never block read)
 Async path: rotation scheduler, cross-region replication, re-wrap jobs
 
-DLQ: secret-access-events-dlq (alert on any message — audit loss is P0)`;
+DLQ: secret-access-events-dlq (alert on any message because audit loss is P0)`;
 
 const rotationFlow = `Zero-downtime rotation for static secret (e.g., DB password):
 
@@ -101,8 +102,8 @@ const dynamicSecretFlow = `POST /v1/dynamic/database/creds (lease request)
 6. Return { username, password, lease_id, lease_duration: 3600 }
 7. Audit: dynamic_lease.issued
 
-Renew: POST /v1/dynamic/leases/{lease_id}/renew — extends VALID UNTIL (max 24h total)
-Revoke: DELETE /v1/dynamic/leases/{lease_id} — DROP USER immediately (on compromise)
+Renew: POST /v1/dynamic/leases/{lease_id}/renew: extends VALID UNTIL (max 24h total)
+Revoke: DELETE /v1/dynamic/leases/{lease_id}: DROP USER immediately on compromise
 
 Revoker daemon (every 30s):
   SELECT leases WHERE expires_at < NOW() AND status = 'active'
@@ -130,33 +131,33 @@ export const content: ProblemContent = {
       arch25:
         "Central secret store with envelope encryption: DEK encrypts payload, KMS/HSM wraps DEK. GET /secrets/{id} with IAM auth. Immutable audit on every access.",
       arch50:
-        "Add versioned rotation with grace period, dynamic DB creds with lease TTL, multi-tenant RBAC, and Kafka audit pipeline (#29 tracing on every call).",
+        "Add versioned rotation with grace period, dynamic DB creds with lease TTL, multi-tenant RBAC, and Kafka audit pipeline with distributed tracing on every call.",
       arch75:
-        "Staff: HSM-backed CMK with cross-region replication (#08), zero-downtime rotation hooks, break-glass dual-control, 50K reads/sec with DEK cache and KMS pooling.",
+        "Staff: HSM-backed CMK with cross-region replication and failover, zero-downtime rotation hooks, break-glass dual-control, 50K reads/sec with DEK cache and KMS pooling.",
     },
     preamble: {
       prompt:
         "Design a centralized Secrets Manager and KMS (HashiCorp Vault / AWS Secrets Manager style) for 100K services, 10M secret versions, and 50K peak secret reads per second. Support API keys, database passwords, and TLS certificates with envelope encryption, dynamic short-lived credentials, rotation without downtime, and a complete audit trail. Enforce multi-tenant isolation, RBAC, and break-glass emergency access.",
       clarifyingQuestions: [
         {
-          question: "Static secrets vs dynamic secrets — which is the hot path?",
-          why: "Static secrets (long-lived API keys) dominate read volume (50K/sec). Dynamic secrets add lease management, DB admin connectivity, and revoker daemons — design separately.",
+          question: "Static secrets vs dynamic secrets: which is the hot path?",
+          why: "Static secrets (long-lived API keys) dominate read volume at 50K requests per second. Dynamic secrets add lease management, database admin connectivity, and revoker daemons, which are designed as separate subsystems.",
         },
         {
           question: "Do we build the HSM or integrate with cloud KMS?",
-          why: "Interview scope: design the envelope encryption flow and key hierarchy. Root keys live in FIPS 140-2 Level 3 HSM; you orchestrate Encrypt/Decrypt APIs, not manufacture hardware.",
+          why: "Interview scope focuses on designing envelope encryption workflows and key hierarchies. Root keys reside inside FIPS 140-2 Level 3 hardware security modules, and our service orchestrates Encrypt and Decrypt APIs rather than manufacturing physical appliances.",
         },
         {
           question: "How do services authenticate to fetch secrets?",
-          why: "Workload identity via mTLS (SPIFFE), IAM roles (AWS IRSA), or OIDC tokens from #76. Never long-lived bootstrap secrets in config files.",
+          why: "Workload identity uses mTLS (SPIFFE), IAM roles (AWS IRSA), or OIDC tokens from an identity provider. Services should never rely on long-lived bootstrap secrets stored in plain configuration files.",
         },
         {
           question: "What does rotation without downtime mean for callers?",
-          why: "Versioned secrets with grace period — old version readable for 24–72h while workloads pick up new version. Dynamic secrets rotate by issuing new leases; old leases expire naturally.",
+          why: "Secrets are versioned with a grace period where older versions remain readable for 24 to 72 hours while workloads pick up the new version. Dynamic secrets rotate by issuing fresh leases while allowing older leases to expire naturally.",
         },
         {
           question: "Multi-tenant: shared infrastructure or dedicated clusters?",
-          why: "Shared control plane with strict tenant_id isolation and per-tenant CMKs is the AWS model. Enterprise may require dedicated HSM partitions — mention as premium tier.",
+          why: "A shared control plane with strict tenant isolation and per-tenant customer master keys reflects standard cloud architectures. Regulated enterprise tenants may additionally mandate dedicated HSM partitions as a premium tier.",
         },
       ],
       inScope: [
@@ -170,9 +171,9 @@ export const content: ProblemContent = {
       ],
       outOfScope: [
         "Building HSM hardware or FIPS certification process",
-        "Full identity provider (#76) — integrate via workload IAM/OIDC",
-        "Certificate Authority (CA) issuance — store PEM bundles, not operate public CA",
-        "Secrets scanning in git repos (separate product: GitGuardian, TruffleHog)",
+        "Full identity provider (integrate via workload IAM and OIDC)",
+        "Certificate Authority (CA) issuance (store PEM bundles, do not operate public CA)",
+        "Secrets scanning in git repos (separate product area)",
       ],
       assumptions: [
         "100K services, 10M secret versions, 50K peak reads/sec",
@@ -186,7 +187,7 @@ export const content: ProblemContent = {
       {
         question: "Explain envelope encryption and why you never store plaintext DEKs.",
         answer:
-          "Generate a random 256-bit DEK per secret version. Encrypt the secret with AES-256-GCM using the DEK. Call KMS.Encrypt(DEK, CMK_id) — the HSM wraps the DEK; only ciphertext + wrapped_DEK persist. On read: KMS.Decrypt returns DEK in volatile memory, decrypt blob, return plaintext, zeroize. Benefits: CMK rotation re-wraps DEKs without decrypting secret plaintext at scale. Compromise of blob store does not expose secrets without KMS access. DEK per version limits blast radius.",
+          "Generate a random 256-bit DEK per secret version. Encrypt the secret with AES-256-GCM using the DEK. Call KMS.Encrypt(DEK, CMK_id) where the HSM wraps the DEK, persisting only the ciphertext and wrapped DEK. On read, KMS.Decrypt unwraps the DEK into volatile memory to decrypt the blob, returning plaintext and immediately zeroizing memory buffers. This allows CMK rotation to re-wrap DEKs without bulk re-encrypting secret payloads, ensures blob store compromises never expose secrets without KMS authorization, and constrains blast radius via per-version keys.",
         level: "senior",
       },
       {
@@ -203,46 +204,46 @@ export const content: ProblemContent = {
       {
         question: "How do you achieve 50K reads/sec with HSM latency?",
         answer:
-          "HSM decrypt is ~5–15ms — cannot do 50K synchronous HSM calls from one node. Mitigations: (1) DEK cache in regional Redis — cache wrapped_DEK + decrypted DEK for hot secrets with short TTL (60s) and mTLS-bound cache keys. (2) Horizontal scale: 50+ read replicas, each handling ~1K RPS. (3) KMS connection pooling to HSM cluster. (4) Batch decrypt for bulk startup (sidecar pre-warms cache on pod init). (5) Dynamic secrets bypass blob store — generate creds on demand, lower read amplification. Staff pitfall: caching plaintext DEKs — only cache with encrypted enclave or accept short TTL in locked memory.",
+          "HSM decryption requires roughly 5 to 15ms, preventing a single node from handling 50K synchronous HSM calls. We mitigate this through five mechanisms: (1) DEK caching in regional Redis instances with short 60-second TTLs and mTLS-bound cache keys, (2) horizontal scale-out across 50 or more read replicas handling roughly 1K RPS each, (3) KMS connection pooling to the HSM cluster, (4) batch decryption on pod startup to pre-warm sidecar caches, and (5) dynamic secrets that bypass the blob store by issuing credentials on demand. Plaintext DEKs are never cached unless residing inside a hardware enclave or locked memory pages.",
         level: "staff",
       },
       {
         question: "How does multi-tenant isolation work at every layer?",
         answer:
-          "API: tenant_id from JWT claim (#76) or mTLS SPIFFE ID → namespace prefix on all paths. PostgreSQL: row-level security WHERE tenant_id = current_tenant(). Blob store: s3://bucket/{tenant_id}/{secret_id}/{version}. KMS: per-tenant CMK or key policy restricting Encrypt/Decrypt to tenant principals. Audit: partition by tenant_id for compliance export. Rate limits per tenant. Integration tests: attempt cross-tenant read must return 403, not 404 (don't leak existence).",
+          "At the API layer, tenant identifiers from JWT claims or mTLS SPIFFE IDs prefix all resource paths. In PostgreSQL, row-level security enforces tenant boundaries on all queries. In blob storage, object paths partition by tenant, secret, and version. In KMS, distinct customer master keys or key policies restrict cryptographic operations to authorized tenant principals. Audit pipelines partition by tenant identifier for compliance reporting, and integration tests verify that cross-tenant access attempts return HTTP 403 rather than leaking resource existence with 404.",
         level: "senior",
       },
       {
         question: "What is break-glass access and how do you implement it safely?",
         answer:
-          "Emergency access when normal RBAC blocks recovery (e.g., production DB down, only DBA role can read root creds). Implementation: break_glass role requires (1) two-person approval via ticketing webhook, (2) MFA step-up, (3) time-bound token (1h max), (4) mandatory incident ticket ID, (5) real-time alert to security channel on every read, (6) post-incident access review. Audit events tagged break_glass=true for SIEM rules. Never disable audit for break-glass.",
+          "Break-glass access provides emergency credential retrieval when standard RBAC would block incident resolution, such as during primary database outages. The implementation requires two-person approval via webhook, step-up multi-factor authentication, a one-hour maximum token lifetime, mandatory incident ticket IDs, real-time security alerts on every read, and post-incident compliance reviews. Every access event is tagged with break_glass=true for SIEM indexing, and auditing is never bypassed.",
         level: "staff",
       },
       {
         question: "How do you replicate secrets across regions?",
         answer:
-          "Metadata (PostgreSQL): logical replication or CockroachDB multi-region (#08). Blob store: S3 cross-region replication with encryption in transit. KMS: multi-region keys (MRK) — same CMK material replicated; decrypt works in any region. Conflict: secret writes go to regional primary; global secret name resolves to nearest replica with staleness bound < 5s. Leader election (#08) for rotation scheduler — only one region runs rotation job per secret. Failover: promote secondary region, replay WAL (#23), verify HSM quorum.",
+          "Metadata replicates asynchronously across regions via PostgreSQL logical replication or multi-region relational engines. Blob stores utilize cross-region object replication with encryption in transit. For cryptography, multi-region KMS keys share identical key material to allow local decryption in every region. Secret writes route to the regional primary while global names resolve to the nearest replica within a five-second staleness bound. Leader election ensures only one region executes rotation jobs per secret, and regional failover promotes the secondary, replays write-ahead logs, and verifies HSM quorum.",
         level: "staff",
       },
       {
         question: "What is the first thing that breaks at 10× traffic?",
         answer:
-          "KMS/HSM decrypt throughput — 500K reads/sec cannot each call HSM synchronously. Fix: aggressive DEK caching, read replica scale-out, and push dynamic secrets for high-churn workloads so fewer static blob reads. Second bottleneck: audit pipeline — 500K events/sec to ClickHouse needs partition scale and async buffering with backpressure, never drop audit events.",
+          "KMS HSM decryption throughput is the primary bottleneck because 500K reads per second cannot invoke hardware modules synchronously. Remediation requires aggressive DEK caching, scaling read replicas, and shifting workloads to dynamic secrets to avoid static blob lookups. The secondary bottleneck is the audit pipeline, where 500K events per second requires expanding Kafka partitions and scaling ClickHouse ingestion buffers under strict backpressure guarantees to prevent event loss.",
         level: "senior",
       },
     ],
     evolution: [
       {
-        phase: "Phase 1 — Static secrets + envelope encryption",
+        phase: "Phase 1: Static secrets and envelope encryption",
         description:
-          "Single region. PostgreSQL metadata + S3 blobs. KMS with cloud HSM. REST API: create, get, list versions. IAM auth via #76 OIDC. Append-only audit table.",
+          "Single-region deployment with PostgreSQL metadata, S3 blob storage, cloud HSM KMS, REST APIs for secret versions, OIDC workload authentication, and an append-only audit log.",
         components: ["Secrets API", "PostgreSQL", "S3 blob store", "Cloud KMS", "Audit table"],
         trigger: "Need dynamic creds, automated rotation, multi-tenant SaaS",
       },
       {
-        phase: "Phase 2 — Dynamic secrets, rotation, RBAC",
+        phase: "Phase 2: Dynamic secrets, rotation, and RBAC",
         description:
-          "Dynamic secrets engine for PostgreSQL/MySQL. Rotation scheduler with hooks and grace-period versioning. Policy engine (RBAC + path-based ACLs). Kafka audit pipeline (#29 trace_id on all events).",
+          "Dynamic secrets engine for database engines, automated rotation scheduler with verification hooks and grace-period versioning, path-based RBAC policy engine, and Kafka audit pipeline with distributed tracing across all events.",
         components: [
           "Dynamic secrets engine",
           "Rotation scheduler",
@@ -253,9 +254,9 @@ export const content: ProblemContent = {
         trigger: "50K reads/sec, multi-region DR, enterprise compliance",
       },
       {
-        phase: "Phase 3 — Global secrets platform",
+        phase: "Phase 3: Global secrets platform",
         description:
-          "Multi-region active-active reads with MRK. DEK cache tier. Break-glass dual-control. Per-tenant CMK with auto-rotation. HSM-backed root of trust. Cross-region replication with leader-elected rotation (#08). SOC 2 / PCI audit export API.",
+          "Multi-region active-active reads with multi-region keys, Redis DEK cache tier, dual-control break-glass workflows, per-tenant customer master keys with automated rotation, cross-region replication with leader-elected rotation, and compliance export APIs.",
         components: [
           "Multi-region KMS (MRK)",
           "DEK cache (Redis)",
@@ -296,16 +297,16 @@ export const content: ProblemContent = {
       ],
       incidents: [
         {
-          scenario: "KMS HSM cluster degraded — decrypt latency 10×",
+          scenario: "KMS HSM cluster degraded with elevated decryption latency",
           detection: "KMS p99 > 500ms; HSM health check failures; read error rate spike",
           mitigation:
             "Serve from DEK cache only; extend cache TTL temporarily; failover to secondary HSM AZ; disable non-critical rotations; page crypto team",
         },
         {
-          scenario: "Audit pipeline lag — events 30 min behind",
+          scenario: "Audit pipeline lag with events falling 30 minutes behind",
           detection: "Kafka consumer lag alert; ClickHouse insert rate drop",
           mitigation:
-            "Scale audit indexer consumers; never drop events — backpressure read API only as last resort; replay from Kafka after recovery",
+            "Scale audit indexer consumers, never drop events, backpressure read API only as last resort, and replay from Kafka after recovery",
         },
         {
           scenario: "Rotation cutover broke production DB connections",
@@ -321,14 +322,14 @@ export const content: ProblemContent = {
         },
       ],
       costDrivers: [
-        "KMS/HSM operations (50K decrypt/sec peak — largest cost at scale)",
+        "KMS/HSM operations (50K decrypt/sec peak, largest cost at scale)",
         "Audit storage (7-year retention, ~400 GB/day compressed)",
         "S3 blob storage and cross-region replication egress",
         "PostgreSQL storage for 10M version metadata rows",
         "Redis DEK cache memory (hot secret working set)",
       ],
       multiRegion:
-        "Active-active reads in 3 regions. Metadata + blobs replicated async (#08). MRK for CMK — decrypt local in each region. Rotation scheduler: leader-elected per secret (#08) — only primary region mutates. Failover: promote region, verify replication lag < RPO, resume rotations from WAL checkpoint (#23).",
+        "Active-active reads in 3 regions. Metadata and blobs are replicated asynchronously. Multi-region keys (MRK) for customer master keys enable local decryption in each region. The rotation scheduler runs with leader election per secret so only the primary region mutates. Upon failover, promote a secondary region, verify replication lag is within RPO, and resume rotations from the WAL checkpoint.",
     },
   } as any,
   title: "Design a Secrets Manager & KMS (Vault / AWS Secrets Manager style)",
@@ -340,48 +341,41 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer whether static secrets, dynamic short-lived credentials, or both dominate the hot path. Clarify envelope encryption, rotation grace periods, and break-glass policy before discussing KMS hardware.</p>
+          <p>
+            Start by clarifying whether static secrets, dynamic short-lived credentials, or both dominate the hot path. Establish envelope encryption workflows, rotation grace periods, and break-glass policies before discussing KMS hardware.
+          </p>
           <ul>
-          <li>
-            <strong>Static secret storage</strong>: Store API keys, database passwords, TLS certificate bundles,
-            and arbitrary key-value payloads with versioning
-          </li>
-          <li>
-            <strong>Envelope encryption</strong>: All secrets encrypted at rest with per-version DEKs wrapped by
-            KMS master keys (CMK) in HSM
-          </li>
-          <li>
-            <strong>Secret retrieval</strong>: Authenticated workloads fetch secret values by ID, name, or alias;
-            optional version pin or <code>AWSCURRENT</code> pointer
-          </li>
-          <li>
-            <strong>Dynamic secrets</strong>: Issue short-lived database credentials (username/password) with
-            configurable lease TTL and automatic revocation
-          </li>
-          <li>
-            <strong>Automated rotation</strong>: Scheduled rotation with upstream hook (e.g., ALTER USER) and
-            zero-downtime version grace period
-          </li>
-          <li>
-            <strong>Audit logging</strong>: Immutable record of every read, write, deny, rotation, and
-            break-glass access with principal, IP, and trace ID
-          </li>
-          <li>
-            <strong>Multi-tenant isolation</strong>: Hard tenant boundaries at API, metadata, blob, and KMS
-            policy layers
-          </li>
-          <li>
-            <strong>RBAC</strong>: Path-based policies (e.g., <code>secret/data/prod/db/*</code> → read for
-            role:app-backend)
-          </li>
-          <li>
-            <strong>Break-glass access</strong>: Time-limited emergency access with dual approval and enhanced
-            alerting
-          </li>
-          <li>
-            <strong>Cross-region replication</strong>: Secrets readable in DR region within RPO bounds
-          </li>
-        </ul>
+            <li>
+              <strong>Static secret storage</strong>: Store API keys, database passwords, TLS certificate bundles, and arbitrary key-value payloads with versioning.
+            </li>
+            <li>
+              <strong>Envelope encryption</strong>: Encrypt all secrets at rest with per-version data encryption keys wrapped by customer master keys inside hardware security modules.
+            </li>
+            <li>
+              <strong>Secret retrieval</strong>: Authenticated workloads retrieve secret values by identifier, path, or alias, with optional explicit version pinning or current version pointers.
+            </li>
+            <li>
+              <strong>Dynamic secrets</strong>: Provision ephemeral database credentials with configurable lease time-to-live and automated background revocation.
+            </li>
+            <li>
+              <strong>Automated rotation</strong>: Execute scheduled rotation with upstream verification hooks and zero-downtime version grace periods.
+            </li>
+            <li>
+              <strong>Audit logging</strong>: Maintain an immutable audit record of every read, write, denial, rotation, and break-glass access with principal, IP, and distributed trace metadata.
+            </li>
+            <li>
+              <strong>Multi-tenant isolation</strong>: Enforce strict tenant boundaries at API routing, metadata storage, blob storage, and KMS key policy tiers.
+            </li>
+            <li>
+              <strong>Role-based access control</strong>: Evaluate path-based policies with explicit deny semantics and condition validation.
+            </li>
+            <li>
+              <strong>Break-glass access</strong>: Support time-bound emergency access requiring dual human approval and elevated security alerts.
+            </li>
+            <li>
+              <strong>Cross-region replication</strong>: Keep secrets readable in secondary disaster recovery regions within strict recovery point objectives.
+            </li>
+          </ul>
         </>
       ),
     },
@@ -391,33 +385,32 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test read-path availability at 99.99% — a secrets outage halts the entire fleet. They will also ask how you hit 50K reads/sec when HSM decrypt is ~5–15ms (DEK cache and horizontal read replicas are the answer).</p>
+          <p>
+            Interviewers will stress-test read-path availability at 99.99%, as a secrets outage halts the entire fleet. They will also inquire how to maintain 50K reads per second when HSM decryption requires roughly 5 to 15ms (where DEK caching and horizontal read replicas provide the answer).
+          </p>
           <ul>
-          <li>
-            <strong>Security</strong>: Plaintext secrets never at rest outside HSM boundary; zeroize buffers after
-            read; mTLS for all service-to-service calls
-          </li>
-          <li>
-            <strong>Scale</strong>: 100K services, 10M secret versions, 50K peak reads/sec
-          </li>
-          <li>
-            <strong>Availability</strong>: 99.99% on read path — secrets outage halts the entire fleet
-          </li>
-          <li>
-            <strong>Latency</strong>: p99 &lt; 50ms for cached reads; &lt; 200ms cold path with KMS decrypt
-          </li>
-          <li>
-            <strong>Durability</strong>: No secret loss — WAL-backed metadata (#23), blob versioning, replicated
-            storage
-          </li>
-          <li>
-            <strong>Compliance</strong>: SOC 2, PCI DSS (secrets for cardholder envs), 7-year audit retention
-          </li>
-          <li>
-            <strong>Observability</strong>: Distributed tracing on every API call (#29); metrics on KMS latency,
-            cache hit rate, rotation success
-          </li>
-        </ul>
+            <li>
+              <strong>Security</strong>: Plaintext secrets never rest outside hardware security module boundaries, memory buffers zeroize immediately upon response return, and all internal traffic enforces mutual TLS.
+            </li>
+            <li>
+              <strong>Scale</strong>: 100K services, 10M secret versions, and 50K peak reads per second.
+            </li>
+            <li>
+              <strong>Availability</strong>: 99.99% availability on the read path because secrets outages trigger cascading service outages.
+            </li>
+            <li>
+              <strong>Latency</strong>: p99 latency under 50ms for cached reads and under 200ms on cold paths requiring KMS decryption.
+            </li>
+            <li>
+              <strong>Durability</strong>: Zero secret loss, backed by <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">Write-Ahead Logging (WAL)</Link>, blob versioning, and replicated storage.
+            </li>
+            <li>
+              <strong>Compliance</strong>: Adhere to SOC 2, PCI DSS cardholder environment requirements, and 7-year audit retention mandates.
+            </li>
+            <li>
+              <strong>Observability</strong>: <Link prefetch={false} href="/system-design/core-concepts/29-observability-and-distributed-tracing" className="content-internal-link">Distributed Tracing</Link> on every API call, tracking KMS latency, cache hit rates, and rotation success metrics.
+            </li>
+          </ul>
         </>
       ),
     },
@@ -427,13 +420,12 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>HSM decrypt throughput is the read-path bottleneck — size DEK cache hit rate before API replica count. Audit event volume (~55K/sec) drives Kafka partition count and ClickHouse retention tiering.</p>
+          <p>
+            HSM decrypt throughput forms the primary read-path bottleneck, making DEK cache hit rate optimization essential before scaling API replicas. An audit event volume of roughly 55K events per second drives Kafka partition sizing and ClickHouse retention tiering.
+          </p>
           <CapacityTable rows={capacityRows} />
           <p>
-            Read path scales horizontally: 50 API replicas × ~1K RPS each with DEK cache. KMS HSM cluster sized
-            for ~10K synchronous decrypts/sec; remaining 40K served from Redis DEK cache (hit rate ~80% on steady
-            state). Audit pipeline: 128 Kafka partitions, 55K events/sec, ClickHouse merge tree with 7-year TTL
-            tiering to cold storage.
+            The read path scales horizontally: 50 API replicas handle roughly 1K RPS each when backed by a Redis DEK cache. The KMS HSM cluster is sized for approximately 10K synchronous decrypts per second, with the remaining 40K RPS served from cache (achieving roughly 80% steady-state hit rate). The audit pipeline leverages 128 Kafka partitions to ingest 55K events per second into ClickHouse MergeTree tables with 7-year retention tiering to cold storage.
           </p>
         </>
       ),
@@ -445,18 +437,20 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Walk envelope encryption first — it is the mental model for the whole system. Secrets Manager is a <strong>control plane</strong> for credential lifecycle; it integrates with #76 for workload identity but never stores plaintext outside the HSM boundary.
+            Walk through envelope encryption first because it establishes the foundational security model for the entire system. Secrets Manager acts as a control plane for credential lifecycles, integrating with an <Link prefetch={false} href="/system-design/problems/76-auth-system-oauth-sso" className="content-internal-link">Auth System (OAuth & SSO)</Link> for workload identity while ensuring plaintext credentials never persist outside hardware boundaries.
           </p>
           <p>
-            A random DEK encrypts each secret version with AES-GCM; the KMS wraps the DEK with a customer master key (CMK) inside an HSM. On read: unwrap DEK, decrypt blob, return plaintext, zeroize. CMK rotation re-wraps DEKs without touching secret plaintext at scale.
+            A random data encryption key encrypts each secret version with AES-GCM, and the KMS wraps this key using a customer master key inside a hardware security module. On reads, the system unwraps the key, decrypts the blob, returns the plaintext payload, and immediately zeroizes memory. Customer master key rotation re-wraps data encryption keys without touching secret payloads at scale.
           </p>
           <p>
-            I draw three paths: static secret CRUD (versioned blobs in object storage), dynamic secrets engine (lease-based DB creds), and the audit pipeline (every read, write, and deny — async to Kafka, never skipped).
+            The architecture spans three primary pipelines: static secret versioned blobs in object storage, a dynamic secrets engine managing lease-based database credentials, and an immutable audit bus streaming all read, write, and denial events asynchronously to Kafka.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Draw the envelope diagram before any API: &quot;DEK encrypts data, CMK in HSM wraps DEK — plaintext DEKs never persist.&quot; If they ask rotation, walk versioned secrets with a 24–72h grace period, not in-place password swap.</p>
+            <p className="text-sm mt-1">
+              Draw the envelope encryption diagram before detailing API endpoints: data encryption keys protect payloads, customer master keys in the HSM wrap data encryption keys, and plaintext keys never hit disk. When asked about rotation, walk through versioned secrets with a 24 to 72 hour grace period rather than in-place password swaps.
+            </p>
           </div>
           <section>
             <h3>Envelope Encryption Flow</h3>
@@ -471,85 +465,86 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box. Key hierarchy and rotation grace periods are where staff interviews spend the most time — have concrete numbers ready.</p>
+          <p>
+            Next we examine each core subsystem. Key hierarchies, envelope boundaries, and rotation grace periods form the operational focus of enterprise secrets architectures.
+          </p>
           <section>
-            <p>Root keys never export; CMKs wrap DEKs; DEKs encrypt payloads — three layers, each with a distinct rotation story.</p>
             <h3>1. Key Hierarchy (KMS)</h3>
+            <p>
+              The cryptographic architecture organizes into three distinct tiers: root keys never export from hardware boundaries, customer master keys wrap data encryption keys, and data encryption keys protect secret payloads.
+            </p>
             <ul>
               <li>
-                <strong>Root KMS Key (RKK)</strong>: HSM-generated, never exportable. Signs/wraps regional CMKs.
-                Stored in FIPS 140-2 Level 3 HSM.
+                <strong>Root KMS Key (RKK)</strong>: Generated inside hardware security modules and physically non-exportable, signing and wrapping regional customer master keys within FIPS 140-2 Level 3 boundaries.
               </li>
               <li>
-                <strong>Customer Master Key (CMK)</strong>: Per-tenant or per-environment. Used only to wrap/unwrap
-                DEKs — never encrypts secret plaintext directly at scale.
+                <strong>Customer Master Key (CMK)</strong>: Provisioned per tenant or per environment, used exclusively to wrap and unwrap data encryption keys rather than encrypting secret payloads directly.
               </li>
               <li>
-                <strong>Data Encryption Key (DEK)</strong>: Random 256-bit AES key per secret version. Encrypted
-                with AES-256-GCM for the payload; DEK wrapped by CMK.
+                <strong>Data Encryption Key (DEK)</strong>: A random 256-bit AES key generated per secret version, encrypting payloads via AES-256-GCM and stored only in wrapped ciphertext form.
               </li>
               <li>
-                <strong>CMK rotation</strong>: Annual automatic rotation creates new CMK version. Re-wrap job
-                decrypts DEK with old version, wraps with new — secret plaintext never exposed.
+                <strong>CMK rotation</strong>: Annual automated rotation provisions a new key version, while a background re-wrap job unwraps data encryption keys using the previous version and re-wraps them under the new version without exposing secret plaintexts.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Every read and write is authorized, audited, and traced — denied reads log too.</p>
             <h3>2. Secret Lifecycle API</h3>
+            <p>
+              Every lifecycle operation is authenticated, authorized against path policies, and synchronously verified before returning to callers.
+            </p>
             <ul>
               <li>
-                <strong>Create/Update</strong>: Accept plaintext over TLS → envelope encrypt → store blob + metadata
-                row → mark version CURRENT → audit <code>secret.write</code>
+                <strong>Create and update</strong>: Accepts secret payloads over TLS, executes envelope encryption, persists the ciphertext blob and metadata row, designates the version as CURRENT, and emits an audit event.
               </li>
               <li>
-                <strong>Read</strong>: AuthZ → load metadata → KMS unwrap DEK → decrypt blob → audit{" "}
-                <code>secret.read</code> → return (optionally auto-refresh dynamic lease)
+                <strong>Read</strong>: Validates workload authorization, loads version metadata, requests KMS to unwrap the data encryption key, decrypts the blob in memory, emits an audit event, and returns the plaintext payload while zeroizing volatile memory.
               </li>
               <li>
-                <strong>List</strong>: Metadata only — never returns secret values. Paginated by tenant namespace.
+                <strong>List</strong>: Returns metadata collections filtered by tenant namespace, omitting secret values to prevent bulk exfiltration.
               </li>
               <li>
-                <strong>Delete</strong>: Soft-delete with 30-day recovery window; cryptographic erase by deleting
-                wrapped DEK (blob orphaned, unrecoverable).
+                <strong>Delete</strong>: Enforces a soft-delete retention window of 30 days, enabling cryptographic erasure by deleting the wrapped data encryption key to leave the underlying ciphertext permanently irrecoverable.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Dynamic secrets eliminate long-lived passwords — each lease is independent and auto-expires.</p>
             <h3>3. Dynamic Secrets Engine ⭐</h3>
+            <p>
+              Dynamic secrets eliminate static passwords by provisioning ephemeral database roles on demand with automatic lease expiration.
+            </p>
             <CodeBlock language="text" code={dynamicSecretFlow} />
             <p>
-              Dynamic secrets eliminate long-lived passwords in config. Each workload gets unique credentials with
-              TTL — compromise of one lease does not expose others. Trade-off: requires live connectivity to target
-              DB and admin credentials stored as static secrets (bootstrap problem solved via HSM-sealed admin
-              cred).
+              By provisioning unique database users per workload instance, the blast radius of a credential leak is confined to a single short-lived lease. The trade-off requires direct network connectivity from the secrets cluster to target database engines and bootstrapping admin credentials stored securely within the envelope store.
             </p>
           </section>
 
           <section>
-            <p>Zero-downtime rotation means versioned secrets with grace — old version stays readable while workloads pick up the new one.</p>
             <h3>4. Rotation Scheduler</h3>
+            <p>
+              Zero-downtime rotation requires versioned credentials with overlapping grace windows so existing workload instances continue functioning while new instances adopt fresh credentials.
+            </p>
             <CodeBlock language="text" code={rotationFlow} />
             <ul>
               <li>
-                Rotation policies: <code>rotation_interval_days</code>, <code>grace_period_hours</code>,{" "}
-                <code>rotation_hook_url</code> (Lambda/webhook for custom targets)
+                <strong>Rotation policies</strong>: Specify rotation intervals, grace period durations, and webhook target URLs for custom upstream systems.
               </li>
               <li>
-                Leader election (#08) ensures one scheduler instance owns each secret&apos;s rotation
+                <strong>Distributed locking</strong>: Leverages <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Leader Election</Link> to ensure exactly one scheduler instance coordinates rotation for any given secret.
               </li>
               <li>
-                Smoke test gate: rotation does not promote version without successful verify query
+                <strong>Verification smoke testing</strong>: Prohibits promoting a new version to CURRENT until an end-to-end verification query succeeds against the target database.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Path-based policies with explicit deny — tenant boundary check runs before any allow rule.</p>
             <h3>5. Policy Engine & RBAC</h3>
+            <p>
+              Path-based access policies enforce explicit deny precedence and tenant boundary verification before evaluating allow rules.
+            </p>
             <CodeBlock
               language="text"
               code={`Policy example (path-based, Vault ACL style):
@@ -577,35 +572,33 @@ Cache: policy decisions in Redis (TTL 60s); invalidate on policy change via pub/
           </section>
 
           <section>
-            <p>Audit loss is a P0 — async Kafka fan-out, never block the read path, never skip on deny.</p>
             <h3>6. Audit Pipeline</h3>
+            <p>
+              Audit durability is non-negotiable: all access attempts, including rejected requests, publish asynchronously to Kafka without blocking the read path.
+            </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
             <p>
-              Audit is <strong>never optional</strong> — even denied reads are logged (<code>policy.denied</code>
-              ). Correlate with #29 distributed traces via <code>trace_id</code> on every event. Compliance
-              export: <code>GET /audit/export?tenant_id=&amp;from=&amp;to=</code> returns signed CSV for
-              auditors.
+              Audit records correlate with <Link prefetch={false} href="/system-design/core-concepts/29-observability-and-distributed-tracing" className="content-internal-link">Distributed Tracing</Link> via a trace identifier on every event. The compliance export API allows authorized auditors to extract cryptographically signed logs partitioned by tenant.
             </p>
           </section>
 
           <section>
-            <p>Multi-region reads are active-active; rotation leadership is elected per secret (#08) so only one region mutates.</p>
-            <h3>7. Cross-Region Replication (#08)</h3>
+            <h3>7. Cross-Region Replication and Failover</h3>
+            <p>
+              Multi-region deployments operate with active-active read capacity across regions, while mutation leadership relies on <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Leader Election</Link> to ensure single-region write coordination per secret.
+            </p>
             <ul>
               <li>
-                <strong>Metadata</strong>: PostgreSQL logical replication or CockroachDB — sync commit on write
-                for critical secrets
+                <strong>Metadata replication</strong>: Synchronizes PostgreSQL state or CockroachDB tables across regions with synchronous commits for critical secrets.
               </li>
               <li>
-                <strong>Blobs</strong>: S3 cross-region replication; eventual consistency acceptable for reads
-                within 5s lag SLO
+                <strong>Blob replication</strong>: Leverages cross-region object storage replication with eventual consistency bounded by a five-second replication lag SLO.
               </li>
               <li>
-                <strong>KMS</strong>: Multi-region keys (MRK) — same key material, local decrypt in each region
+                <strong>Multi-region keys</strong>: Deploys KMS multi-region keys sharing identical key material to allow local hardware decryption in every geography.
               </li>
               <li>
-                <strong>Rotation</strong>: Leader-elected per secret; followers serve reads only during normal
-                operation
+                <strong>Failover coordination</strong>: Follower regions serve local read traffic during normal operation and promote to primary coordinators upon leader loss.
               </li>
             </ul>
           </section>
@@ -618,7 +611,9 @@ Cache: policy decisions in Redis (TTL 60s); invalidate on policy change via pub/
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Workloads authenticate via OIDC or mTLS — never long-lived bootstrap secrets in config files. Every response includes trace context (#29); dynamic secret responses carry lease_id for renew and revoke.</p>
+          <p>
+            Workloads authenticate using OIDC tokens or mutual TLS rather than hardcoded bootstrap passwords. Every response propagates trace headers conforming to <Link prefetch={false} href="/system-design/core-concepts/29-observability-and-distributed-tracing" className="content-internal-link">Distributed Tracing</Link>, and dynamic secret responses include lease identifiers for renewal and revocation.
+          </p>
           <section>
             <h3>Get Secret Value</h3>
             <CodeBlock
@@ -874,70 +869,60 @@ TTL event_time + INTERVAL 7 YEAR;`}
       content: (
         <div className="stack-md">
           <section>
-            <h3>Relationship to #76 Auth System</h3>
+            <h3>Relationship to Auth System (OAuth & SSO)</h3>
             <p>
-              <strong>#76</strong> authenticates humans and issues OIDC tokens. <strong>#116</strong> stores and
-              delivers secrets to authenticated workloads. Workloads authenticate via IAM roles (AWS IRSA), SPIFFE
-              mTLS, or OIDC tokens from #76 — never via stored passwords. The secrets manager trusts #76&apos;s
-              token issuer; RBAC maps JWT claims to secret path policies.
+              An <Link prefetch={false} href="/system-design/problems/76-auth-system-oauth-sso" className="content-internal-link">Auth System (OAuth & SSO)</Link> authenticates human operators and issues workload OIDC tokens, whereas a <Link prefetch={false} href="/system-design/problems/116-secrets-manager-kms" className="content-internal-link">Secrets Manager & KMS</Link> stores and delivers credentials to authenticated workloads. Workloads authenticate using IAM roles, SPIFFE mutual TLS, or OIDC tokens issued by the identity provider rather than static stored passwords. The secrets manager trusts token issuers, and the policy engine maps token claims directly to secret path access rules.
             </p>
           </section>
           <section>
             <h3>TLS Certificate Storage</h3>
             <p>
-              Store cert + private key as a single JSON payload (envelope encrypted). Support expiry alerting
-              (30/14/7 days before). Optional integration with ACME/Let&apos;s Encrypt for auto-renewal — renewal
-              writes new version, same rotation grace flow. Private keys never logged in audit metadata.
+              Store certificates and private keys as a unified payload protected by envelope encryption. The system monitors certificate lifecycles to trigger alerts at 30, 14, and 7 days prior to expiration. Integrations with automated ACME certificate authorities can trigger automated renewal workflows that persist new versions through standard rotation grace periods. Private key plaintexts are never logged in audit metadata.
             </p>
           </section>
           <section>
-            <h3>SDK / Sidecar Pattern</h3>
+            <h3>SDK and Sidecar Ingestion Pattern</h3>
             <p>
-              Services should not call the REST API on every request. Sidecar agent (Vault Agent, AWS SDK
-              caching) fetches secrets on startup, watches for version changes, and injects into env or files.
-              Reduces 50K RPS to ~100 RPS of actual API calls with local cache + long poll on version stream.
+              Microservices should avoid calling the central secrets API on every incoming request. Sidecar agents fetch credentials at container initialization, subscribe to version updates, and inject secrets directly into memory or local filesystems. This sidecar pattern compresses 50K application requests per second down to approximately 100 API queries per second against the centralized cluster.
             </p>
           </section>
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Start with envelope encryption diagram (5 min)</li>
-                <li>static vs dynamic secrets (6 min)</li>
-                <li>Rotation: versioned secrets with grace period; smoke… (5 min)</li>
-                <li>50K reads/sec: horizontal scale + DEK cache; HSM is… (5 min)</li>
-                <li>Every read audited (4 min)</li>
-              </ul>
-            </li>
-              <li>
-                Start with envelope encryption diagram — DEK encrypts data, CMK in HSM wraps DEK. Never store
-                plaintext DEKs.
+                <strong>25-minute interview pacing:</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip internal hardware cryptographic accelerator details unless targeting staff-level evaluation.</p>
+                <ul className="minute-cut-list">
+                  <li>5 minutes: Envelope encryption architecture, illustrating how customer master keys wrap data encryption keys within the hardware security module.</li>
+                  <li>6 minutes: Static secret versioning compared against ephemeral dynamic credentials issued with lease timers.</li>
+                  <li>5 minutes: Automated rotation workflows covering version state transitions (pending, current, deprecated, disabled) and smoke test gates.</li>
+                  <li>5 minutes: Scaling the read path to 50K reads per second using horizontal replicas and Redis DEK caches while mitigating HSM latency.</li>
+                  <li>4 minutes: Audit pipeline guarantees, streaming all access attempts to Kafka and immutable ClickHouse storage with <Link prefetch={false} href="/system-design/core-concepts/29-observability-and-distributed-tracing" className="content-internal-link">Distributed Tracing</Link>.</li>
+                </ul>
               </li>
               <li>
-                Clarify static vs dynamic secrets — static for API keys, dynamic for DB creds with lease TTL.
+                Start with the envelope encryption flow: data encryption keys protect payloads, customer master keys in the HSM wrap data encryption keys, and plaintext keys never persist to disk.
               </li>
               <li>
-                Rotation: versioned secrets with grace period; smoke test before promoting CURRENT pointer.
+                Distinguish static secrets from dynamic credentials: use static versioning for third-party API tokens and dynamic short-lived leases for database access.
               </li>
               <li>
-                50K reads/sec: horizontal scale + DEK cache; HSM is the bottleneck — quantify and mitigate.
+                Automated rotation: maintain versioned records with overlapping grace periods and enforce validation smoke tests before advancing the CURRENT pointer.
               </li>
               <li>
-                Every read audited — async Kafka, never skip on deny. Include trace_id (#29).
+                Scale to 50K reads per second: deploy horizontal read replicas paired with short-lived Redis DEK caches to prevent hardware security modules from becoming latency bottlenecks.
               </li>
               <li>
-                Multi-tenant: tenant_id at every layer; per-tenant CMK; cross-tenant read returns 403.
+                Every access audited: stream all events, including access denials, asynchronously to Kafka while embedding distributed trace context.
               </li>
               <li>
-                Break-glass: dual approval, time-bound, enhanced alerting — not a bypass of audit.
+                Multi-tenant isolation: enforce tenant boundaries at the API layer, database row level, blob path, and KMS key policy tiers, returning HTTP 403 on cross-tenant probes.
               </li>
               <li>
-                Common pitfall: encrypting secrets with a single global key (no envelope), or rotation that
-                immediately invalidates old version with no grace.
+                Break-glass access: implement dual human authorization, short time-to-live tokens, and elevated alerting without bypassing audit logs.
+              </li>
+              <li>
+                Common interview pitfall: attempting to encrypt all secrets directly with a single global master key or invalidating older credentials abruptly without a grace window.
               </li>
             </ul>
           </section>
@@ -953,55 +938,37 @@ TTL event_time + INTERVAL 7 YEAR;`}
           <section>
             <h3>Envelope Encryption vs Direct CMK Encryption</h3>
             <p>
-              Encrypting each secret directly with CMK requires an HSM call per read — too slow at 50K/sec and
-              expensive. Envelope encryption: one HSM call per version (or cached DEK), AES-GCM for bulk data
-              locally. CMK rotation re-wraps DEKs without touching secret plaintext. Cost: more complex key
-              hierarchy and cache invalidation on CMK version change.
+              Directly encrypting every secret with a customer master key requires synchronous HSM invocations on every read operation, which is prohibitively slow and expensive at 50K reads per second. Envelope encryption performs local AES-GCM operations with per-version data encryption keys, invoking the HSM only to unwrap keys. Furthermore, customer master key rotation simply re-wraps data encryption keys without decrypting the underlying secret data at scale.
             </p>
           </section>
           <section>
             <h3>Static vs Dynamic Secrets</h3>
             <p>
-              Static secrets are simple — store and retrieve. Dynamic secrets eliminate long-lived passwords but
-              require live DB connectivity, admin cred bootstrap, and revoker daemons. Use dynamic for databases
-              and high-churn creds; static for third-party API keys that cannot be generated on demand. Staff
-              probe: dynamic secrets shift blast radius from &quot;one password leaked&quot; to &quot;one lease
-              leaked, auto-expires in 1h.&quot;
+              Static secrets are simple to store and retrieve but require manual or scheduled credential updates. Dynamic secrets eliminate long-lived passwords by generating short-lived roles on demand, though they require direct connectivity to target database clusters and background revocation daemons. Dynamic credentials shrink the blast radius of a credential leak from an indefinite exposure to a single hour-long window.
             </p>
           </section>
           <section>
             <h3>DEK Cache: Performance vs Security</h3>
             <p>
-              Caching decrypted DEKs in Redis reduces KMS load 10× but increases exposure if Redis is compromised.
-              Mitigations: short TTL (60s), encrypt cache values with a regional cache key, mTLS-only Redis
-              access, never cache highly sensitive secrets (root CMK, break-glass). Alternative: Intel SGX /
-              enclave caching for highest assurance — higher ops complexity.
+              Caching decrypted data encryption keys in Redis reduces KMS load by tenfold but expands exposure if the cache layer is compromised. Mitigations include enforcing short 60-second time-to-live intervals, encrypting cached values with regional cache keys, requiring mutual TLS on Redis connections, and refusing to cache high-risk master keys.
             </p>
           </section>
           <section>
             <h3>Rotation Grace Period Duration</h3>
             <p>
-              Short grace (1h): faster credential invalidation, higher risk of broken workloads if SDK does not
-              refresh. Long grace (72h): safer cutover, wider window for attacker using old version. Default 24–48h
-              with SDK polling every 5 min. Dynamic secrets avoid this trade-off entirely — each lease is
-              independent.
+              A short grace period (such as one hour) accelerates credential invalidation but increases the risk of breaking workloads that fail to refresh promptly. A longer grace period (such as 48 to 72 hours) provides safer operational transitions at the cost of a wider exposure window. Standard practice uses a 24 to 48 hour window with clients polling every five minutes.
             </p>
           </section>
           <section>
             <h3>Shared vs Dedicated HSM per Tenant</h3>
             <p>
-              Shared multi-tenant HSM (AWS KMS model): cost-efficient, strict logical isolation via key policies.
-              Dedicated HSM partition (CloudHSM dedicated): required for some regulated enterprises (PCI, FedRAMP
-              High). Trade-off: 10× cost, simpler compliance story, harder to operate at 100K-tenant scale.
+              A shared multi-tenant hardware security module cluster offers cost efficiency and strong logical isolation through cryptographic policies. Dedicated hardware partitions satisfy stringent compliance regimes (such as PCI DSS or FedRAMP High) at significantly higher infrastructure cost and operational complexity.
             </p>
           </section>
           <section>
             <h3>Fail-Open vs Fail-Closed on KMS Outage</h3>
             <p>
-              Fail-open (serve from cache indefinitely): keeps services running but may serve stale/revoked creds.
-              Fail-closed (reject reads when KMS unavailable): protects security, causes fleet-wide outage.
-              Pragmatic: fail-closed for writes and break-glass; fail-open from DEK cache for reads with bounded
-              TTL and alert. Document the trade-off explicitly in SLO reviews.
+              Failing open by serving from cache indefinitely preserves workload availability but risks serving revoked credentials. Failing closed during KMS outages protects security at the risk of causing widespread service outages. A pragmatic hybrid fails closed on write operations and break-glass requests, while serving reads from local caches under strictly bounded time limits.
             </p>
           </section>
         </div>

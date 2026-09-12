@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { architectureAscii, subscriptionStateMachineAscii, dunningFlowAscii } from "./ascii";
 
 const capacityRows = [
@@ -16,16 +17,16 @@ const capacityRows = [
 ];
 
 const ftRows = [
-  { concern: "Double billing on scheduler retry", solution: "Idempotency key per (subscription_id, billing_period_start) — concept #34. Invoice CAS via event-sourced append (#19)" },
-  { concern: "Payment succeeds but invoice not marked paid", solution: "Webhook from #24 Payment Gateway is source of truth. Reconciliation job matches payment_id ↔ invoice_id every 15 min" },
+  { concern: "Double billing on scheduler retry", solution: "Idempotency key per (subscription_id, billing_period_start) as outlined in Idempotency and Exactly-Once Effects. Invoice CAS via event-sourced append following Event Sourcing and CQRS." },
+  { concern: "Payment succeeds but invoice not marked paid", solution: "Webhook from the Payment Gateway service is the source of truth. A reconciliation job matches payment_id with invoice_id every 15 minutes." },
   { concern: "Proration race during plan change", solution: "Lock subscription row FOR UPDATE. Compute proration from event log snapshot at change timestamp. Single atomic invoice draft" },
   { concern: "Billing scheduler crash mid-batch", solution: "Cursor-based batch with checkpoint table. Resume from last processed subscription_id. Idempotent invoice generation" },
-  { concern: "Webhook delivery failure to merchant", solution: "Kafka outbox → retry with exponential backoff (1s → 24h). Merchants poll GET /invoices/{id} as fallback" },
-  { concern: "Timezone edge cases (month-end billing)", solution: "Store billing_anchor in UTC. Use calendar-aware library (e.g., anchor day 31 → bill on last day of shorter months)" },
+  { concern: "Webhook delivery failure to merchant", solution: "Kafka outbox, retrying with exponential backoff from 1 second up to 24 hours. Merchants poll GET /invoices/{id} as fallback." },
+  { concern: "Timezone edge cases (month-end billing)", solution: "Store billing_anchor in UTC. Use calendar-aware library (e.g., anchor day 31, billing on last day of shorter months)" },
 ];
 
 const kafkaEventDesign = `Topic: subscription-events
-  Partitions: 64 (partition by subscription_id — lifecycle events ordered per sub)
+  Partitions: 64 (partition by subscription_id for ordered lifecycle events per sub)
   Retention: 7 years (financial audit)
   Events: subscription.created, plan.changed, trial.ended, canceled
   Consumers: webhook delivery, analytics, entitlement sync
@@ -41,7 +42,7 @@ Topic: billing-jobs
   Consumers: Invoice Generator workers (horizontally scaled)
 
 Idempotency: (subscription_id, billing_period_start) dedup on invoice creation
-Event store: append-only subscription_events table (#19 Event Sourcing pattern)`;
+Event store: append-only subscription_events table following Event Sourcing patterns`;
 
 const prorationExample = `Customer on Pro ($30/mo), upgrades to Enterprise ($100/mo) on Day 15 of 30:
 
@@ -79,9 +80,9 @@ export const content: ProblemContent = {
     targetLevel: "senior",
     sheetGuidance: {
       arch25:
-        "Plans → subscriptions → recurring invoices. Delegate card charges to #24 Payment Gateway. Idempotency on every billing action.",
+        "Plans to subscriptions to recurring invoices. Delegate card charges to Payment Gateway. Enforce idempotency on every billing action.",
       arch50:
-        "Add proration on plan changes, dunning retry schedule, webhook delivery, and event-sourced subscription state (#19).",
+        "Add proration on plan changes, dunning retry schedule, webhook delivery, and event-sourced subscription state following Event Sourcing and CQRS.",
       arch75:
         "Staff: metered billing, multi-currency tax (Stripe Tax), revenue recognition schedules, and exactly-once billing at 5K TPS peak.",
     },
@@ -90,49 +91,49 @@ export const content: ProblemContent = {
         "Design a Stripe-style subscription billing platform for 50M active subscriptions, 1.7M daily renewals, 5K peak invoice TPS. Support plans, trials, proration, dunning, and merchant webhooks. Integrate with an external payment gateway for card charges.",
       clarifyingQuestions: [
         {
-          question: "One-time payments vs recurring — do we build payment processing?",
-          why: "Recurring billing orchestrates charges but delegates card network calls to #24 Payment Gateway. We own subscription state, invoicing, and retry logic.",
+          question: "One-time payments vs recurring: do we build payment processing?",
+          why: "Recurring billing orchestrates charges but delegates card network calls to the Payment Gateway. We own subscription state, invoicing, and retry logic.",
         },
         {
           question: "What billing models: flat-rate, tiered, metered, or seat-based?",
-          why: "Flat-rate is simplest (fixed price per period). Metered adds usage aggregation pipeline. Seat-based requires mid-cycle quantity changes and proration.",
+          why: "Flat-rate is simplest with fixed price per period. Metered adds usage aggregation pipelines. Seat-based requires mid-cycle quantity changes and proration.",
         },
         {
           question: "How do plan changes mid-cycle work?",
-          why: "Proration is the hardest billing logic — credit unused time on old plan, charge remainder on new plan. Interviewers probe the math and race conditions.",
+          why: "Proration is critical billing logic: credit unused time on the old plan and charge the remainder on the new plan. Interviewers probe the math and race conditions.",
         },
         {
           question: "What happens when a renewal payment fails?",
-          why: "Dunning (smart retry + customer communication) determines churn vs recovery. Stripe recovers ~40% of failed payments with optimized retry timing.",
+          why: "Dunning smart retries and customer communication determine churn versus recovery. Stripe recovers approximately 40% of failed payments with optimized retry timing.",
         },
       ],
       inScope: [
         "Plan and price catalog management",
-        "Subscription lifecycle (create, upgrade, downgrade, cancel, pause)",
+        "Subscription lifecycle (create, upgrade, downgrade, pause, resume, and cancel)",
         "Invoice generation with proration and tax line items",
         "Billing scheduler for recurring renewals",
         "Dunning and payment retry logic",
         "Webhook delivery to merchants",
-        "Integration with external payment gateway (#24)",
+        "Integration with external payment gateway",
       ],
       outOfScope: [
-        "Building a payment processor / PSP integration layer (see #24)",
-        "Tax calculation engine internals (integrate Stripe Tax / Avalara)",
+        "Building a payment processor or PSP integration layer (delegated to Payment Gateway)",
+        "Tax calculation engine internals (integrate Stripe Tax or Avalara)",
         "Revenue recognition / ASC 606 accounting (mention as downstream)",
         "Merchant onboarding and KYC",
       ],
       assumptions: [
         "50M active subscriptions, ~1.7M renewals/day, 5K peak invoice TPS",
-        "Payment processing delegated to #24 Payment Gateway (one-time charge API per invoice)",
+        "Payment processing delegated to Payment Gateway (one-time charge API per invoice)",
         "99.99% availability for subscription API; billing batch can tolerate 1h delay",
         "USD primary; multi-currency via payment gateway FX",
       ],
     },
     probes: [
       {
-        question: "How does subscription billing differ from one-time payments in #24?",
+        question: "How does subscription billing differ from one-time payments handled by a payment gateway?",
         answer:
-          "One-time (#24): single PaymentIntent, authorize→capture, done. Recurring (#112): long-lived Subscription entity with billing periods. Each period generates an Invoice → calls #24 to charge → updates subscription state. Failures trigger dunning, not immediate hard failure. State spans months/years, not seconds. Idempotency key is per billing period, not per HTTP request alone.",
+          "One-time payments in a payment gateway involve a single PaymentIntent that authorizes and captures immediately. Recurring subscription billing requires a long-lived Subscription entity with billing periods. Each period generates an Invoice, calls the Payment Gateway to charge, and updates subscription state. Failures trigger dunning rather than immediate hard failure. State spans months or years rather than seconds, and idempotency keys are scoped per billing period rather than per HTTP request alone.",
         level: "senior",
       },
       {
@@ -144,19 +145,19 @@ export const content: ProblemContent = {
       {
         question: "How do you prevent double-billing when the scheduler retries?",
         answer:
-          "Idempotency at two layers: (1) Billing scheduler assigns idempotency_key = hash(subscription_id + period_start). Invoice creation checks idempotency_keys table — if exists, skip (see concept #34). (2) Event-sourced subscription log (#19): append InvoiceGenerated event with expected_version CAS. Concurrent writers get conflict → retry with fresh read. Payment charge uses separate idempotency key per invoice_id when calling #24. Three layers: scheduler dedup, invoice dedup, payment dedup.",
+          "Idempotency operates at two layers. First, the billing scheduler assigns an idempotency key derived from hashing the subscription ID and period start timestamp. Invoice creation checks the idempotency keys table, skipping generation if the record exists as detailed in Idempotency and Exactly-Once Effects. Second, the event-sourced subscription log appends an InvoiceGenerated event with expected version compare-and-swap. Concurrent writers encounter a conflict and retry with a fresh read. Payment charge uses a separate idempotency key per invoice ID when calling the Payment Gateway. This establishes three layers of protection: scheduler deduplication, invoice deduplication, and payment deduplication.",
         level: "senior",
       },
       {
         question: "Design the dunning flow for failed renewal payments.",
         answer:
-          "On payment_failed webhook from #24: transition subscription to PAST_DUE. Dunning manager schedules retries: Day 0 (immediate, soft declines only), Day 3, Day 7, Day 14 (configurable per merchant). Each retry: create new PaymentIntent via #24 with same invoice_id idempotency key. Send escalating emails (payment failed → update card → final notice). After max retries: cancel subscription or downgrade to free tier. Smart retry: use ML/card network data for optimal retry time (Stripe Smart Retries). Never retry hard declines (stolen card).",
+          "Upon receiving a payment_failed webhook from the Payment Gateway, transition the subscription to PAST_DUE. The dunning manager schedules retries at Day 0 for immediate soft declines, Day 3, Day 7, and Day 14, configurable per merchant. Each retry creates a new PaymentIntent via the Payment Gateway with the same invoice ID idempotency key. Send escalating customer communications ranging from payment failure notice to updating payment card details and final cancellation notice. After maximum retries are exhausted, cancel the subscription or downgrade to a free tier. Apply smart retry algorithms that use card network data for optimal retry timing, and never retry hard declines such as stolen cards.",
         level: "staff",
       },
       {
         question: "How do webhooks keep merchants in sync?",
         answer:
-          "Every state change publishes to subscription-events Kafka topic. Webhook Delivery Service consumes, signs payload (HMAC-SHA256), POSTs to merchant callback_url. Events: subscription.created, invoice.paid, invoice.payment_failed, customer.subscription.deleted. Idempotent on (event_id) — store processed event_ids in Redis SET NX, 72h TTL. Retry: exponential backoff 1s→24h. Merchant verifies signature, updates their entitlement DB. Polling fallback: GET /subscriptions/{id} returns current state.",
+          "Every state change publishes to subscription-events Kafka topic. Webhook Delivery Service consumes, signs payload (HMAC-SHA256), POSTs to merchant callback_url. Events: subscription.created, invoice.paid, invoice.payment_failed, customer.subscription.deleted. Idempotent on event_id by storing processed event_ids in Redis SET NX with a 72h TTL. Retries use exponential backoff from 1s to 24h. The merchant verifies the signature and updates their entitlement DB. Polling fallback: GET /subscriptions/{id} returns current state.",
         level: "senior",
       },
       {
@@ -166,24 +167,24 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "Why event sourcing (#19) for subscription state?",
+        question: "Why use event sourcing for subscription state?",
         answer:
-          "Subscriptions have complex lifecycles with audit requirements. Event log: SubscriptionCreated → TrialStarted → PlanChanged → InvoicePaid → PaymentFailed → Canceled. Current state = fold(events). Benefits: complete audit trail for billing disputes, temporal queries ('what plan was active on March 1?'), safe concurrent updates via stream version CAS, replay for new projections (e.g., MRR dashboard). Invoice amounts are derived from event snapshot, not mutable row updates.",
+          "Subscriptions have complex lifecycles with strict audit requirements. The event log records SubscriptionCreated, TrialStarted, PlanChanged, InvoicePaid, PaymentFailed, and Canceled. Current state is computed by folding events. This delivers a complete audit trail for billing disputes, enables temporal queries such as determining the active plan on a historical date, guarantees safe concurrent updates via stream version compare-and-swap, and allows replay for new projections such as monthly recurring revenue dashboards. Invoice amounts are derived from the event snapshot rather than mutable row updates.",
         level: "staff",
       },
     ],
     evolution: [
       {
-        phase: "Phase 1 — Flat-rate subscriptions, daily cron",
+        phase: "Phase 1: Flat-rate subscriptions, daily cron",
         description:
-          "Monolith + PostgreSQL. Single plan tier. Cron job at midnight charges all due subscriptions synchronously via #24. Basic webhook on payment success/failure.",
+          "Monolith with PostgreSQL. Single plan tier. A cron job at midnight charges all due subscriptions synchronously via the Payment Gateway. Basic webhook triggers on payment success or failure.",
         components: ["Monolith", "PostgreSQL", "Cron scheduler", "Payment Gateway adapter"],
         trigger: "Plan changes require proration; cron can't handle 5K TPS peak; need dunning",
       },
       {
-        phase: "Phase 2 — Proration, dunning, event-sourced state",
+        phase: "Phase 2: Proration, dunning, event-sourced state",
         description:
-          "Subscription service split. Event-sourced lifecycle (#19). Kafka for invoice/subscription events. Dunning manager with configurable retry schedule. Async billing batch via billing-jobs topic.",
+          "Subscription service split. Event-sourced lifecycle following Event Sourcing and CQRS patterns. Kafka handles invoice and subscription events. Dunning manager operates with configurable retry schedules, and asynchronous billing batches run via the billing-jobs topic.",
         components: [
           "Subscription service",
           "Invoice service",
@@ -195,7 +196,7 @@ export const content: ProblemContent = {
         trigger: "50M subscriptions; need metered billing, multi-currency, revenue recognition",
       },
       {
-        phase: "Phase 3 — Enterprise billing platform",
+        phase: "Phase 3: Enterprise billing platform",
         description:
           "Metered/usage billing with real-time aggregation. Multi-currency with tax engine integration. Revenue recognition schedules. Self-serve plan builder for merchants. Billing analytics (MRR, churn, LTV).",
         components: [
@@ -213,7 +214,7 @@ export const content: ProblemContent = {
         {
           metric: "Subscription API availability",
           target: "99.99%",
-          rationale: "Merchants embed checkout — downtime blocks new signups",
+          rationale: "Merchants embed checkout, so downtime blocks new signups",
         },
         {
           metric: "Invoice generation correctness",
@@ -236,7 +237,7 @@ export const content: ProblemContent = {
           scenario: "Billing scheduler double-charges 10K subscriptions",
           detection: "Support tickets spike; idempotency_keys table shows duplicate entries for same period",
           mitigation:
-            "Halt scheduler; identify root cause (missing idempotency check on retry path); auto-refund via #24; post-mortem on event-sourced CAS implementation",
+            "Halt scheduler, identify root cause such as a missing idempotency check on retry path, issue automated refunds via the Payment Gateway, and conduct post-mortem on event-sourced compare-and-swap implementation",
         },
         {
           scenario: "Proration bug after plan catalog update",
@@ -245,14 +246,14 @@ export const content: ProblemContent = {
             "Rollback plan price change; recompute affected invoices from event log; issue credit notes; add integration test for proration edge cases (month-end, leap year)",
         },
         {
-          scenario: "Dunning emails not sent — customers unknowingly canceled",
+          scenario: "Dunning emails not sent, resulting in customers unknowingly canceled",
           detection: "Churn rate spike; email delivery metrics drop",
           mitigation:
             "Fix email provider integration; replay dunning events from Kafka; extend grace period for affected subscriptions; proactive outreach",
         },
       ],
       costDrivers: [
-        "Payment processing fees (~2-3% of GMV via #24 — largest cost)",
+        "Payment processing fees (~2-3% of GMV via Payment Gateway, representing the largest cost)",
         "PostgreSQL storage for 7-year event log retention",
         "Kafka retention for billing events and webhook replay",
         "Email/SMS for dunning notifications",
@@ -270,7 +271,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer whether you orchestrate recurring billing or also build payment processing. Clarify proration on mid-cycle plan changes, dunning on failed renewals, and exactly-once billing per period — that invariant separates billing from a cron job that charges cards.</p>
+          <p>Start by asking your interviewer whether you orchestrate recurring billing or also build payment processing. Clarify proration on mid-cycle plan changes, dunning on failed renewals, and exactly-once billing per period, because that invariant separates billing from a simple cron job that charges cards.</p>
           <ul>
           <li>
             <strong>Plan catalog</strong>: Merchants define products with recurring prices (monthly, annual),
@@ -285,8 +286,11 @@ export const content: ProblemContent = {
             breakdown (base charge, proration credit/charge, tax, discounts)
           </li>
           <li>
-            <strong>Payment collection</strong>: Charge saved payment methods via #24 Payment Gateway on invoice
-            finalization
+            <strong>Payment collection</strong>: Charge saved payment methods via{" "}
+            <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">
+              Payment Gateway
+            </Link>{" "}
+            on invoice finalization
           </li>
           <li>
             <strong>Dunning</strong>: Smart retry schedule for failed payments with escalating customer
@@ -312,15 +316,22 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test exactly-once billing per period and auditability. Walk proration math with concrete mid-cycle upgrade numbers when they ask — penny accuracy and an immutable event log (#19) are what separate Stripe-style billing from a simple scheduler.</p>
+          <p>
+            Your interviewer will stress-test exactly-once billing per period and auditability. Walk proration math with concrete mid-cycle upgrade numbers when asked, because penny accuracy and an immutable event log backed by{" "}
+            <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">
+              Event Sourcing and CQRS
+            </Link>{" "}
+            are what separate Stripe-style billing from a simple scheduler.
+          </p>
           <ul>
           <li>
-            <strong>Exactly-once billing</strong>: Each subscription is charged at most once per billing period —
-            idempotency is non-negotiable
+            <strong>Exactly-once billing</strong>: Each subscription is charged at most once per billing period, ensuring idempotency is strictly guaranteed.
           </li>
           <li>
-            <strong>Auditability</strong>: Complete immutable history of every subscription state change and
-            invoice amount calculation (#19 Event Sourcing)
+            <strong>Auditability</strong>: Complete immutable history of every subscription state change and invoice amount calculation backed by{" "}
+            <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">
+              Event Sourcing and CQRS
+            </Link>.
           </li>
           <li>
             <strong>High Availability</strong>: 99.99% for subscription API; billing batch tolerates 1h delay
@@ -333,8 +344,10 @@ export const content: ProblemContent = {
             documented and tested
           </li>
           <li>
-            <strong>PCI compliance</strong>: Never store raw card data — delegate to #24 Payment Gateway
-            tokenization
+            <strong>PCI compliance</strong>: Never store raw card data, delegating tokenization and sensitive cardholder data storage to the{" "}
+            <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">
+              Payment Gateway
+            </Link>.
           </li>
         </ul>
         </>
@@ -363,18 +376,29 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Walk your interviewer through orchestration vs delegation first. Subscription billing <strong>orchestrates</strong> recurring charges but <strong>delegates</strong> card network processing to <strong>#24 Payment Gateway</strong> — one charge per invoice, not a standing authorization.
+            Walk your interviewer through orchestration versus delegation first. Subscription billing <strong>orchestrates</strong> recurring charges but <strong>delegates</strong> card network processing to the{" "}
+            <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">
+              Payment Gateway
+            </Link>, executing one charge per invoice rather than keeping a standing authorization.
           </p>
           <p>
-            Subscription state is event-sourced (#19) for auditability: every plan change, trial end, and payment failure appends to an immutable log. The billing scheduler drives the daily renewal batch; dunning handles failures asynchronously without blocking the next customer&apos;s charge.
+            Subscription state is event-sourced using{" "}
+            <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">
+              Event Sourcing and CQRS
+            </Link>{" "}
+            for auditability, where every plan change, trial end, and payment failure appends to an immutable log. The billing scheduler drives the daily renewal batch, while dunning handles failures asynchronously without blocking the next customer&apos;s charge.
           </p>
           <p>
-            I draw three lanes: catalog (plans and prices), lifecycle (subscription state machine), and money movement (invoice → #24 charge → webhook back). Proration and idempotency live in the lifecycle lane — that is where interviewers spend most of their time.
+            Structure the architecture into three lanes: catalog (plans and prices), lifecycle (subscription state machine), and money movement (invoice generation, payment gateway charge, and webhook confirmation). Proration and{" "}
+            <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">
+              Idempotency
+            </Link>{" "}
+            live in the lifecycle lane, which is where interviewers spend most of their time.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">State upfront: &quot;We do not process cards — #24 does. We own subscription state, invoicing, proration, and dunning.&quot; Then walk a mid-cycle upgrade with real dollar math before they ask.</p>
+            <p className="text-sm mt-1">State upfront: &quot;We do not process cards directly because our payment gateway partner handles card processing. We own subscription state, invoicing, proration, and dunning.&quot; Then walk a mid-cycle upgrade with real dollar math before they ask.</p>
           </div>
           <section>
             <h3>Subscription Lifecycle State Machine</h3>
@@ -389,36 +413,34 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box. Plans and prices are the catalog layer; the state machine and proration engine are where billing disputes actually originate.</p>
+          <p>Next we walk through each box. Plans and prices represent the catalog layer, while the state machine and proration engine are where billing edge cases originate.</p>
           <section>
-            <p>Immutable products and versioned prices let existing subscribers stay on old rates until they migrate.</p>
-            <h3>1. Plan & Price Catalog</h3>
+            <h3>1. Plan and Price Catalog</h3>
+            <p>Immutable products and versioned prices allow existing subscribers to stay on grandfathered rates until an explicit migration.</p>
             <ul>
               <li>
-                <strong>Product</strong>: Logical offering (e.g., "Pro Plan"). Immutable once subscriptions exist
-                on it.
+                <strong>Product</strong>: Logical offering (e.g., &quot;Pro Plan&quot;). Immutable once subscriptions exist on it.
               </li>
               <li>
-                <strong>Price</strong>: Recurring amount + interval (month/year) + currency. Versioned — price
-                changes create new Price records; existing subscriptions stay on old price until migrated.
+                <strong>Price</strong>: Recurring amount, billing interval (monthly or annual), and currency. Price changes create new versioned Price records while existing subscriptions remain locked to their original price.
               </li>
               <li>
-                <strong>Trial</strong>: Optional free period (7/14/30 days). Subscription starts in TRIALING
-                state; first invoice generated at trial end.
+                <strong>Trial</strong>: Optional free period such as 7, 14, or 30 days. Subscriptions start in the TRIALING state, and the first invoice is generated only at trial expiration.
               </li>
               <li>
-                <strong>Metered prices</strong>: Unit amount × aggregated usage quantity per billing period.
+                <strong>Metered prices</strong>: Base unit amount multiplied by aggregated usage quantities measured across the billing period.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Every state transition appends an event — current state is a fold, not a mutable row update.</p>
             <h3>2. Subscription Lifecycle Manager</h3>
             <p>
-              Every state transition appends an event to the subscription event stream (#19). Current state =
-              fold(events). Optimistic concurrency via expected_version prevents lost updates during concurrent
-              plan changes.
+              Every state transition appends an event to the subscription event stream backed by{" "}
+              <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">
+                Event Sourcing and CQRS
+              </Link>.
+              The current active state is computed by folding these events. Optimistic concurrency control using an expected version prevents lost updates during concurrent plan adjustments.
             </p>
             <CodeBlock
               language="text"
@@ -434,79 +456,87 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <p>Proration is the hardest billing logic — credit unused time on the old plan, charge remainder on the new one, with itemized line items for disputes.</p>
             <h3>3. Proration Engine ⭐</h3>
+            <p>
+              Proration represents critical billing logic by crediting unused time on the old plan and charging remainder time on the new one, accompanied by itemized line items for customer transparency.
+            </p>
             <CodeBlock language="text" code={prorationExample} />
             <p>
-              Edge cases: month-end anchors (Jan 31 → Feb 28), leap years, currency rounding (round half-up to
-              nearest cent), simultaneous plan change + quantity change. Always generate itemized line items —
-              customers and finance teams need transparency.
+              Key edge cases include month-end anchors (such as January 31 transitioning to February 28), leap years, currency rounding using half-up arithmetic to the nearest cent, and simultaneous plan changes combined with quantity changes. Always generate clear itemized line items so customers and finance audit teams have complete transparency.
             </p>
           </section>
 
           <section>
-            <p>The daily renewal batch is a throughput problem — shard subscriptions and checkpoint cursors so a scheduler crash does not double-charge.</p>
             <h3>4. Billing Scheduler</h3>
+            <p>
+              The daily renewal batch represents a throughput challenge where subscriptions are sharded and cursors are checkpointed so a scheduler crash never results in double billing.
+            </p>
             <ul>
               <li>
-                Daily cron (or continuous scanner): query subscriptions WHERE{" "}
-                <code>current_period_end &lt;= NOW()</code> AND status IN (ACTIVE, TRIALING)
+                Daily batch or continuous scanner: query subscriptions WHERE{" "}
+                <code>current_period_end &lt;= NOW()</code> AND status IN (ACTIVE, TRIALING).
               </li>
               <li>
-                Shard by subscription_id across worker pool. Each worker: generate invoice → finalize → call #24
-                Payment Gateway to charge
+                Shard by subscription ID across the worker pool. Each worker generates the invoice, finalizes it, and invokes the{" "}
+                <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">
+                  Payment Gateway
+                </Link>{" "}
+                to collect charges.
               </li>
               <li>
-                Checkpoint table tracks last processed shard cursor for crash recovery
+                A checkpoint table records the last processed shard cursor for instant crash recovery without reprocessing.
               </li>
               <li>
-                Spread load: stagger billing times by customer timezone or hash(subscription_id) to avoid
-                midnight UTC thundering herd
+                Load distribution: stagger billing execution by customer timezone or subscription ID hashing to avoid midnight UTC thundering herd spikes.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Failed renewals are a recovery problem, not a hard failure — smart retry timing recovers a large fraction of transient card declines.</p>
             <h3>5. Dunning Manager</h3>
+            <p>
+              Failed renewals represent a recovery opportunity rather than immediate hard failures. Intelligent retry timing recovers a significant fraction of transient card declines.
+            </p>
             <AsciiDiagram diagram={dunningFlowAscii} />
             <ul>
               <li>
-                Configurable retry schedule per merchant (default: 0, 3, 7, 14 days)
+                Configurable retry schedule per merchant, defaulting to retries on day 0, 3, 7, and 14.
               </li>
               <li>
-                Smart retry: avoid hard declines; use card network retry windows (Stripe Smart Retries recover
-                ~40% of failures)
+                Smart retry heuristics: filter out hard declines and schedule retries within optimal card network processing windows to maximize recovery rates.
               </li>
               <li>
-                Escalating communication: email → in-app banner → SMS (optional)
+                Escalating communication cadence: initial email notification leading to in-app banners and optional SMS alerts.
               </li>
               <li>
-                Grace period: subscription stays ACTIVE during dunning (configurable) or transitions to
-                PAST_DUE
+                Grace period policy: keep subscriptions active or transition them to past-due status during active dunning attempts.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Merchants provision entitlements from webhooks — signed, idempotent delivery with backoff is how their systems stay in sync with yours.</p>
             <h3>6. Webhook Delivery Service</h3>
+            <p>
+              Merchants provision application entitlements from webhooks, requiring signed, idempotent delivery with exponential backoff to keep external systems in sync.
+            </p>
             <ul>
               <li>
-                Consumes subscription-events and invoice-events from Kafka
+                Consumes subscription events and invoice events directly from Kafka.
               </li>
               <li>
-                Signs payloads with HMAC-SHA256; includes event_id for idempotent processing
+                Signs outgoing payloads using HMAC-SHA256 signatures and embeds unique event IDs for recipient deduplication.
               </li>
               <li>
-                Retry with exponential backoff (1s → 24h); DLQ for permanently failed deliveries
+                Retries failed deliveries using exponential backoff from 1 second up to 24 hours, routing permanently undeliverable messages to a dead-letter queue.
               </li>
             </ul>
           </section>
 
           <section>
-            <p>Kafka decouples billing events from webhook delivery and analytics — partition by subscription_id to preserve per-customer ordering.</p>
             <h3>7. Event Bus Design (Kafka)</h3>
+            <p>
+              Kafka decouples billing events from webhook delivery and downstream analytics, partitioning by subscription ID to preserve strict per-subscriber event ordering.
+            </p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
         </div>
@@ -518,7 +548,7 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Lead with idempotency — every mutating billing call carries an Idempotency-Key. Interviewers will ask what happens when the scheduler retries a renewal; the key is per billing period, not just per HTTP request.</p>
+          <p>Lead with idempotency because every mutating billing call carries an Idempotency-Key. When interviewers ask what happens if the scheduler retries a renewal, explain that the key is scoped per billing period rather than just per HTTP request.</p>
           <section>
             <h3>Create Subscription</h3>
             <CodeBlock
@@ -664,7 +694,7 @@ CREATE TABLE prices (
     cancel_at_period_end    BOOLEAN DEFAULT false,
     canceled_at             TIMESTAMP,
     default_payment_method  VARCHAR(64),
-    event_version           INT NOT NULL DEFAULT 0,  -- optimistic concurrency (#19)
+    event_version           INT NOT NULL DEFAULT 0,  -- optimistic concurrency (event sourcing)
     created_at              TIMESTAMP NOT NULL,
     updated_at              TIMESTAMP NOT NULL,
     INDEX idx_billing (status, current_period_end),
@@ -687,7 +717,7 @@ CREATE TABLE prices (
     currency          VARCHAR(3) NOT NULL,
     period_start      TIMESTAMP NOT NULL,
     period_end        TIMESTAMP NOT NULL,
-    payment_id        UUID,                  -- reference to #24 Payment Gateway
+    payment_id        UUID,                  -- reference to Payment Gateway
     idempotency_key   VARCHAR(128) UNIQUE,   -- hash(subscription_id + period_start)
     due_date          TIMESTAMP,
     paid_at           TIMESTAMP,
@@ -706,7 +736,7 @@ CREATE TABLE invoice_line_items (
             />
           </section>
           <section>
-            <h3>PostgreSQL: Subscription Event Log (#19)</h3>
+            <h3>PostgreSQL: Subscription Event Log</h3>
             <CodeBlock
               language="sql"
               code={`CREATE TABLE subscription_events (
@@ -743,13 +773,13 @@ CREATE TABLE invoice_line_items (
       content: (
         <div className="stack-md">
           <section>
-            <h3>Relationship to #24 Payment Gateway</h3>
+            <h3>Relationship to Payment Gateway</h3>
             <p>
-              <strong>#24</strong> handles one-time card charges: authorize, capture, refund, idempotency keys
-              per payment request. <strong>#112</strong> orchestrates <em>when</em> to charge: billing periods,
-              proration, dunning retries. Each invoice finalization calls #24&apos;s charge API with a
-              payment-scoped idempotency key. Subscription state lives here; payment state lives in #24.
-              Reconciliation matches invoice.payment_id ↔ #24 payment records.
+              The{" "}
+              <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">
+                Payment Gateway
+              </Link>{" "}
+              handles one-time card charges such as authorize, capture, refund, and idempotency keys per payment request. The subscription billing platform orchestrates <em>when</em> to charge across billing periods, proration, and dunning retries. Each invoice finalization calls the Payment Gateway charge API with a payment-scoped idempotency key. Subscription state lives in the billing platform, while payment execution state lives in the Payment Gateway. Periodic reconciliation jobs match invoice payment IDs with payment records.
             </p>
           </section>
           <section>
@@ -776,42 +806,44 @@ CREATE TABLE invoice_line_items (
               <strong>25-minute cut</strong>
               <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
               <ul className="minute-cut-list">
-                <li>scope: we orchestrate recurring billing; card… (5 min)</li>
-                <li>Model subscription as event-sourced state machine… (6 min)</li>
-                <li>Idempotency at three layers: scheduler (period key),… (5 min)</li>
-                <li>proration math with concrete numbers (5 min)</li>
-                <li>Design dunning as a configurable retry schedule with… (4 min)</li>
+                <li>Clarify scope: orchestrate billing while delegating card charges (5 min)</li>
+                <li>Model subscription as an event-sourced state machine (6 min)</li>
+                <li>Enforce idempotency across scheduler, invoices, and payments (5 min)</li>
+                <li>Walk through proration math with concrete numbers (5 min)</li>
+                <li>Design dunning as a configurable retry schedule (4 min)</li>
               </ul>
             </li>
               <li>
-                Clarify scope: we orchestrate recurring billing; card processing is #24&apos;s job (one-time
-                charge per invoice).
+                Clarify scope: we orchestrate recurring billing, while card processing is delegated to the{" "}
+                <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">
+                  Payment Gateway
+                </Link>{" "}
+                via one-time charges per invoice.
               </li>
               <li>
-                Model subscription as event-sourced state machine (#19): append-only log, optimistic concurrency,
-                complete audit trail.
+                Model subscription as an event-sourced state machine backed by{" "}
+                <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">
+                  Event Sourcing and CQRS
+                </Link>{" "}
+                with an append-only log, optimistic concurrency, and a complete audit trail.
               </li>
               <li>
-                Idempotency at three layers: scheduler (period key), invoice creation, payment charge (#24).
+                Enforce idempotency at three layers: the scheduler period key, invoice creation, and payment gateway charge submission.
               </li>
               <li>
-                Walk through proration math with concrete numbers — interviewers love mid-cycle upgrade scenarios.
+                Walk through proration math with concrete numbers because interviewers look for mid-cycle upgrade scenarios.
               </li>
               <li>
-                Design dunning as a configurable retry schedule with escalating communication, not a single
-                retry.
+                Design dunning as a configurable retry schedule with escalating communication rather than a single retry.
               </li>
               <li>
-                Billing scheduler: shard subscriptions, checkpoint cursors, stagger billing times to avoid
-                thundering herd.
+                Billing scheduler: shard subscriptions, checkpoint cursors, and stagger billing times to avoid thundering herd spikes.
               </li>
               <li>
-                Webhooks: signed, idempotent, retried with backoff — merchants provision entitlements from these
-                events.
+                Webhooks: signed, idempotent, and retried with backoff so merchants can reliably provision entitlements from these events.
               </li>
               <li>
-                Common pitfall: treating subscription billing like a simple cron + charge loop without proration,
-                dunning, or exactly-once guarantees.
+                Common pitfall: treating subscription billing like a simple cron and charge loop without proration, dunning, or exactly-once guarantees.
               </li>
             </ul>
           </section>
@@ -825,13 +857,9 @@ CREATE TABLE invoice_line_items (
       content: (
         <div className="stack-md">
           <section>
-            <h3>Event Sourcing (#19) vs CRUD for Subscription State</h3>
+            <h3>Event Sourcing vs CRUD for Subscription State</h3>
             <p>
-              CRUD (UPDATE subscriptions SET status = &apos;past_due&apos;) is simpler but loses history — billing
-              disputes require reconstructing &quot;what plan was active on date X?&quot; from audit logs.
-              Event sourcing appends immutable events; current state is a projection. Cost: more storage, more
-              complex reads (fold events or maintain materialized view). For billing platforms, the audit trail
-              is worth it — regulators and finance teams demand it.
+              CRUD operations like <code>UPDATE subscriptions SET status = &apos;past_due&apos;</code> are simpler to implement but lose historical context. Billing disputes require reconstructing what plan was active on a specific historical date from audit logs. Event sourcing appends immutable events where current state is computed as a projection. The trade-off involves additional storage and slightly more complex read patterns, such as folding events or maintaining materialized views. For billing platforms, this complete audit trail is essential because financial regulators and accounting teams demand exact historical provenance.
             </p>
           </section>
           <section>
@@ -846,26 +874,22 @@ CREATE TABLE invoice_line_items (
           <section>
             <h3>Immediate Cancel vs Cancel at Period End</h3>
             <p>
-              Immediate cancel: simpler state machine, but customer loses paid-for time → support tickets and
-              refunds. Cancel at period end (⭐): customer retains access until current_period_end. Prorate
-              refund if required by regulation. Most SaaS platforms default to period-end cancel.
+              Immediate cancel: simpler state machine, but customer loses paid-for time leading to support tickets and refunds. Cancel at period end (⭐): customer retains access until current_period_end. Prorate refund if required by regulation. Most SaaS platforms default to period-end cancel.
             </p>
           </section>
           <section>
             <h3>Grace Period During Dunning vs Hard Cutoff</h3>
             <p>
-              Hard cutoff (PAST_DUE → revoke access immediately): reduces revenue leakage but increases churn
-              from transient card failures. Grace period (⭐): keep access during dunning retries — Stripe
-              recovers ~40% of failed payments. Configurable per merchant. Entitlement service listens to
-              subscription-events to gate/restore access.
+              A hard cutoff (transitioning immediately to PAST_DUE and revoking access) reduces revenue leakage but increases churn from transient card failures. A grace period keeps access active during dunning retries, which helps recover roughly 40% of failed payments. This behavior is configurable per merchant, and the entitlement service listens to subscription events to gate or restore access.
             </p>
           </section>
           <section>
             <h3>Building vs Buying Payment Processing</h3>
             <p>
-              Never build a PSP in a billing system design interview. Delegate to #24 Payment Gateway for card
-              network integration, PCI compliance, and 3DS. Focus your design on subscription orchestration,
-              proration, dunning, and webhook delivery — that&apos;s where billing platform complexity lives.
+              Avoid building a custom payment service provider during a billing system design interview. Delegate card network integration, PCI compliance, and 3D Secure verification to the{" "}
+              <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">
+                Payment Gateway
+              </Link>. Focus your design on subscription orchestration, proration, dunning, and webhook delivery, which is where core billing platform complexity resides.
             </p>
           </section>
         </div>

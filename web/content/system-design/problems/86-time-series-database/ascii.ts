@@ -18,7 +18,7 @@ export const architectureAscii = `
 │  └──────────────────────┬──────────────────────────────────────┘       │
 │                         │                                              │
 │  ┌──────────────────────▼──────────────────────────────────────┐       │
-│  │  Kafka (Optional — Buffer & Replication)                    │       │
+│  │  Kafka (Optional: Buffer & Replication)                     │       │
 │  │  Topic: metrics-raw (partitioned by metric hash)            │       │
 │  │  - Decouples ingestion from storage                         │       │
 │  │  - Replay capability for reprocessing                       │       │

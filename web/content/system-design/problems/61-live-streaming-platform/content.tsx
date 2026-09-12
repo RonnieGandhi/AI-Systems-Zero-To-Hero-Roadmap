@@ -1,43 +1,35 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
+import Link from "@/components/link";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Concurrent streamers", calculation: "Given (peak load assumption)", value: "100K" },
-  { metric: "Concurrent viewers", calculation: "Given (peak load assumption)", value: "50M" },
-  { metric: "Avg viewers per stream", calculation: "Given (typical workload assumption)", value: "500 (power law: top 1% have 100K+)" },
-  { metric: "Ingest bandwidth", calculation: "100K streams × 6 Mbps", value: "600 Gbps" },
-  { metric: "Egress bandwidth", calculation: "50M viewers × 4 Mbps avg", value: "200 Tbps" },
-  { metric: "Chat messages / sec", calculation: "From Chat messages / day ÷ 86400 (+ peak factor in value)", value: "500K (global); top stream: 50K/sec" },
-  { metric: "VOD storage / day", calculation: "100K streams × 4 hrs avg × 2 GB/hr", value: "800 TB" },
-  { metric: "Latency target", calculation: "Given (assumption documented in value)", value: "< 5 seconds (standard HLS); < 2 seconds (LL-HLS)" },
+  { metric: "Concurrent streamers", calculation: "Given", value: "100,000" },
+  { metric: "Concurrent viewers", calculation: "Given", value: "50,000,000" },
+  { metric: "Avg viewer stream bitrate", calculation: "Given", value: "4 Mbps" },
+  { metric: "Total egress bandwidth", calculation: "50M viewers × 4 Mbps", value: "200 Tbps" },
+  { metric: "Total ingest bandwidth", calculation: "100K streamers × 6 Mbps", value: "600 Gbps" },
+  { metric: "Chat messages / sec (peak)", calculation: "Given", value: "5,000,000/sec" },
+  { metric: "VOD storage / day", calculation: "100K streams × 4 hrs × 2 GB/hr", value: "~800 TB/day" },
+  { metric: "Target latency", calculation: "Given", value: "2-5 seconds (LL-HLS)" },
 ];
 
+const kafkaEventDesign = `Topic: live-stream-events
+  Partitions: 64 (partition by stream_id)
+  Key: stream_id
+  Retention: 3 days
 
+Producer: Ingest server → publishes stream-started, stream-stopped, quality-dropped
+Consumers:
+  1. chat-fanout: Flink 100ms tumbling window batch → push to WS subscribers
+  2. moderation: auto-flag banned words, spam velocity → moderation-events
+  3. vod-archive: persist chat alongside VOD recording in S3
 
-const kafkaEventDesign = `Topic: chat-messages
-  Partitions: 256 (top channels get dedicated partitions)
-  Partition key: channel_id (preserves message ordering per stream)
-  Retention: 24h (replay on WS reconnect)
-  Replication factor: 3, min.insync.replicas: 2
-
-Producer: Chat Gateway (WebSocket servers, idempotent producer)
-  Event: { message_id, channel_id, user_id, body, timestamp, badges[] }
-
-Consumer groups:
-  1. chat-fanout — Flink: 100ms tumbling window batch → push to WS subscribers
-  2. moderation — auto-flag banned words, spam velocity → moderation-events
-  3. vod-archive — persist chat alongside VOD recording in S3
-
-Topic: stream-events (started, ended, title changed) → viewer count, discovery
-Topic: viewer-events (join, leave) → real-time concurrent viewer metrics
-Topic: clip-requests — async highlight clip generation
-
-Sync path: chat message ACK < 50ms after Kafka publish
-Async path: fan-out, moderation, and VOD archive never block message send
-DLQ: chat-messages-dlq; alert when consumer lag > 10s on viral channels`;
+Topic: chat-messages (partition by channel_id, 256 partitions)
+Topic: clip-requests: async highlight clip generation
+Topic: stream-metrics (ingest bitrate, dropped frames, viewer count)`;
 
 const commonApiErrors = buildApiErrors(["realtime", "queue"], []);
 export const content: ProblemContent = {
@@ -56,49 +48,49 @@ export const content: ProblemContent = {
       "arch75": "Staff: 100K concurrent streamers × 600 Gbps ingest, DVR window storage, raid/host redirect, multi-CDN failover."
     },
     "preamble": {
-      "prompt": "Design a live streaming platform like Twitch. Streamers broadcast video, viewers watch with low latency, chat runs alongside, and past broadcasts become VOD automatically.",
+      "prompt": "Design a live video streaming platform supporting 100K concurrent streamers and 50M concurrent viewers with low latency (2-5s), interactive chat, and automatic VOD recording.",
       "clarifyingQuestions": [
-        { "question": "What glass-to-glass latency target?", "why": "Standard HLS ~5s vs LL-HLS ~2s changes segment duration and CDN caching." },
-        { "question": "Peak concurrent viewers and streamers?", "why": "50M viewers × 4 Mbps = 200 Tbps egress — CDN is the entire architecture." },
-        { "question": "Chat scale for top streams?", "why": "Top stream at 50K messages/sec needs sharded chat, not one WebSocket room." },
-        { "question": "DVR rewind in scope?", "why": "2-hour rewind buffer adds continuous segment write to S3 during live." }
+        { "question": "What's the end-to-end latency target?", "why": "LL-HLS (2-5s) vs standard HLS (15-30s) vs WebRTC (<1s) fundamentally alters ingest and CDN architecture." },
+        { "question": "Peak concurrent viewers and streamers?", "why": "50M viewers × 4 Mbps = 200 Tbps egress: CDN is the entire architecture." },
+        { "question": "Is chat required at the same scale?", "why": "5M msg/sec peak with viral channels (50K msg/sec) requires dedicated fan-out pipeline separate from video." },
+        { "question": "Are streams archived for VOD?", "why": "800 TB/day archive storage with dual-write during transcode vs post-stream processing." }
       ],
-      "inScope": ["RTMP/SRT ingest", "Live transcode ladder", "CDN HLS/LL-HLS delivery", "Live chat at scale", "VOD from broadcast", "Stream discovery and follow"],
-      "outOfScope": ["Video recommendation ranking (#65)", "Payment/subscription billing internals", "Content moderation ML"],
-      "assumptions": ["100K concurrent streamers, 50M concurrent viewers", "Glass-to-glass < 5s standard, < 2s low-latency mode", "800 TB VOD storage per day from recordings"]
+      "inScope": ["RTMP/SRT video ingest", "Real-time transcoding ladder", "LL-HLS packaging & CDN distribution", "Chat infrastructure with fan-out", "VOD archival & clip creation"],
+      "outOfScope": ["Video recommendation ranking (see Video Recommendation Engine)", "Payment/subscription billing internals", "Content moderation ML"],
+      "assumptions": ["100K concurrent streams, 50M concurrent viewers, 4 Mbps avg bitrate", "200 Tbps total egress bandwidth (multi-CDN)", "Top channel has 200K concurrent viewers and 50K chat msgs/sec"]
     },
     "probes": [
-      { "question": "Why is egress 200 Tbps the hard problem?", "answer": "Ingest: 100K streams × 6 Mbps = 600 Gbps — large but regional. Egress: 50M viewers × 4 Mbps avg = 200 Tbps — no origin can serve that. Entire design pushes bytes to CDN edge POPs. Each viewer pulls HLS segments from nearest POP. Origin only feeds CDN mid-tier on cache miss. Multi-CDN (CloudFront + Fastly) for failover and rate negotiation.", "level": "senior" },
-      { "question": "Walk through ingest to viewer playback.", "answer": "OBS sends RTMP to ingest (stream key auth via Redis). Ingest validates bitrate/keyframe interval, forwards to transcode cluster. Transcode produces 360p–1080p ladder + 2s segments. Segments push to CDN origin. Viewer player polls m3u8, downloads .ts/.m4s segments, ABR switches on buffer health. Chat runs parallel WebSocket path — never blocks video.", "level": "senior" },
-      { "question": "How does chat scale to 50K messages/sec on one channel?", "answer": "Partition chat by channel_id. Kafka topic chat-events, partition per channel. Chat service instances subscribe to channel partitions. Viewers connect WebSocket to chat gateway sharded by channel hash. Messages batched 100ms before push to reduce frame overhead. Slow mode and subscriber-only mode reduce effective rate. Top 1% channels get dedicated chat cluster nodes.", "level": "senior" },
-      { "question": "Standard HLS vs LL-HLS trade-off?", "answer": "Standard: 6s segments, 3-segment buffer = ~18s minimum latency, simple CDN caching. LL-HLS: 1s partial segments, blocking playlist updates, CDN must support LL-HLS spec — ~2s latency. Cost: LL-HLS doubles origin request rate (more frequent playlist polls). Use LL-HLS only for interactive streams; standard for 99% of viewers.", "level": "staff" },
-      { "question": "How does DVR work for a 4-hour stream?", "answer": "While live, segments also write to S3 DVR bucket with rolling 2-hour window (delete older via lifecycle). Viewer rewind requests segments from DVR path instead of live edge. Same transcode output, dual write. Storage: 4 hr × 2 GB/hr × 100K streams max theoretical — most streams tiny; capacity plan on P99 concurrent per streamer.", "level": "staff" },
-      { "question": "What breaks when a 500K-viewer raid hits a small channel?", "answer": "CDN may lack pre-warmed segments for destination channel. Chat partition hot. Transcode may not have enough ladder variants. Mitigation: raid pre-warms CDN cache for target stream key; chat auto-enables slow mode; redirect viewers with 302 to CDN POP with capacity.", "level": "senior" }
+      { "question": "Why is egress 200 Tbps the hard problem?", "answer": "Ingest: 100K streams × 6 Mbps = 600 Gbps, which is large but regional. Egress: 50M viewers × 4 Mbps avg = 200 Tbps, which no origin can serve directly. The entire design pushes bytes to CDN edge POPs. Each viewer pulls HLS segments from the nearest POP, while the origin only feeds the CDN mid-tier on cache misses. Multi-CDN (CloudFront and Fastly) provides failover and rate negotiation.", "level": "senior" },
+      { "question": "Walk through ingest to viewer playback.", "answer": "OBS sends RTMP to ingest (stream key auth via Redis). Ingest validates bitrate and keyframe interval, then forwards to the transcode cluster. Transcoding produces a 360p to 1080p ladder and 2s segments. Segments push to the CDN origin. Viewer players poll m3u8 playlists and download .ts or .m4s segments, with ABR switching on buffer health. Chat runs a parallel WebSocket path and never blocks video.", "level": "senior" },
+      { "question": "How do you handle a viral channel (200K viewers, 50K msgs/sec)?", "answer": "Video: origin shield + CDN handles scale naturally (same segment served to 200K viewers = 99.9% cache hit). Chat: dedicated WS cluster, message sampling (display 20 msgs/sec max per viewer), 100ms batching via Flink, slow mode (1 msg per 5s per user). Streamer sees priority/moderated messages only.", "level": "senior" },
+      { "question": "Standard HLS vs LL-HLS trade-off?", "answer": "Standard: 6s segments, 3-segment buffer = ~18s minimum latency, simple CDN caching. LL-HLS: 1s partial segments, blocking playlist updates, and the CDN must support the LL-HLS spec, yielding ~2s latency. Cost: LL-HLS doubles the origin request rate due to more frequent playlist polls. Use LL-HLS only for interactive streams and standard HLS for 99% of viewers.", "level": "staff" },
+      { "question": "How does DVR work for a 4-hour stream?", "answer": "While live, segments also write to an S3 DVR bucket with a rolling 2-hour window, deleting older files via lifecycle policies. Viewer rewind requests segments from the DVR path instead of the live edge. Both use the same transcode output via dual writes. Storage: 4 hr × 2 GB/hr × 100K streams maximum theoretical, though most streams are tiny; capacity is planned on P99 concurrent per streamer.", "level": "staff" },
+      { "question": "What breaks when an ingest server crashes?", "answer": "OBS disconnects. Auto-reconnect to backup ingest POP in 2-5s. Transcoder hot standby resumes. Viewer player buffers 3-5s (absorbs the blip without freeze). If streamer doesn't reconnect in 30s → mark stream offline, trigger VOD packaging.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1 — Single-region RTMP + HLS", "description": "One ingest cluster, FFmpeg transcode, single CDN. Chat on one Redis pub/sub.", "components": ["RTMP ingest", "FFmpeg ladder", "CDN", "Basic WebSocket chat"], "trigger": "10K concurrent streams; chat melts Redis at 5K msg/sec" },
-      { "phase": "Phase 2 — Sharded chat + multi-CDN", "description": "Kafka chat pipeline, channel sharding, multi-CDN egress. VOD auto-save to S3.", "components": ["Kafka chat", "Multi-CDN", "S3 VOD", "Stream discovery service"], "trigger": "50M viewers; 200 Tbps egress quote; 50K msg/sec top channel" },
-      { "phase": "Phase 3 — LL-HLS + global ingest", "description": "Regional ingest POPs, LL-HLS mode, DVR buffer, raid/host redirect, subscriber emotes CDN.", "components": ["Regional ingest", "LL-HLS", "DVR S3 window", "Raid redirect service"], "trigger": "<2s latency product requirement; global streamer base" }
+      { "phase": "Phase 1: Single-region RTMP and HLS", "description": "One ingest cluster, FFmpeg transcode, single CDN. Chat on one Redis pub/sub.", "components": ["RTMP ingest", "FFmpeg ladder", "CDN", "Basic WebSocket chat"], "trigger": "10K concurrent streams; chat melts Redis at 5K msg/sec" },
+      { "phase": "Phase 2: Sharded chat and multi-CDN", "description": "Kafka chat pipeline, channel sharding, multi-CDN egress. VOD auto-save to S3.", "components": ["Kafka chat", "Multi-CDN", "S3 VOD", "Stream discovery service"], "trigger": "50M viewers; 200 Tbps egress quote; 50K msg/sec top channel" },
+      { "phase": "Phase 3: LL-HLS and global ingest", "description": "Regional ingest POPs, LL-HLS mode, DVR buffer, raid/host redirect, subscriber emotes CDN.", "components": ["Regional ingest", "LL-HLS", "DVR S3 window", "Raid redirect service"], "trigger": "<2s latency product requirement; global streamer base" }
     ],
     "operational": {
       "slos": [
-        { "metric": "Playback start time", "target": "< 3 s", "rationale": "Viewer click to first frame" },
-        { "metric": "Glass-to-glass latency (standard)", "target": "< 5 s", "rationale": "Interactive streamer-viewer experience" },
-        { "metric": "Stream uptime during broadcast", "target": "99.99%", "rationale": "Drop loses viewers permanently" },
-        { "metric": "Chat delivery p99", "target": "< 500 ms", "rationale": "Chat feels broken above 1s lag" }
+        { "metric": "Live stream latency (LL-HLS)", "target": "< 3s end-to-end", "rationale": "Chat interaction requires near real-time" },
+        { "metric": "Video rebuffer rate", "target": "< 0.5% of playback time", "rationale": "Viewer retention drops sharply above 1%" },
+        { "metric": "Stream start-up time", "target": "< 1.5s to first frame", "rationale": "Channel surfing experience" },
+        { "metric": "Chat message delivery latency", "target": "< 200ms p95", "rationale": "Reaction sync with stream events" }
       ],
       "incidents": [
-        { "scenario": "CDN origin overload on viral stream", "detection": "Segment 5xx; rebuffer rate spikes", "mitigation": "Emergency CDN capacity request; reduce ladder to 720p max; enable subscriber-only" },
-        { "scenario": "Ingest node loses stream key validation Redis", "detection": "All RTMP rejects; streamers cannot go live", "mitigation": "Redis replica promote; cached stream keys in ingest memory 60s" },
-        { "scenario": "Transcode cluster lag", "detection": "Viewer sees frozen quality; segment age > 30s", "mitigation": "Pass-through source quality only; scale transcode workers" }
+        { "scenario": "Primary CDN provider outage", "detection": "Edge 5xx spike; origin fetch surge", "mitigation": "Multi-CDN DNS switch (route 100% to secondary within 30s); origin shield absorbs load" },
+        { "scenario": "Chat gateway connection surge", "detection": "WebSocket handshake latency > 2s", "mitigation": "Enable aggressive message sampling; shed non-subscriber connections; autoscale WS pods" },
+        { "scenario": "Transcoder GPU node failure", "detection": "Missing segments in HLS playlist; health probe", "mitigation": "Hot standby transcoder takes over (< 1s); player buffer hides the gap" }
       ],
       "costDrivers": [
-        "CDN egress: 200 Tbps dominant line item",
-        "Ingest bandwidth: 600 Gbps",
-        "VOD storage: 800 TB/day",
-        "Transcode compute for 100K concurrent encodes"
+        "Egress bandwidth: 200 Tbps via multi-CDN (dominant cost)",
+        "Transcoding GPU fleet: ~17K GPUs for 100K concurrent streams",
+        "Origin shield storage and egress",
+        "VOD archive: 800 TB/day S3 standard → Infrequent Access"
       ],
-      "multiRegion": "Ingest regional — streamer connects to nearest POP. CDN global by nature. Chat channel state in regional Kafka; cross-region raids route viewers via geo-DNS. VOD replicated to multi-region S3 for playback."
+      "multiRegion": "Ingest is regional where each streamer connects to the nearest POP. The CDN is global by nature. Chat channel state resides in regional Kafka, and cross-region raids route viewers via geo-DNS. VOD archives replicate to multi-region S3 for playback."
     }
   } as any,
   title: "Design a Live Streaming Platform like Twitch",
@@ -110,20 +102,16 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by confirming scope with your interviewer: live video ingest and playback are the core, but chat scale, VOD archival, and DVR rewind each change the architecture. Ask whether LL-HLS (&lt;2s latency) is required or standard HLS (~5s) is acceptable — that single answer shapes segment duration and CDN caching.</p>
+          <p>Start by confirming scope with your interviewer: live video ingest and playback are the core, but chat scale, VOD archival, and DVR rewind each change the architecture. Ask whether LL-HLS (&lt;2s latency) is required or standard HLS (~5s) is acceptable, because that single answer shapes segment duration and CDN caching.</p>
           <ul>
-            <li><strong>Go live</strong>: Streamers broadcast live video/audio from OBS, mobile app, or webcam</li>
-            <li><strong>Watch live</strong>: Viewers watch live streams with minimal delay (&lt; 5 seconds glass-to-glass latency)</li>
-            <li><strong>Live chat</strong>: Real-time chat alongside the stream (thousands of messages/sec for popular streams)</li>
-            <li><strong>Stream discovery</strong>: Browse by category/game, recommended streams, search</li>
-            <li><strong>Follow/Subscribe</strong>: Follow streamers for notifications; paid subscriptions for perks</li>
-            <li><strong>VOD</strong>: Automatically save past broadcasts for on-demand viewing</li>
-            <li><strong>Clips</strong>: Viewers create short clips (30-60 sec) from live streams</li>
-            <li><strong>Emotes</strong>: Custom emoji/emotes per channel (subscriber-only emotes)</li>
-            <li><strong>Stream quality</strong>: Adaptive bitrate: viewer selects or auto-adjusts quality</li>
-            <li><strong>Raids/Hosts</strong>: Streamer redirects their audience to another channel</li>
-            <li><strong>Moderation</strong>: Chat moderation tools (ban, timeout, slow mode, subscriber-only chat)</li>
-            <li><strong>Monetization</strong>: Subscriptions, bits/donations, ads</li>
+            <li><strong>Live video ingest</strong>: Ingest RTMP/SRT streams from OBS Studio or mobile apps</li>
+            <li><strong>Adaptive bitrate transcoding</strong>: Transcode live stream to 1080p, 720p, 480p, 360p + audio-only</li>
+            <li><strong>Low-latency playback</strong>: Deliver via LL-HLS/HLS with 2-5 second glass-to-glass latency</li>
+            <li><strong>Chat system</strong>: Real-time chat per channel (up to 50K msgs/sec for top channels)</li>
+            <li><strong>VOD recording</strong>: Automatically save completed streams for on-demand playback</li>
+            <li><strong>Clips generation</strong>: Allow viewers to clip the last 30-60 seconds of a live stream</li>
+            <li><strong>Stream discovery</strong>: Browse by category, search, live viewer count ranking</li>
+            <li><strong>DVR capability</strong>: Allow viewers to pause and rewind up to 2 hours of live content</li>
           </ul>
         </>
       ),
@@ -134,16 +122,14 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will probe whether you understand that egress bandwidth — not ingest — is the hard problem here. Call out the 200 Tbps viewer-side number early; it justifies CDN-first delivery and why chat must run on a completely separate real-time path from video segments.</p>
+          <p>Your interviewer will probe whether you understand that egress bandwidth, rather than ingest, is the primary scaling challenge. Call out the 200 Tbps viewer-side number early, as it justifies CDN-first delivery and why chat must run on a completely separate real-time path from video segments.</p>
           <ul>
-            <li><strong>Low Latency</strong>: Glass-to-glass latency &lt; 5 seconds (standard); &lt; 2 seconds (low-latency mode)</li>
-            <li><strong>Scale</strong>: Support 100K+ concurrent streams; 50M+ concurrent viewers globally</li>
-            <li><strong>Reliability</strong>: Stream must not drop: even momentary interruption loses viewers</li>
-            <li><strong>Chat Performance</strong>: Handle 100K+ messages/sec across popular channels</li>
-            <li><strong>Availability</strong>: 99.99%</li>
-            <li><strong>Global Distribution</strong>: Low-latency viewing from any country</li>
-            <li><strong>Cost Efficient</strong>: Video bandwidth is the #1 cost center; optimize CDN usage</li>
-            <li><strong>DVR</strong>: Viewers can rewind live streams up to 2 hours</li>
+            <li><strong>Ultra-Low Latency</strong>: 2-5 seconds glass-to-glass (streamer camera to viewer screen)</li>
+            <li><strong>High Availability</strong>: 99.99% for video playback; stream MUST NOT drop during failover</li>
+            <li><strong>Massive Scalability</strong>: 100K concurrent streams, 50M concurrent viewers</li>
+            <li><strong>Cost Efficient</strong>: Video bandwidth is the primary cost center; optimize CDN usage</li>
+            <li><strong>Smooth Playback</strong>: Zero buffering; ABR smoothly adapts to viewer's network</li>
+            <li><strong>Chat Consistency</strong>: Chat messages in chronological order; rate-limited per user</li>
           </ul>
         </>
       ),
@@ -154,7 +140,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Run this math aloud before drawing boxes — the 200 Tbps egress line item is what makes interviewers lean in. Compare it to 600 Gbps ingest: origin can handle ingest regionally, but no single datacenter serves 50M concurrent viewers. That gap is why every byte must terminate at a CDN edge POP.</p>
+          <p>Run this math aloud before drawing boxes, because the 200 Tbps egress line item is what makes interviewers lean in. Compare it to 600 Gbps ingest: origin can handle ingest regionally, but no single datacenter serves 50M concurrent viewers. That gap is why every byte must terminate at a CDN edge POP.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -165,11 +151,10 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: ask HLS vs WebRTC early — segment latency (2–10s) vs sub-second interaction changes your entire ingest path.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel">
+            <p className="text-sm text-muted">In the room: ask HLS versus WebRTC early, because segment latency (2s to 10s) versus sub-second interaction changes your entire ingest path.</p>
           </div>
-          <p>Walk your interviewer through two parallel pipelines: video flows RTMP ingest → transcode → HLS segments → CDN, while chat flows WebSocket → Kafka → fan-out per channel. Never let chat backpressure block segment generation — they share a viewer experience but not infrastructure.</p>
-          <p>Ingest and transcode run in the origin region; CDN carries 200 Tbps to viewers while chat shards by channel on a separate real-time path.</p>
+          <p>Walk your interviewer through two parallel pipelines: video flows from RTMP ingest to transcode to HLS segments to CDN, while chat flows WebSocket to Kafka to fan-out per channel. Never let chat backpressure block segment generation, because they share a viewer experience but not infrastructure.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
@@ -180,10 +165,10 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box on the diagram. Work left to right on the video path first — ingest and transcode are where latency accumulates — then cover chat fan-out, which is a separate scaling problem disguised as a feature.</p>
+          <p>Next we walk through each box on the diagram. Work left to right on the video path first, where ingest and transcode accumulate latency, then cover chat fan-out, which is a separate scaling problem disguised as a feature.</p>
           <section>
-            <p>Every streamer connects with a stream key; treat ingest as your authentication and quality gate before bytes hit expensive transcode GPUs.</p>
             <h3>Ingest: Receiving the Live Stream</h3>
+            <p>Every streamer connects with a stream key. Treat ingest as your authentication and quality gate before bytes hit expensive transcode GPUs.</p>
             <p>Streamer uses OBS Studio to broadcast via RTMP (Real-Time Messaging Protocol) to the ingest server. The stream key is unique per channel and acts as authentication. Typical settings: 1080p 60fps, 6 Mbps bitrate, x264 encoder, keyframe interval 2s.</p>
             <p>The RTMP Ingest Server receives the RTMP stream, decodes it, and validates the stream key (Redis lookup), bitrate limits, and correct keyframe interval. If valid, it forwards raw frames to the transcoding cluster.</p>
             <h4>RTMP vs SRT vs WebRTC for Ingest</h4>
@@ -213,7 +198,7 @@ export const content: ProblemContent = {
                 { quality: "High", resolution: "720p", fps: "60", bitrate: "3 Mbps", encoder: "x264/NVENC" },
                 { quality: "Medium", resolution: "480p", fps: "30", bitrate: "1.5 Mbps", encoder: "x264/NVENC" },
                 { quality: "Low", resolution: "360p", fps: "30", bitrate: "0.8 Mbps", encoder: "x264" },
-                { quality: "Audio only", resolution: "—", fps: "—", bitrate: "128 Kbps", encoder: "AAC" },
+                { quality: "Audio only", resolution: "N/A", fps: "N/A", bitrate: "128 Kbps", encoder: "AAC" },
               ]}
             />
             <p><strong>Real-time constraint</strong>: 1 second of 1080p 60fps must encode 60 frames across 4 qualities. x264 (CPU) takes ~5ms per frame → 60 × 4 = 1.2s (too slow sequentially). Solution: <strong>Parallel encoding</strong>: each quality on its own CPU core/GPU stream. GPU (NVENC): ~1ms per frame → 240ms total. At 100K concurrent streams: GPU approach needs ~17K GPUs vs 50K servers for CPU. GPU is 3× more cost-effective for live encoding.</p>
@@ -415,7 +400,7 @@ live_streams:{category}  → Sorted Set { channel_id: viewer_count }`} />
             <h3>Kafka Topics</h3>
             <CodeBlock language="text" code={`Topic: stream-events         (stream started, ended, title changed)
 Topic: chat-messages          (partitioned by channel_id for ordering)
-Topic: viewer-events          (join, leave — for viewer count)
+Topic: viewer-events          (join, leave: for viewer count)
 Topic: clip-requests          (async clip generation)
 Topic: moderation-events      (ban, timeout, message delete)`} />
           </section>
@@ -481,20 +466,21 @@ Bucket: clips (permanent)
                 <strong>25-minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
                 <ul className="minute-cut-list">
-                  <li>Bandwidth dominates cost — size CDN egress before compute (5 min)</li>
-                  <li>Live path: RTMP ingest → GPU transcode → ABR HLS ladder (6 min)</li>
+                  <li>Bandwidth dominates cost: size CDN egress before compute (5 min)</li>
+                  <li>Live path: RTMP ingest to GPU transcode to ABR HLS ladder (6 min)</li>
                   <li>Transcoder hot standby per stream for GPU failover (5 min)</li>
                   <li>Viewer count via periodic WebSocket sweeps, not per-segment (5 min)</li>
                   <li>Separate chat onto Kafka-backed cluster with rate limits (4 min)</li>
                 </ul>
               </li>
-              <li>Lead with the cost reality: bandwidth dominates — 50M viewers at 4 Mbps is hundreds of Tbps egress, so CDN architecture is the centerpiece.</li>
-              <li>Walk the live path: RTMP ingest → GPU transcode (ABR ladder) → LL-HLS segment packaging → CDN edge with origin shield.</li>
+              <li>Lead with the cost reality: bandwidth dominates, since 50M viewers at 4 Mbps is hundreds of Tbps egress, making CDN architecture the centerpiece.</li>
+              <li>Walk the live path: RTMP ingest to GPU transcode (ABR ladder) to LL-HLS segment packaging to CDN edge with origin shield.</li>
               <li>Explain transcoder failover: hot standby per stream so a GPU crash causes &lt;1 s gap, not a dead broadcast.</li>
-              <li>Cover viewer count via periodic WebSocket server sweeps — not a central Redis counter that breaks on connection drops.</li>
+              <li>Cover viewer count via periodic WebSocket server sweeps rather than a central Redis counter that breaks on connection drops.</li>
               <li>Separate chat onto its own Kafka-backed cluster with slow mode and message sampling when a stream goes viral.</li>
               <li>Mention VOD capture: same ingest feeds a parallel recording pipeline for replay/clips after the stream ends.</li>
-              <li>Common pitfall: trying WebRTC for mass delivery — it has no CDN support and cannot scale to millions of concurrent viewers.</li>
+              <li>Common pitfall: trying WebRTC for mass delivery, because it has no CDN support and cannot scale to millions of concurrent viewers.</li>
+              <li>Related systems: for VOD file chunking and multi-resolution encoding pipelines, see <Link prefetch={false} href="/system-design/problems/60-video-transcoding-pipeline" className="content-internal-link">Video Transcoding Pipeline</Link>, and for discovery and home feed ranking, see <Link prefetch={false} href="/system-design/problems/65-video-recommendation-engine" className="content-internal-link">Video Recommendation Engine</Link>.</li>
             </ul>
           </section>
         </div>
@@ -506,7 +492,7 @@ Bucket: clips (permanent)
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Live delivery trades latency against scale — these are the protocol and CDN choices your interviewer will ask you to justify.</p>
+          <p>Live delivery trades latency against scale; these are the protocol and CDN choices your interviewer will ask you to justify.</p>
           <section>
             <h3>HLS vs DASH vs WebRTC for Live Delivery</h3>
             <ContentTable

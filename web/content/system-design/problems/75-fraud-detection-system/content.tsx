@@ -1,8 +1,9 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
+import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "Transactions scored / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
@@ -23,8 +24,6 @@ const faultToleranceRows = [
   { concern: "Feedback loop delay", solution: "Weekly model retrain; interim: update rules for new patterns within hours" },
 ];
 
-
-
 const commonApiErrors = buildApiErrors([], []);
 
 const kafkaEventDesign = `Topic: fraud-scoring-events
@@ -36,14 +35,15 @@ Producer: Fraud Scoring Service after sync decision (ALLOW/REVIEW/BLOCK)
   Event: { txn_id, user_id, score, decision, features_hash, rule_hits[], model_version }
 
 Consumer groups:
-  1. case-management — REVIEW decisions → analyst dashboard queue
-  2. feature-updater — Flink: update velocity, device history in Redis
-  3. analytics — ClickHouse precision/recall per category
-  4. feedback-pipeline — analyst decisions → labeled training data → weekly XGBoost retrain
+  1. case-management: REVIEW decisions to analyst dashboard queue
+  2. feature-updater: Flink updates velocity and device history in Redis
+  3. analytics: ClickHouse precision and recall per category
+  4. feedback-pipeline: analyst decisions to labeled training data for weekly XGBoost retrain
 
 Sync path: score + decide < 100ms (rules + XGBoost in-process)
 Async path: case mgmt, feature updates, model training never block payment
 DLQ: fraud-scoring-events-dlq`;
+
 export const content: ProblemContent = {
   slug: "75-fraud-detection-system",
   category: "machine-learning",
@@ -67,7 +67,7 @@ export const content: ProblemContent = {
         },
         {
           "question": "Precision vs recall trade-off?",
-          "why": "95% fraud recall target but < 5% false positive — blocking legit users costs more than some fraud."
+          "why": "95% fraud recall target with under 5% false positives, because blocking legitimate users costs more than small fraud losses."
         },
         {
           "question": "Real-time features vs batch features?",
@@ -99,12 +99,12 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "How would you design real-time feature computation?",
-        "answer": "On each txn, fetch ~200 features: Redis ZSET velocity (txns in last 5 min), device fingerprint match, amount vs user historical p95, merchant category risk score. Feature store serves precomputed aggregates (30-day spend, chargeback rate) from offline store with 24h staleness flag. Budget 30ms — parallel fetch with timeout; missing features reduce ML confidence and route to review. At 50K/sec, shard Redis by user_id.",
+        "answer": "On each txn, fetch ~200 features: Redis ZSET velocity (txns in last 5 min), device fingerprint match, amount vs user historical p95, merchant category risk score. Feature store serves precomputed aggregates (30-day spend, chargeback rate) from offline store with 24h staleness flag. Budget 30ms via parallel fetch with timeout, where missing features reduce ML confidence and route to review. At 50K/sec, shard Redis by user_id.",
         "level": "senior"
       },
       {
         "question": "How would you design the rule engine + ML ensemble?",
-        "answer": "Tier 1 rules (< 10ms): hard blocks on velocity, geo-impossibility, known bad BIN. Tier 2 ML (< 20ms): gradient boosted model outputs score 0–1. Thresholds: > 0.9 auto-block, 0.5–0.9 review queue, < 0.5 allow. Rules override ML on known patterns (new attack signature deployed in hours vs weekly retrain). Circuit breaker: if ML inference errors, rules-only mode.",
+        "answer": "Tier 1 rules (< 10ms): hard blocks on velocity, geo-impossibility, known bad BIN. Tier 2 ML (< 20ms): gradient boosted model outputs a score between 0.0 and 1.0. Thresholds: greater than 0.9 triggers auto-block, 0.5 to 0.9 routes to the review queue, and under 0.5 allows the transaction. Rules override ML on known patterns (new attack signature deployed in hours vs weekly retrain). Circuit breaker: if ML inference errors, rules-only mode.",
         "level": "senior"
       },
       {
@@ -114,7 +114,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "How would you design false positive management?",
-        "answer": "Monitor auto-block rate — alert if > 2× 7-day baseline. Analyst 'false positive' label feeds back as negative training example within weekly retrain. Whitelist trusted merchants and recurring subscriptions. User-facing: instant unblock flow with step-up verification. Target < 5% false positive rate; each false block ≈ lost customer LTV.",
+        "answer": "Monitor auto-block rate and alert if it exceeds 2× the 7-day baseline. Analyst 'false positive' label feeds back as negative training example within weekly retrain. Whitelist trusted merchants and recurring subscriptions. User-facing: instant unblock flow with step-up verification. Target < 5% false positive rate; each false block ≈ lost customer LTV.",
         "level": "staff"
       },
       {
@@ -130,7 +130,7 @@ export const content: ProblemContent = {
     ],
     "evolution": [
       {
-        "phase": "Phase 1 — Rules only",
+        "phase": "Phase 1: Rules only",
         "description": "Configurable velocity and amount rules in Redis. Manual review queue in PostgreSQL. No ML.",
         "components": [
           "Rule engine",
@@ -141,7 +141,7 @@ export const content: ProblemContent = {
         "trigger": "Novel fraud patterns bypass static rules weekly"
       },
       {
-        "phase": "Phase 2 — ML ensemble + feature store",
+        "phase": "Phase 2: ML ensemble and feature store",
         "description": "GBDT model with 200 features. Online Redis + offline Parquet feature store. 50K scores/sec.",
         "components": [
           "Feature pipeline (Flink)",
@@ -152,7 +152,7 @@ export const content: ProblemContent = {
         "trigger": "False positive rate exceeds 5% or graph rings undetected"
       },
       {
-        "phase": "Phase 3 — Graph intelligence + adaptive thresholds",
+        "phase": "Phase 3: Graph intelligence and adaptive thresholds",
         "description": "Nightly graph batch for ring detection. Per-merchant dynamic thresholds. Analyst feedback loop < 7 days to model.",
         "components": [
           "Graph batch (Neo4j/Spark)",
@@ -209,7 +209,7 @@ export const content: ProblemContent = {
         "Analyst headcount for 50K review cases/day",
         "Offline training compute (weekly full retrain)"
       ],
-      "multiRegion": "Score locally in payment region for latency. Feature store replicated per region; graph batch centralized with daily export. Model versions pinned globally — deploy via canary per region."
+      "multiRegion": "Score locally in payment region for latency. Feature store replicated per region; graph batch centralized with daily export. Model versions are pinned globally and deployed via canary per region."
     }
   } as any,
   title: "Design a Fraud Detection System",
@@ -221,7 +221,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer which fraud channels are in scope — payments only, or also account creation, login, and promo abuse. Confirm whether ML scoring or rule-based velocity checks are expected for this round.</p>
+          <p>Start by asking your interviewer which fraud channels are in scope: payments only, or also account creation, login, and promo abuse. Confirm whether ML scoring or rule-based velocity checks are expected for this round.</p>
           <ul>
             <li><strong>Real-time scoring</strong>: Score every transaction/event for fraud risk in &lt; 100 ms</li>
             <li><strong>Rule engine</strong>: Configurable rules (velocity checks, amount limits, geo-anomalies)</li>
@@ -241,7 +241,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about the recall vs precision tradeoff on the payment critical path. Call out the 100 ms budget and what happens when the fraud service is down — fail-open or fail-closed is a product decision.</p>
+          <p>Your interviewer will care most about the recall vs precision tradeoff on the payment critical path. Call out the 100 ms budget and what happens when the fraud service is down, where choosing fail-open or fail-closed is a key product decision.</p>
           <ul>
             <li><strong>Low Latency</strong>: Fraud decision in &lt; 100 ms (in transaction critical path)</li>
             <li><strong>High Recall</strong>: Catch &gt; 95% of fraud (false negatives are costly)</li>
@@ -271,13 +271,11 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: draw sync scoring (&lt;50ms on auth path) separately from nightly batch graph analysis — mule rings need both lanes.</p>
+            <p className="text-sm text-muted">In the room: draw sync scoring (&lt;50ms on auth path) separately from nightly batch graph analysis, because mule rings need both lanes.</p>
           </div>
 
           <p>
-            Walk your interviewer through the synchronous scoring path first. Fraud scoring sits on the payment authorization path: every transaction gets 200 features assembled from Redis
-            (real-time velocity) and ClickHouse (historical behavior) before an ensemble model returns approve/review/decline
-            in under 50ms. Batch graph analysis runs nightly to catch mule rings the real-time tier cannot see — I draw these as two separate lanes.
+            Walk your interviewer through the synchronous scoring path first. Fraud scoring sits on the payment authorization path: every transaction gets 200 features assembled from Redis (real-time velocity) and ClickHouse (historical behavior) before an ensemble model returns approve, review, or decline in under 50ms. Batch graph analysis runs nightly to catch mule rings the real-time tier cannot see; I draw these as two separate lanes. This fraud pipeline protects balance transactions like those designed in <Link prefetch={false} href="/system-design/problems/74-digital-wallet-system" className="content-internal-link">Digital Wallet System</Link> and platform ratings in <Link prefetch={false} href="/system-design/problems/70-review-rating-system" className="content-internal-link">Review and Rating System</Link>, utilizing real-time event aggregation from <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link>.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -289,10 +287,10 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box on the diagram. I start with feature computation because 200 features must assemble in under 30 ms before any model runs.</p>
           <section>
-            <p>Split real-time velocity features (Redis) from historical behavior (ClickHouse cache) — your interviewer will ask where each lives and why.</p>
-            <h3>Feature Computation: Real-Time + Historical</h3>
+            <h3>Feature Computation: Real-Time and Historical</h3>
+            <p>Next we walk through each component on the diagram. Starting with feature computation, approximately 200 features must assemble in under 30 ms before any model executes.</p>
+            <p>Split real-time velocity features (Redis) from historical behavior (ClickHouse cache), because interviewers will ask where each lives and why.</p>
             <p>200 features per transaction, computed in &lt; 30 ms:</p>
             <ul>
               <li><strong>Real-time features</strong> (Redis, &lt; 5 ms): transaction_count_last_1h, transaction_amount_last_24h, unique_merchants_last_7d, device_fingerprint_seen_before, ip_address_country</li>
@@ -350,7 +348,8 @@ Scoring:
       content: (
         <div className="stack-md">
           <section>
-            <h3>Score Transaction</h3>
+            <h3>Score Transaction API</h3>
+            <p>Synchronous scoring endpoint evaluated by payment authorization services within the 100 ms latency budget.</p>
             <CodeBlock language="http" code={`POST /api/v1/fraud/score
 {
   "event_type": "payment",
@@ -372,7 +371,8 @@ Response: 200 OK (< 100 ms)
           </section>
 
           <section>
-            <h3>Analyst Feedback</h3>
+            <h3>Analyst Feedback API</h3>
+            <p>Endpoint used by fraud investigation teams to confirm fraudulent behavior or mark false positives for retraining.</p>
             <CodeBlock language="http" code={`POST /api/v1/fraud/feedback
 { "case_id": "case-uuid", "decision": "fraud_confirmed", "analyst_id": "..." }`} />
           </section>
@@ -380,7 +380,6 @@ Response: 200 OK (< 100 ms)
             <h3>Common Error Responses</h3>
             <CodeBlock language="text" code={commonApiErrors} />
           </section>
-
         </div>
       ),
     },
@@ -400,7 +399,7 @@ ip_reputation:{ip}              -> FLOAT (risk score)`} />
           </section>
 
           <section>
-            <h3>PostgreSQL: Rules & Cases</h3>
+            <h3>PostgreSQL: Rules and Cases</h3>
             <CodeBlock language="sql" code={`CREATE TABLE fraud_rules (
     rule_id VARCHAR(20) PRIMARY KEY, name VARCHAR(100),
     condition TEXT NOT NULL, action ENUM('allow','review','block'),
@@ -452,7 +451,6 @@ CREATE TABLE fraud_cases (
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-
               <li>
                 <strong>25-minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
@@ -464,13 +462,13 @@ CREATE TABLE fraud_cases (
                   <li>Offline GNN batch pipeline for fraud rings (4 min)</li>
                 </ul>
               </li>
-              <li>Frame as a latency-budget problem: scoring must complete in &lt;50 ms — rules first (deterministic, explainable), ML second (novel patterns).</li>
+              <li>Frame as a latency-budget problem: scoring must complete in &lt;50 ms, prioritizing rules first (deterministic, explainable) and ML second (novel patterns).</li>
               <li>Walk through the tiered pipeline: rule engine blocks known patterns instantly → feature store lookup → ML model score → decision (allow/review/decline).</li>
               <li>Explain feature freshness: Flink-updated velocity counters in Redis with staleness detection that biases toward REVIEW when features lag.</li>
               <li>Cover hybrid fail-open/fail-close: auto-allow low-amount trusted users, auto-decline high-amount when scorer is down, queue medium for async review.</li>
-              <li>Mention offline GNN batch pipeline for fraud rings — nightly community detection writes cluster risk scores back to Redis for O(1) lookup at scoring time.</li>
+              <li>Mention offline GNN batch pipeline for fraud rings, where nightly community detection writes cluster risk scores back to Redis for O(1) lookup at scoring time.</li>
               <li>Discuss champion/challenger model deployment with shadow scoring logged to ClickHouse before promoting a new model version.</li>
-              <li>Common pitfall: pure fail-close when the ML service hiccups — blocking every transaction costs more revenue than the fraud it prevents.</li>
+              <li>Common pitfall: pure fail-close when the ML service hiccups, because blocking every transaction costs more revenue than the fraud it prevents.</li>
             </ul>
           </section>
           <section>
@@ -518,9 +516,9 @@ Strategy 3: Feature importance gating
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Fraud systems trade false positives against false negatives — auto-decline vs manual review queue sizing.</p>
           <section>
             <h3>Model Version Management During Canary Deploys</h3>
+            <p>Fraud systems balance false positives against false negatives, weighing auto-decline precision against manual review queue capacity.</p>
             <CodeBlock language="text" code={`Two models always loaded in memory:
   Champion: current production model (v12)
   Challenger: candidate model (v13)

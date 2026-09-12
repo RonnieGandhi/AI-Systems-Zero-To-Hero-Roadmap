@@ -1,8 +1,9 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
+import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "Concurrent users at sale start", calculation: "Given", value: "1M+" },
@@ -63,12 +64,12 @@ const antiBotLayers = `Layer 1: CDN/WAF (Cloudflare, AWS WAF)
   - Rate limit per IP: max 10 req/sec
   - Known bot signatures blocked
   - JavaScript challenge (bots can't execute JS)
-  - TLS fingerprinting (JA3 hash) -- flag non-browser clients
+  - TLS fingerprinting (JA3 hash) flag non-browser clients
 
 Layer 2: Queue Entry Validation
   - CAPTCHA at queue entry (invisible reCAPTCHA)
   - Device fingerprint (canvas hash, WebGL, screen resolution)
-  - Account age check: accounts < 24 hours old --> blocked
+  - Account age check: accounts < 24 hours old are blocked
 
 Layer 3: Purchase Validation
   - One purchase per user_id (Redis user_limit)
@@ -76,8 +77,8 @@ Layer 3: Purchase Validation
   - One purchase per payment method
 
 Layer 4: Post-Purchase Fraud Detection
-  - Multiple orders to same shipping address from different accounts --> cancel
-  - Reseller pattern detection --> flag`;
+  - Multiple orders to same shipping address from different accounts are cancelled
+  - Reseller pattern detection flags suspicious activity`;
 
 const redisKeys = `flash_stock:{sale_id}:{sku_id}      --> INT (atomic DECR)
 user_limit:{sale_id}:{user_id}      --> INT (max 2), TTL 86400
@@ -120,13 +121,13 @@ CREATE TABLE flash_sale_orders (
 );`;
 
 const ftTableRows = [
-  { concern: "Redis crash mid-sale", solution: "Redis Cluster + WAIT 1 for replica sync; safety buffer (load 990/1000); post-sale reconciliation" },
-  { concern: "Overselling", solution: "Lua script is atomic; remaining < 0 check with undo via INCRBY" },
-  { concern: "Payment timeout", solution: "Reservation TTL 10 min; expired reservations auto-INCR stock back" },
-  { concern: "Double purchase", solution: "Idempotency key + user_limit in Lua script" },
-  { concern: "1M page loads", solution: "CDN pre-rendered static pages; zero origin load until Buy click" },
-  { concern: "Bot sniping", solution: "Multi-layer: CAPTCHA, device fingerprint, rate limit, account age" },
-  { concern: "Queue fairness", solution: "Sorted set with timestamp score: strict FIFO ordering" },
+  { concern: "Redis crash mid-sale", solution: "Redis Cluster with WAIT 1 for replica synchronization, safety buffer (load 990/1000), and post-sale reconciliation." },
+  { concern: "Overselling", solution: "Lua script executes atomically with remaining stock verification and immediate undo via INCRBY." },
+  { concern: "Payment timeout", solution: "Reservation TTL set to 10 minutes; expired reservations automatically increment stock back." },
+  { concern: "Double purchase", solution: "Idempotency key enforcement combined with user_limit validation inside the Lua script." },
+  { concern: "1M page loads", solution: "CDN pre-rendered static landing pages with zero origin load until the user clicks Buy." },
+  { concern: "Bot sniping", solution: "Multi-layered defense with CAPTCHA, device fingerprinting, rate limiting, and minimum account age checks." },
+  { concern: "Queue fairness", solution: "Redis Sorted Set indexed by entry timestamp to enforce strict FIFO ordering." },
 ];
 
 const queueVsNoQueue = `No Queue:
@@ -181,26 +182,25 @@ Response: 200 OK
   ]
 }`;
 
-
-
 const commonApiErrors = buildApiErrors(["payment"], []);
 
 const kafkaEventDesign = `Topic: flash-order-events
   Partitions: 64
   Partition key: sale_id (preserves per-sale reservation ordering)
-  Retention: 3 days (replay failed order creation)
+  Retention: 3 days (allows replaying failed order creation workflows)
 
 Producer: Flash Sale Service after Redis Lua reservation success
   Event: { reservation_id, sale_id, user_id, sku_id, qty, admission_jwt_jti, timestamp }
 
 Consumer groups:
-  1. order-creator — idempotent INSERT into PostgreSQL flash_sale_orders
-  2. payment — charge within 10-min payment window
-  3. notification — confirmation email/push on payment success
+  1. order-creator: idempotent INSERT into PostgreSQL flash_sale_orders
+  2. payment: processes authorization charges within the 10-minute reservation window
+  3. notification: dispatches confirmation email and push alerts on payment success
 
-On payment failure/timeout: INCR stock back in Redis (compensating action)
-Sync path: Redis Lua reservation < 50ms; order creation fully async via Kafka
-DLQ: flash-order-events-dlq; alert when consumer lag > 30s during active sale`;
+On payment failure or timeout: INCR stock back in Redis as a compensating action.
+Sync path: Redis Lua reservation completes in under 50 ms; order creation proceeds asynchronously via Kafka.
+DLQ: flash-order-events-dlq, triggering alerts when consumer lag exceeds 30 seconds during active sales.`;
+
 export const content: ProblemContent = {
   slug: "68-flash-sale-system",
   category: "commerce-marketplace",
@@ -209,51 +209,51 @@ export const content: ProblemContent = {
   apiErrorDomains: ["payment"],
   relatedConcepts: ["13-redis-patterns-for-interview-systems", "07-cap-theorem-and-consistency-models", "31-system-design-interview-patterns", "09-sharding-and-partitioning"],
   seniorDepth: {
-    "slug": "68-flash-sale-system",
-    "targetLevel": "senior",
-    "sheetGuidance": {
-      "arch25": "Redis Lua atomic DECR, user_limit per sale, virtual queue admitting 10K/sec.",
-      "arch50": "CDN static sale page, multi-layer bot defense, reservation TTL 10 min before payment.",
-      "arch75": "Staff: 500K purchase attempts/sec at T=0, 30-50% bot traffic, queue vs no-queue fairness trade-off."
+    slug: "68-flash-sale-system",
+    targetLevel: "senior",
+    sheetGuidance: {
+      arch25: "Redis Lua atomic decrement, per-sale user purchase limits, and a virtual queue admitting 10K requests per second.",
+      arch50: "Edge CDN static sale pages, multi-layer bot mitigation, and a 10-minute reservation TTL preceding payment.",
+      arch75: "Staff: sustaining 500K purchase attempts per second at T=0, mitigating 30% to 50% bot traffic, and evaluating queue versus direct admission trade-offs."
     },
-    "preamble": {
-      "prompt": "Design a flash sale system: 1M users compete for 1,000 items in seconds. Fair ordering, no oversell, bots mitigated, payment after reservation.",
-      "clarifyingQuestions": [
-        { "question": "Allow all 500K RPS to hit Redis?", "why": "Redis can; API and LB cannot — virtual queue required." },
-        { "question": "Reservation before or after payment?", "why": "Reserve stock first, 10-min payment window, else INCR stock back." },
-        { "question": "Per-user purchase limit?", "why": "Lua script enforces max 2 per user_id and device fingerprint." },
-        { "question": "Bot percentage expected?", "why": "30-50% at T=0 — CAPTCHA, TLS fingerprint, account age." }
+    preamble: {
+      prompt: "Design a flash sale system where 1M users compete for 1,000 items in seconds, ensuring strict FIFO ordering, zero inventory oversell, bot protection, and post-reservation payment authorization.",
+      clarifyingQuestions: [
+        { question: "Allow all 500K RPS to hit Redis directly?", why: "Redis can handle the raw rate, but application servers and load balancers cannot, making a virtual queue essential." },
+        { question: "Reserve stock before or after payment?", why: "Reserve stock first with a 10-minute payment window; release stock via an increment on payment expiry or failure." },
+        { question: "Per-user purchase limit policy?", why: "Lua scripts enforce a maximum of 2 units per user ID and unique device fingerprint." },
+        { question: "Expected bot traffic ratio?", why: "Anticipate 30% to 50% automated bot traffic at T=0, mitigated by CAPTCHA, TLS fingerprinting, and account age validation." }
       ],
-      "inScope": ["Virtual waiting room", "Redis atomic stock", "Admission JWT", "Anti-bot layers", "Payment reservation TTL", "Sold-out broadcast"],
-      "outOfScope": ["Full payment gateway", "Product catalog", "Inventory WMS"],
-      "assumptions": ["1M concurrent at T=0, 500K purchase attempts/sec, 1K-10K units, sellout in 5-30s"]
+      inScope: ["Virtual waiting room", "Redis atomic stock decrement", "Admission JWT tokens", "Anti-bot security layers", "Payment reservation lifecycle", "Real-time sold-out broadcasts"],
+      outOfScope: ["Full payment gateway processing", "Product catalog management", "Warehouse inventory management"],
+      assumptions: ["1M concurrent users at T=0, 500K purchase attempts per second, 1K to 10K units available, and complete inventory sellout within 5 to 30 seconds."]
     },
-    "probes": [
-      { "question": "Why virtual queue instead of direct purchase?", "answer": "500K req/sec crushes API/LB despite Redis handling DECR. Queue ZADD by timestamp, ZPOPMIN 10K/sec admission. Admitted users get 60s JWT to call purchase API. Fair FIFO; stable 10K/sec to backend. Trade-off: 30-60s wait vs crash and lottery by network latency.", "level": "senior" },
-      { "question": "Lua script walkthrough?", "answer": "Check user_limit:{sale}:{user} < 2. DECRBY flash_stock. If remaining < 0, INCRBY undo, return SOLD_OUT. Else INCR user_limit. Atomic single-threaded Redis. 500K ops/sec sharded across cluster.", "level": "senior" },
-      { "question": "Payment timeout?", "answer": "reservation:{token} TTL 600s. Expired cron INCR stock back, mark order expired. Prevents stock lock from abandoned checkout.", "level": "senior" },
-      { "question": "Bot mitigation layers?", "answer": "WAF rate limit + JS challenge. Invisible reCAPTCHA at queue entry. Device fingerprint + account age < 24h blocked. One purchase per payment method post-hoc fraud scan.", "level": "staff" },
-      { "question": "CDN role at 2M page loads/sec?", "answer": "Pre-rendered static sale page on CDN — zero origin load until Buy click. Only admitted buyers hit API. Page refresh storm never touches origin.", "level": "senior" },
-      { "question": "Redis crash mid-sale?", "answer": "Redis Cluster + WAIT 1 replica sync. Load 990/1000 safety buffer. Post-sale reconcile PG sold_count vs Redis. Refund excess if any oversell.", "level": "staff" }
+    probes: [
+      { question: "Why implement a virtual queue instead of allowing direct checkout calls?", answer: "A sudden burst of 500K requests per second overwhelms load balancers and connection pools even if Redis can execute atomic decrements. A virtual queue enqueues users with ZADD by timestamp and drains via ZPOPMIN at a controlled rate of 10K per second. Admitted buyers receive a 60-second admission JWT to invoke the purchase API, ensuring fair FIFO admission and cluster stability.", level: "senior" },
+      { question: "Walk through the atomic Redis Lua reservation script.", answer: "The script first checks user_limit:{sale}:{user} against the max cap of 2 units. It then calls DECRBY on flash_stock. If remaining stock drops below zero, it immediately invokes INCRBY to undo the decrement and returns SOLD_OUT. Otherwise, it increments the user purchase count. Running within Redis single-threaded execution guarantees total serialization with zero race conditions.", level: "senior" },
+      { question: "How does the system resolve payment timeouts and abandoned reservations?", answer: "Each reservation key reservation:{token} is assigned a 10-minute TTL. A background cleanup worker and Redis keyspace expiration listener trigger compensating actions: incrementing stock back into flash_stock and marking the order record expired. This prevents stock from locking indefinitely.", level: "senior" },
+      { question: "How are bots and scalpers prevented from purchasing all stock?", answer: "Defenses operate in concentric tiers: CDN WAF rate limits and JavaScript challenges at the edge, invisible CAPTCHA and device canvas fingerprinting at queue entry, account age restrictions blocking accounts younger than 24 hours, and post-purchase anomaly detection flagging shared shipping addresses.", level: "staff" },
+      { question: "How does the CDN absorb the 2M page loads per second refresh storm?", answer: "The promotional landing page is pre-rendered to static HTML and distributed across global CDN edge nodes, creating zero origin load until users click Buy. Client-side JavaScript manages the countdown timer and reveals the purchase button at T=0.", level: "senior" },
+      { question: "How does the system recover if Redis crashes mid-sale?", answer: "The cluster runs Redis Sentinel or Cluster topology with WAIT 1 configured to enforce synchronous replication to at least one replica. To absorb replication lag edge cases, operators configure a 1% safety buffer (loading 990 units for 1,000 available). Post-sale reconciliation reconciles PostgreSQL confirmed orders against Redis counts and refunds any overflow.", level: "staff" }
     ],
-    "evolution": [
-      { "phase": "Phase 1 — Direct Redis DECR", "description": "No queue; all traffic hits API.", "components": ["Redis Lua", "API"], "trigger": "LB crash at 100K RPS" },
-      { "phase": "Phase 2 — Virtual queue + JWT", "description": "FIFO admission 10K/sec, bot CAPTCHA.", "components": ["Redis ZSET queue", "Admission JWT"], "trigger": "1M users; fairness complaints" },
-      { "phase": "Phase 3 — Full bot stack + multi-sale", "description": "WAF, device FP, fraud post-scan, CDN static pages.", "components": ["WAF", "Fraud service", "CDN"], "trigger": "50% bot traffic; scalper resale PR issue" }
+    evolution: [
+      { phase: "Phase 1: Direct Redis DECR", description: "Direct checkout requests without admission control.", components: ["Redis Lua", "API Gateway"], trigger: "Load balancer exhaustion at 100K requests per second" },
+      { phase: "Phase 2: Virtual queue with admission JWT", description: "Controlled FIFO admission at 10K users per second with CAPTCHA verification.", components: ["Redis Sorted Set Queue", "Admission JWT Tokens"], trigger: "1M user spikes and public complaints regarding unfair checkout latencies" },
+      { phase: "Phase 3: Multi-layer bot defense and edge distribution", description: "WAF rate limiting, device fingerprinting, post-sale fraud analysis, and static CDN edge delivery.", components: ["CDN Edge WAF", "Fraud Detection Service", "Pre-warming Service"], trigger: "50% automated bot traffic and scalper resale operations" }
     ],
-    "operational": {
-      "slos": [
-        { "metric": "Queue admission fairness", "target": "Strict FIFO by timestamp", "rationale": "PR disaster if VIPs skip" },
-        { "metric": "Oversell", "target": "0 units", "rationale": "Lua atomic + undo" },
-        { "metric": "Sale page availability", "target": "99.99% via CDN", "rationale": "Pre-rendered static" }
+    operational: {
+      slos: [
+        { metric: "Queue admission fairness", target: "Strict FIFO by timestamp", rationale: "Prevents unfair queue jumping during high-demand events" },
+        { metric: "Inventory oversell", target: "0 units", rationale: "Guaranteed by atomic Redis Lua execution and undo logic" },
+        { metric: "Sale page availability", target: "99.99% via CDN", rationale: "Pre-rendered static assets served from the edge" }
       ],
-      "incidents": [
-        { "scenario": "Stock gone but queue still waiting", "detection": "remaining=0", "mitigation": "Broadcast SOLD_OUT to all queue WS" },
-        { "scenario": "Bot buys entire stock", "detection": "Fraud pattern same address", "mitigation": "Cancel orders; tighten limits" },
-        { "scenario": "Redis failover lost DECR", "detection": "Reconcile mismatch", "mitigation": "Honor to min(Redis,PG); refund delta" }
+      incidents: [
+        { scenario: "Stock exhausted while queue remains active", detection: "Redis remaining stock hits zero", mitigation: "Broadcast SOLD_OUT event over WebSockets to all waiting queue participants" },
+        { scenario: "Bot syndicate bypasses queue", detection: "Anomalous order density sharing common payment methods or delivery addresses", mitigation: "Cancel flagged orders programmatically and release units back to waitlisted buyers" },
+        { scenario: "Redis failover loses recent decrements", detection: "Discrepancy detected during post-sale reconciliation", mitigation: "Cap confirmed orders to PostgreSQL durable count and issue immediate refunds for any delta" }
       ],
-      "costDrivers": ["CDN 2M RPS pre-sale", "Redis cluster peak", "WAF bot traffic"],
-      "multiRegion": "Sale scoped to one region inventory; queue regional. Global hype traffic hits CDN edge worldwide."
+      costDrivers: ["CDN edge bandwidth during pre-sale storms", "Peak Redis Cluster RAM and network IOPS", "WAF bot verification challenge volume"],
+      multiRegion: "Flash sale inventory pins to a single authoritative region to avoid distributed locking overhead. Global hype traffic terminates at worldwide CDN edge nodes, routing only admitted buyers to the primary region."
     }
   } as any,
   title: "Design a Flash Sale System",
@@ -265,16 +265,16 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by confirming the spike shape with your interviewer. Ask about concurrent users at T=0, purchase limits per buyer, and whether a virtual queue or anti-bot layer is in scope.</p>
+          <p>Confirm the traffic spike profile with your interviewer before proposing components. Inquire about concurrent users at T=0, purchase limits per buyer, and whether a virtual waiting room or anti-bot defense falls within scope.</p>
           <ul>
-            <li><strong>Scheduled sales</strong>: Admin schedules flash sale with start/end time, SKUs, quantities, discounted prices</li>
-            <li><strong>Countdown timer</strong>: Show countdown to sale start; reveal items at exact start time</li>
-            <li><strong>Atomic purchase</strong>: Click Buy, atomically decrement stock, reserve for payment</li>
-            <li><strong>Virtual queue</strong>: Enqueue users with position if traffic exceeds capacity</li>
-            <li><strong>Purchase limits</strong>: Max 1-2 units per user per SKU (prevent scalpers)</li>
-            <li><strong>Real-time stock display</strong>: Show remaining stock count</li>
-            <li><strong>Fairness</strong>: First-come-first-served; no advantage from refreshing</li>
-            <li><strong>Anti-bot</strong>: Prevent automated bots from sniping all stock</li>
+            <li><strong>Scheduled sale lifecycle</strong>: Administrators schedule flash promotions with precise start and end times, assigned SKU inventory, and steep promotional discounts.</li>
+            <li><strong>Synchronized countdown timer</strong>: Display a synchronized countdown on client interfaces, revealing product items and purchase buttons at the exact start timestamp.</li>
+            <li><strong>Atomic stock reservation</strong>: Decrement inventory atomically and reserve units for a dedicated payment window, as contrasted with standard cart flows in the <Link prefetch={false} href="/system-design/problems/67-shopping-cart-system" className="content-internal-link">Shopping Cart System</Link>.</li>
+            <li><strong>Virtual waiting room</strong>: Enqueue surplus traffic into a structured queue when concurrent volume exceeds cluster processing capacity.</li>
+            <li><strong>Purchase limits per customer</strong>: Enforce a strict cap of 1 to 2 units per user and verified device fingerprint to block scalpers.</li>
+            <li><strong>Real-time stock indicators</strong>: Stream remaining available inventory counts to active users and broadcast immediate sell-out notifications.</li>
+            <li><strong>Strict admission fairness</strong>: Provide first-come, first-served admission where refreshing browsers provides zero competitive advantage.</li>
+            <li><strong>Anti-bot defenses</strong>: Filter out automated scrapers and headless checkout bots from sniping available inventory before real users can purchase.</li>
           </ul>
         </>
       ),
@@ -285,14 +285,14 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about zero overselling and graceful degradation under a million concurrent buyers. State the hard invariant early: if 1,000 units exist, exactly 1,000 orders succeed.</p>
+          <p>Interviewers prioritize zero inventory overselling and resilient stability under sudden million-user traffic bursts. Establish the critical invariant upfront: if 1,000 units are allocated, exactly 1,000 successful orders can be confirmed.</p>
           <ul>
-            <li><strong>Extreme Throughput</strong>: Handle 1M+ concurrent users at T=0</li>
-            <li><strong>Low Latency</strong>: Purchase decision in &lt; 100 ms</li>
-            <li><strong>Strong Consistency</strong>: No overselling: if 1,000 units, exactly 1,000 orders max</li>
-            <li><strong>Availability</strong>: Graceful degradation under extreme load</li>
-            <li><strong>Fairness</strong>: FIFO ordering guaranteed</li>
-            <li><strong>Idempotent</strong>: Double-click must not create two orders</li>
+            <li><strong>Extreme Throughput</strong>: Sustain 1M+ concurrent active connections and 500K purchase attempts per second at sale kickoff.</li>
+            <li><strong>Low Latency</strong>: Return atomic purchase decisions in under 100 ms p99.</li>
+            <li><strong>Strong Consistency</strong>: Maintain strict inventory accuracy with zero overselling, respecting the principles in <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and Consistency Models</Link>.</li>
+            <li><strong>Graceful Degradation</strong>: Protect downstream payment and order management services from cascade failures via admission gating.</li>
+            <li><strong>Guaranteed Fairness</strong>: Enforce verifiable first-in, first-out (FIFO) queue ordering using synchronized timestamp rankings.</li>
+            <li><strong>Idempotency</strong>: Ensure rapid double-clicks or client network retries never generate duplicate inventory reservations.</li>
           </ul>
         </>
       ),
@@ -303,7 +303,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Run this math before you defend Redis as the purchase hot path. Concurrent users at T=0 and purchase attempts per second tell you whether you need a virtual queue on top of atomic decrements.</p>
+          <p>Calculate capacity constraints before defending Redis as the primary reservation hot path. Peak purchase requests and concurrent user volume determine whether a virtual queue is mandatory above the atomic decrement layer.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -315,12 +315,11 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: draw the virtual queue before the Redis Lua purchase path — admission control separates browse traffic from the atomic buy lane.</p>
+            <p className="text-sm text-muted">In the room: draw the virtual queue before the Redis Lua purchase path, because admission control separates browse traffic from the atomic buy lane.</p>
           </div>
 
           <p>
-            Walk your interviewer through the admission funnel left to right. Static sale pages are CDN-hosted so millions of pre-sale refreshes never touch origin. Buyers enter a
-            virtual queue, receive a short-lived admission token, and only then hit the Redis Lua purchase path — I separate browse traffic from the atomic buy lane explicitly.
+            Trace the admission funnel from edge distribution to order completion. Pre-rendered static landing pages live on global CDN caches, ensuring millions of pre-sale refreshes bypass origin servers entirely. Waiting customers enter a virtual queue, receive short-lived admission tokens upon dequeue, and only then access the Redis Lua purchase path, keeping browse traffic strictly decoupled from the atomic buy lane.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -332,27 +331,22 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box on the diagram. I start with the Lua purchase script because it is the entire oversell barrier — PostgreSQL learns about the sale asynchronously.</p>
-          <p>Every admitted buyer runs the same atomic Lua script on a pre-warmed Redis key. The script is the entire oversell barrier — PostgreSQL learns about the sale asynchronously.</p>
           <section>
-            <p>This is the section your interviewer will drill into. The purchase decision must be one atomic Redis operation, not separate DECR + check commands.</p>
             <h3>The Critical Purchase Path: Redis Lua Script</h3>
-            <p>The entire purchase decision must be atomic and &lt; 1 ms:</p>
+            <p>This is the core implementation detail interviewers probe most aggressively. The entire reservation decision must execute atomically in Redis in under 1 ms, completely eliminating the race conditions inherent to separate read, decrement, and write commands. For broader patterns, explore <Link prefetch={false} href="/system-design/core-concepts/13-redis-patterns-for-interview-systems" className="content-internal-link">Redis Patterns</Link>.</p>
             <CodeBlock language="lua" code={luaScript} />
-            <p><strong>Why Lua script and not separate commands?</strong> Entire script executes atomically in Redis. Separate DECR + check has a race window. 500K attempts/sec handled by single Redis node (single-threaded serialization).</p>
+            <p><strong>Why execute a Lua script rather than individual commands?</strong> Redis runs Lua scripts as a single atomic transaction without interleaving foreign operations. Separate DECR and check calls expose a window where two threads observe stock and oversell. A single Redis node can comfortably serialize 100K+ Lua executions per second, and sharding via <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link> scales this further across sales.</p>
           </section>
 
           <section>
-            <p>Even if Redis survives T=0, your API tier may not — walk through controlled admission before the buy button fires.</p>
             <h3>Virtual Queue: Handling 1M Concurrent Users</h3>
-            <p>Problem: 1M users hit Buy at T=0. Even if Redis can handle it, API servers and load balancers collapse under 500K concurrent TCP connections.</p>
-            <p>Solution: Virtual Queue (controlled admission)</p>
+            <p>Even if Redis sustains high decrement throughput, the upstream API gateway and load balancer tier can collapse under 500K concurrent TCP handshakes. A virtual waiting room regulates inbound pressure by admitting customers at a stable, controlled drain rate.</p>
             <CodeBlock language="text" code={virtualQueue} />
           </section>
 
           <section>
-            <p>Scalpers and bots are a follow-up probe — layer defenses from edge to application without blocking legitimate buyers.</p>
             <h3>Anti-Bot Measures</h3>
+            <p>Scalpers and automated purchase bots represent a primary operational hazard. Defend against unauthorized syndicates by deploying layered inspection filters from the network edge to the checkout service.</p>
             <CodeBlock language="text" code={antiBotLayers} />
           </section>
         </div>
@@ -366,21 +360,24 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Enter Queue</h3>
+            <p>Clients invoke this endpoint to receive a queue placement and initial wait estimate.</p>
             <CodeBlock language="http" code={enterQueueApi} />
           </section>
           <section>
             <h3>Purchase (After Admitted)</h3>
+            <p>Admitted clients supply their cryptographic admission token along with an idempotency key to claim inventory.</p>
             <CodeBlock language="http" code={purchaseApi} />
           </section>
           <section>
             <h3>Get Sale Status</h3>
+            <p>Polled or streamed over WebSockets to display live stock remaining and event status.</p>
             <CodeBlock language="http" code={saleStatusApi} />
           </section>
           <section>
             <h3>Common Error Responses</h3>
+            <p>Structured error representations for rejected admissions, rate limits, and sold-out states.</p>
             <CodeBlock language="text" code={commonApiErrors} />
           </section>
-
         </div>
       ),
     },
@@ -392,14 +389,17 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Redis: Flash Sale State</h3>
+            <p>In-memory keys maintain stock counters, user purchase limits, reservation holds, and admission sets for high-speed evaluation.</p>
             <CodeBlock language="text" code={redisKeys} />
           </section>
           <section>
             <h3>PostgreSQL: Durable Records</h3>
+            <p>Relational tables provide durable audit trails and order histories populated asynchronously following successful Redis reservation holds.</p>
             <CodeBlock language="sql" code={pgSchema} />
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
+            <p>Asynchronous event topics decouple the low-latency purchase reservation lane from payment processing and the downstream <Link prefetch={false} href="/system-design/problems/69-order-management-system" className="content-internal-link">Order Management System</Link>.</p>
             <CodeBlock language="text" code={kafkaEventDesign} />
           </section>
         </div>
@@ -417,12 +417,12 @@ export const content: ProblemContent = {
           />
           <section>
             <h3>Specific: Redis Data Loss Mid-Sale</h3>
-            <p>If primary crashes, replica may miss last 1-2 sec of DECRs: up to 10-20 items oversold.</p>
-            <p>Mitigations:</p>
+            <p>If a primary Redis node crashes, an asynchronous replica may miss the last 1 to 2 seconds of decrements, potentially allowing up to 10 to 20 units to be oversold.</p>
+            <p>Mitigation strategies include:</p>
             <ol>
-              <li><strong>WAIT command</strong>: <code>WAIT 1 0</code> after Lua script ensures at least 1 replica ACKs before responding (+1ms latency)</li>
-              <li><strong>Safety buffer</strong>: For 1000-unit sale, load only 990 into Redis. Hold 10 as buffer for replication lag.</li>
-              <li><strong>Post-sale reconciliation</strong>: Count confirmed orders in PostgreSQL. If orders &gt; total_stock, cancel excess (last-in-first-cancelled). Notify affected users within minutes.</li>
+              <li><strong>WAIT command</strong>: Calling <code>WAIT 1 0</code> immediately following the Lua script enforces that at least 1 replica acknowledges the write before confirming to the client, adding approximately 1 ms of latency.</li>
+              <li><strong>Safety buffer</strong>: For a 1,000-unit promotional allocation, load only 990 units into Redis. Reserve the remaining 10 units as an internal buffer to absorb replication discrepancies.</li>
+              <li><strong>Post-sale reconciliation</strong>: Tally confirmed orders in PostgreSQL against physical warehouse stock in the <Link prefetch={false} href="/system-design/problems/66-inventory-management-system" className="content-internal-link">Inventory Management System</Link>. If confirmed orders exceed available stock, cancel the latest timestamped orders and issue immediate customer compensation.</li>
             </ol>
           </section>
         </div>
@@ -437,24 +437,23 @@ export const content: ProblemContent = {
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-
               <li>
-                <strong>25-minute cut</strong>
-                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <strong>25-minute pacing strategy</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Prioritize core admission control and Lua atomicity before deep-diving into multi-region edge caches.</p>
                 <ul className="minute-cut-list">
-                  <li>Contention on finite inventory — protect from 1000× spike (5 min)</li>
+                  <li>Contention on finite inventory: protect downstream services from a 1000x spike (5 min)</li>
                   <li>CDN static pre-rendered sale page before queue (6 min)</li>
                   <li>Virtual queue gates purchase requests with admission token (5 min)</li>
                   <li>Redis Lua atomic inventory decrement on buy (5 min)</li>
                   <li>Circuit breaker on payment and order services (4 min)</li>
                 </ul>
               </li>
-              <li>Frame the entire problem as a Contention pattern on finite inventory — the goal is protecting downstream services from a 1000× traffic spike at T=0.</li>
-              <li>Lead with CDN and Edge Delivery: serve a static pre-rendered sale page so 1M page loads never touch origin.</li>
+              <li>Frame the entire problem as a contention pattern on finite inventory where the primary goal is protecting downstream services from a 1000x traffic spike at T=0.</li>
+              <li>Lead with CDN and Edge Delivery: serve a static pre-rendered sale page so 1M page loads never touch origin servers.</li>
               <li>Gate purchase requests through a virtual queue that admission-controls at a calculated drain rate using Back-of-the-Envelope Estimation.</li>
-              <li>Decrement inventory atomically in Redis via a Lua script — never hit PostgreSQL for stock checks during the sale window.</li>
+              <li>Decrement inventory atomically in Redis via a Lua script, avoiding PostgreSQL queries for stock checks during the sale window.</li>
               <li>Apply Circuit Breaker and Retries and Bulkheads on the checkout path so a slow payment provider does not cascade into total failure.</li>
-              <li>Plan for oversell: replication lag can lose 1–2 seconds of decrements — use a safety buffer and post-sale reconciliation to cancel excess orders.</li>
+              <li>Plan for oversell risk: asynchronous replication lag can lose 1 to 2 seconds of decrements, so employ a safety buffer and post-sale reconciliation to resolve any excess reservations.</li>
               <li>Reject early clicks with server-side <code>start_time</code> validation regardless of client clock skew.</li>
               <li>Common pitfall: letting all 1M users hit the inventory API simultaneously without queue gating or edge caching.</li>
             </ul>
@@ -468,25 +467,29 @@ export const content: ProblemContent = {
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Flash sales trade fairness against throughput — virtual queues add wait time but prevent origin meltdown and oversell.</p>
+          <section>
+            <h3>Throughput versus Fairness in Flash Sales</h3>
+            <p>Flash sales balance fairness against throughput, introducing virtual waiting rooms to absorb traffic spikes while preventing origin saturation and inventory oversell.</p>
+          </section>
+
           <section>
             <h3>Pre-Rendered Static Pages: Surviving the Traffic Spike</h3>
-            <p>CDN serves static sale page to 1M users with zero origin load. JS countdown is client-side. At T=0 JS reveals Buy button. Only purchase API calls hit origin (gated by virtual queue to ~10K/sec). Without this: 1M simultaneous requests = origin crash.</p>
+            <p>Serving static landing pages from CDN edge nodes absorbs millions of requests with zero origin load. Client-side JavaScript manages the countdown and reveals the Buy button at T=0. Only admitted purchase API calls reach backend clusters, preventing catastrophic server outages.</p>
           </section>
 
           <section>
-            <h3>Countdown Precision</h3>
-            <p>Fetch server time on page load once, compute client clock drift, adjust countdown. Server-side gate rejects any Buy request before <code>sale.start_time</code> regardless of client clock. Ultimate safeguard against clock skew.</p>
+            <h3>Countdown Precision and Clock Drift</h3>
+            <p>The client fetches server time once on initial load, computes local clock drift, and adjusts the local countdown accordingly. The backend API validates against authoritative server clocks, rejecting any attempt submitted before <code>sale.start_time</code>.</p>
           </section>
 
           <section>
-            <h3>Queue vs No Queue</h3>
+            <h3>Virtual Queue versus Direct Connection</h3>
             <CodeBlock language="text" code={queueVsNoQueue} />
           </section>
 
           <section>
-            <h3>Why Not Just Auto-Scale?</h3>
-            <p>Auto-scaling takes 2-5 minutes to spin up new instances. Flash sale goes from 0 to 500K req/sec in &lt; 1 second. By the time scaling kicks in, sale is OVER (sold out in 5-30 sec). Solution: Pre-provision servers 24h before + CDN for page loads + Queue for API gating + Redis for stock (single node, no scaling needed).</p>
+            <h3>Why Not Rely Solely on Auto-Scaling?</h3>
+            <p>Cloud auto-scaling typically requires 2 to 5 minutes to launch and initialize compute instances. Flash sales surge from 0 to 500K requests per second in less than 1 second, and available stock often depletes within 30 seconds. Pre-provisioning infrastructure 24 hours prior, combined with edge caching and queue admission, is essential.</p>
           </section>
         </div>
       ),

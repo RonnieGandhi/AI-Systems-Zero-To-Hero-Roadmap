@@ -1,8 +1,9 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
+import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "Services in production", calculation: "Given", value: "500" },
@@ -33,9 +34,9 @@ export const content: ProblemContent = {
       "prompt": "Design a circuit breaker library/middleware protecting 500 microservices making 10M inter-service RPC calls/sec, with ~5,000 per-service circuit breakers and configurable failure thresholds.",
       "clarifyingQuestions": [
         { "question": "In-process library or sidecar/service-mesh proxy?", "why": "Library = zero latency overhead but per-language; sidecar = universal but adds hop." },
-        { "question": "Failure rate or slow-call rate as trigger — or both?", "why": "A service returning 200 in 30s is 'healthy' by error rate but kills caller latency budget." },
+        { "question": "Failure rate or slow-call rate as trigger, or both?", "why": "A service returning 200 in 30s is 'healthy' by error rate but kills caller latency budget." },
         { "question": "Per-endpoint or per-service circuit breakers?", "why": "5,000 breakers = per-endpoint; one bad endpoint shouldn't open circuit for entire service." },
-        { "question": "Fallback strategies in scope?", "why": "Cache stale data, default response, or alternate service — each needs different circuit breaker config." }
+        { "question": "Fallback strategies in scope?", "why": "Cache stale data, default response, or alternate service; each needs different circuit breaker config." }
       ],
       "inScope": [
         "State machine (closed → open → half-open)",
@@ -52,22 +53,22 @@ export const content: ProblemContent = {
       ],
       "assumptions": [
         "Clarify scale (DAU, QPS, data volume) for circuit breaker in the first 5 minutes",
-        "Standard reliability target 99.9%–99.99% unless problem implies higher (payments, booking)",
+        "Standard reliability target 99.9% to 99.99% unless problem implies higher (payments, booking)",
         "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
       ]
     },
     "probes": [
       { "question": "How would you design State machine (closed → open → half-open)?", "answer": "Invariant: callers stop hammering a failing dependency. CLOSED: pass all requests, track failures in sliding window (last 100 calls or 60s). OPEN: reject immediately (fail fast), start recovery timer (30s default). HALF-OPEN: allow 1 probe request; success → CLOSED, failure → OPEN. State stored in-memory per instance; 50K metric data points/sec to Prometheus. Alternative (no circuit breaker) causes retry storm collapsing upstream at 10M RPC/sec.", "level": "senior" },
       { "question": "How would you design failure rate thresholds?", "answer": "Invariant: circuit opens before user-visible degradation. Default: 50% failure rate over minimum 20 calls in 60s sliding window. Configurable per endpoint: payment service 10% threshold, analytics 80%. Slow-call threshold: > 5s counts as failure even on HTTP 200. Alert on circuit OPEN events. At 10M RPC/sec, a 1% failure rate on one dependency = 100K failures/sec without circuit breaker.", "level": "senior" },
-      { "question": "How would you design bulkhead pattern?", "answer": "Invariant: one slow dependency cannot exhaust all threads. Separate thread pools per downstream service (e.g., 50 threads for payments, 20 for recommendations). When payment pool is full, reject with 503 — recommendations still work. Combined with circuit breaker: bulkhead prevents thread exhaustion, circuit breaker prevents wasted calls. Alert on pool utilization > 80%.", "level": "senior" },
+      { "question": "How would you design bulkhead pattern?", "answer": "Invariant: one slow dependency cannot exhaust all threads. Separate thread pools per downstream service (e.g., 50 threads for payments, 20 for recommendations). When payment pool is full, reject with 503; recommendations still work. Combined with circuit breaker: bulkhead prevents thread exhaustion, circuit breaker prevents wasted calls. Alert on pool utilization > 80%.", "level": "senior" },
       { "question": "How would you design fallback strategies?", "answer": "Invariant: degraded response beats no response. Tiered fallbacks: (1) return cached stale data, (2) return hardcoded default, (3) route to secondary service. Fallback only triggers when circuit is OPEN. Log every fallback invocation for monitoring. Payment service: no fallback (fail closed). Product recommendations: cached defaults acceptable.", "level": "staff" },
       { "question": "How would you design integration with service mesh?", "answer": "Invariant: circuit breaking works without application code changes. Envoy outlier detection: eject host after 5 consecutive 5xx or 3 consecutive timeouts. Istio DestinationRule configures outlier detection per service. App-level circuit breaker adds business-logic-aware thresholds (slow-call rate). Mesh handles L4/L7; library handles semantic failures. 500 services × ~10 endpoints = 5,000 breakers.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Metric cardinality explosion — 5,000 breakers × 10 instances × 5 metrics each = 250K time series; Prometheus scrape exceeds 15s interval. Fix: aggregate metrics at service level (not per-endpoint) for dashboards; keep per-endpoint only for alerting. Alert on scrape duration > 10s.", "level": "senior" }
+      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Metric cardinality explosion: 5,000 breakers × 10 instances × 5 metrics each = 250K time series; Prometheus scrape exceeds 15s interval. Fix: aggregate metrics at service level (not per-endpoint) for dashboards; keep per-endpoint only for alerting. Alert on scrape duration > 10s.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1 — Library MVP", "description": "In-process circuit breaker library with CLOSED/OPEN/HALF-OPEN. Configurable thresholds. Prometheus metrics.", "components": ["Circuit breaker library", "Sliding window counter", "Prometheus exporter", "Per-service config"], "trigger": "Retry storms cause cascading failures across 500 services" },
-      { "phase": "Phase 2 — Bulkhead + fallbacks", "description": "Thread pool isolation per dependency. Tiered fallback strategies. Dashboard for circuit state across fleet.", "components": ["Bulkhead thread pools", "Fallback chain", "Circuit state dashboard", "Auto-tuning thresholds"], "trigger": "One slow dependency exhausts shared thread pool" },
-      { "phase": "Phase 3 — Service mesh integration", "description": "Envoy/Istio outlier detection as L7 circuit breaker. App-level breaker for business semantics. Chaos testing validates behavior.", "components": ["Envoy outlier detection", "Istio DestinationRules", "Chaos monkey integration", "Cross-service circuit correlation"], "trigger": "Per-language library maintenance burden or mesh adoption" }
+      { "phase": "Phase 1: Library MVP", "description": "In-process circuit breaker library with CLOSED/OPEN/HALF-OPEN. Configurable thresholds. Prometheus metrics.", "components": ["Circuit breaker library", "Sliding window counter", "Prometheus exporter", "Per-service config"], "trigger": "Retry storms cause cascading failures across 500 services" },
+      { "phase": "Phase 2: Bulkhead + fallbacks", "description": "Thread pool isolation per dependency. Tiered fallback strategies. Dashboard for circuit state across fleet.", "components": ["Bulkhead thread pools", "Fallback chain", "Circuit state dashboard", "Auto-tuning thresholds"], "trigger": "One slow dependency exhausts shared thread pool" },
+      { "phase": "Phase 3: Service mesh integration", "description": "Envoy/Istio outlier detection as L7 circuit breaker. App-level breaker for business semantics. Chaos testing validates behavior.", "components": ["Envoy outlier detection", "Istio DestinationRules", "Chaos monkey integration", "Cross-service circuit correlation"], "trigger": "Per-language library maintenance burden or mesh adoption" }
     ],
     "operational": {
       "slos": [
@@ -82,7 +83,7 @@ export const content: ProblemContent = {
         { "scenario": "Bulkhead pool exhaustion without circuit OPEN", "detection": "Thread pool queue depth > 100; latency SLO breach but low error rate", "mitigation": "Circuit breaker should also track slow-call rate; reduce pool size for non-critical deps; shed load" }
       ],
       "costDrivers": ["Prometheus metric storage (50K data points/sec)", "Dashboard infrastructure for 5,000 breakers", "Chaos testing compute", "Engineering time maintaining per-language libraries"],
-      "multiRegion": "Circuit breaker state is per-instance (in-memory) — no cross-region coordination needed. Each region's instances independently detect and isolate failures. Global dashboards aggregate state across regions for correlated failure detection."
+      "multiRegion": "Circuit breaker state is per-instance (in-memory) with no cross-region coordination needed. Each region's instances independently detect and isolate failures. Global dashboards aggregate state across regions for correlated failure detection."
     }
   } as any,
   title: "Design a Circuit Breaker",
@@ -116,10 +117,10 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about sub-microsecond overhead and fast failure detection. The breaker must add almost zero latency in CLOSED state — it is a local counter check, not a network hop.</p>
+          <p>Your interviewer will care most about sub-microsecond overhead and fast failure detection, as explored in <Link prefetch={false} href="/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads" className="content-internal-link">Circuit Breakers, Retries &amp; Bulkheads</Link>. The breaker must add almost zero latency in CLOSED state: it is a local counter check, not a network hop.</p>
           <ul>
             <li><strong>Ultra-Low Overhead</strong>: &lt; 1µs per call decision (in-process check)</li>
-            <li><strong>Fast Detection</strong>: Detect failures within 5–10 seconds</li>
+            <li><strong>Fast Detection</strong>: Detect failures within 5 to 10 seconds</li>
             <li><strong>Fast Recovery</strong>: Resume traffic within seconds of downstream recovery</li>
             <li><strong>No SPOF</strong>: Circuit breaker itself must not become a single point of failure</li>
             <li><strong>Consistency</strong>: All instances of a service should have similar circuit state (eventual)</li>
@@ -145,7 +146,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <>
-          <p>Walk your interviewer through the three-state machine first. An in-process circuit breaker library wraps calls to downstream Service B. The state machine transitions between CLOSED (normal operation), OPEN (rejecting requests), and HALF-OPEN (probing recovery). Metrics are emitted to Prometheus for dashboarding — I label each transition and its trigger condition on the whiteboard.</p>
+          <p>Walk your interviewer through the three-state machine first. An in-process circuit breaker library wraps calls to downstream Service B. The state machine transitions between CLOSED (normal operation), OPEN (rejecting requests), and HALF-OPEN (probing recovery). Metrics are emitted to Prometheus for dashboarding; I label each transition and its trigger condition on the whiteboard.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </>
       ),
@@ -157,13 +158,13 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: draw the CLOSED → OPEN → HALF-OPEN state machine before any boxes — transitions and thresholds are the whole answer.</p>
+            <p className="text-sm text-muted">In the room: draw the CLOSED → OPEN → HALF-OPEN state machine before any boxes: transitions and thresholds are the whole answer.</p>
           </div>
 
           <p>Next we walk through each box on the diagram. I start with the state machine because CLOSED → OPEN → HALF-OPEN transitions are the entire interview answer.</p>
           <section>
-            <p>Walk through each transition trigger — failure rate threshold, wait duration, and probe success criteria — before your interviewer asks about false positives.</p>
             <h3>State Machine Deep Dive</h3>
+            <p>Walk through each transition trigger (failure rate threshold, wait duration, and probe success criteria) before your interviewer asks about false positives.</p>
             <p><strong>CLOSED → OPEN</strong>: Triggered when failure_rate &gt; threshold (e.g., 50%) over sliding window AND minimum_calls met (e.g., 20). Sliding window types: count-based (last N calls) or time-based (last T seconds). Failure types counted: exceptions/HTTP 5xx, timeouts, and slow calls (&gt; slow_call_threshold).</p>
             <p><strong>OPEN → HALF-OPEN</strong>: After wait_duration (e.g., 30 seconds) to give downstream time to recover.</p>
             <p><strong>HALF-OPEN → CLOSED</strong>: If permitted probe calls succeed (e.g., 5/5). Reset failure metrics, resume normal traffic.</p>
@@ -171,14 +172,14 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <p>The ring buffer implementation is worth mentioning — O(1) per call with fixed memory is why in-process breakers add negligible overhead.</p>
             <h3>In-Process Sliding Window (Count-Based)</h3>
+            <p>The ring buffer implementation is worth mentioning: O(1) per call with fixed memory is why in-process breakers add negligible overhead.</p>
             <p>Implemented as a ring buffer: O(1) per call, fixed memory. Each slot stores outcome: 0=success, 1=failure, 2=slow. On each call result, update ring buffer head, increment/decrement counters, check threshold, and possibly trip to OPEN.</p>
           </section>
 
           <section>
-            <p>Distributed state sharing is a common follow-up — explain why you keep the breaker in-process and use Redis only for visibility, not decisions.</p>
             <h3>Distributed Circuit Breaker State</h3>
+            <p>Distributed state sharing is a common follow-up: explain why you keep the breaker in-process and use Redis only for visibility, not decisions.</p>
             <p>Redis can be used for cross-instance CB state sharing: <code>HSET cb:payment:/charge state "OPEN"</code>. Each instance publishes local metrics every 5 seconds. Trade-off: adds Redis latency to hot path. Recommendation: keep CB in-process, share state for visibility only.</p>
           </section>
         </div>
@@ -366,13 +367,13 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
                   <li>Fallback strategies and bulkhead isolation (4 min)</li>
                 </ul>
               </li>
-              <li>Frame as fail-fast protection against cascading failures — a slow downstream must not exhaust the caller&apos;s thread pool and take down upstream services.</li>
+              <li>Frame as fail-fast protection against cascading failures: a slow downstream must not exhaust the caller&apos;s thread pool and take down upstream services.</li>
               <li>Walk through the three states: CLOSED (normal) → OPEN (reject + fallback after threshold breach) → HALF-OPEN (probe recovery with limited calls).</li>
-              <li>Explain the sliding window: count-based ring buffer or time-based window with <code>minimum_calls</code> before tripping — avoids false positives on cold start.</li>
+              <li>Explain the sliding window: count-based ring buffer or time-based window with <code>minimum_calls</code> before tripping to avoid false positives on cold start.</li>
               <li>Count failures broadly: exceptions, HTTP 5xx, timeouts, and slow calls exceeding <code>slow_call_duration_ms</code>.</li>
-              <li>Pair with Bulkheads (isolated thread pools per downstream) and layered timeouts — CB alone does not prevent resource exhaustion from slow calls below the trip threshold.</li>
-              <li>Critical ordering: wrap retries inside the circuit breaker (<code>circuit_breaker(retry(call))</code>), not the reverse — retries must not fire when the breaker is open.</li>
-              <li>Pair Resilience4j (~&lt;1μs in-process check) with Istio outlier detection (~1ms sidecar hop) — library for semantic failures, mesh for connection-level ejection.</li>
+              <li>Pair with Bulkheads (isolated thread pools per downstream) and layered timeouts; CB alone does not prevent resource exhaustion from slow calls below the trip threshold.</li>
+              <li>Critical ordering: wrap retries inside the circuit breaker (<code>circuit_breaker(retry(call))</code>), not the reverse: retries must not fire when the breaker is open.</li>
+              <li>Pair Resilience4j (~&lt;1μs in-process check) with Istio outlier detection (~1ms sidecar hop): library for semantic failures, mesh for connection-level ejection.</li>
             </ul>
           </section>
         </div>
@@ -384,9 +385,9 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Circuit breakers trade fast failure against recovery probing — threshold tuning and half-open probe rate.</p>
           <section>
             <h3>Circuit Breaker vs Bulkhead vs Rate Limiter vs Timeout</h3>
+            <p>Circuit breakers trade fast failure against recovery probing, balancing threshold tuning and the half-open probe rate.</p>
             <ContentTable
               headers={["Pattern", "Problem", "Solution"]}
               rows={[
@@ -394,7 +395,7 @@ circuit_breaker_transitions_total{service="payment", from="closed", to="open"} 3
                 { pattern: "Retry", problem: "Transient failures", solution: "Retry with exponential backoff + jitter. Don't retry 4xx." },
                 { pattern: "Circuit Breaker", problem: "Consistent failures → wasted resources", solution: "Trip breaker → fast fail for 30-60s → probe recovery" },
                 { pattern: "Bulkhead", problem: "One slow dependency exhausts thread pool", solution: "Separate thread pools per dependency" },
-                { pattern: "Rate Limiter", problem: "Caller overloads the callee", solution: "Limit calls per second to downstream" },
+                { pattern: "Rate Limiter", problem: "Caller overloads the callee", solution: "Limit calls per second to downstream as seen in distributed rate limiting" },
               ]}
             />
           </section>

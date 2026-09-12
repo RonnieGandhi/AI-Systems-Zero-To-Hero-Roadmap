@@ -1,4 +1,5 @@
-﻿import type { ProblemContent } from "@/content/content-types";
+import type { ProblemContent } from "@/content/content-types";
+import Link from "@/components/link";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 import { buildApiErrors } from "@/content/system-design/common-api-errors";
 import { AsciiDiagram } from "@/components/ascii-diagram";
@@ -61,9 +62,9 @@ Producer: S3 upload-complete event (idempotent producer)
   Event: { image_id, s3_key, user_id, content_type, upload_timestamp }
 
 Consumer groups:
-  1. image-workers — validate → format convert → resize variants → moderation → S3 /processed
-  2. metadata-writer — UPDATE images SET status=ready, variants[] in MySQL
-  3. cdn-warmer — pre-warm CDN edge cache for thumb/sm/md/lg variants
+  1. image-workers: validate → format convert → resize variants → moderation → S3 /processed
+  2. metadata-writer: UPDATE images SET status=ready, variants[] in MySQL
+  3. cdn-warmer: pre-warm CDN edge cache for thumb/sm/md/lg variants
 
 Sync path: presigned PUT ACK < 200ms; return image_id immediately
 Async path: 5 pre-gen variants + CDN redirect on read; workers idempotent by image_id
@@ -94,21 +95,21 @@ export const content: ProblemContent = {
         { "question": "Smart crop for thumbnails?", "why": "Face detection metadata powers crop=smart on read path." }
       ],
       "inScope": ["Presigned upload", "Async variant generation", "On-demand transforms", "CDN", "NSFW moderation", "Webhooks"],
-      "outOfScope": ["Feed ranking (#65)", "Social graph", "In-app filters"],
+      "outOfScope": ["Feed ranking (see Video Recommendation Engine)", "Social graph", "In-app filters"],
       "assumptions": ["100M images/day, 3 MB avg, 50K on-demand transforms/sec, 500 Gbps CDN"]
     },
     "probes": [
       { "question": "Why presigned S3 upload?", "answer": "3 MB × 1,200 uploads/sec = 3.6 GB/s through API servers. Presigned PUT sends bytes direct to S3; API only authorizes and emits Kafka image-uploaded. Upload ACK < 200ms.", "level": "senior" },
       { "question": "Walk through the async pipeline.", "answer": "Worker: fetch original → strip EXIF → write 5 variants (thumb through large, WebP) → S3 variants/ prefix → UPDATE processing_status=completed → CDN purge → webhook. Idempotent on image_id. Three retries then DLQ.", "level": "senior" },
       { "question": "On-demand transforms at 50K/sec?", "answer": "GET ?w=720&format=webp → CDN cache key is full query string. Miss: transform worker resizes, stores S3, 302 to CDN. Allowlist dimensions (max 4096) blocks abuse. Target >95% CDN hit at 500 Gbps.", "level": "senior" },
-      { "question": "Storage per day?", "answer": "Originals: 100M × 3 MB = 300 TB. Variants ≈ 450 TB at ~30% of original each × 5. Unbounded unique transform URLs are a cost trap — normalize to preset ladder on miss.", "level": "staff" },
-      { "question": "NSFW without blocking upload?", "answer": "CDN serves placeholder until moderation_status=approved. ML nsfw_score: >0.9 auto-reject, 0.5–0.9 review queue. User sees upload success immediately.", "level": "staff" },
-      { "question": "Viral image cache stampede?", "answer": "Thousands of cache misses on same image_id — coalesce: one worker generates transform, others await Redis lock. Single flyer per hot key.", "level": "senior" }
+      { "question": "Storage per day?", "answer": "Originals: 100M × 3 MB = 300 TB. Variants ≈ 450 TB at ~30% of original each × 5. Unbounded unique transform URLs are a cost trap, so normalize requests to a preset ladder on cache misses.", "level": "staff" },
+      { "question": "NSFW without blocking upload?", "answer": "CDN serves placeholder until moderation_status=approved. ML nsfw_score: >0.9 auto-reject, 0.5 to 0.9 review queue. User sees upload success immediately.", "level": "staff" },
+      { "question": "Viral image cache stampede?", "answer": "Thousands of cache misses on same image_id: coalesce with single-flight locking where one worker generates transform while others await Redis lock. Single flyer per hot key.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1 — Sync API resize", "description": "Upload through API, inline ImageMagick.", "components": ["API proxy", "ImageMagick"], "trigger": "Cannot sustain 1,200/sec" },
-      { "phase": "Phase 2 — Async + CDN", "description": "Presigned upload, Kafka, 5 variants, CloudFront.", "components": ["S3", "Kafka workers", "CDN"], "trigger": "100M images/day" },
-      { "phase": "Phase 3 — On-demand + ML mod", "description": "Transform pool on miss, smart crop, moderation.", "components": ["Transform workers", "ML moderation"], "trigger": "50K transforms/sec" }
+      { "phase": "Phase 1: Synchronous API resize", "description": "Upload through API, inline ImageMagick.", "components": ["API proxy", "ImageMagick"], "trigger": "Cannot sustain 1,200/sec" },
+      { "phase": "Phase 2: Asynchronous processing and CDN delivery", "description": "Presigned upload, Kafka, 5 variants, CloudFront.", "components": ["S3", "Kafka workers", "CDN"], "trigger": "100M images/day" },
+      { "phase": "Phase 3: On-demand transforms and ML moderation", "description": "Transform pool on miss, smart crop, moderation.", "components": ["Transform workers", "ML moderation"], "trigger": "50K transforms/sec" }
     ],
     "operational": {
       "slos": [
@@ -133,16 +134,15 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer whether on-the-fly URL transforms (resize on cache miss) are in scope or only pre-generated variants on upload. That split determines whether you need a transform worker pool alongside the async upload pipeline — most interviewers want both.</p>
+          <p>Start by asking your interviewer whether on-the-fly URL transforms (resize on cache miss) are in scope or only pre-generated variants on upload. That split determines whether you need a transform worker pool alongside the async upload pipeline, which most interviewers expect.</p>
           <ul>
-            <li><strong>Image upload</strong>: Accept JPEG, PNG, WebP, HEIC, RAW, TIFF, GIF</li>
-            <li><strong>Format conversion</strong>: Convert to WebP, AVIF with JPEG fallback</li>
-            <li><strong>Resizing</strong>: Multiple sizes for responsive serving</li>
-            <li><strong>Cropping</strong>: Smart crop (face-aware, content-aware) and manual</li>
-            <li><strong>Filters & transforms</strong>: Rotate, flip, brightness, blur, watermark</li>
-            <li><strong>Content moderation</strong>: NSFW, violence detection via ML</li>
-            <li><strong>Metadata extraction</strong>: EXIF, dominant colors, quality score</li>
-            <li><strong>CDN delivery</strong>: Serve via CDN with on-the-fly transformations</li>
+            <li><strong>Upload images</strong>: Accept user image uploads via presigned S3 URLs (JPG, PNG, WebP, HEIC)</li>
+            <li><strong>Generate variants</strong>: Create standard sizes (thumbnail, small, medium, large, original)</li>
+            <li><strong>Format conversion</strong>: Convert to modern formats (WebP, AVIF) for bandwidth savings</li>
+            <li><strong>On-demand transformation</strong>: Dynamic resize/crop via URL parameters with CDN caching</li>
+            <li><strong>Content moderation</strong>: Automated NSFW detection before making images public</li>
+            <li><strong>Smart cropping</strong>: Face detection and saliency-aware cropping for thumbnails</li>
+            <li><strong>EXIF stripping</strong>: Remove sensitive metadata (GPS location, camera serial) for privacy</li>
           </ul>
         </>
       ),
@@ -153,14 +153,14 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Emphasize the read/write asymmetry: uploads are bursty and async-tolerant, but CDN cache misses on transforms need sub-200ms responses. Original durability (11 nines) is non-negotiable — losing a source image is worse than slow variant generation.</p>
+          <p>Emphasize the read/write asymmetry: uploads are bursty and async-tolerant, but CDN cache misses on transforms need sub-200ms responses. Original durability (11 nines) is non-negotiable, because losing a source image is far worse than temporary variant generation delays.</p>
           <ul>
-            <li><strong>Throughput</strong>: ~1,200 uploads/sec; 50K on-demand transforms/sec on cache miss</li>
-            <li><strong>Latency</strong>: Pre-processed variants ready in &lt; 30s; on-demand in &lt; 200ms</li>
-            <li><strong>Durability</strong>: Original images NEVER lost (11 nines)</li>
-            <li><strong>Quality</strong>: SSIM &gt; 0.95</li>
-            <li><strong>Security</strong>: Strip sensitive EXIF (GPS) before serving public images</li>
-            <li><strong>Idempotent</strong>: Re-processing same image produces identical output</li>
+            <li><strong>High Throughput</strong>: Handle 100M image uploads per day (~1,200/sec avg, 3,000/sec peak)</li>
+            <li><strong>Low Latency</strong>: On-demand transform &lt; 200ms p99; upload confirmation &lt; 200ms</li>
+            <li><strong>Durability</strong>: 11 nines (originals must NEVER be lost); variants can be re-generated</li>
+            <li><strong>Availability</strong>: 99.99% for image serving via CDN</li>
+            <li><strong>Cost Efficiency</strong>: Minimize storage (WebP/AVIF save 30-50%) and compute (cache aggressively)</li>
+            <li><strong>Scalability</strong>: Handle viral spikes with request coalescing (single-flight)</li>
           </ul>
         </>
       ),
@@ -171,7 +171,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Size your worker pool from upload rate × variants per image × processing time — not from peak read QPS. The table below separates ingest volume from transform-on-miss load; both drive different scaling knobs.</p>
+          <p>Size your worker pool from upload rate multiplied by variants per image and processing time, rather than peak read QPS. The table below separates ingest volume from transform-on-miss load, because both drive different scaling knobs.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -183,10 +183,10 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: say presigned S3 upload before drawing workers — never route 3 MB image bytes through API servers at 1,200/sec.</p>
+            <p className="text-sm text-muted">In the room: say presigned S3 upload before drawing workers, and never route 3 MB image bytes through API servers at 1,200 requests per second.</p>
           </div>
 
-          <p>Draw the upload path and read path separately. Uploads land in object storage and fan out to async workers; reads hit immutable CDN URLs first, with transform workers only on cache miss. In the interview, say this out loud before drawing boxes — it prevents the common mistake of putting FFmpeg on the synchronous upload response.</p>
+          <p>Draw the upload path and read path separately. Uploads land in object storage and fan out to async workers; reads hit immutable CDN URLs first, with transform workers only on cache miss. In the interview, state this out loud before drawing boxes to prevent the common mistake of placing image transformations on the synchronous upload response.</p>
           <p>Uploads go straight to object storage; workers generate variants asynchronously while the read path serves immutable CDN URLs, with transform workers only on cache miss.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -227,7 +227,7 @@ DLQ: after 3 retries → human review queue for corrupt uploads`} />
           </section>
           <section>
             <h3>Smart Cropping</h3>
-            <p>Face detection (OpenCV/MTCNN, ~50ms) ? saliency/attention crop fallback ? rule of thirds. Pre-compute crop coordinates per variant on upload, apply at serving time. Lightweight face detection at 50K images/sec requires GPU acceleration.</p>
+            <p>Face detection (OpenCV/MTCNN, ~50ms) leads to saliency or attention crop fallback, and ultimately the rule of thirds. Pre-compute crop coordinates per variant on upload and apply them at serving time. Lightweight face detection at 50K images/sec requires GPU acceleration.</p>
           </section>
           <section>
             <h3>Content Moderation ML Pipeline</h3>
@@ -317,25 +317,26 @@ Bucket: image-processed (CDN-served)
                 <strong>25-minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
                 <ul className="minute-cut-list">
-                  <li>Presigned S3 upload + Kafka async pipeline (5 min)</li>
-                  <li>Worker path: validate → libvips resize → 5 WebP variants (6 min)</li>
+                  <li>Presigned S3 upload and Kafka async pipeline (5 min)</li>
+                  <li>Worker path: validate, libvips resize, and 5 WebP variants (6 min)</li>
                   <li>CDN redirect on read; on-demand transform on cache miss (5 min)</li>
-                  <li>ML moderation parallel step — never block resize path (5 min)</li>
-                  <li>Security: strip EXIF GPS; reject decompression bombs (4 min)</li>
+                  <li>ML moderation parallel step: never block resize path (5 min)</li>
+                  <li>Security: strip EXIF GPS and reject decompression bombs (4 min)</li>
                 </ul>
               </li>
-              <li>Frame upload as fire-and-forget: store original to S3, publish a Kafka event, return immediately — processing is async.</li>
+              <li>Frame upload as fire-and-forget: store original to S3, publish a Kafka event, and return immediately because processing is asynchronous.</li>
               <li>Walk through the worker pipeline: validate header dimensions → decode with libvips (streaming, low memory) → generate WebP/JPEG variants → upload to CDN origin.</li>
               <li>Explain responsive serving via URL convention (<code>/images/{'{'}id{'}'}/w_{'{'}width{'}'}.webp</code>) with long-lived CDN cache headers.</li>
               <li>Cover ML moderation as a parallel step: scores above threshold go to human review, borderline cases never block the resize path.</li>
               <li>Mention security hardening: strip EXIF GPS from all public variants, reject decompression bombs before full decode.</li>
               <li>Discuss when to self-host (imgproxy + CDN) vs Cloudinary based on daily image volume and cost crossover.</li>
-              <li>Common pitfall: using ImageMagick with full in-memory decode — a 50 MB PNG ballooning to 2 GB RAM takes down the worker pool.</li>
+              <li>Common pitfall: using ImageMagick with full in-memory decode, where a 50 MB PNG ballooning to 2 GB RAM crashes the worker pool.</li>
+              <li>Related systems: for dedicated preview assets generation, see <Link prefetch={false} href="/system-design/problems/63-thumbnail-generation-service" className="content-internal-link">Thumbnail Generation Service</Link>, and for content moderation workflows, see <Link prefetch={false} href="/system-design/problems/81-content-moderation-system" className="content-internal-link">Content Moderation System</Link>.</li>
             </ul>
           </section>
           <section>
             <h3>Image Bomb Detection</h3>
-            <p>Read header ? get dimensions before full decode. Reject if width × height × 4 &gt; 1 GB. Set resource limits. Use libvips (streaming, doesn't load full image). Timeout after 30 seconds.</p>
+            <p>Read the header to inspect dimensions before a full decode. Reject if width × height × 4 &gt; 1 GB. Set strict resource limits. Use libvips (streaming, which does not load the full image in memory). Timeout after 30 seconds.</p>
           </section>
           <section>
             <h3>Responsive Image Serving</h3>
@@ -350,20 +351,20 @@ Bucket: image-processed (CDN-served)
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Image pipelines trade memory, CPU, and storage cost — libvips vs ImageMagick and pre-gen vs on-demand are the usual pivots.</p>
+          <p>Image pipelines trade memory, CPU, and storage cost; choosing libvips versus ImageMagick and pre-generation versus on-demand are the primary pivots.</p>
           <section>
             <h3>ImageMagick vs libvips vs Pillow</h3>
-            <p><strong>libvips ?</strong>: 10x faster than ImageMagick, 10× less memory (20 MB RAM for resize). Streaming architecture. Recommended for production.</p>
+            <p><strong>libvips ⭐</strong>: 10x faster than ImageMagick, 10× less memory (20 MB RAM for resize). Streaming architecture. Recommended for production.</p>
             <p style={{ marginTop: "1rem" }}><strong>Sharp</strong> (Node.js): good for web backends.</p>
             <p style={{ marginTop: "1rem" }}><strong>Pillow</strong>: simple but single-threaded (GIL).</p>
           </section>
           <section>
             <h3>Self-Hosted vs SaaS (Cloudinary)</h3>
-            <p>&lt; 1M images/day ? Cloudinary (simpler). 1M-100M ? imgproxy + CDN (cost-effective). &gt; 100M ? custom pipeline + imgproxy for long tail. imgproxy signed URLs prevent abuse (HMAC).</p>
+            <p>Under 1M images/day: Cloudinary (simpler). 1M to 100M: imgproxy + CDN (cost-effective). Over 100M: custom pipeline + imgproxy for the long tail. imgproxy signed URLs prevent abuse (HMAC).</p>
           </section>
           <section>
             <h3>Storage Cost Optimization</h3>
-            <p>Format conversion (JPEG?WebP saves 30%), perceptual quality targeting (quality 85 vs 95 saves 40%), storage tiering (S3 Standard ? IA ? Glacier), deduplication via perceptual hash, progressive deletion of regenerable variants.</p>
+            <p>Format conversion (JPEG to WebP saves 30%), perceptual quality targeting (quality 85 versus 95 saves 40%), storage tiering (S3 Standard to Infrequent Access to Glacier), deduplication via perceptual hash, and progressive deletion of regenerable variants.</p>
           </section>
         </div>
       ),

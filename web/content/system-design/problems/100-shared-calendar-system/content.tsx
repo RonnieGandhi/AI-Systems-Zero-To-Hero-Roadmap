@@ -27,7 +27,7 @@ const freeBusyAlgorithm = `Input: "Find when Alice, Bob, and Carol are all free 
 5. Filter by desired meeting duration
 
 Optimization: Pre-compute daily free/busy bitmask (one bit per 15-min slot)
-  8 hours × 4 slots/hr = 32 bits per day per person
+  8 hours x 4 slots/hr = 32 bits per day per person
   AND all bitmasks -> free slots in O(1) bitwise operation`;
 
 const rruleExpansion = `Wrong approach: Store every occurrence of "daily standup for 2 years" = 730 rows
@@ -248,7 +248,7 @@ export const content: ProblemContent = {
       {
         question: "How does the free/busy algorithm work for N attendees?",
         answer:
-          "The scheduling assistant must calculate mutual availability across participants. For each attendee, the service fetches events within the specified query range and extracts busy intervals. It merges all busy intervals using a sweep-line algorithm in O(N × E log E) time and identifies open gaps that satisfy the requested meeting duration. At 50K free/busy queries per second, five attendees with 500 events would require merging 2,500 intervals without caching, so the service precomputes and caches daily 32-bit availability bitmasks per user in Redis.",
+          "The scheduling assistant must calculate mutual availability across participants. For each attendee, the service fetches events within the specified query range and extracts busy intervals. It merges all busy intervals using a sweep-line algorithm in O(N x E log E) time and identifies open gaps that satisfy the requested meeting duration. At 50K free/busy queries per second, five attendees with 500 events would require merging 2,500 intervals without caching, so the service precomputes and caches daily 32-bit availability bitmasks per user in Redis.",
         level: "senior",
       },
       {
@@ -258,7 +258,7 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "What is the first thing that breaks as traffic grows 10×?",
+        question: "What is the first thing that breaks as traffic grows 10x?",
         answer:
           "Free/busy query fan-out creates an immediate bottleneck: 50K queries per second across five attendees requires 250K user calendar reads per second. The mitigation precomputes daily free/busy bitmaps (24 to 32 bits per day) cached in Redis with a 5-minute TTL, while batching attendee lookups across shards.",
         level: "senior",
@@ -276,9 +276,9 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "What would you do differently if you had 10× the budget? 1/10th?",
+        question: "What would you do differently if you had 10x the budget? 1/10th?",
         answer:
-          "With 10× budget, the system would precompute free/busy bitmasks for all users globally in multi-region active-active clusters with dedicated high-priority push gateways. With 1/10th budget, the architecture would expand recurring events on write up to a strict one-year horizon, eliminate automated free/busy aggregation, and operate on single-region PostgreSQL.",
+          "With 10x budget, the system would precompute free/busy bitmasks for all users globally in multi-region active-active clusters with dedicated high-priority push gateways. With 1/10th budget, the architecture would expand recurring events on write up to a strict one-year horizon, eliminate automated free/busy aggregation, and operate on single-region PostgreSQL.",
         level: "staff",
       },
     ],
@@ -559,7 +559,7 @@ calendar:{user_id}:{month} -> expanded events for month`} />
 
           <section>
             <h3>Bitmask Granularity: 15-min vs Per-Minute</h3>
-            <p>Fifteen-minute slots consume only 32 bits per day per user (amounting to 1.46 TB across 1B users for an entire year). Per-minute granularity demands 15× greater memory. Standard meeting intervals naturally align with 15-minute boundaries, making 15-minute bitmasks the optimal choice for production calendar platforms.</p>
+            <p>Fifteen-minute slots consume only 32 bits per day per user (amounting to 1.46 TB across 1B users for an entire year). Per-minute granularity demands 15x greater memory. Standard meeting intervals naturally align with 15-minute boundaries, making 15-minute bitmasks the optimal choice for production calendar platforms.</p>
           </section>
 
           <section>

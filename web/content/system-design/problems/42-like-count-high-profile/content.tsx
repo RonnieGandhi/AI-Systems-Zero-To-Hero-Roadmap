@@ -12,7 +12,7 @@ const capacityRows = [
   { metric: "Avg post likes", calculation: "Given (typical workload assumption)", value: "50" },
   { metric: "Celebrity post likes", calculation: "Given (assumption documented in value)", value: "10M - 100M" },
   { metric: "Like record size", calculation: "Given (assumption documented in value)", value: "32 bytes (user_id + post_id + timestamp)" },
-  { metric: "Storage / day", calculation: "5B × 32B logical event payload", value: "160 GB raw logical payload/day before Cassandra overhead, indexes, compaction, and replication" },
+  { metric: "Storage / day", calculation: "5B x 32B logical event payload", value: "160 GB raw logical payload/day before Cassandra overhead, indexes, compaction, and replication" },
 ];
 
 const likeServiceApi = `type PostId = string;
@@ -434,7 +434,7 @@ const likedByDedupCode = `Exact user-state path:
     -1  -> unlike changes true -> false
 
 Bloom Filter prefilter for mega-posts:
-  Memory footprint: 100M entries × 10 bits = 125 MB
+  Memory footprint: 100M entries x 10 bits = 125 MB
   Configured false positive rate: ~1%
   Bloom Filter is a prefilter, not the authority:
     EXISTS = false -> definitely not present in the filter, so the exact state check can often be skipped only after backfill is complete and every new like updates the filter before this fast path is used
@@ -643,7 +643,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "When do you add a Bloom Filter for mega-post membership checks?",
-        "answer": "A raw Redis SET at ~16 bytes per user_id would need about 1.6 GB for 100M membership entries before Redis overhead. A Bloom Filter needs about 100M × 10 bits = 125 MB at the stated configuration, but it cannot be the authority because a false positive could otherwise reject a legitimate first like. Use the Bloom Filter only as a prefilter, then confirm positive results against exact user state in Redis or Cassandra. Cassandra remains the durable source of exact state.",
+        "answer": "A raw Redis SET at ~16 bytes per user_id would need about 1.6 GB for 100M membership entries before Redis overhead. A Bloom Filter needs about 100M x 10 bits = 125 MB at the stated configuration, but it cannot be the authority because a false positive could otherwise reject a legitimate first like. Use the Bloom Filter only as a prefilter, then confirm positive results against exact user state in Redis or Cassandra. Cassandra remains the durable source of exact state.",
         "level": "staff"
       },
       {
@@ -738,7 +738,7 @@ export const content: ProblemContent = {
         }
       ],
       "costDrivers": [
-        "Like storage: 5B likes/day × 32B = 160 GB/day raw in Cassandra",
+        "Like storage: 5B likes/day x 32B = 160 GB/day raw in Cassandra",
         "Redis memory: exact user state and hot count projections form the working set. A raw SET reference costs ~16 MB per 1M memberships before Redis overhead, while the 100M-entry Bloom Filter reference is 125 MB at 10 bits per entry",
         "Kafka throughput: 58K events/sec average, 1M/sec peak during viral events"
       ],

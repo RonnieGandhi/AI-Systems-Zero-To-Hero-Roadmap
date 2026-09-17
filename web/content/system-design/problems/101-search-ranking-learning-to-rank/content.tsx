@@ -55,7 +55,7 @@ Stage 2: SHADOW MODE (1-3 days)
 Stage 3: INTERLEAVING EXPERIMENT (3-7 days)
   Interleave ranked results from both models in the same SERP (Team Draft algorithm).
   Measure which model's candidate results capture higher genuine clicks.
-  Treat 10× fewer queries as an illustrative sample efficiency target rather than a universal statistical guarantee. Actual sample efficiency depends on query volume, preference strength, and experiment design.
+  Treat 10x fewer queries as an illustrative sample efficiency target rather than a universal statistical guarantee. Actual sample efficiency depends on query volume, preference strength, and experiment design.
 
 Stage 4: CANARY (1% traffic, 2-3 days)
   Serve challenger output to 1% of live search users.
@@ -170,13 +170,13 @@ export const content: ProblemContent = {
       {
         question: "How do you handle position bias in click data?",
         answer:
-          "Clicks on position 1 are not inherently 10× more relevant. They are often much more visible, so the observed click rate reflects both relevance and examination bias. We debias clicks using Inverse Propensity Scoring (IPS), weighting observations by the inverse of the estimated examination or observation propensity rather than treating raw click probability as the propensity. Propensity estimates should come from controlled exposure variation such as randomized or interleaving traffic, and extreme inverse weights should be clipped for stability. To compare candidate rankers without position distortion, we run Team Draft interleaving experiments that combine both rankings in the same SERP. Models train on debiased feedback and validate through interleaving before canary testing.",
+          "Clicks on position 1 are not inherently 10x more relevant. They are often much more visible, so the observed click rate reflects both relevance and examination bias. We debias clicks using Inverse Propensity Scoring (IPS), weighting observations by the inverse of the estimated examination or observation propensity rather than treating raw click probability as the propensity. Propensity estimates should come from controlled exposure variation such as randomized or interleaving traffic, and extreme inverse weights should be clipped for stability. To compare candidate rankers without position distortion, we run Team Draft interleaving experiments that combine both rankings in the same SERP. Models train on debiased feedback and validate through interleaving before canary testing.",
         level: "staff",
       },
       {
         question: "LambdaMART vs neural ranker: what are the tradeoffs?",
         answer:
-          "LambdaMART (gradient boosted decision trees) is computationally lightweight, interpretable, and uses lambda gradients weighted by ranking metric changes such as NDCG. Neural cross encoders offer stronger semantic understanding on long tail, ambiguous queries but typically require substantially more inference compute and may need dedicated GPU clusters. The 10× compute difference is an illustrative sizing assumption rather than a universal constant. At 100K QPS, scoring 500 candidates per query represents 50M candidate scoring operations per second before batching effects, so production systems often use aggressive batching, early exits, and smaller fine rank candidate sets where quality allows. A production hybrid therefore uses LambdaMART for coarse ranking across thousands of candidates and reserves neural cross encoders for a much smaller final set, such as 50-100 candidates.",
+          "LambdaMART (gradient boosted decision trees) is computationally lightweight, interpretable, and uses lambda gradients weighted by ranking metric changes such as NDCG. Neural cross encoders offer stronger semantic understanding on long tail, ambiguous queries but typically require substantially more inference compute and may need dedicated GPU clusters. The 10x compute difference is an illustrative sizing assumption rather than a universal constant. At 100K QPS, scoring 500 candidates per query represents 50M candidate scoring operations per second before batching effects, so production systems often use aggressive batching, early exits, and smaller fine rank candidate sets where quality allows. A production hybrid therefore uses LambdaMART for coarse ranking across thousands of candidates and reserves neural cross encoders for a much smaller final set, such as 50-100 candidates.",
         level: "staff",
       },
       {
@@ -292,10 +292,10 @@ export const content: ProblemContent = {
               { metric: "Retrieval candidates", calculation: "ANN top-K", value: "10K per query" },
               { metric: "Coarse rank input", calculation: "Bi-encoder scores 10K", value: "~30ms GPU batch" },
               { metric: "Fine rank input", calculation: "Cross encoder on top 500", value: "~100ms" },
-              { metric: "Coarse scoring volume", calculation: "100K QPS × 10K candidates", value: "~1B candidate scores/sec before batching" },
-              { metric: "Fine ranking volume", calculation: "100K QPS × 500 candidates", value: "50M candidate evaluations/sec before batching" },
-              { metric: "Feature store access", calculation: "100K QPS × 20 features", value: "2M feature values/sec" },
-              { metric: "Daily training data", calculation: "100K × 86400 × 10 results at sustained 100K QPS", value: "~86B impression logs/day" },
+              { metric: "Coarse scoring volume", calculation: "100K QPS x 10K candidates", value: "~1B candidate scores/sec before batching" },
+              { metric: "Fine ranking volume", calculation: "100K QPS x 500 candidates", value: "50M candidate evaluations/sec before batching" },
+              { metric: "Feature store access", calculation: "100K QPS x 20 features", value: "2M feature values/sec" },
+              { metric: "Daily training data", calculation: "100K x 86400 x 10 results at sustained 100K QPS", value: "~86B impression logs/day" },
             ]}
           />
         </>
@@ -632,7 +632,7 @@ Point in time joins: feature snapshot captured at impression time to avoid data 
           <section>
             <h3>Semantic Search vs Keyword Search</h3>
             <p>Production search platforms often use a hybrid scoring baseline that combines BM25 keyword matching with dense embedding cosine similarity. A learning to rank model can then learn the contribution of both signals instead of treating lexical and semantic retrieval as mutually exclusive engines.</p>
-            <p><strong>score = α × BM25_score + β × embedding_similarity.</strong> The coefficients can be learned by the LTR model, with both values supplied as ranker features rather than fixed application constants.</p>
+            <p><strong>score = α x BM25_score + β x embedding_similarity.</strong> The coefficients can be learned by the LTR model, with both values supplied as ranker features rather than fixed application constants.</p>
           </section>
         </div>
       ),

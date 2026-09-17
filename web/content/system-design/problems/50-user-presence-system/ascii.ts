@@ -109,10 +109,10 @@ export const architectureAscii = `
 │                                                                                                  │
 │  Trigger: account status change only (online / away / offline)                                   │
 │                                                                                                  │
-│  Volume:  2M changes/s × 500 friends       = 1B naive pushes/s                                   │
+│  Volume:  2M changes/s x 500 friends       = 1B naive pushes/s                                   │
 │           online-only filter               → ~100 recipients                                     │
 │           open-chat filter                 → ~15 recipients ≈ 30M attempts/s                     │
-│           coalescing                       → ~15 pushes per change (33× cut)                     │
+│           coalescing                       → ~15 pushes per change (33x cut)                     │
 │                                                                                                  │
 │  1. ZRANGEBYSCORE presence_subs:{uid} <active_cutoff> +inf                                       │
 │     and drop members scoring below the cutoff                                                    │

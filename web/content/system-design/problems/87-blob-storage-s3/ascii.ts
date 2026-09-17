@@ -90,9 +90,9 @@ export const architectureAscii = `
 │  ┌─────────────────────────────────────────────────────────┐              │
 │  │  Erasure Coding (for cold/archive storage)              │              │
 │  │                                                         │              │
-│  │  Instead of 3× replication (3× storage cost):           │              │
+│  │  Instead of 3x replication (3x storage cost):           │              │
 │  │  Reed-Solomon (10, 4): split into 10 data + 4 parity    │              │
-│  │  Storage overhead: 1.4× (vs 3× for replication)         │              │
+│  │  Storage overhead: 1.4x (vs 3x for replication)         │              │
 │  │  Can tolerate loss of any 4 of 14 fragments             │              │
 │  │  Trade-off: higher CPU for encode/decode, slower reads  │              │
 │  │                                                         │              │

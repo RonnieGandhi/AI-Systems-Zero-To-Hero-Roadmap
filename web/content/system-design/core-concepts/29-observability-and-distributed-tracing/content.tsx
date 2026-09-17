@@ -138,7 +138,7 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <p className="text-sm">Walk a traced request as interview steps. <strong>Step 1 — Ingress:</strong> gateway generates trace-id, spans root span. <strong>Step 2 — Propagate:</strong> inject trace context headers on every RPC hop. <strong>Step 3 — Span per service:</strong> each microservice records start/end, tags, errors. <strong>Step 4 — Export:</strong> spans batch to collector (Jaeger, Tempo). <strong>Step 5 — Correlate:</strong> link metrics (RED) and logs via trace-id for incident drill-down.</p>
           <AsciiDiagram diagram={diagram1} />
-        
+
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
             <p className="text-sm mt-1">Mention RED (rate, errors, duration) for each service and trace-id propagation across gRPC — that shows ops maturity beyond drawing boxes.</p>
@@ -159,7 +159,7 @@ export const content: ConceptContent = {
           <ContentTable headers={["Observability Pillar", "Data Model & Mechanic", "Architectural Role"]} rows={tablePillars} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
             <li><strong>SLI / SLO / error budget</strong> — an SLI is a measured signal (e.g., p99 latency &lt; 300ms); an SLO is the target (99.9% of requests meet it over 30 days); the error budget is how much failure you can afford before feature freeze. Burn-rate alerts fire when budget consumption accelerates.</li>
-            <li><strong>Cost order of magnitude</strong> — metrics: ~2 bytes/sample compressed, cheap at millions/sec. Logs: ~500 bytes–2 KB per line, 100–1000× more expensive than metrics at same QPS. Traces: ~1–5 KB per span, most expensive — sample aggressively on success paths, retain all errors.</li>
+            <li><strong>Cost order of magnitude</strong> — metrics: ~2 bytes/sample compressed, cheap at millions/sec. Logs: ~500 bytes–2 KB per line, 100–1000x more expensive than metrics at same QPS. Traces: ~1–5 KB per span, most expensive — sample aggressively on success paths, retain all errors.</li>
           </ul>
         </div>
       )
@@ -251,7 +251,7 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <h3>OpenTelemetry Context Propagation under the Hood</h3>
           <p className="text-sm">To trace a request end-to-end, OpenTelemetry propagates a runtime context across network boundaries using inject/extract on each hop:</p>
-          
+
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li><strong>Context Object</strong>: An in-memory key-value map holding metadata, primarily:
               <CodeBlock language="text" code="trace_id: a7e39f88b022e11a\nparent_span_id: c08f921b332d\nspan_id: e39b2b8c2d1c\ntrace_flags: 01 (Sampled)" />

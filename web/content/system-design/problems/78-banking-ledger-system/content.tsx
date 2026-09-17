@@ -10,7 +10,7 @@ const capacityRows = [
   { metric: "Ledger entries / day", calculation: "Given (assumption documented in value)", value: "1B" },
   { metric: "Balance queries / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "100K" },
   { metric: "Posting requests / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "12K" },
-  { metric: "Storage / day", calculation: "1B entries × ~500 bytes", value: "500 GB" },
+  { metric: "Storage / day", calculation: "1B entries x ~500 bytes", value: "500 GB" },
   { metric: "Storage / year", calculation: "Given", value: "~180 TB" },
 ];
 
@@ -79,12 +79,12 @@ export const content: ProblemContent = {
       ]
     },
     "probes": [
-      { "question": "How would you design double-entry bookkeeping?", "answer": "Every posting creates entries where SUM(amount)=0 per currency. Transfer $50: debit A, credit B. Platform fee adds third entry to revenue. Hourly check: global SUM(all entries)=0. 1B entries/day × 500 bytes ≈ 500 GB/day.", "level": "senior" },
+      { "question": "How would you design double-entry bookkeeping?", "answer": "Every posting creates entries where SUM(amount)=0 per currency. Transfer $50: debit A, credit B. Platform fee adds third entry to revenue. Hourly check: global SUM(all entries)=0. 1B entries/day x 500 bytes ≈ 500 GB/day.", "level": "senior" },
       { "question": "How would you design the immutable append-only ledger?", "answer": "INSERT-only DB privileges; no UPDATE/DELETE. Corrections via reversing entries. Partition by month. WAL + sync replica. Entries are truth; balance is derived.", "level": "senior" },
       { "question": "How would you design ACID at scale?", "answer": "All entries in one transaction, making partial posting impossible. Idempotency_key UNIQUE on retry. Shard by account_id; cross-shard uses 2PC or compensating entries. 12K postings/sec with monthly partitions.", "level": "senior" },
       { "question": "How would you design balance snapshot optimization?", "answer": "Nightly snapshot per account. Intraday balance = snapshot + SUM(entries since). 100K queries/sec without full scan. Not operational transformation, but rather materialized balance snapshots derived from ledger entries.", "level": "staff" },
       { "question": "How would you design regulatory audit?", "answer": "7-year retention; cold archive after 90 days. Export API by account + date range. Daily trial balance proving SUM=0. INSERT-only enforced at DB role.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Single PostgreSQL primary at 120K postings/sec. Shard by account_id, partition by day, archive cold data to S3.", "level": "senior" }
+      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Single PostgreSQL primary at 120K postings/sec. Shard by account_id, partition by day, archive cold data to S3.", "level": "senior" }
     ],
     "evolution": [
       { "phase": "Phase 1: Single PostgreSQL ledger", "description": "Double-entry, nightly recompute, idempotent API.", "components": ["PostgreSQL", "Posting API", "Reconciliation"], "trigger": "100K balance reads/sec" },

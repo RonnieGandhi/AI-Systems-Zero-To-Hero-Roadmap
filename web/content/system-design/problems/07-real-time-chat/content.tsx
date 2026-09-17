@@ -8,12 +8,12 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 const capacityRows = [
   { metric: "Daily active users (DAU)", calculation: "Given product scale", value: "50M" },
   { metric: "Peak concurrent connections", calculation: "Estimated 20% active peak concurrency", value: "~10M concurrent WebSockets" },
-  { metric: "Daily messages processed", calculation: "50M DAU × 10 messages per user", value: "500M messages / day" },
+  { metric: "Daily messages processed", calculation: "50M DAU x 10 messages per user", value: "500M messages / day" },
   { metric: "Average message throughput", calculation: "500M messages ÷ 86,400 seconds", value: "~5,787 messages / sec" },
-  { metric: "Peak message throughput (10×)", calculation: "Peak surge traffic multiplier", value: "~58,000 messages / sec" },
+  { metric: "Peak message throughput (10x)", calculation: "Peak surge traffic multiplier", value: "~58,000 messages / sec" },
   { metric: "Average text message payload", calculation: "Text, metadata, and encryption wrappers", value: "~200 bytes" },
-  { metric: "Daily text storage volume", calculation: "500M × 200 bytes", value: "~100 GB / day (36.5 TB / year)" },
-  { metric: "Daily media storage volume (10%)", calculation: "50M media messages × 500 KB average", value: "~25 TB / day (Amazon S3)" },
+  { metric: "Daily text storage volume", calculation: "500M x 200 bytes", value: "~100 GB / day (36.5 TB / year)" },
+  { metric: "Daily media storage volume (10%)", calculation: "50M media messages x 500 KB average", value: "~25 TB / day (Amazon S3)" },
 ];
 
 const clientWebSocketInterfaces = `export type MessageContentType = "text" | "image" | "video" | "audio" | "document";

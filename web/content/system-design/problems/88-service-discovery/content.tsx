@@ -78,7 +78,7 @@ export const content: ProblemContent = {
       { "question": "How would you design DNS-based vs registry (Consul/etcd)?", "answer": "Invariant: services discoverable by both legacy DNS clients and modern SDKs. DNS SRV records: _service._tcp.consul → instances. TTL 30s (stale window). API: GET /v1/health/service/payments + long-poll watch for changes. Raft-backed registry (Consul) for strong consistency on registration. etcd alternative for K8s-native deployments. DNS for legacy; API+watch for low-latency updates.", "level": "senior" },
       { "question": "How would you design self-registration?", "answer": "Invariant: new instances appear in catalog within 5s of startup. Service registers on boot: PUT /v1/agent/service/register with TTL check. Agent sends TTL heartbeat every 10s; miss 3 → deregister. Graceful shutdown: explicit deregister. 50 registrations/sec (deploys + autoscaling). Anti-entropy via gossip ensures catalog consistency across servers.", "level": "staff" },
       { "question": "How would you design stale entry eviction?", "answer": "Invariant: clients never connect to dead instances. TTL-based: no heartbeat for 30s → auto-deregister. Client-side: cache entry TTL 60s with jitter (±10%); on miss, refresh from server. Watch stream pushes removals in < 1s. Gossip anti-entropy between Consul servers reconciles stale state. Alert on catalog size drift between servers.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Watch subscriber fan-out — 50K subscribers becomes 500K; each catalog change triggers 500K push notifications. Fix: coalesce updates (batch changes every 100ms), use gossip for cross-server sync instead of push-all, shard catalog by datacenter. Alert on watch push latency > 1s.", "level": "senior" }
+      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Watch subscriber fan-out — 50K subscribers becomes 500K; each catalog change triggers 500K push notifications. Fix: coalesce updates (batch changes every 100ms), use gossip for cross-server sync instead of push-all, shard catalog by datacenter. Alert on watch push latency > 1s.", "level": "senior" }
     ],
     "evolution": [
       { "phase": "Phase 1 — Static DNS", "description": "DNS SRV records with 30s TTL. Manual registration. Health checks via external monitor.", "components": ["DNS server", "Manual service registry", "External health monitor"], "trigger": "Deploy frequency exceeds DNS TTL staleness tolerance" },
@@ -88,7 +88,7 @@ export const content: ProblemContent = {
     "operational": {
       "slos": [
         { "metric": "Registration propagation", "target": "< 5 seconds", "rationale": "50 registrations/sec; new instances must be discoverable quickly after deploy" },
-        { "metric": "Health check detection", "target": "< 30 seconds to deregister", "rationale": "3 failed checks × 10s interval; clients must stop routing to dead instances" },
+        { "metric": "Health check detection", "target": "< 30 seconds to deregister", "rationale": "3 failed checks x 10s interval; clients must stop routing to dead instances" },
         { "metric": "Client cache hit rate", "target": "> 99%", "rationale": "1M lookups/sec with 99% cache hit = 10K server lookups/sec" },
         { "metric": "Catalog consistency", "target": "< 1s drift between servers", "rationale": "Gossip anti-entropy must converge quickly" }
       ],

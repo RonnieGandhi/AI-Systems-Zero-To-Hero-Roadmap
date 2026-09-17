@@ -68,7 +68,7 @@ const capacityRows = [
   { metric: "Quorum for writes", calculation: "(5/2)+1", value: "3 nodes" },
   { metric: "Znodes in memory", calculation: "Given (coordination metadata)", value: "~1M znodes" },
   { metric: "Avg znode payload", calculation: "Given", value: "~256 bytes" },
-  { metric: "In memory dataset", calculation: "1M × 256 B + tree overhead", value: "~500 MB" },
+  { metric: "In memory dataset", calculation: "1M x 256 B + tree overhead", value: "~500 MB" },
   { metric: "Read requests/sec", calculation: "Given (10:1 read:write)", value: "100K reads/s" },
   { metric: "Write requests/sec", calculation: "Given", value: "10K writes/s" },
   { metric: "Active client sessions", calculation: "Given", value: "50K" },

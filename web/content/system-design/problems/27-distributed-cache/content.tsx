@@ -13,8 +13,8 @@ const capacityRows = [
   { metric: "Entry overhead (metadata)", calculation: "Pointers, TTL expiry, allocator headers", value: "100 bytes per entry" },
   { metric: "Entries per node (64 GB RAM)", calculation: "64 GB ÷ ~1.0002 MB per entry", value: "~64K entries" },
   { metric: "Nodes needed (raw)", calculation: "10 TB ÷ 64 GB RAM per node", value: "~160 nodes before headroom and replication" },
-  { metric: "Primary nodes with 70% usable RAM", calculation: "10 TB ÷ (64 GB × 0.70)", value: "~224 nodes" },
-  { metric: "Total cluster nodes with replication factor 2 (1 primary + 1 replica)", calculation: "224 primary nodes × 2 (or 160 raw × 2)", value: "~320 nodes at raw capacity, or ~448 nodes with 70% usable RAM" },
+  { metric: "Primary nodes with 70% usable RAM", calculation: "10 TB ÷ (64 GB x 0.70)", value: "~224 nodes" },
+  { metric: "Total cluster nodes with replication factor 2 (1 primary + 1 replica)", calculation: "224 primary nodes x 2 (or 160 raw x 2)", value: "~320 nodes at raw capacity, or ~448 nodes with 70% usable RAM" },
   { metric: "Operations / sec (total peak)", calculation: "Given peak throughput assumption", value: "100M" },
   { metric: "Operations / sec / node", calculation: "100M ops/sec ÷ node count", value: "~625K at 160 nodes, or ~446K at 224 primary nodes" },
 ];
@@ -258,7 +258,7 @@ export const content: ProblemContent = {
       "incidents": [
         {
           "scenario": "Cache cluster failover during traffic spike",
-          "detection": "Hit ratio drops from 95% to 20%, database QPS surges to 10× normal, and p99 latency exceeds 500ms.",
+          "detection": "Hit ratio drops from 95% to 20%, database QPS surges to 10x normal, and p99 latency exceeds 500ms.",
           "mitigation": "Activate emergency mode in the local L1 cache by extending TTLs to 5 minutes, rate-limit outbound database queries, pre-warm the top 10,000 keys from persistent storage, and scale database read replicas."
         },
         {
@@ -273,7 +273,7 @@ export const content: ProblemContent = {
         }
       ],
       "costDrivers": [
-        "RAM: 10 TB logical working set × $4/GB/month ≈ $40K/month before replication, allocator overhead, and headroom. The physical production footprint is higher once those factors are included.",
+        "RAM: 10 TB logical working set x $4/GB/month ≈ $40K/month before replication, allocator overhead, and headroom. The physical production footprint is higher once those factors are included.",
         "Cross-AZ network bandwidth for replication, which scales proportionally with write QPS.",
         "Database read costs incurred when cache misses occur, which can exceed direct cache infrastructure expenses under depressed hit ratios."
       ],
@@ -757,7 +757,7 @@ Tier 4 (Primary Persistent Store: Database):  ~10-100 ms latency`} />
           <section>
             <h3>Cluster Sizing Math</h3>
             <p>
-              Worked example for a smaller custom consistent hashing deployment: a 500 GB working set provisioned across nodes with 16 GB of RAM requires 32 nodes at 100% memory utilization. Targeting 70% usable memory to preserve 30% headroom scales the requirement to approximately 46 primary shards. Deploying two replicas per primary shard yields 46 × 3 = 138 Redis instances (replication factor 3). A typical configuration might provision 150 virtual nodes per physical instance. The observed distribution variance depends on hash quality and vnode placement, so the ±5% figure should be treated as an illustrative sizing target rather than a universal guarantee. A single shard failure remaps roughly 1/46 of the key space before the replacement topology stabilizes. Redis Cluster instead rebalances its 16,384 hash slots rather than using this virtual-node calculation.
+              Worked example for a smaller custom consistent hashing deployment: a 500 GB working set provisioned across nodes with 16 GB of RAM requires 32 nodes at 100% memory utilization. Targeting 70% usable memory to preserve 30% headroom scales the requirement to approximately 46 primary shards. Deploying two replicas per primary shard yields 46 x 3 = 138 Redis instances (replication factor 3). A typical configuration might provision 150 virtual nodes per physical instance. The observed distribution variance depends on hash quality and vnode placement, so the ±5% figure should be treated as an illustrative sizing target rather than a universal guarantee. A single shard failure remaps roughly 1/46 of the key space before the replacement topology stabilizes. Redis Cluster instead rebalances its 16,384 hash slots rather than using this virtual-node calculation.
             </p>
           </section>
 

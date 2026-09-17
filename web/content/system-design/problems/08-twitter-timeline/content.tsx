@@ -9,13 +9,13 @@ const capacityRows = [
   { metric: "Daily active users (DAU)", calculation: "Given product scale assumption", value: "400M" },
   { metric: "Tweets created daily", calculation: "Estimated ~1.25 tweets per user daily", value: "500M" },
   { metric: "Average tweet write throughput", calculation: "500M tweets ÷ 86,400 seconds", value: "~5,787 writes / sec (rounded to 6K for planning, peak ~30K)" },
-  { metric: "Home timeline reads daily", calculation: "400M DAU × 25 views per user", value: "10B timeline reads / day" },
+  { metric: "Home timeline reads daily", calculation: "400M DAU x 25 views per user", value: "10B timeline reads / day" },
   { metric: "Average timeline read throughput", calculation: "10B reads ÷ 86,400 seconds", value: "~115,740 reads / sec (peak ~500K)" },
   { metric: "Read-to-write traffic ratio", calculation: "10B reads ÷ 500M writes", value: "20:1" },
   { metric: "Average tweet metadata payload", calculation: "Text, author metadata, and media references", value: "1 KB" },
-  { metric: "Daily tweet text storage", calculation: "500M × 1 KB", value: "500 GB / day (182.5 TB / year)" },
-  { metric: "Daily media storage volume", calculation: "50M media tweets (~10% of 500M daily tweets) × 2 MB average", value: "100 TB / day (Amazon S3)" },
-  { metric: "Fan-out write volume (avg 200 followers)", calculation: "500M × 200 followers", value: "100B fan-out writes / day (~1.2M writes/sec)" },
+  { metric: "Daily tweet text storage", calculation: "500M x 1 KB", value: "500 GB / day (182.5 TB / year)" },
+  { metric: "Daily media storage volume", calculation: "50M media tweets (~10% of 500M daily tweets) x 2 MB average", value: "100 TB / day (Amazon S3)" },
+  { metric: "Fan-out write volume (avg 200 followers)", calculation: "500M x 200 followers", value: "100B fan-out writes / day (~1.2M writes/sec)" },
 ];
 
 const hybridStrategyRows = [
@@ -1004,7 +1004,7 @@ Scores:  trend_velocity_score`} />
               <li>Detail the Cassandra CommitLog CDC pattern to demonstrate senior awareness of dual-write failure modes between the database and message broker.</li>
               <li>Walk through the 7-stage timeline merge step-by-step: Candidate Generation (~300 candidates), Visibility Filtering, Celebrity Merge, Retweet Deduplication, Ranking, Hydration (top 20), and Response.</li>
               <li>Explain native retweet storage (referencing original tweet ID) and deduplication during feed assembly.</li>
-              <li>Highlight write amplification math (500M tweets × 200 avg followers = 100B fan-out writes daily) to justify the adaptive 10,000 follower threshold.</li>
+              <li>Highlight write amplification math (500M tweets x 200 avg followers = 100B fan-out writes daily) to justify the adaptive 10,000 follower threshold.</li>
             </ul>
           </section>
         </div>

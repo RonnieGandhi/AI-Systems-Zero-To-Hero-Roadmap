@@ -118,7 +118,7 @@ export const architectureAscii = `
 │  │                                                                 │   │
 │  │ 1. Consume job from Kafka                                       │   │
 │  │ 2. Acquire bounded execution lease + fencing token              │   │
-│  │    TTL = min(job_timeout × 2, 300s), renewed while running      │   │
+│  │    TTL = min(job_timeout x 2, 300s), renewed while running      │   │
 │  │ 3. Check durable job status / idempotency                       │   │
 │  │ 4. Mark job RUNNING                                             │   │
 │  │ 5. Execute target HTTP endpoint / script / container            │   │

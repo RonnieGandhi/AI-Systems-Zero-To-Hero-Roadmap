@@ -7,12 +7,12 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Daily active users (DAU)", calculation: "Given product assumption", value: "500M" },
-  { metric: "New posts created daily", calculation: "500M DAU × 0.2 posts per user", value: "100M (~1,157 posts / sec avg)" },
-  { metric: "Daily feed views", calculation: "500M DAU × 10 views per user", value: "5B (~57,870 reads / sec avg, peak 3×: ~175K / sec)" },
+  { metric: "New posts created daily", calculation: "500M DAU x 0.2 posts per user", value: "100M (~1,157 posts / sec avg)" },
+  { metric: "Daily feed views", calculation: "500M DAU x 10 views per user", value: "5B (~57,870 reads / sec avg, peak 3x: ~175K / sec)" },
   { metric: "Average followers per user", calculation: "Product distribution assumption", value: "200 followers" },
   { metric: "Average post metadata size", calculation: "Text, media links, and author pointers", value: "1 KB" },
-  { metric: "Timeline cache size per user", calculation: "500 post pointers × 16 bytes", value: "8 KB per active user" },
-  { metric: "Daily fan-out writes (pure push model)", calculation: "100M posts × 200 followers", value: "20B writes per day" },
+  { metric: "Timeline cache size per user", calculation: "500 post pointers x 16 bytes", value: "8 KB per active user" },
+  { metric: "Daily fan-out writes (pure push model)", calculation: "100M posts x 200 followers", value: "20B writes per day" },
   { metric: "Average fan-out write throughput", calculation: "20B writes ÷ 86,400 seconds", value: "~231,481 writes / sec" },
 ];
 

@@ -8,11 +8,11 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 const capacityRows = [
   { metric: "Hosts reporting", calculation: "Given workload assumption", value: "500K" },
   { metric: "Metrics per host", calculation: "Given workload assumption", value: "200" },
-  { metric: "Total active time series", calculation: "500K hosts × 200 metrics/host, assuming each host metric forms one distinct series", value: "100M" },
+  { metric: "Total active time series", calculation: "500K hosts x 200 metrics/host, assuming each host metric forms one distinct series", value: "100M" },
   { metric: "Data points / sec", calculation: "100M active series ÷ 10-second reporting interval", value: "10M" },
   { metric: "Data point size", calculation: "8-byte timestamp + 8-byte value, excluding labels and encoding overhead", value: "16 bytes logical scalar sample" },
-  { metric: "Ingestion throughput", calculation: "10M × 16 bytes = 160 MB/s", value: "160 MB/s" },
-  { metric: "Logical raw payload / day", calculation: "160 MB/s × 86400 ≈ 13.8 TB", value: "13.8 TB before labels, encoding, and storage overhead" },
+  { metric: "Ingestion throughput", calculation: "10M x 16 bytes = 160 MB/s", value: "160 MB/s" },
+  { metric: "Logical raw payload / day", calculation: "160 MB/s x 86400 ≈ 13.8 TB", value: "13.8 TB before labels, encoding, and storage overhead" },
   { metric: "With downsampling", calculation: "≈81 TB compressed scalar payload + replication, indexes, metadata, block overhead, and headroom", value: "~500 TB production capacity budget" },
 ];
 
@@ -507,10 +507,10 @@ Specialized Time Series Engine (VictoriaMetrics, InfluxDB, Cortex, or Mimir):
   1-day rollups:              Retained for 5 years  (8,640x reduction in data volume)
 
 Illustrative compressed scalar payload budget: ~81 TB across the stated raw and rollup retention tiers
-  Raw 30d: 10M points/sec × 1.5 bytes × 30 days ≈ 39 TB
-  1-minute 6mo: (100M series / 60s) × 1.5 bytes × 180 days ≈ 39 TB
-  1-hour 2y: (100M series / 3600s) × 1.5 bytes × 730 days ≈ 2.4 TB
-  1-day 5y: (100M series / 86400s) × 1.5 bytes × 1,825 days ≈ 0.25 TB
+  Raw 30d: 10M points/sec x 1.5 bytes x 30 days ≈ 39 TB
+  1-minute 6mo: (100M series / 60s) x 1.5 bytes x 180 days ≈ 39 TB
+  1-hour 2y: (100M series / 3600s) x 1.5 bytes x 730 days ≈ 2.4 TB
+  1-day 5y: (100M series / 86400s) x 1.5 bytes x 1,825 days ≈ 0.25 TB
   Production capacity budget: ~500 TB, using roughly 3x replication plus label indexes, metadata, block overhead, and reserved headroom on top of the ~81 TB compressed scalar payload budget
 Approximate comparison: retaining the same 10M points/sec at raw resolution for 5 years would exceed 25 PB before labels and storage overhead`} />
           </section>

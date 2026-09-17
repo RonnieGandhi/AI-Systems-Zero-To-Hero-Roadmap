@@ -12,11 +12,11 @@ const capacityRows = [
   { metric: "Avg vectors per namespace", calculation: "10B ÷ 100K", value: "100K" },
   { metric: "Ingest QPS (peak)", calculation: "Given", value: "50K vectors/sec" },
   { metric: "Query QPS (peak)", calculation: "Given", value: "20K queries/sec" },
-  { metric: "Raw dense vector storage", calculation: "10B × 1536 × 4B", value: "61.44 TB" },
-  { metric: "HNSW index RAM per primary shard", calculation: "100M vectors × 1536 × 4B × 1.5 memory multiplier", value: "~921.6 GB/shard" },
-  { metric: "HNSW RAM across 100 primary shards", calculation: "100 × ~921.6 GB", value: "~92.16 TB (excluding metadata)" },
-  { metric: "Three-copy HNSW resident memory", calculation: "~92.16 TB × 3", value: "~276.48 TB (before metadata)" },
-  { metric: "Ingest throughput", calculation: "50K × 1536 × 4B", value: "~300 MB/sec raw vectors" },
+  { metric: "Raw dense vector storage", calculation: "10B x 1536 x 4B", value: "61.44 TB" },
+  { metric: "HNSW index RAM per primary shard", calculation: "100M vectors x 1536 x 4B x 1.5 memory multiplier", value: "~921.6 GB/shard" },
+  { metric: "HNSW RAM across 100 primary shards", calculation: "100 x ~921.6 GB", value: "~92.16 TB (excluding metadata)" },
+  { metric: "Three-copy HNSW resident memory", calculation: "~92.16 TB x 3", value: "~276.48 TB (before metadata)" },
+  { metric: "Ingest throughput", calculation: "50K x 1536 x 4B", value: "~300 MB/sec raw vectors" },
   { metric: "Query latency target", calculation: "Given (p99)", value: "< 50ms (ANN only)" },
 ];
 
@@ -428,7 +428,7 @@ export const content: ProblemContent = {
       incidents: [
         {
           scenario: "Hot namespace saturates shard: query latency spikes for all tenants on shard",
-          detection: "p99 latency > 200ms on shard-42. The QPS dashboard shows one namespace at 10× normal",
+          detection: "p99 latency > 200ms on shard-42. The QPS dashboard shows one namespace at 10x normal",
           mitigation:
             "Rate-limit the hot namespace. Migrate it to a dedicated shard, scale read replicas, and alert the tenant when its quota is exceeded",
         },
@@ -552,7 +552,7 @@ export const content: ProblemContent = {
           <p>HNSW indexes live in RAM, so shard count and vectors per shard drive the largest memory cost. Average vectors per namespace hide tenant skew, so p99 namespace size and hot tenant traffic matter for placement. Ingest QPS determines whether synchronous upsert is viable or whether a Kafka async pipeline is required.</p>
           <CapacityTable rows={capacityRows} />
           <p>
-            100 primary shards × ~100M vectors each. At 1536 dimensions with float32 values, raw vectors are ~614.4 GB per primary shard. Applying the stated 1.5× memory multiplier gives ~921.6 GB of index RAM per primary shard before metadata, or ~92.16 TB across 100 primary shards. With 1 leader and 2 read replicas, the vector and index memory footprint is roughly ~276.48 TB before metadata. These figures are scenario assumptions for capacity planning because actual HNSW memory depends on graph parameters such as M, vector encoding, metadata structures, and implementation overhead. Query: 20K QPS ÷ 100 shards = 200 QPS/shard only under an even routing assumption for single shard tenant queries, so capacity planning should also use p99 tenant size, hot namespace skew, and multi shard query fan out. The ~1K QPS/shard HNSW capacity is an illustrative benchmark assumption that must be validated on the chosen hardware and index configuration. Ingest: 50K upserts/sec via Kafka with a scalable Index Builder worker pool batching over 100ms windows.
+            100 primary shards x ~100M vectors each. At 1536 dimensions with float32 values, raw vectors are ~614.4 GB per primary shard. Applying the stated 1.5x memory multiplier gives ~921.6 GB of index RAM per primary shard before metadata, or ~92.16 TB across 100 primary shards. With 1 leader and 2 read replicas, the vector and index memory footprint is roughly ~276.48 TB before metadata. These figures are scenario assumptions for capacity planning because actual HNSW memory depends on graph parameters such as M, vector encoding, metadata structures, and implementation overhead. Query: 20K QPS ÷ 100 shards = 200 QPS/shard only under an even routing assumption for single shard tenant queries, so capacity planning should also use p99 tenant size, hot namespace skew, and multi shard query fan out. The ~1K QPS/shard HNSW capacity is an illustrative benchmark assumption that must be validated on the chosen hardware and index configuration. Ingest: 50K upserts/sec via Kafka with a scalable Index Builder worker pool batching over 100ms windows.
           </p>
         </>
       ),
@@ -965,7 +965,7 @@ Topic: index-segment-snapshot
           <section>
             <h3>HNSW vs IVF vs Flat (Exact) Index</h3>
             <p>
-              Flat brute force search guarantees 100% recall with O(n) complexity, which is impossible at 10B vectors. Inverted File Index (IVF) clusters vectors and searches nearest centroids, offering faster builds and lower memory usage but reduced recall at scale. HNSW (⭐) often provides a strong recall and latency trade-off for high dimensional vectors despite a higher memory footprint (~1.5× raw vector size in this scenario). The best choice still depends on workload, update rate, hardware, and recall targets.
+              Flat brute force search guarantees 100% recall with O(n) complexity, which is impossible at 10B vectors. Inverted File Index (IVF) clusters vectors and searches nearest centroids, offering faster builds and lower memory usage but reduced recall at scale. HNSW (⭐) often provides a strong recall and latency trade-off for high dimensional vectors despite a higher memory footprint (~1.5x raw vector size in this scenario). The best choice still depends on workload, update rate, hardware, and recall targets.
             </p>
           </section>
           <section>
@@ -983,7 +983,7 @@ Topic: index-segment-snapshot
           <section>
             <h3>Shared Shards vs Dedicated Shards</h3>
             <p>
-              Shared shards are cost-efficient for smaller tenants with under the stated 1M vector policy threshold, but carry noisy neighbor risks when a hot tenant monopolizes shard compute. Dedicated shards improve isolation and can make enterprise SLAs easier to meet, with the stated 3× cost presented as an illustrative assumption. A tiered strategy (⭐) provides shared tenancy by default and can promote tenants to dedicated shards when vector count exceeds the illustrative 10M threshold or query traffic surpasses allocated quotas.
+              Shared shards are cost-efficient for smaller tenants with under the stated 1M vector policy threshold, but carry noisy neighbor risks when a hot tenant monopolizes shard compute. Dedicated shards improve isolation and can make enterprise SLAs easier to meet, with the stated 3x cost presented as an illustrative assumption. A tiered strategy (⭐) provides shared tenancy by default and can promote tenants to dedicated shards when vector count exceeds the illustrative 10M threshold or query traffic surpasses allocated quotas.
             </p>
           </section>
           <section>

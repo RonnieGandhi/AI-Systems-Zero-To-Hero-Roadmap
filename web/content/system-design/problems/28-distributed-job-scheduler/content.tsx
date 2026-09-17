@@ -400,7 +400,7 @@ export const content: ProblemContent = {
               { metric: "Avg job duration", value: "30 seconds" },
               { metric: "Concurrent running jobs", value: "~50K" },
               { metric: "Job metadata size", value: "1 KB" },
-              { metric: "Storage", value: "1M × 1 KB ≈ 1 GB (hot), with history preserved in PostgreSQL cold store" },
+              { metric: "Storage", value: "1M x 1 KB ≈ 1 GB (hot), with history preserved in PostgreSQL cold store" },
             ]}
           />
           <CodeBlock language="text" code={`Scale Insight: Only jobs due within the next 24 hours reside in Redis timer buckets.

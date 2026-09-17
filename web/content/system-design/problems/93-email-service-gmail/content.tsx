@@ -11,7 +11,7 @@ const capacityRows = [
   { metric: "Emails received per user / day", calculation: "50 ÷ 86400", value: "50 (after spam filtering)" },
   { metric: "Avg email size", calculation: "Given (typical workload assumption)", value: "50 KB (body) + 200 KB avg attachment" },
   { metric: "Storage per user", calculation: "Given (assumption documented in value)", value: "15 GB" },
-  { metric: "Total storage", calculation: "1B × 15 GB", value: "15 EB" },
+  { metric: "Total storage", calculation: "1B x 15 GB", value: "15 EB" },
   { metric: "Emails / sec (inbound)", calculation: "From Emails / day ÷ 86400 (+ peak factor in value)", value: "3.5M" },
   { metric: "Search queries / sec", calculation: "From Search queries / day ÷ 86400 (+ peak factor in value)", value: "100K" },
 ];

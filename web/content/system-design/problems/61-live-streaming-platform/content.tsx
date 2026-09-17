@@ -9,10 +9,10 @@ const capacityRows = [
   { metric: "Concurrent streamers", calculation: "Given", value: "100,000" },
   { metric: "Concurrent viewers", calculation: "Given", value: "50,000,000" },
   { metric: "Avg viewer stream bitrate", calculation: "Given", value: "4 Mbps" },
-  { metric: "Total egress bandwidth", calculation: "50M viewers × 4 Mbps", value: "200 Tbps" },
-  { metric: "Total ingest bandwidth", calculation: "100K streamers × 6 Mbps", value: "600 Gbps" },
+  { metric: "Total egress bandwidth", calculation: "50M viewers x 4 Mbps", value: "200 Tbps" },
+  { metric: "Total ingest bandwidth", calculation: "100K streamers x 6 Mbps", value: "600 Gbps" },
   { metric: "Chat messages / sec (peak)", calculation: "Given", value: "5,000,000/sec" },
-  { metric: "VOD storage / day", calculation: "100K streams × 4 hrs × 2 GB/hr", value: "~800 TB/day" },
+  { metric: "VOD storage / day", calculation: "100K streams x 4 hrs x 2 GB/hr", value: "~800 TB/day" },
   { metric: "Target latency", calculation: "Given", value: "2-5 seconds (LL-HLS)" },
 ];
 
@@ -45,13 +45,13 @@ export const content: ProblemContent = {
     "sheetGuidance": {
       "arch25": "Start with RTMP ingest → transcode ladder → CDN HLS. Call out 200 Tbps egress as the dominant cost.",
       "arch50": "Add LL-HLS for <2s latency, chat at 50K msg/sec on top streams, WebSocket fan-out architecture.",
-      "arch75": "Staff: 100K concurrent streamers × 600 Gbps ingest, DVR window storage, raid/host redirect, multi-CDN failover."
+      "arch75": "Staff: 100K concurrent streamers x 600 Gbps ingest, DVR window storage, raid/host redirect, multi-CDN failover."
     },
     "preamble": {
       "prompt": "Design a live video streaming platform supporting 100K concurrent streamers and 50M concurrent viewers with low latency (2-5s), interactive chat, and automatic VOD recording.",
       "clarifyingQuestions": [
         { "question": "What's the end-to-end latency target?", "why": "LL-HLS (2-5s) vs standard HLS (15-30s) vs WebRTC (<1s) fundamentally alters ingest and CDN architecture." },
-        { "question": "Peak concurrent viewers and streamers?", "why": "50M viewers × 4 Mbps = 200 Tbps egress: CDN is the entire architecture." },
+        { "question": "Peak concurrent viewers and streamers?", "why": "50M viewers x 4 Mbps = 200 Tbps egress: CDN is the entire architecture." },
         { "question": "Is chat required at the same scale?", "why": "5M msg/sec peak with viral channels (50K msg/sec) requires dedicated fan-out pipeline separate from video." },
         { "question": "Are streams archived for VOD?", "why": "800 TB/day archive storage with dual-write during transcode vs post-stream processing." }
       ],
@@ -60,11 +60,11 @@ export const content: ProblemContent = {
       "assumptions": ["100K concurrent streams, 50M concurrent viewers, 4 Mbps avg bitrate", "200 Tbps total egress bandwidth (multi-CDN)", "Top channel has 200K concurrent viewers and 50K chat msgs/sec"]
     },
     "probes": [
-      { "question": "Why is egress 200 Tbps the hard problem?", "answer": "Ingest: 100K streams × 6 Mbps = 600 Gbps, which is large but regional. Egress: 50M viewers × 4 Mbps avg = 200 Tbps, which no origin can serve directly. The entire design pushes bytes to CDN edge POPs. Each viewer pulls HLS segments from the nearest POP, while the origin only feeds the CDN mid-tier on cache misses. Multi-CDN (CloudFront and Fastly) provides failover and rate negotiation.", "level": "senior" },
+      { "question": "Why is egress 200 Tbps the hard problem?", "answer": "Ingest: 100K streams x 6 Mbps = 600 Gbps, which is large but regional. Egress: 50M viewers x 4 Mbps avg = 200 Tbps, which no origin can serve directly. The entire design pushes bytes to CDN edge POPs. Each viewer pulls HLS segments from the nearest POP, while the origin only feeds the CDN mid-tier on cache misses. Multi-CDN (CloudFront and Fastly) provides failover and rate negotiation.", "level": "senior" },
       { "question": "Walk through ingest to viewer playback.", "answer": "OBS sends RTMP to ingest (stream key auth via Redis). Ingest validates bitrate and keyframe interval, then forwards to the transcode cluster. Transcoding produces a 360p to 1080p ladder and 2s segments. Segments push to the CDN origin. Viewer players poll m3u8 playlists and download .ts or .m4s segments, with ABR switching on buffer health. Chat runs a parallel WebSocket path and never blocks video.", "level": "senior" },
       { "question": "How do you handle a viral channel (200K viewers, 50K msgs/sec)?", "answer": "Video: origin shield + CDN handles scale naturally (same segment served to 200K viewers = 99.9% cache hit). Chat: dedicated WS cluster, message sampling (display 20 msgs/sec max per viewer), 100ms batching via Flink, slow mode (1 msg per 5s per user). Streamer sees priority/moderated messages only.", "level": "senior" },
       { "question": "Standard HLS vs LL-HLS trade-off?", "answer": "Standard: 6s segments, 3-segment buffer = ~18s minimum latency, simple CDN caching. LL-HLS: 1s partial segments, blocking playlist updates, and the CDN must support the LL-HLS spec, yielding ~2s latency. Cost: LL-HLS doubles the origin request rate due to more frequent playlist polls. Use LL-HLS only for interactive streams and standard HLS for 99% of viewers.", "level": "staff" },
-      { "question": "How does DVR work for a 4-hour stream?", "answer": "While live, segments also write to an S3 DVR bucket with a rolling 2-hour window, deleting older files via lifecycle policies. Viewer rewind requests segments from the DVR path instead of the live edge. Both use the same transcode output via dual writes. Storage: 4 hr × 2 GB/hr × 100K streams maximum theoretical, though most streams are tiny; capacity is planned on P99 concurrent per streamer.", "level": "staff" },
+      { "question": "How does DVR work for a 4-hour stream?", "answer": "While live, segments also write to an S3 DVR bucket with a rolling 2-hour window, deleting older files via lifecycle policies. Viewer rewind requests segments from the DVR path instead of the live edge. Both use the same transcode output via dual writes. Storage: 4 hr x 2 GB/hr x 100K streams maximum theoretical, though most streams are tiny; capacity is planned on P99 concurrent per streamer.", "level": "staff" },
       { "question": "What breaks when an ingest server crashes?", "answer": "OBS disconnects. Auto-reconnect to backup ingest POP in 2-5s. Transcoder hot standby resumes. Viewer player buffers 3-5s (absorbs the blip without freeze). If streamer doesn't reconnect in 30s → mark stream offline, trigger VOD packaging.", "level": "senior" }
     ],
     "evolution": [
@@ -201,7 +201,7 @@ export const content: ProblemContent = {
                 { quality: "Audio only", resolution: "N/A", fps: "N/A", bitrate: "128 Kbps", encoder: "AAC" },
               ]}
             />
-            <p><strong>Real-time constraint</strong>: 1 second of 1080p 60fps must encode 60 frames across 4 qualities. x264 (CPU) takes ~5ms per frame → 60 × 4 = 1.2s (too slow sequentially). Solution: <strong>Parallel encoding</strong>: each quality on its own CPU core/GPU stream. GPU (NVENC): ~1ms per frame → 240ms total. At 100K concurrent streams: GPU approach needs ~17K GPUs vs 50K servers for CPU. GPU is 3× more cost-effective for live encoding.</p>
+            <p><strong>Real-time constraint</strong>: 1 second of 1080p 60fps must encode 60 frames across 4 qualities. x264 (CPU) takes ~5ms per frame → 60 x 4 = 1.2s (too slow sequentially). Solution: <strong>Parallel encoding</strong>: each quality on its own CPU core/GPU stream. GPU (NVENC): ~1ms per frame → 240ms total. At 100K concurrent streams: GPU approach needs ~17K GPUs vs 50K servers for CPU. GPU is 3x more cost-effective for live encoding.</p>
             <h4>HLS Segment Generation</h4>
             <p>Every 2 seconds, the encoded stream is cut into a segment (segment_000001.ts). The live playlist is updated with a sliding window of the last 3-5 segments. Clients poll the playlist every 1-2 seconds, discover new segments, and download them.</p>
           </section>
@@ -232,10 +232,10 @@ export const content: ProblemContent = {
             <p><strong>Architecture</strong>: Client → WebSocket → Chat Gateway → Kafka → Chat Processor (Flink) → Fan-out.</p>
             <p>Chat Gateway (WebSocket servers): Each server handles 100K WebSocket connections. 50M viewers → 500 WS servers. Viewer sends message → WS server validates → publishes to Kafka topic <code>chat-messages</code> keyed by channel_id.</p>
             <p>Chat Processor (Flink) handles: rate limiting (max 1 msg per 1.5s per user), spam filter, banned words, subscriber checks, and emote parsing.</p>
-            <p><strong>Fan-out: The Scaling Challenge</strong>: 200K viewers × 50K msgs/sec = 10B pushes/sec (impossible). Solutions:</p>
+            <p><strong>Fan-out: The Scaling Challenge</strong>: 200K viewers x 50K msgs/sec = 10B pushes/sec (impossible). Solutions:</p>
             <ul>
               <li><strong>Message batching</strong>: Batch messages per 100ms window → 1 batch per 100ms.</li>
-              <li><strong>Message sampling</strong>: Show only 20 msgs/sec to each viewer (randomly sampled); highlighted messages always shown. Result: 200K × 20 = 4M pushes/sec (manageable).</li>
+              <li><strong>Message sampling</strong>: Show only 20 msgs/sec to each viewer (randomly sampled); highlighted messages always shown. Result: 200K x 20 = 4M pushes/sec (manageable).</li>
               <li><strong>Redis Pub/Sub</strong>: Each WS server subscribes to Redis Pub/Sub for channels its clients watch. 1 Redis publish → 500 server deliveries → each delivers to ~400 local clients.</li>
               <li><strong>Sharding hot channels</strong>: Top 10 channels get dedicated chat infrastructure.</li>
             </ul>
@@ -515,7 +515,7 @@ Bucket: clips (permanent)
 
           <section>
             <h3>Cost Analysis: Bandwidth Is Everything</h3>
-            <p>50M concurrent viewers × 4 Mbps avg = 200 Tbps egress. 200 Tbps ÷ 8 = 25 TB/s × 3600 = 90M GB/hour. At $0.03/GB CDN cost: ~$2.7M per hour. This is why Twitch operates at a loss on bandwidth alone.</p>
+            <p>50M concurrent viewers x 4 Mbps avg = 200 Tbps egress. 200 Tbps ÷ 8 = 25 TB/s x 3600 = 90M GB/hour. At $0.03/GB CDN cost: ~$2.7M per hour. This is why Twitch operates at a loss on bandwidth alone.</p>
             <p><strong>Cost optimization</strong>: ABR pushes lower qualities (default to 720p), multi-CDN with volume discounts, own CDN infrastructure (Twitch/Amazon saves 50-70%), P2P CDN (experimental), and codec efficiency (HEVC/AV1 saves 30-50% bandwidth).</p>
           </section>
 

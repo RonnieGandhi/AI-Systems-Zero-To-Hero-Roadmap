@@ -261,8 +261,8 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10×?",
-        "answer": "FX rate lock table: 5M active locks at steady state becomes 50M at 10×, and expired-lock cleanup lags cause table bloat and index scan slowdowns. Fix: partition rate_locks by expires_at, employ a TTL-based purge job, and extend lock only on active payment rather than idle carts. Alert on lock table row count > 10M.",
+        "question": "What is the first thing that breaks as traffic grows 10x?",
+        "answer": "FX rate lock table: 5M active locks at steady state becomes 50M at 10x, and expired-lock cleanup lags cause table bloat and index scan slowdowns. Fix: partition rate_locks by expires_at, employ a TTL-based purge job, and extend lock only on active payment rather than idle carts. Alert on lock table row count > 10M.",
         "level": "senior"
       }
     ],

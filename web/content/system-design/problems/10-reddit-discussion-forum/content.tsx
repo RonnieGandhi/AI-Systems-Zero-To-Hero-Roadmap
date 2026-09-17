@@ -7,17 +7,17 @@ import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "DAU", calculation: "Given (product assumption)", value: "50M" },
-  { metric: "Posts / day", calculation: "50M DAU × 0.1", value: "5M" },
-  { metric: "Comments / day", calculation: "50M DAU × 1", value: "50M" },
-  { metric: "Votes / day", calculation: "50M DAU × 10", value: "500M" },
+  { metric: "Posts / day", calculation: "50M DAU x 0.1", value: "5M" },
+  { metric: "Comments / day", calculation: "50M DAU x 1", value: "50M" },
+  { metric: "Votes / day", calculation: "50M DAU x 10", value: "500M" },
   { metric: "Total write volume", calculation: "5M posts + 50M comments + 500M votes", value: "555M/day (~6,424/sec avg, 35K peak)" },
   { metric: "Read-to-write ratio", calculation: "Given (read-heavy browsing workload)", value: "100:1" },
-  { metric: "Total read volume", calculation: "555M writes/day × 100", value: "55.5B/day (~642,360 QPS avg, ~1.5M peak)" },
+  { metric: "Total read volume", calculation: "555M writes/day x 100", value: "55.5B/day (~642,360 QPS avg, ~1.5M peak)" },
   { metric: "Read QPS breakdown", calculation: "Feed reads ~40% (~257K QPS), threads ~50% (~321K QPS), other ~10% (~64K QPS)", value: "~642K avg QPS" },
   { metric: "Avg post size", calculation: "Given (typical workload assumption)", value: "2 KB" },
   { metric: "Avg comment size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
-  { metric: "Content storage / day", calculation: "(5M × 2KB) + (50M × 500B)", value: "35 GB" },
-  { metric: "Hot post cache", calculation: "100K posts × 10 KB", value: "1 GB" },
+  { metric: "Content storage / day", calculation: "(5M x 2KB) + (50M x 500B)", value: "35 GB" },
+  { metric: "Hot post cache", calculation: "100K posts x 10 KB", value: "1 GB" },
   { metric: "Active home-feed merges", calculation: "Bounded to active window: ~2.5M concurrent users ÷ 300s TTL (lazy rebuild for inactive)", value: "~8,300 merges/sec" },
 ];
 
@@ -522,7 +522,7 @@ export const content: ProblemContent = {
         question:
           "How would you implement hot, best, and controversial ranking?",
         answer:
-          "The Ranking Worker consumes vote-events from Kafka and maintains precomputed Redis sorted sets partitioned by subreddit and ranking mode. For hot posts, it computes log10(ups - downs) + sign × seconds_since_epoch / 45000, recalculating values every 5 minutes as well as on high-velocity vote bursts for items in the 100K hot post cache (1 GB). Rising ranking measures short-term engagement velocity for posts created within the last 6 to 12 hours ((delta_ups_1h * 2 + delta_comments_1h * 3) / (age_in_hours + 0.5)^1.5) and publishes to feed:sub:{subreddit_id}:rising, distinct from the logarithmic decay in Hot and raw reverse-chronology in New. New sorting is strictly chronological (created_at timestamp) and does not require recomputation. For best comments, it uses the Wilson score lower confidence bound materialized in wilson_score so that a comment with 100 upvotes and 20 downvotes reliably outranks an unverified 5-upvote comment. Controversial ranking evaluates total vote magnitude multiplied by the ratio of minority to majority votes whenever both positive and negative votes exist. Sorting strictly by raw vote counts would allow historical viral content to crowd out fresh discussions. The primary operational alert tracks ranking_worker_lag_seconds to detect when workers fall behind peak traffic of 30,000 votes per second.",
+          "The Ranking Worker consumes vote-events from Kafka and maintains precomputed Redis sorted sets partitioned by subreddit and ranking mode. For hot posts, it computes log10(ups - downs) + sign x seconds_since_epoch / 45000, recalculating values every 5 minutes as well as on high-velocity vote bursts for items in the 100K hot post cache (1 GB). Rising ranking measures short-term engagement velocity for posts created within the last 6 to 12 hours ((delta_ups_1h * 2 + delta_comments_1h * 3) / (age_in_hours + 0.5)^1.5) and publishes to feed:sub:{subreddit_id}:rising, distinct from the logarithmic decay in Hot and raw reverse-chronology in New. New sorting is strictly chronological (created_at timestamp) and does not require recomputation. For best comments, it uses the Wilson score lower confidence bound materialized in wilson_score so that a comment with 100 upvotes and 20 downvotes reliably outranks an unverified 5-upvote comment. Controversial ranking evaluates total vote magnitude multiplied by the ratio of minority to majority votes whenever both positive and negative votes exist. Sorting strictly by raw vote counts would allow historical viral content to crowd out fresh discussions. The primary operational alert tracks ranking_worker_lag_seconds to detect when workers fall behind peak traffic of 30,000 votes per second.",
         level: "senior",
       },
       {
@@ -540,9 +540,9 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "What breaks first when traffic grows 10×?",
+        question: "What breaks first when traffic grows 10x?",
         answer:
-          "Vote ingestion and hot-post read paths, not fan-out timelines (this is subreddit-scoped, not a Twitter follow graph). At 10× votes (~300K/sec peak), Kafka consumer lag grows and Redis hot keys on viral posts saturate a single shard. Comment threads on front-page posts also spike: loading 200 top-level comments plus lazy branches must stay under 500ms p99. Fixes: partition vote-events by entity_id hash, replicate hot score keys across Redis shards, rate-limit votes per user (100/min), and serve stale rankings from Redis while workers catch up. Monitor vote_consumer_lag and per-post Redis QPS before PostgreSQL CPU.",
+          "Vote ingestion and hot-post read paths, not fan-out timelines (this is subreddit-scoped, not a Twitter follow graph). At 10x votes (~300K/sec peak), Kafka consumer lag grows and Redis hot keys on viral posts saturate a single shard. Comment threads on front-page posts also spike: loading 200 top-level comments plus lazy branches must stay under 500ms p99. Fixes: partition vote-events by entity_id hash, replicate hot score keys across Redis shards, rate-limit votes per user (100/min), and serve stale rankings from Redis while workers catch up. Monitor vote_consumer_lag and per-post Redis QPS before PostgreSQL CPU.",
         level: "senior",
       },
       {
@@ -631,7 +631,7 @@ export const content: ProblemContent = {
       ],
       incidents: [
         {
-          scenario: "Viral post drives 10× vote spike on one entity",
+          scenario: "Viral post drives 10x vote spike on one entity",
           detection:
             "Per-key Redis QPS alert triggered on score:post:{id} accompanied by growing Kafka partition lag on vote-events",
           mitigation:
@@ -660,8 +660,8 @@ export const content: ProblemContent = {
         },
       ],
       costDrivers: [
-        "PostgreSQL storage: 35 GB/day new content (5M posts × 2 KB + 50M comments × 500 B)",
-        "Redis memory: 1 GB hot post cache (100K posts × 10 KB) plus feed sorted sets per active subreddit",
+        "PostgreSQL storage: 35 GB/day new content (5M posts x 2 KB + 50M comments x 500 B)",
+        "Redis memory: 1 GB hot post cache (100K posts x 10 KB) plus feed sorted sets per active subreddit",
         "Kafka throughput: vote-events dominates at 500M messages/day (555M total write events/day)",
         "Elasticsearch indexing: multi-index ingestion across posts, comments, and subreddits (~55M daily submissions)",
       ],

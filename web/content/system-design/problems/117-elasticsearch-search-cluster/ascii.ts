@@ -149,7 +149,7 @@ QUERY SCATTER AND GATHER (COORDINATING NODE):
                        Final response
 
 Worst-case planning model without routing:
-  1,250 primary shards × 20K QPS
+  1,250 primary shards x 20K QPS
   ≈ 25M shard-level query executions/sec*
 
   *This is a planning worst case. Actual shard-level query load depends on

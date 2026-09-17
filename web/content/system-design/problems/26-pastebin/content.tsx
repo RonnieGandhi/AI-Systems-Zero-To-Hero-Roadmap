@@ -11,8 +11,8 @@ const capacityRows = [
   { metric: "Writes / sec", calculation: "1M ÷ 86400", value: "~12 average" },
   { metric: "Reads / sec", calculation: "5M ÷ 86400", value: "~58 average, peak 300" },
   { metric: "Avg paste size", calculation: "Given", value: "10 KB" },
-  { metric: "Storage / day", calculation: "1M × 10 KB", value: "10 GB raw before compression" },
-  { metric: "Storage / year", calculation: "10 GB × 365", value: "3.65 TB" },
+  { metric: "Storage / day", calculation: "1M x 10 KB", value: "10 GB raw before compression" },
+  { metric: "Storage / year", calculation: "10 GB x 365", value: "3.65 TB" },
   { metric: "Metadata per paste", calculation: "Given", value: "500 bytes" },
 ];
 
@@ -359,9 +359,9 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "What breaks first if traffic grows 10×?",
+        question: "What breaks first if traffic grows 10x?",
         answer:
-          "At 10× baseline read scale, peak traffic reaches roughly 3,000 requests per second. S3 GET request cost and MySQL connection pool exhaustion on cache misses become primary bottlenecks well before write throughput reaches roughly 120 requests per second. Recommended mitigations include increasing CDN cache duration for popular permanent pastes, scaling Redis horizontally, and adding MySQL read replicas for metadata lookups. The design is also intended to grow toward the 10,000 plus read requests per second target with additional CDN and Redis capacity.",
+          "At 10x baseline read scale, peak traffic reaches roughly 3,000 requests per second. S3 GET request cost and MySQL connection pool exhaustion on cache misses become primary bottlenecks well before write throughput reaches roughly 120 requests per second. Recommended mitigations include increasing CDN cache duration for popular permanent pastes, scaling Redis horizontally, and adding MySQL read replicas for metadata lookups. The design is also intended to grow toward the 10,000 plus read requests per second target with additional CDN and Redis capacity.",
         level: "senior",
       },
       {
@@ -433,7 +433,7 @@ export const content: ProblemContent = {
           metric: "Read availability",
           target: "99.99%",
           rationale:
-            "Read traffic represents 5× write volume at 5M operations per day, making read availability essential to system utility",
+            "Read traffic represents 5x write volume at 5M operations per day, making read availability essential to system utility",
         },
         {
           metric: "Data durability (committed pastes)",
@@ -450,7 +450,7 @@ export const content: ProblemContent = {
       ],
       incidents: [
         {
-          scenario: "Viral paste drives 10× read spike (~3000 requests per second)",
+          scenario: "Viral paste drives 10x read spike (~3000 requests per second)",
           detection: "CDN origin miss rate spikes, or Redis triggers hot key QPS alerts on paste:{key}",
           mitigation:
             "Extend CDN edge TTL for the targeted paste, pin the object in Redis with an extended duration, and enforce per IP rate limits on origin fallback requests",
@@ -624,7 +624,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Content Storage: S3 vs Database</h3>
             <p>
-              Large pastes are stored in S3, while compact metadata stays in MySQL for fast indexed key lookups. Paste bodies reach up to 10 MB, making them ill suited for relational database storage where large text blobs bloat buffer pools, degrade index traversal, and complicate backup schedules. Amazon S3 provides 11 nines durability and cost effective object storage, allowing MySQL to retain only compact 500 byte metadata records that index cleanly. Compressing text payloads with zstd prior to S3 upload yields 3× to 10× storage reduction and significantly curtails bandwidth expenses.
+              Large pastes are stored in S3, while compact metadata stays in MySQL for fast indexed key lookups. Paste bodies reach up to 10 MB, making them ill suited for relational database storage where large text blobs bloat buffer pools, degrade index traversal, and complicate backup schedules. Amazon S3 provides 11 nines durability and cost effective object storage, allowing MySQL to retain only compact 500 byte metadata records that index cleanly. Compressing text payloads with zstd prior to S3 upload yields 3x to 10x storage reduction and significantly curtails bandwidth expenses.
             </p>
           </section>
 

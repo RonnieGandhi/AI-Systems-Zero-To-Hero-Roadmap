@@ -61,10 +61,10 @@ const vectorDbSchema = `{
 const capacityRows = [
   { metric: "Enterprise tenants", calculation: "Given", value: "10K" },
   { metric: "Documents per tenant (avg)", calculation: "Given", value: "10K" },
-  { metric: "Total documents", calculation: "10K × 10K", value: "100M" },
-  { metric: "Chunks (512 tokens each)", calculation: "100M docs × 20 chunks/doc", value: "2B chunks" },
+  { metric: "Total documents", calculation: "10K x 10K", value: "100M" },
+  { metric: "Chunks (512 tokens each)", calculation: "100M docs x 20 chunks/doc", value: "2B chunks" },
   { metric: "Vector dimensions", calculation: "Given", value: "1536" },
-  { metric: "Vector index RAM (HNSW)", calculation: "2B × 1536 × 4B × 1.5 overhead", value: "~18 TB (sharded)" },
+  { metric: "Vector index RAM (HNSW)", calculation: "2B x 1536 x 4B x 1.5 overhead", value: "~18 TB (sharded)" },
   { metric: "Q&A queries/sec (peak)", calculation: "Given", value: "5K QPS" },
   { metric: "Ingestion jobs/day", calculation: "Given", value: "1M new/updated docs" },
 ];
@@ -78,14 +78,14 @@ Stage 1: Hybrid recall (parallel)
 
 Stage 2: Cross encoder rerank
   Model: Cohere Rerank or ms-marco-MiniLM
-  Input: 50 pairs × (query + 512-token chunk)
+  Input: 50 pairs x (query + 512-token chunk)
   GPU batch inference:  ~150–250ms (A10G)
   Output: Top-5 chunks for LLM context
 
 Capacity assumption: 5K QPS / 25 GPU nodes = ~200 query-equivalents/sec/GPU node, assuming sufficient batching and concurrency to sustain that throughput.
 
 Stage 3: LLM generation
-  5 chunks × 512 tokens + query, then stream answer
+  5 chunks x 512 tokens + query, then stream answer
   TTFT: ~800ms, with total Q&A p99 target < 3s
 
 Cost trade-off: skip reranking for low stakes queries (such as an internal FAQ),
@@ -320,7 +320,7 @@ export const content: ProblemContent = {
           <p>Run this math before you pick a vector database vendor. Chunk count drives index RAM. Ingest rate drives embedding API cost. QPS determines how much reranking work you can afford per query.</p>
           <CapacityTable rows={capacityRows} />
           <p>
-            Storing 2B vectors at 1536 dimensions requires ~18 TB RAM under the stated HNSW overhead assumption if the full index were resident as one logical index. Production deployment therefore requires sharding or partitioning across a Pinecone or Milvus cluster, with capacity sized for replicas, metadata, graph overhead, filter behavior, and query concurrency. Ingestion throughput operates at 1M docs/day × 20 chunks × embedding API, totaling approximately 20M chunk embeddings per day. We batch these into requests of up to 512 chunks where supported by the embedding provider and process them through asynchronous Kafka workers. At that maximum batch size, this is approximately 39,063 embedding batch requests per day before retries or partial failures.
+            Storing 2B vectors at 1536 dimensions requires ~18 TB RAM under the stated HNSW overhead assumption if the full index were resident as one logical index. Production deployment therefore requires sharding or partitioning across a Pinecone or Milvus cluster, with capacity sized for replicas, metadata, graph overhead, filter behavior, and query concurrency. Ingestion throughput operates at 1M docs/day x 20 chunks x embedding API, totaling approximately 20M chunk embeddings per day. We batch these into requests of up to 512 chunks where supported by the embedding provider and process them through asynchronous Kafka workers. At that maximum batch size, this is approximately 39,063 embedding batch requests per day before retries or partial failures.
           </p>
         </>
       ),

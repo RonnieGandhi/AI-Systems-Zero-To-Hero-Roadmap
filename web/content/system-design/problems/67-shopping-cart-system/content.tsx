@@ -7,11 +7,11 @@ import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "DAU with active carts", calculation: "Given (assumption documented in value)", value: "50M" },
-  { metric: "Cart operations / day", calculation: "50M users × ~10 ops/day", value: "500M" },
+  { metric: "Cart operations / day", calculation: "50M users x ~10 ops/day", value: "500M" },
   { metric: "Cart operations / sec", calculation: "500M ÷ 86400", value: "~6K (peak 50K during sales)" },
   { metric: "Avg items per cart", calculation: "Given (typical workload assumption)", value: "5" },
   { metric: "Cart data per user", calculation: "Given", value: "~2 KB" },
-  { metric: "Total cart data", calculation: "50M × 2 KB", value: "100 GB" },
+  { metric: "Total cart data", calculation: "50M x 2 KB", value: "100 GB" },
   { metric: "Guest carts / day", calculation: "Given (assumption documented in value)", value: "20M (many abandoned)" },
   { metric: "Cart-to-order conversion", calculation: "Given", value: "~10%" },
 ];

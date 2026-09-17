@@ -79,8 +79,8 @@ const capacityRows = [
   { metric: "OLTP read/write mix", calculation: "Given", value: "70% read / 30% write" },
   { metric: "Peak transactions/sec", calculation: "Given", value: "50K TPS" },
   { metric: "Buffer pool (shared_buffers)", calculation: "Given", value: "256 GB (~25% of data hot)" },
-  { metric: "WAL write rate (peak)", calculation: "50K TPS × ~500 B WAL/transaction", value: "~25 MB/s" },
-  { metric: "Client connections (via PgBouncer)", calculation: "10K microservices × 50 application connections = 500K client side connections, while PgBouncer caps active PostgreSQL backends at 500", value: "500 pooled backends" },
+  { metric: "WAL write rate (peak)", calculation: "50K TPS x ~500 B WAL/transaction", value: "~25 MB/s" },
+  { metric: "Client connections (via PgBouncer)", calculation: "10K microservices x 50 application connections = 500K client side connections, while PgBouncer caps active PostgreSQL backends at 500", value: "500 pooled backends" },
 ];
 
 const commonApiErrors = buildApiErrors([], []);
@@ -156,7 +156,7 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as write throughput grows 10×?",
+        "question": "What is the first thing that breaks as write throughput grows 10x?",
         "answer": "WAL flush and checkpoint I/O become major bottlenecks first: 500K TPS generates approximately 250 MB/s of WAL under the stated 500 B per transaction assumption, while checkpoints flush many dirty pages and can create latency spikes. Fix this by spreading checkpoint I/O with checkpoint_completion_target, using group commit, sizing wal_buffers appropriately, and placing pg_wal on fast dedicated NVMe storage. Alert when checkpoint duration exceeds 30s.",
         "level": "staff"
       }

@@ -8,14 +8,14 @@ import { architectureAscii } from "./ascii";
 const capacityRows = [
   { metric: "Users", calculation: "Given platform baseline assumption", value: "500M" },
   { metric: "Average files per user", calculation: "Typical active workload assumption", value: "200" },
-  { metric: "Total files", calculation: "500M users × 200 files/user", value: "100B" },
+  { metric: "Total files", calculation: "500M users x 200 files/user", value: "100B" },
   { metric: "Average file size", calculation: "Typical cloud storage workload distribution", value: "500 KB" },
-  { metric: "Total logical storage", calculation: "100B files × 500 KB average file size", value: "50 PB" },
-  { metric: "With replication (3x)", calculation: "50 PB × 3 replicas across availability zones", value: "150 PB" },
+  { metric: "Total logical storage", calculation: "100B files x 500 KB average file size", value: "50 PB" },
+  { metric: "With replication (3x)", calculation: "50 PB x 3 replicas across availability zones", value: "150 PB" },
   { metric: "DAU", calculation: "Product usage assumption", value: "100M" },
   { metric: "File sync events / day", calculation: "Workload assumption (10 sync events per active user per day)", value: "1B" },
   { metric: "Sync events / sec", calculation: "1B file sync events ÷ 86,400 seconds", value: "~12K" },
-  { metric: "Metadata reads / sec", calculation: "Assume ~4 metadata reads per sync event: 12K × 4", value: "~50K" },
+  { metric: "Metadata reads / sec", calculation: "Assume ~4 metadata reads per sync event: 12K x 4", value: "~50K" },
   { metric: "Average changed data per sync", calculation: "Typical document or code delta modification (10% of file)", value: "50 KB" },
 ];
 
@@ -439,7 +439,7 @@ export const content: ProblemContent = {
         "Building raw block storage hardware"
       ],
       assumptions: [
-        "500M users, 100B files, 150 PB with 3× replication",
+        "500M users, 100B files, 150 PB with 3x replication",
         "~12K sync events/sec and ~50K reads/sec, requiring strongly consistent relational metadata for directory trees",
         "99.999999999% (11 nines) durability for committed storage chunks, with sync propagation completing within 5 seconds across online devices"
       ]
@@ -471,7 +471,7 @@ export const content: ProblemContent = {
         level: "staff"
       },
       {
-        question: "What is the first thing that breaks as traffic grows 10×?",
+        question: "What is the first thing that breaks as traffic grows 10x?",
         answer: "PostgreSQL metadata writes on popular shared folders become the primary bottleneck because concurrent file updates lock parent folder rows and contend on the files table. At 10 times the baseline sync rate, reaching approximately 120,000 sync events per second, database connection pools and write locks on shared directory nodes become exhausted. To resolve this, metadata is horizontally sharded by owner_id, directory listings are aggressively cached in Redis with short TTLs, and file change notifications are decoupled through Kafka so the sync API returns HTTP 201 Created immediately after the database commit without blocking on downstream WebSocket delivery.",
         level: "senior"
       }

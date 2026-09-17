@@ -8,12 +8,12 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 const capacityRows = [
   { metric: "Log lines / sec", calculation: "Scenario peak ingestion rate", value: "1M" },
   { metric: "Avg log line size", calculation: "Typical production workload assumption", value: "500 bytes" },
-  { metric: "Ingestion throughput", calculation: "1M lines/sec × 500 bytes/line", value: "500 MB/s" },
-  { metric: "Storage / day (raw)", calculation: "500 MB/s × 86,400 seconds", value: "43 TB" },
-  { metric: "With compression (~10x)", calculation: "43 TB/day raw ÷ 10× compression ratio", value: "4.3 TB/day" },
-  { metric: "30 day retention", calculation: "4.3 TB/day × 30 days", value: "~130 TB" },
-  { metric: "1 year compressed retention", calculation: "4.3 TB/day × 365 days", value: "~1.57 PB before index and replica overhead" },
-  { metric: "30 day active hot and warm footprint", calculation: "4.3 TB/day × 30 days", value: "~130 TB before index and replica overhead" },
+  { metric: "Ingestion throughput", calculation: "1M lines/sec x 500 bytes/line", value: "500 MB/s" },
+  { metric: "Storage / day (raw)", calculation: "500 MB/s x 86,400 seconds", value: "43 TB" },
+  { metric: "With compression (~10x)", calculation: "43 TB/day raw ÷ 10x compression ratio", value: "4.3 TB/day" },
+  { metric: "30 day retention", calculation: "4.3 TB/day x 30 days", value: "~130 TB" },
+  { metric: "1 year compressed retention", calculation: "4.3 TB/day x 365 days", value: "~1.57 PB before index and replica overhead" },
+  { metric: "30 day active hot and warm footprint", calculation: "4.3 TB/day x 30 days", value: "~130 TB before index and replica overhead" },
 ];
 
 const storageComparisonRows = [
@@ -25,7 +25,7 @@ const storageComparisonRows = [
   },
   {
     feature: "Storage cost",
-    elasticsearch: "High (illustrative index and segment footprint can reach 1.5× to 2× logical log volume)",
+    elasticsearch: "High (illustrative index and segment footprint can reach 1.5x to 2x logical log volume)",
     loki: "Low (compressed chunks plus a small label index)",
     clickhouse: "Medium (efficient columnar compression)",
   },
@@ -135,7 +135,7 @@ export const content: ProblemContent = {
         "On call paging and escalation policy (explored in On Call Escalation System)"
       ],
       "assumptions": [
-        "1M log lines/sec, 500 bytes average size, producing 4.3 TB/day compressed after 10× compression ratio and ~1.57 PB for one year before index and replica overhead",
+        "1M log lines/sec, 500 bytes average size, producing 4.3 TB/day compressed after 10x compression ratio and ~1.57 PB for one year before index and replica overhead",
         "Bounded search queries return in under 5 seconds for the last 24 hours of logs",
         "30 day hot and warm retention, 30 to 90 days searchable cold snapshots, and one-year cold archive enabled through tiering"
       ]
@@ -148,7 +148,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "Why mandate structured JSON logging?",
-        "answer": "Unstructured logs require fragile Grok regular expression parsing that breaks when developers change log formats. In contrast, structured JSON logs avoid application specific regex parsing, preserve numeric types so fields like duration_ms remain numbers rather than strings, and compress efficiently because schema keys repeat predictably. A 500-byte JSON line compared to a 200-byte plain text line increases raw storage by 2.5×, but saves indexer CPU and eliminates parsing failures across 1M lines/sec.",
+        "answer": "Unstructured logs require fragile Grok regular expression parsing that breaks when developers change log formats. In contrast, structured JSON logs avoid application specific regex parsing, preserve numeric types so fields like duration_ms remain numbers rather than strings, and compress efficiently because schema keys repeat predictably. A 500-byte JSON line compared to a 200-byte plain text line increases raw storage by 2.5x, but saves indexer CPU and eliminates parsing failures across 1M lines/sec.",
         "level": "senior"
       },
       {
@@ -158,12 +158,12 @@ export const content: ProblemContent = {
       },
       {
         "question": "Elasticsearch vs Loki: when do you pick each?",
-        "answer": "Elasticsearch builds an inverted index for message text and can execute bounded full text and wildcard queries within the 5 second search target, but its stored index footprint is workload dependent and can reach 1.5 to 2× the logical log volume. Loki indexes metadata labels such as service, level, and host, then scans only the compressed chunks selected by those labels. Treat the stated 10× storage and 10× ingestion differences as illustrative workload assumptions rather than universal product ratios. Loki is ideal when queries are structured around known service labels, whereas Elasticsearch is preferable when incident response requires broad arbitrary text search across many services. A common hybrid pattern uses Loki for high volume DEBUG and INFO tiers, reserving Elasticsearch for ERROR retention.",
+        "answer": "Elasticsearch builds an inverted index for message text and can execute bounded full text and wildcard queries within the 5 second search target, but its stored index footprint is workload dependent and can reach 1.5 to 2x the logical log volume. Loki indexes metadata labels such as service, level, and host, then scans only the compressed chunks selected by those labels. Treat the stated 10x storage and 10x ingestion differences as illustrative workload assumptions rather than universal product ratios. Loki is ideal when queries are structured around known service labels, whereas Elasticsearch is preferable when incident response requires broad arbitrary text search across many services. A common hybrid pattern uses Loki for high volume DEBUG and INFO tiers, reserving Elasticsearch for ERROR retention.",
         "level": "staff"
       },
       {
         "question": "What happens when a cascading failure floods logs at 50M lines/sec?",
-        "answer": "A database timeout across 500 pods can sharply increase log volume when retries and error logging amplify the failure. In this scenario, the stated 50M lines/sec incident rate is 50× the 1M lines/sec baseline. Without protection, Kafka disks can fill, indexer lag can climb to hours, and Elasticsearch can run out of disk space. Multi-tier defense includes agent level rate limiting capped at 1,000 lines/sec per container, Kafka per service quotas, severity shedding to drop DEBUG and INFO while preserving ERROR, and circuit breakers in application logging libraries. When throttling, the agent emits a summary log line recording dropped volume for each affected service.",
+        "answer": "A database timeout across 500 pods can sharply increase log volume when retries and error logging amplify the failure. In this scenario, the stated 50M lines/sec incident rate is 50x the 1M lines/sec baseline. Without protection, Kafka disks can fill, indexer lag can climb to hours, and Elasticsearch can run out of disk space. Multi-tier defense includes agent level rate limiting capped at 1,000 lines/sec per container, Kafka per service quotas, severity shedding to drop DEBUG and INFO while preserving ERROR, and circuit breakers in application logging libraries. When throttling, the agent emits a summary log line recording dropped volume for each affected service.",
         "level": "staff"
       },
       {
@@ -232,7 +232,7 @@ export const content: ProblemContent = {
       "incidents": [
         {
           "scenario": "Cascading failure floods ingest at 50M lines/sec",
-          "detection": "Kafka bytes-in rate spikes toward 50× baseline, agent drop counters rise rapidly, and indexer lag exceeds 10 minutes",
+          "detection": "Kafka bytes-in rate spikes toward 50x baseline, agent drop counters rise rapidly, and indexer lag exceeds 10 minutes",
           "mitigation": "Enable severity shedding for ERROR only, tighten per service Kafka quotas, scale indexer workers, and identify and fix the retry storm in the source service"
         },
         {
@@ -561,7 +561,7 @@ delete_phase:
               rows={faultToleranceRows}
             />
             <p>
-              When an upstream dependency fails (such as a database connection timeout), hundreds of microservice pods may log errors, retry immediately, and generate duplicate log entries. In a cluster of 500 pods, this failure cascade can suddenly flood the logging platform with 50,000,000 log lines per second (50× the 1,000,000 line per sec baseline), threatening to exhaust Kafka disk space, push consumer lag to multiple hours, and run search cluster nodes out of storage.
+              When an upstream dependency fails (such as a database connection timeout), hundreds of microservice pods may log errors, retry immediately, and generate duplicate log entries. In a cluster of 500 pods, this failure cascade can suddenly flood the logging platform with 50,000,000 log lines per second (50x the 1,000,000 line per sec baseline), threatening to exhaust Kafka disk space, push consumer lag to multiple hours, and run search cluster nodes out of storage.
             </p>
             <ul>
               <li><strong>Agent Level Rate Limiting</strong>: The local log daemon caps outbound shipping at 1,000 log lines per second per container. Excess logs are sampled or dropped with an aggregated periodic summary line recording dropped counts.</li>
@@ -586,7 +586,7 @@ delete_phase:
           <section>
             <h3>Elasticsearch Shard Explosion and Heap Pressure</h3>
             <p>
-              An infrastructure ingesting 4.3 TB of compressed logs daily across 50 distinct services can create severe shard growth if every service creates daily indices. With 5 primary shards and 1 replica, retaining 30 days of daily indices creates roughly 50 × 30 × 5 × 2 = 15,000 shard copies. High active shard counts increase cluster-state size, coordination work, and master JVM heap pressure.
+              An infrastructure ingesting 4.3 TB of compressed logs daily across 50 distinct services can create severe shard growth if every service creates daily indices. With 5 primary shards and 1 replica, retaining 30 days of daily indices creates roughly 50 x 30 x 5 x 2 = 15,000 shard copies. High active shard counts increase cluster-state size, coordination work, and master JVM heap pressure.
             </p>
             <ul>
               <li><strong>Unified Data Streams</strong>: Group smaller services into shared time based data streams rather than dedicated per service indices, filtering by the indexed <code>service</code> keyword at query time.</li>
@@ -634,12 +634,12 @@ delete_phase:
   - Every word in every log line is indexed into an inverted index
   - Bounded wildcard search queries on the dedicated message_wildcard field can meet the under 5 second target for recent data
   - Ingestion CPU overhead is substantial during tokenization and segment creation
-  - Illustrative storage assumption: index files consume 1.5× to 2× the logical log volume
+  - Illustrative storage assumption: index files consume 1.5x to 2x the logical log volume
 
 Label-Only Indexing (Grafana Loki):
   - Only metadata labels are indexed (such as service, level, host, and environment)
   - Log message bodies persist as raw compressed chunks without inverted index overhead
-  - Illustrative workload assumption: achieves a 10× reduction in storage footprint and 10× higher ingestion throughput
+  - Illustrative workload assumption: achieves a 10x reduction in storage footprint and 10x higher ingestion throughput
   - Full text search narrows streams by labels, then scans matching compressed chunks, increasing query latency for broad time ranges`} />
             <p>
               <strong>Decision Matrix</strong>. Select <strong>Grafana Loki</strong> when operational queries predominantly filter by known service tags, environments, or container metadata. Select <strong>Elasticsearch</strong> when engineering incident response requires arbitrary full text wildcard searches and complex distributed aggregations across the entire microservice fleet. High cardinality labels should be controlled explicitly in either design because unbounded label growth can increase memory, index, and query costs.
@@ -729,14 +729,14 @@ Assumptions:
   - Storage prices are stated per GB-month
   - Excludes Elasticsearch index overhead, replicas, compute, requests, and egress
 
-  - Hot tier (2 days):       4.3 × 2 × 1000 × $0.10 × 12 = $10,320/year
-  - Warm tier (28 days):     4.3 × 28 × 1000 × $0.03 × 12 = $43,344/year
-  - Cold tier (335 days):    4.3 × 335 × 1000 × $0.023 × 12 = $397,578/year
+  - Hot tier (2 days):       4.3 x 2 x 1000 x $0.10 x 12 = $10,320/year
+  - Warm tier (28 days):     4.3 x 28 x 1000 x $0.03 x 12 = $43,344/year
+  - Cold tier (335 days):    4.3 x 335 x 1000 x $0.023 x 12 = $397,578/year
   -------------------------------------------------------------------------
   Tiered total: ~$451,242/year
 
 Pure hot storage:
-  4.3 × 365 × 1000 × $0.10 × 12 = ~$1,883,400/year
+  4.3 x 365 x 1000 x $0.10 x 12 = ~$1,883,400/year
 
 Estimated reduction: ~76% through architectural tiering.`} />
             <p style={{ marginTop: "0.8rem" }}>

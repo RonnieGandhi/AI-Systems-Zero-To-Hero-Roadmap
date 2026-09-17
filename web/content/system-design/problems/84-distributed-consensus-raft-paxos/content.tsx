@@ -10,7 +10,7 @@ const capacityRows = [
   { metric: "Writes / sec", calculation: "From Writes / day ÷ 86400 (+ peak factor in value)", value: "10K to 100K" },
   { metric: "Read / sec", calculation: "From Read / day ÷ 86400 (+ peak factor in value)", value: "100K+ (with read-only followers)" },
   { metric: "Log entry size", calculation: "Given", value: "~100 to 500 bytes" },
-  { metric: "Log growth", calculation: "100K entries/sec × 200 bytes", value: "20 MB/sec" },
+  { metric: "Log growth", calculation: "100K entries/sec x 200 bytes", value: "20 MB/sec" },
   { metric: "Snapshot interval", calculation: "Given (assumption documented in value)", value: "Every 10K entries or 100 MB" },
   { metric: "Leader election time", calculation: "Given (assumption documented in value)", value: "150 to 300ms (Raft election timeout)" },
   { metric: "Heartbeat interval", calculation: "Given (assumption documented in value)", value: "50 to 100ms" },

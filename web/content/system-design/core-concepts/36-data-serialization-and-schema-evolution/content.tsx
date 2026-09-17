@@ -51,7 +51,7 @@ const tableTradeoffs = [
     cost: "**Governance overhead** — schema registry, compatibility CI checks, and deprecation policies",
   },
   {
-    benefit: "**Compact wire format** — Protobuf/Avro cut bandwidth and storage 3–10× vs JSON on high-volume Kafka topics",
+    benefit: "**Compact wire format** — Protobuf/Avro cut bandwidth and storage 3–10x vs JSON on high-volume Kafka topics",
     cost: "**Operational tooling** — cannot `curl` and read payloads; need schema-aware debuggers",
   },
 ];
@@ -179,7 +179,7 @@ message OrderEvent {
   reserved 4;                          // never reuse removed field numbers
   reserved "legacy_field";
 }`} />
-        
+
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
             <p className="text-sm mt-1">Say "add optional fields with defaults, never rename in place" — Avro/Protobuf schema registry is the production answer; JSON schema for public APIs with explicit versioning.</p>

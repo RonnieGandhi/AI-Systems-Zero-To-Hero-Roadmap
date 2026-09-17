@@ -122,7 +122,7 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10×?",
+        "question": "What is the first thing that breaks as traffic grows 10x?",
         "answer": "Login path PostgreSQL: password verification with Argon2 is CPU-heavy at 500K logins/sec peak. Token validation at gateway scales horizontally; login does not. Fix: rate limit login per IP, CAPTCHA after 3 failures, offload social login to IdP, bcrypt/Argon2 tuning with dedicated auth worker pool.",
         "level": "senior"
       }
@@ -193,7 +193,7 @@ export const content: ProblemContent = {
         },
         {
           "scenario": "Credential stuffing attack",
-          "detection": "Login failure rate 10× baseline; same IP many emails",
+          "detection": "Login failure rate 10x baseline; same IP many emails",
           "mitigation": "Rate limit 5 attempts/15min per email; CAPTCHA; block IP; HaveIBeenPwned check on password"
         },
         {

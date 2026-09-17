@@ -142,11 +142,11 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⏱️ The 86,400 Anchor</p>
-              <p className="text-xs mt-1">There are 86,400 seconds in a day. Divide daily volume by that to get average QPS — then multiply by 3–10× for peak load and state both numbers.</p>
+              <p className="text-xs mt-1">There are 86,400 seconds in a day. Divide daily volume by that to get average QPS — then multiply by 3–10x for peak load and state both numbers.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
-              <p className="text-xs font-bold mt-1">🗄️ Storage Durability (3×)</p>
-              <p className="text-xs mt-1">Raw data size is not your storage bill. Multiply by a 3× replication factor (or whatever RF your design uses) before comparing against disk limits.</p>
+              <p className="text-xs font-bold mt-1">🗄️ Storage Durability (3x)</p>
+              <p className="text-xs mt-1">Raw data size is not your storage bill. Multiply by a 3x replication factor (or whatever RF your design uses) before comparing against disk limits.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📈 Headroom Safety Buffer</p>
@@ -190,9 +190,9 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk the diagram left to right as interview steps you narrate out loud. <strong>Step 1 — Gather inputs:</strong> state DAU, actions per user per day, and average payload size. <strong>Step 2 — Average QPS:</strong> divide daily volume by 86,400 and round aggressively. <strong>Step 3 — Peak QPS:</strong> multiply by your peak factor (3–10×) and say both average and peak. <strong>Step 4 — Size the app tier:</strong> divide peak QPS by ~1,000 QPS per server. <strong>Step 5 — Storage and bandwidth:</strong> multiply peak QPS × bytes per request; convert Gbps to GB/s before comparing to disk or NIC limits. <strong>Step 6 — Add headroom:</strong> layer 30–50% buffer and call out the first component that breaks.</p>
+          <p className="text-sm">Walk the diagram left to right as interview steps you narrate out loud. <strong>Step 1 — Gather inputs:</strong> state DAU, actions per user per day, and average payload size. <strong>Step 2 — Average QPS:</strong> divide daily volume by 86,400 and round aggressively. <strong>Step 3 — Peak QPS:</strong> multiply by your peak factor (3–10x) and say both average and peak. <strong>Step 4 — Size the app tier:</strong> divide peak QPS by ~1,000 QPS per server. <strong>Step 5 — Storage and bandwidth:</strong> multiply peak QPS x bytes per request; convert Gbps to GB/s before comparing to disk or NIC limits. <strong>Step 6 — Add headroom:</strong> layer 30–50% buffer and call out the first component that breaks.</p>
           <AsciiDiagram diagram={diagram1} />
-        
+
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
             <p className="text-sm mt-1">If your storage estimate is 500 GB but you propose 50 Redis nodes, pause and sanity-check. Interviewers respect candidates who catch their own order-of-magnitude errors and revise out loud.</p>
@@ -238,13 +238,13 @@ export const content: ConceptContent = {
           <p className="text-sm mb-2">Interviewers love failure-mode probes on estimation. We volunteer these before they have to dig:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">👾 Bit vs Byte Confusion</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Network bandwidth is measured in bits per second (Gbps) while storage is in bytes (GB). Mixing the two gives an 8× error and under-provisions links.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Network bandwidth is measured in bits per second (Gbps) while storage is in bytes (GB). Mixing the two gives an 8x error and under-provisions links.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Convert egress to bytes (divide by 8) before comparing against storage I/O or server throughput limits.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🛑 Designing for Average Load Only</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Sizing for average QPS ignores peak hours — product launches, morning feed checks, or game releases can run 3–10× above average and take the system down.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Sizing for average QPS ignores peak hours — product launches, morning feed checks, or game releases can run 3–10x above average and take the system down.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Always compute peak QPS with a multiplier and size queues and autoscaling to absorb that burst.</p>
           </div>
 

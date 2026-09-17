@@ -9,10 +9,10 @@ const capacityRows = [
   { metric: "Active client API keys", calculation: "Given registered client base", value: "10,000,000 keys" },
   { metric: "Rate limit rule configurations", calculation: "Given tier and endpoint policies", value: "~100 rules" },
   { metric: "Token bucket memory per key", calculation: "Redis hash (tokens, timestamp, metadata)", value: "~120 bytes" },
-  { metric: "Active working set memory (1M active keys)", calculation: "1M active keys × 120 bytes × 3 rules", value: "~360 MB" },
-  { metric: "Sliding window log memory (100 req/min)", calculation: "1M active keys × 100 entries × 64 bytes in ZSET", value: "~6.4 GB (workload dependent)" },
+  { metric: "Active working set memory (1M active keys)", calculation: "1M active keys x 120 bytes x 3 rules", value: "~360 MB" },
+  { metric: "Sliding window log memory (100 req/min)", calculation: "1M active keys x 100 entries x 64 bytes in ZSET", value: "~6.4 GB (workload dependent)" },
   { metric: "Client-visible Redis check invocations", calculation: "1 check per incoming request (EVALSHA)", value: "1,000,000 checks/sec" },
-  { metric: "Internal Redis engine operations", calculation: "1M checks × ~2-3 internal commands per Lua script", value: "~2M-3M internal ops/sec" },
+  { metric: "Internal Redis engine operations", calculation: "1M checks x ~2-3 internal commands per Lua script", value: "~2M-3M internal ops/sec" },
 ];
 
 const tokenBucketLua = `local key = KEYS[1]

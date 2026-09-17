@@ -28,7 +28,7 @@ export const MOJIBAKE_REPLACEMENTS: [string, string][] = [
   ["Â³", "³"],
   ["Â·", "·"],
   // Math / symbols
-  ["Ã—", "×"],
+  ["Ã—", "x"],
   ["Ã·", "÷"],
   ["â†'", "→"],
   ["â†\u0090", "←"],
@@ -48,7 +48,7 @@ export const MOJIBAKE_REPLACEMENTS: [string, string][] = [
 
 /** Regex matching any known mojibake fragment (for validation). */
 export const MOJIBAKE_PATTERN =
-  /â€[\u201c\u201d"]|â€"|Ã¢€|ΓÇ|Γå|Â[±µ°²³·]|Ã[—×÷]|â†|â‰|âœ|Î»/;
+  /â€[\u201c\u201d"]|â€"|Ã¢€|ΓÇ|Γå|Â[±µ°²³·]|Ã[—x÷]|â†|â‰|âœ|Î»/;
 
 export function fixMojibake(text: string): string {
   let out = text;

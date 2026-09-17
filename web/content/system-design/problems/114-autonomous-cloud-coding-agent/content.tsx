@@ -419,19 +419,19 @@ llm_usage_ledger:
 const capacityRows = [
   { metric: "Paying teams (tenants)", calculation: "Given", value: "50K" },
   { metric: "Concurrent active sessions (peak)", calculation: "Given", value: "20K" },
-  { metric: "Implied average concurrent sessions", calculation: "200K starts/day × 2h ÷ 24h", value: "≈16.7K" },
+  { metric: "Implied average concurrent sessions", calculation: "200K starts/day x 2h ÷ 24h", value: "≈16.7K" },
   { metric: "Session starts / day", calculation: "Given", value: "200K" },
   { metric: "Avg session duration", calculation: "Given", value: "2 hours (tail: days)" },
   { metric: "ReAct turns per session (avg)", calculation: "Given", value: "40" },
   { metric: "LLM tokens per turn (avg)", calculation: "Given", value: "12K" },
   { metric: "Average LLM turns / min implied by session duration", calculation: "40 turns ÷ 2 hours ÷ 60", value: "≈0.333 turns/min/session" },
-  { metric: "Peak LLM turns / sec", calculation: "20K active sessions × assumed 0.5 turn/min ÷ 60", value: "~167 turns/s peak workload assumption" },
-  { metric: "Peak LLM tokens / sec", calculation: "20K sessions × 0.5 turn/min × 12K", value: "~2M tokens/s" },
+  { metric: "Peak LLM turns / sec", calculation: "20K active sessions x assumed 0.5 turn/min ÷ 60", value: "~167 turns/s peak workload assumption" },
+  { metric: "Peak LLM tokens / sec", calculation: "20K sessions x 0.5 turn/min x 12K", value: "~2M tokens/s" },
   { metric: "MicroVMs concurrently running", calculation: "Peak concurrent sessions", value: "20K VMs" },
   { metric: "MicroVM RAM each", calculation: "Given (dev workload)", value: "4 GB" },
-  { metric: "Sandbox fleet RAM (peak)", calculation: "20K × 4 GB", value: "~80 TB" },
-  { metric: "Core event log writes / sec", calculation: "20K × 0.5 turn/min × 3 events", value: "~500 events/s" },
-  { metric: "Snapshot storage / month", calculation: "30K new paused session snapshots/month × 2 GB", value: "~60 TB new snapshot footprint/month before deduplication and garbage collection, assuming one retained snapshot per newly paused session" },
+  { metric: "Sandbox fleet RAM (peak)", calculation: "20K x 4 GB", value: "~80 TB" },
+  { metric: "Core event log writes / sec", calculation: "20K x 0.5 turn/min x 3 events", value: "~500 events/s" },
+  { metric: "Snapshot storage / month", calculation: "30K new paused session snapshots/month x 2 GB", value: "~60 TB new snapshot footprint/month before deduplication and garbage collection, assuming one retained snapshot per newly paused session" },
 ];
 
 const commonApiErrors = buildApiErrors(["realtime"], []);
@@ -682,8 +682,8 @@ export const content: ProblemContent = {
         },
       ],
       costDrivers: [
-        "LLM tokens represent the dominant cost driver (12K context × 40 turns × cost per million tokens)",
-        "MicroVM fleet RAM hours (20K × 4GB)",
+        "LLM tokens represent the dominant cost driver (12K context x 40 turns x cost per million tokens)",
+        "MicroVM fleet RAM hours (20K x 4GB)",
         "Snapshot S3 storage and egress",
         "Optional Kafka audit retention",
       ],
@@ -788,9 +788,9 @@ export const content: ProblemContent = {
           <p>Sandbox fleet RAM and LLM token volume are your two dominant cost lines, so run this math before sizing the control plane. Concurrent sessions multiplied by average turns and tokens per turn reveals gateway throughput, while MicroVM count dictates infrastructure spend.</p>
           <CapacityTable rows={capacityRows} />
           <p>
-            Sandbox fleet dominates infra cost: 20K concurrent MicroVMs × 4 GB ≈ 80 TB RAM. Pre warmed pools and
+            Sandbox fleet dominates infra cost: 20K concurrent MicroVMs x 4 GB ≈ 80 TB RAM. Pre warmed pools and
             aggressive idle pause, using a snapshot followed by VM termination, keep average occupancy closer to 30 to 40% of peak. LLM cost
-            can exceed compute: 200K sessions/day × 40 turns × 12K tokens ≈ 96B tokens/day. Model routing (Sonnet
+            can exceed compute: 200K sessions/day x 40 turns x 12K tokens ≈ 96B tokens/day. Model routing (Sonnet
             for coding, Haiku for summarization and truncation) has an illustrative 30 to 50% spend reduction target that should be validated against provider pricing and workload mix. Event store traffic at ~500 events/sec is a modest
             PostgreSQL workload, while snapshot storage grows with paused sessions at ~60 TB/month under the given assumptions. The scheduler must also preserve per tenant fairness when many sessions wake simultaneously.
           </p>

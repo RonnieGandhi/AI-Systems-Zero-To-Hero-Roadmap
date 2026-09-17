@@ -124,12 +124,12 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "How would you design real-time supply/demand ratio?",
-        "answer": "Flink consumes driver location stream (2M/sec): map lat/lng to H3 cell, maintain per-zone counts of idle drivers (status=available) and open ride requests. Supply = drivers in zone; demand = unfulfilled requests in last 5 min. Ratio = demand/supply. Update Redis surge:{zone_id} hash every 60s. GPS ping every 2 to 4 seconds per driver. At 10× traffic, partition Flink by H3 prefix to avoid single-task bottleneck.",
+        "answer": "Flink consumes driver location stream (2M/sec): map lat/lng to H3 cell, maintain per-zone counts of idle drivers (status=available) and open ride requests. Supply = drivers in zone; demand = unfulfilled requests in last 5 min. Ratio = demand/supply. Update Redis surge:{zone_id} hash every 60s. GPS ping every 2 to 4 seconds per driver. At 10x traffic, partition Flink by H3 prefix to avoid single-task bottleneck.",
         "level": "senior"
       },
       {
         "question": "How would you design the dynamic multiplier?",
-        "answer": "Base formula: multiplier = 1 + α × max(0, (demand/supply) - 1), capped at 8.0. α tuned per market (typically 0.5 to 1.0). Storing in Redis with a 120-second TTL ensures stale reads fall back to 1.0x. Admin override surge_cap:{city} forces max. Simpler fixed schedule (Friday night 2x) misses actual supply gaps and over-surges quiet Fridays.",
+        "answer": "Base formula: multiplier = 1 + α x max(0, (demand/supply) - 1), capped at 8.0. α tuned per market (typically 0.5 to 1.0). Storing in Redis with a 120-second TTL ensures stale reads fall back to 1.0x. Admin override surge_cap:{city} forces max. Simpler fixed schedule (Friday night 2x) misses actual supply gaps and over-surges quiet Fridays.",
         "level": "senior"
       },
       {
@@ -139,7 +139,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "How would you design price smoothing?",
-        "answer": "Raw multiplier oscillates when supply fluctuates by 1 driver. Apply exponential smoothing: new_mult = 0.7 × old_mult + 0.3 × raw_mult. Ramp up max 0.5x per minute, ramp down max 0.3x per minute. Prevents passenger seeing 3.0x → 1.0x → 2.5x within 3 minutes. Log raw vs smoothed to ClickHouse for tuning.",
+        "answer": "Raw multiplier oscillates when supply fluctuates by 1 driver. Apply exponential smoothing: new_mult = 0.7 x old_mult + 0.3 x raw_mult. Ramp up max 0.5x per minute, ramp down max 0.3x per minute. Prevents passenger seeing 3.0x → 1.0x → 2.5x within 3 minutes. Log raw vs smoothed to ClickHouse for tuning.",
         "level": "staff"
       },
       {
@@ -148,7 +148,7 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10×?",
+        "question": "What is the first thing that breaks as traffic grows 10x?",
         "answer": "Flink aggregation hot zones: downtown cells at rush hour receive disproportionate GPS updates. Single partition backs up. Fix: salt hot H3 cells across sub-partitions; pre-aggregate at driver level before zone rollup; increase recalculation interval for low-activity zones only.",
         "level": "senior"
       }
@@ -467,7 +467,7 @@ Watermark strategy:
               <li>Explain the ratio: surge = f(demand/supply) with exponential smoothing (α ≈ 0.3) to prevent ping-pong oscillation.</li>
               <li>Cover real-time pipeline: ride requests + driver heartbeats → Flink windowed aggregation → Redis current multiplier per zone.</li>
               <li>Mention transparency: show multiplier before booking with a "wait and save" estimate when surge is decaying.</li>
-              <li>Discuss ethical guardrails: auto-cap at 1.0× during detected emergencies, manual ops override, regulatory caps (NYC 2.5×).</li>
+              <li>Discuss ethical guardrails: auto-cap at 1.0x during detected emergencies, manual ops override, regulatory caps (NYC 2.5x).</li>
               <li>Common pitfall: updating surge instantly on every request, because drivers chase a spike that vanishes before they arrive, causing supply whiplash.</li>
             </ul>
           </section>

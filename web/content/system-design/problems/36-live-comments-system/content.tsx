@@ -12,9 +12,9 @@ const capacityRows = [
   { metric: "Comments / sec (Global)", calculation: "From Comments / day ÷ 86400 (+ peak factor in value)", value: "500,000" },
   { metric: "Avg Comment Size", calculation: "Given (typical workload assumption)", value: "200 bytes" },
   { metric: "Raw Global Ingress Payload", calculation: "Derived", value: "100 MB/s" },
-  { metric: "WebSocket Fan-Out Messages / sec", calculation: "10M viewers × 50 displayed comments/sec", value: "500,000,000" },
-  { metric: "Approx Raw WebSocket Egress", calculation: "500M messages/sec × 200 bytes", value: "100 GB/s" },
-  { metric: "Approx Raw Egress / 100K-Connection Gateway", calculation: "5M messages/sec × 200 bytes", value: "1 GB/s (~8 Gbps)" },
+  { metric: "WebSocket Fan-Out Messages / sec", calculation: "10M viewers x 50 displayed comments/sec", value: "500,000,000" },
+  { metric: "Approx Raw WebSocket Egress", calculation: "500M messages/sec x 200 bytes", value: "100 GB/s" },
+  { metric: "Approx Raw Egress / 100K-Connection Gateway", calculation: "5M messages/sec x 200 bytes", value: "1 GB/s (~8 Gbps)" },
 ];
 
 const kafkaEventDesign = `topics:
@@ -331,7 +331,7 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "Why can't you push every comment to every viewer?",
-        "answer": "100K comments/sec × 10M viewers = 1 trillion messages/sec. No network or CPU can do that. Instead, the Comment Sampler reduces to ~50 comments/sec on Redis Pub/Sub, and 100 WebSocket servers each fan out to 100K local connections. Each gateway receives ~50 messages/sec from Redis, but each message is locally fanned out to up to 100,000 sockets. At 50 comments/sec, that is about 5M socket writes/sec per gateway.",
+        "answer": "100K comments/sec x 10M viewers = 1 trillion messages/sec. No network or CPU can do that. Instead, the Comment Sampler reduces to ~50 comments/sec on Redis Pub/Sub, and 100 WebSocket servers each fan out to 100K local connections. Each gateway receives ~50 messages/sec from Redis, but each message is locally fanned out to up to 100,000 sockets. At 50 comments/sec, that is about 5M socket writes/sec per gateway.",
         "level": "senior"
       },
       {
@@ -355,7 +355,7 @@ export const content: ProblemContent = {
         "level": "senior"
       },
       {
-        "question": "What breaks first at 10× comment traffic?",
+        "question": "What breaks first at 10x comment traffic?",
         "answer": "The Comment Service ingest path, Kafka write throughput, and moderation or sampling workers. The live Pub/Sub path remains bounded because sampling caps ordinary broadcast volume. Mitigations: shard hot-stream Kafka work when required, scale the ingest and consumer pools, rate limit per user at 5 comments/sec, and keep gateway fan-out near the configured broadcast budget.",
         "level": "senior"
       }
@@ -375,7 +375,7 @@ export const content: ProblemContent = {
       },
       {
         "phase": "Phase 3: Mega-Stream (10M viewers)",
-        "description": "Hierarchical fan-out (100 gateway nodes × 100K conns), server side sampling at 50/sec, late-joiner Redis buffer, async ML moderation with shadow-ban.",
+        "description": "Hierarchical fan-out (100 gateway nodes x 100K conns), server side sampling at 50/sec, late-joiner Redis buffer, async ML moderation with shadow-ban.",
         "components": ["100+ WS gateways", "Priority comment queue", "Recent comments LIST", "ML moderation consumer"],
         "trigger": "Single stream exceeds 1M concurrent viewers"
       }
@@ -480,13 +480,13 @@ export const content: ProblemContent = {
           <p>Comment rate during a viral live stream drives Kafka partitions, regional Redis fan-out, and WebSocket socket writes, so compute both ingress and downstream egress before sizing cluster nodes.</p>
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`I/O and Bandwidth Calculations:
-- Ingestion Data Rate: 500,000 comments/sec (global) × 200 bytes = 100 MB/s write load.
+- Ingestion Data Rate: 500,000 comments/sec (global) x 200 bytes = 100 MB/s write load.
 - Storage Footprint (Raw):
-  - 100 MB/s × 3,600 seconds = 360 GB per hour.
-  - Cassandra compression reduces this by ~3×, requiring ~120 GB per hour of persistent disk.
+  - 100 MB/s x 3,600 seconds = 360 GB per hour.
+  - Cassandra compression reduces this by ~3x, requiring ~120 GB per hour of persistent disk.
 - WebSocket fan-out:
-  - 10M viewers × 50 displayed comments/sec = 500M outbound WebSocket messages/sec.
-  - 500M messages/sec × 200 bytes = 100 GB/s raw payload egress before protocol, JSON, and TLS overhead.
+  - 10M viewers x 50 displayed comments/sec = 500M outbound WebSocket messages/sec.
+  - 500M messages/sec x 200 bytes = 100 GB/s raw payload egress before protocol, JSON, and TLS overhead.
   - With the 100-node connection baseline, each gateway handles about 5M socket writes/sec and ~1 GB/s (~8 Gbps) raw payload at 50 comments/sec.`} />
         </div>
       ),
@@ -566,7 +566,7 @@ export const content: ProblemContent = {
                 <li>Client capacity per WebSocket gateway: 100,000 connections</li>
                 <li>Required gateway cluster size: 100 servers (10M / 100K)</li>
                 <li>Redis channel consumption per gateway: ~50 to 100 messages/sec</li>
-                <li>Total Redis subscriber delivery work: 100 gateway subscriptions × 100 messages/sec = 10,000 deliveries/sec, with payload size, connection count, and Redis egress monitored as practical limits</li>
+                <li>Total Redis subscriber delivery work: 100 gateway subscriptions x 100 messages/sec = 10,000 deliveries/sec, with payload size, connection count, and Redis egress monitored as practical limits</li>
               </ul>
             </div>
           </section>
@@ -820,7 +820,7 @@ export const content: ProblemContent = {
               <li>Use WebSocket fan-out through edge servers, avoiding direct pushes from a single origin to millions of clients (similar to patterns examined in <Link prefetch={false} href="/system-design/problems/07-real-time-chat" className="content-internal-link">Real-Time Chat System</Link>).</li>
               <li>Apply per-user rate limiting to prevent bot floods from starving legitimate viewers in the sampling pool.</li>
               <li>Persist all comments via <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link> even if only a sample is broadcast, because replay and moderation require the full log.</li>
-              <li>Quantify with <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">Back-of-the-Envelope Estimation</Link>: 10M viewers × 50 comments/sec displayed = 500M WebSocket messages/sec at peak across the edge fleet.</li>
+              <li>Quantify with <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">Back-of-the-Envelope Estimation</Link>: 10M viewers x 50 comments/sec displayed = 500M WebSocket messages/sec at peak across the edge fleet.</li>
               <li>Common pitfall: attempting to deliver every comment to every viewer on a viral stream, which causes cluster collapse at the fan-out layer.</li>
             </ul>
           </section>

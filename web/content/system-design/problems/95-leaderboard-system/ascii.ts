@@ -33,7 +33,7 @@ export const architectureAscii = `
    │                                       │    └─────────────────────┘
    │  All ops: O(log N), N = 10M           │
    │  Memory: ~1.5 GB per 10M-entry LB     │    ┌─────────────────────┐
-   │  Total: 1000 LBs × 1.5 GB = 1.5 TB    │    │  Kafka              │
+   │  Total: 1000 LBs x 1.5 GB = 1.5 TB    │    │  Kafka              │
    │  (Redis Cluster across nodes)         │    │  - Score events     │
    │                                       │    │  - For analytics    │
    └───────────────────────────────────────┘    │  - Rebuild trigger  │

@@ -58,7 +58,7 @@ export const architectureAscii = `
                    │          │  3. FILTER: Bloom exclusion hint + bounded exact swipe     │
                    │          │     buckets, blocks, deletes, inactivity, preferences      │
                    │          │  4. EXACT GEO: Haversine distance on stored coords         │
-                   │          │  5. RANK: illustrative Elo × activity recency, or ML       │
+                   │          │  5. RANK: illustrative Elo x activity recency, or ML       │
                    │          │     P(user swipes right | candidate) + other signals       │
                    │          │  6. PRIORITY: Super Likes first, while active Boosts use   │
                    │          │     bounded priority slots                                 │

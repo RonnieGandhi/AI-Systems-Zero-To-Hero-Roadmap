@@ -261,7 +261,7 @@ export const content: ProblemContent = {
       "costDrivers": [
         "In-memory road graphs: ~300 GB RAM per major metro cluster",
         "Flink: 10M GPS points/sec processing across map-matching + aggregation",
-        "Redis: 50M segment keys × ~100 bytes + ETA cache working set",
+        "Redis: 50M segment keys x ~100 bytes + ETA cache working set",
         "ClickHouse: 50M trips/month for ML training features"
       ],
       "multiRegion": "Road graphs are region-local without cross-region routing in a single query. ETA requests are geo-routed to the nearest graph cluster, and traffic speeds remain local to each region. Machine learning models utilize consistent feature definitions but are trained per region to reflect local driving behaviors. Hexagonal H3 matrices are computed per city rather than globally."
@@ -368,7 +368,7 @@ Layer 3: ML Correction Model ⭐ (secret sauce)
   Gradient Boosted Trees (XGBoost/LightGBM)
   Features: route, traffic, temporal, weather, historical, spatial
   Output: correction_factor
-  Final ETA = route_engine_ETA × correction_factor`} />
+  Final ETA = route_engine_ETA x correction_factor`} />
           </section>
           <section>
             <h3>Traffic Aggregation Pipeline</h3>
@@ -378,7 +378,7 @@ Layer 3: ML Correction Model ⭐ (secret sauce)
    avg_speed = median(speeds), confidence = min(1.0, sample_count / 10)
 4. Store in Redis: HSET traffic:{segment_id} speed {s} confidence {c}
    TTL: 120 seconds
-5. Fallback hierarchy: real-time → recent → historical → speed_limit × 0.7`} />
+5. Fallback hierarchy: real-time → recent → historical → speed_limit x 0.7`} />
           </section>
           <section>
             <h3>Batch ETA: Matching System Integration</h3>
@@ -388,7 +388,7 @@ Layer 3: ML Correction Model ⭐ (secret sauce)
 
 ETA Matrix (pre-computed):
   H3 cells (resolution 9 ≈ 175m), pre-compute cell-to-cell ETAs within 30 km
-  ~500M pairs × 4 bytes = 2 GB per city → O(1) lookup
+  ~500M pairs x 4 bytes = 2 GB per city → O(1) lookup
   Accuracy ±2-3 min, good enough for initial matching
 
 Refinement: After narrowing to top 3, compute exact ETA with full route + traffic`} />
@@ -496,7 +496,7 @@ hist_speed:{segment_id}:{dow}:{hour} → FLOAT (no TTL, updated weekly)`} />
           </section>
           <section>
             <h3>Live ETA Updates: Smoothing</h3>
-            <CodeBlock language="text" code={`displayed_eta = 0.7 × previous + 0.3 × raw
+            <CodeBlock language="text" code={`displayed_eta = 0.7 x previous + 0.3 x raw
 Only show change when delta > 2 min or > 10%
 
 Why: GPS jitter → ETA fluctuates ±1 min

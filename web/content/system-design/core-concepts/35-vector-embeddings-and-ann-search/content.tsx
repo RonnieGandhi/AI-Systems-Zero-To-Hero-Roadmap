@@ -9,12 +9,12 @@ export const summary = "Dense vector embeddings capture semantic meaning; approx
 const tableSimilarityMetrics = [
   {
     metric: "Cosine similarity",
-    formula: "dot(a,b) / (||a|| × ||b||)",
+    formula: "dot(a,b) / (||a|| x ||b||)",
     when: "Default for normalized text embeddings; scale-invariant direction match",
   },
   {
     metric: "Dot product",
-    formula: "Σ aᵢ × bᵢ",
+    formula: "Σ aᵢ x bᵢ",
     when: "When vectors are pre-normalized; fastest on SIMD/GPU",
   },
   {
@@ -38,7 +38,7 @@ const tableAnnIndexes = [
   {
     index: "Product Quantization (PQ)",
     mechanic: "Compress vectors into sub-codebooks",
-    tradeoff: "10–50× memory savings; approximate distances; pairs with IVF",
+    tradeoff: "10–50x memory savings; approximate distances; pairs with IVF",
   },
   {
     index: "FAISS / Milvus / Pinecone",
@@ -178,7 +178,7 @@ def normalize(v: np.ndarray) -> np.ndarray:
 
 # Hybrid score (common interview pattern)
 final_score = 0.3 * bm25_score + 0.7 * cosine_sim`} />
-        
+
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
             <p className="text-sm mt-1">Separate embedding generation (batch/offline) from query-time ANN — say HNSW for low-latency recall and mention metadata filters before vector search.</p>
@@ -240,7 +240,7 @@ final_score = 0.3 * bm25_score + 0.7 * cosine_sim`} />
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">💾 RAM Explosion at Scale</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> 1B × 768-dim × 4 bytes ≈ 3 TB raw vectors before HNSW graph overhead.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> 1B x 768-dim x 4 bytes ≈ 3 TB raw vectors before HNSW graph overhead.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Product quantization (PQ), int8 scalar quantization, tier hot catalog in RAM + cold on disk (DiskANN), or shard across nodes.</p>
           </div>
         </div>

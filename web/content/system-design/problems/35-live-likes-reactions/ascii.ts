@@ -143,5 +143,5 @@ Clients recover a missed frame from a count snapshot, never from Pub/Sub replay.
 CAPACITY ANCHORS
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 1M reactions/s peak, ~50K/s average  •  50 B payload → ~50 MB/s ingest
-10K active events × ~100K reactions  →  ~1B reactions/day ≈ 50 GB/day before replication
+10K active events x ~100K reactions  →  ~1B reactions/day ≈ 50 GB/day before replication
 `;

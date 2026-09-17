@@ -190,10 +190,10 @@ Optimal Approach: Hungarian Algorithm (Bipartite Graph Matching, O(n³))
   Solve for global minimum total assignment cost.
   
   Computational Complexity:
-    At 100 orders × 80 dashers: 100³ = 1,000,000 operations, executing in under 10 ms.
+    At 100 orders x 80 dashers: 100³ = 1,000,000 operations, executing in under 10 ms.
     Execute in 30-second batch windows rather than per-order dispatch to maximize global efficiency.
 
-Scale-Out Approach: Large Metros (10,000 orders × 5,000 dashers)
+Scale-Out Approach: Large Metros (10,000 orders x 5,000 dashers)
   The Hungarian algorithm becomes computationally prohibitive at O(n³).
   Production Strategy:
     1. Greedy approximation with local k-opt neighborhood search refinement.
@@ -389,7 +389,7 @@ export const content: ProblemContent = {
     sheetGuidance: {
       arch25: "Three-sided marketplace flow spanning browsing and search, cart management, order saga coordination, restaurant acceptance, dasher dispatch, and real-time tracking. Master the order state machine and explain why food delivery dispatch differs fundamentally from ride-sharing in its handling of kitchen prep times and same-restaurant batching.",
       arch50: "Add 125K location updates/sec via Kafka, H3 zone dispatch workers, Hungarian vs greedy matching, and saga compensation on restaurant timeout.",
-      arch75: "Staff: dinner-rush 10× spike, dasher double-assignment prevention (Redis SETNX vs single-writer zones), payment capture-after-delivery failures, and proactive dispatch before food is ready."
+      arch75: "Staff: dinner-rush 10x spike, dasher double-assignment prevention (Redis SETNX vs single-writer zones), payment capture-after-delivery failures, and proactive dispatch before food is ready."
     },
     preamble: {
       prompt: "Design a food delivery platform like DoorDash or Zomato. Customers browse restaurants, place orders, restaurants prepare food, and dashers pick up and deliver. Support real-time order tracking and intelligent dasher dispatch.",
@@ -456,7 +456,7 @@ export const content: ProblemContent = {
         level: "staff"
       },
       {
-        question: "What breaks first during dinner rush (10× normal)?",
+        question: "What breaks first during dinner rush (10x normal)?",
         answer: "Location update ingestion fails first because 125K writes per second against a spatial index exceeds the throughput of a single Redis cluster node. As a result, matching latency degrades from 200ms to 2 seconds and customer tracking displays stale ETAs. To resolve this bottleneck, shard dashers across Redis instances by H3 spatial cell, throttle location indexing to every 8 seconds for idle couriers while maintaining 4-second intervals for active deliveries, and decouple Kafka ingestion consumers from dispatch computation workers. The second system breaker is the restaurant tablet confirmation queue, which requires SMS escalation at 2 minutes, IVR escalation at 5 minutes, and automatic cancellation at 8 minutes if the order remains unacknowledged.",
         level: "senior"
       }
@@ -541,10 +541,10 @@ export const content: ProblemContent = {
         }
       ],
       costDrivers: [
-        "Dasher location Kafka: 125K msg/sec × 50 bytes = 6.25 MB/s continuous",
-        "Elasticsearch restaurant index: 1M restaurants × 50M menu items",
-        "Platform commission revenue: 30M orders/day × ~3% take rate",
-        "Push/SMS notifications: 3× parties × 6 events per order"
+        "Dasher location Kafka: 125K msg/sec x 50 bytes = 6.25 MB/s continuous",
+        "Elasticsearch restaurant index: 1M restaurants x 50M menu items",
+        "Platform commission revenue: 30M orders/day x ~3% take rate",
+        "Push/SMS notifications: 3x parties x 6 events per order"
       ],
       multiRegion: "Deploy single-region architecture per metropolitan area because order fulfillment and courier dispatch are inherently local. Replicate restaurant menus and search indexes to a secondary region for disaster recovery. Support cross-metro access only for corporate accounts, acknowledging that couriers do not cross metropolitan boundaries."
     }

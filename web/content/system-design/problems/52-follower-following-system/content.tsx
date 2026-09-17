@@ -8,13 +8,13 @@ import Link from "@/components/link";
 const capacityRows = [
   { metric: "Total users", calculation: "Given", value: "1B" },
   { metric: "Avg followers per user", calculation: "Given (power-law: most users < 500, celebrities skew avg)", value: "200" },
-  { metric: "Total follow edges", calculation: "1B users × 200 avg followers", value: "200B" },
+  { metric: "Total follow edges", calculation: "1B users x 200 avg followers", value: "200B" },
   { metric: "Follow events / day", calculation: "Given (~0.2 follows/user/day)", value: "200M" },
-  { metric: "Follow events / sec", calculation: "200M/day ÷ 86400 ≈ 2.3K (peak 50K = 20×)", value: "~2.3K (peak 50K)" },
+  { metric: "Follow events / sec", calculation: "200M/day ÷ 86400 ≈ 2.3K (peak 50K = 20x)", value: "~2.3K (peak 50K)" },
   { metric: "Follow check queries / sec", calculation: "Given (is-following on every profile/timeline render)", value: "500K" },
   { metric: "Edge record size", calculation: "follower_id (8B) + followee_id (8B) + timestamp (8B)", value: "24 bytes" },
-  { metric: "Edge storage", calculation: "200B edges × 24 bytes", value: "~4.8 TB" },
-  { metric: "Celebrity fan-out writes/post", calculation: "100M followers × 64B feed entry", value: "~6.4 GB per celebrity post (fan-out-on-read above 100K threshold)" },
+  { metric: "Edge storage", calculation: "200B edges x 24 bytes", value: "~4.8 TB" },
+  { metric: "Celebrity fan-out writes/post", calculation: "100M followers x 64B feed entry", value: "~6.4 GB per celebrity post (fan-out-on-read above 100K threshold)" },
 ];
 
 const followExample = `POST /api/v1/users/{target_uid}/follow
@@ -95,7 +95,7 @@ export const content: ProblemContent = {
     targetLevel: "senior",
     sheetGuidance: {
       arch25: "Draw the dual-table Cassandra model (following and followers). Explain the is-following hot path, celebrity bucket sharding, and fan-out threshold (100K). Show the follow write sequence with idempotency.",
-      arch50: "Detail count reconciliation, block list enforcement, Kafka fan-out lag SLOs, and Redis failure fallback to Cassandra. Quantify celebrity fan-out cost (100M × 64B).",
+      arch50: "Detail count reconciliation, block list enforcement, Kafka fan-out lag SLOs, and Redis failure fallback to Cassandra. Quantify celebrity fan-out cost (100M x 64B).",
       arch75: "Staff: analyze the TAO pattern vs native graph databases for multi-hop queries, follow spam bot detection, and cross-region follow consistency."
     },
     preamble: {
@@ -230,9 +230,9 @@ export const content: ProblemContent = {
         }
       ],
       costDrivers: [
-        "Cassandra storage: 200B edges × 24B = 4.8 TB",
+        "Cassandra storage: 200B edges x 24B = 4.8 TB",
         "Redis: is-following cache ~50GB at 95% hit rate",
-        "Kafka follow-events: 200M/day × 200B = 40 GB/day"
+        "Kafka follow-events: 200M/day x 200B = 40 GB/day"
       ],
       multiRegion: "Follow edges stored in home region of followee. Cross-region follow adds ~50ms. Celebrity reads use local read replica. Counts are eventually consistent across regions (CRDT or periodic sync)."
     }

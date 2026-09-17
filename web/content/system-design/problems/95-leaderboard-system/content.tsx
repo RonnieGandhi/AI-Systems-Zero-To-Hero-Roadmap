@@ -37,7 +37,7 @@ const tieBreaking = `Problem: Two users have score=1000 → who ranks higher?
 Rule: Earlier achievement = higher rank
 
 Implementation: Encode timestamp into the score
-  score_key = score × 10^10 + (MAX_TIMESTAMP - actual_timestamp)
+  score_key = score x 10^10 + (MAX_TIMESTAMP - actual_timestamp)
 
 Example (MAX_TIMESTAMP = 9999999999, must be < 10^10 so it never
          disturbs the score ordering):
@@ -46,7 +46,7 @@ Example (MAX_TIMESTAMP = 9999999999, must be < 10^10 so it never
   User A's key > User B's key → User A ranks higher ✓`;
 
 const scaling = `Approach 1: Single Redis Sorted Set (recommended up to ~100M)
-  100M × 150 bytes = 15 GB → fits in single large Redis instance
+  100M x 150 bytes = 15 GB → fits in single large Redis instance
   All operations still O(log N) ≈ O(27)
 
 Approach 2: Sharded by Score Range (for > 100M)
@@ -181,12 +181,12 @@ export const content: ProblemContent = {
       ]
     },
     "probes": [
-      { "question": "How would you design Redis sorted sets?", "answer": "Invariant: score updates and top-K queries are fast. Redis ZSET per board: ZADD board:{id} score member (O(log N)). ZREVRANGE for top-K (O(log N + K)). 100K updates/sec across ~1,000 boards = ~100 updates/sec per board. Memory: 10M players × 16 bytes ≈ 1.5 GB per board. Pipeline ZADD for batch updates.", "level": "senior" },
+      { "question": "How would you design Redis sorted sets?", "answer": "Invariant: score updates and top-K queries are fast. Redis ZSET per board: ZADD board:{id} score member (O(log N)). ZREVRANGE for top-K (O(log N + K)). 100K updates/sec across ~1,000 boards = ~100 updates/sec per board. Memory: 10M players x 16 bytes ≈ 1.5 GB per board. Pipeline ZADD for batch updates.", "level": "senior" },
       { "question": "How would you design rank queries?", "answer": "Invariant: player sees their exact rank instantly. ZREVRANK board:{id} player_id runs in O(log N) time to handle 200K rank lookups/sec. Cache rank in application memory with a 5s TTL and invalidate on score updates. The naive alternative of scanning all scores is O(N), which breaks at 10M players.", "level": "senior" },
-      { "question": "How would you design sharded leaderboards?", "answer": "Invariant: no single Redis instance holds all boards. Shard by board_id hash across Redis cluster (16 shards). Each shard handles ~62 boards. Global board: shard players by hash(player_id), merge top-K from each shard via heap merge O(K × shards). Periodic global merge every 60s for display.", "level": "senior" },
+      { "question": "How would you design sharded leaderboards?", "answer": "Invariant: no single Redis instance holds all boards. Shard by board_id hash across Redis cluster (16 shards). Each shard handles ~62 boards. Global board: shard players by hash(player_id), merge top-K from each shard via heap merge O(K x shards). Periodic global merge every 60s for display.", "level": "senior" },
       { "question": "How would you design time-scoped boards?", "answer": "Invariant: daily/weekly boards reflect only recent performance. Daily: new ZSET key board:{id}:2026-06-30, TTL 48h. Weekly: board:{id}:week-26. Rolling window: score decay ZADD with current timestamp; background job removes entries older than 7 days. Reset at midnight UTC via cron creating new ZSET.", "level": "staff" },
-      { "question": "How would you design tie-breaking?", "answer": "Invariant: tied scores have deterministic, fair ordering. Composite score = score + (1 - achieved_at / MAX_TIMESTAMP) × 0.0001. Higher composite = better rank. Earlier timestamp wins ties. Store achieved_at in separate HASH; compute composite on ZADD. Players never see fractional scores.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Hot board shard: a popular game's board concentrates 10× updates on one Redis shard. Mitigation: dedicated Redis instance for top 10 boards, read replicas for rank queries, and write-through caching. Alert on single-shard ops > 50K/sec.", "level": "senior" }
+      { "question": "How would you design tie-breaking?", "answer": "Invariant: tied scores have deterministic, fair ordering. Composite score = score + (1 - achieved_at / MAX_TIMESTAMP) x 0.0001. Higher composite = better rank. Earlier timestamp wins ties. Store achieved_at in separate HASH; compute composite on ZADD. Players never see fractional scores.", "level": "staff" },
+      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Hot board shard: a popular game's board concentrates 10x updates on one Redis shard. Mitigation: dedicated Redis instance for top 10 boards, read replicas for rank queries, and write-through caching. Alert on single-shard ops > 50K/sec.", "level": "senior" }
     ],
     "evolution": [
       { "phase": "Phase 1: Single Redis ZSET", "description": "One global leaderboard in Redis. ZADD/ZREVRANGE/ZREVRANK. Works for < 1M players.", "components": ["Redis ZSET", "Basic API", "Top-100 query"], "trigger": "Memory exceeds single Redis node or 100K updates/sec" },
@@ -205,7 +205,7 @@ export const content: ProblemContent = {
         { "scenario": "Hot board overwhelms single shard", "detection": "Shard CPU > 90%; update latency p99 > 50ms", "mitigation": "Migrate hot board to dedicated Redis instance; add read replica for queries" },
         { "scenario": "Daily board reset fails at midnight", "detection": "New day board key not created; cron job failure alert", "mitigation": "Idempotent board creation; fallback to previous day's board with warning; manual trigger" }
       ],
-      "costDrivers": ["Redis cluster memory (~1.5 GB × 1,000 boards)", "Kafka score event buffer (durability)", "Global board merge compute", "Read replicas for hot boards"],
+      "costDrivers": ["Redis cluster memory (~1.5 GB x 1,000 boards)", "Kafka score event buffer (durability)", "Global board merge compute", "Read replicas for hot boards"],
       "multiRegion": "Leaderboards regional (players compete within region for latency). Global board: async merge across regions every 60s. Redis per region; cross-region merge via Kafka score events."
     }
   } as any,
@@ -255,7 +255,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Redis sorted-set memory scales with player count × boards; run the math before assuming one global ZSET fits. Sharding by score range or user_id prefix is the staff-level follow-up when ZREVRANK latency degrades.</p>
+          <p>Redis sorted-set memory scales with player count x boards; run the math before assuming one global ZSET fits. Sharding by score range or user_id prefix is the staff-level follow-up when ZREVRANK latency degrades.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -268,7 +268,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <p>Walk your interviewer through the write path first: game server posts a score delta, the leaderboard service runs ZINCRBY on a Redis sorted set, and Kafka logs the event for rebuild and analytics. This path must stay under 5 ms at 100K updates/sec.</p>
           <p>The read path is separate: ZREVRANGE returns top-K in O(log N + K), ZREVRANK answers &quot;where am I?&quot; in O(log N). At 100M players, exact rank lookup in Redis is feasible; sorting on every read in PostgreSQL is not.</p>
-          <p>Shard by board_id across a Redis cluster when ~1,000 boards × 1.5 GB each exceeds single-node memory. Hot boards get dedicated shards; historical snapshots land in PostgreSQL after weekly rotation.</p>
+          <p>Shard by board_id across a Redis cluster when ~1,000 boards x 1.5 GB each exceeds single-node memory. Hot boards get dedicated shards; historical snapshots land in PostgreSQL after weekly rotation.</p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
@@ -301,8 +301,8 @@ export const content: ProblemContent = {
             <p>When a single board outgrows one Redis node or hot-key limits, evaluate sharding strategies such as score-range shards, global heap merge, or Fenwick trees for percentile-only queries.</p>
             <CodeBlock language="text" code={scaling} />
             <p>
-              Global board merge at 100M players: heap-merge top-K from 16 shards costs O(K × 16) ≈ 1.6K ZREVRANGE ops every 60s, requiring ~27ms compute compared to 15 GB RAM if held in one ZSET.
-              Exact global ZREVRANK at 100M is O(log 100M) ≈ 27 hops × 200K lookups/sec, which is Redis CPU bound; use Count-Min Sketch for approximate rank on the global board only.
+              Global board merge at 100M players: heap-merge top-K from 16 shards costs O(K x 16) ≈ 1.6K ZREVRANGE ops every 60s, requiring ~27ms compute compared to 15 GB RAM if held in one ZSET.
+              Exact global ZREVRANK at 100M is O(log 100M) ≈ 27 hops x 200K lookups/sec, which is Redis CPU bound; use Count-Min Sketch for approximate rank on the global board only.
               Async merge every 60s trades 60s staleness for a sub-second read path, which is acceptable for display boards though not for payout-critical ranks.
             </p>
           </section>

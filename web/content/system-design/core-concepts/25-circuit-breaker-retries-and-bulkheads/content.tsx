@@ -138,7 +138,7 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <p className="text-sm">Walk the failure path as interview steps. <strong>Step 1 — Normal:</strong> client calls downstream with timeout. <strong>Step 2 — Failures accumulate:</strong> error rate crosses threshold. <strong>Step 3 — Open circuit:</strong> fail fast without calling sick dependency. <strong>Step 4 — Half-open:</strong> probe with limited traffic after cooldown. <strong>Step 5 — Bulkhead:</strong> separate thread pools so one slow dependency cannot exhaust all workers.</p>
           <AsciiDiagram diagram={diagram1} />
-        
+
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
             <p className="text-sm mt-1">Say "retries with exponential backoff and jitter" — not just "we'll retry." Jitter prevents synchronized retry storms that take down the recovering service.</p>
@@ -159,7 +159,7 @@ export const content: ConceptContent = {
           <ContentTable headers={["State Phase", "Operational Mechanic", "State Transition Trigger"]} rows={tableBreakerStates} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
             <li><strong>Bulkhead thread pools</strong> — assign each downstream dependency its own bounded executor (e.g., 10 threads for recommendations, 50 for payments). When the rec pool fills, new rec calls reject immediately instead of queuing on the shared gateway pool. Same pattern applies to DB connection pools per schema.</li>
-            <li><strong>Hedged requests (optional)</strong> — for tail-latency-sensitive reads, fire a duplicate request to a second replica after a delay (e.g., p95 + 10ms); take whichever responds first. Costs 2× load on the happy path — use sparingly for critical read paths only, not writes.</li>
+            <li><strong>Hedged requests (optional)</strong> — for tail-latency-sensitive reads, fire a duplicate request to a second replica after a delay (e.g., p95 + 10ms); take whichever responds first. Costs 2x load on the happy path — use sparingly for critical read paths only, not writes.</li>
           </ul>
         </div>
       )

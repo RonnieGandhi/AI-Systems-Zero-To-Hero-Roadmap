@@ -13,11 +13,11 @@ const capacityRows = [
   { metric: "Share event size", calculation: "Given logical wire-event planning assumption", value: "100 bytes" },
   { metric: "Peak events per Kafka partition", calculation: "100K ÷ 64", value: "≈ 1,563 events/sec/partition" },
   { metric: "Time windows", calculation: "Given (assumption documented in value)", value: "1h, 24h, 7d, 30d" },
-  { metric: "5 minute panes for 7d", calculation: "7 × 24 × 12", value: "2,016 panes" },
-  { metric: "5 minute panes for 30d", calculation: "30 × 24 × 12", value: "8,640 panes" },
-  { metric: "7d pane memory example", calculation: "100K active article keys × 2,016 panes × 4 bytes", value: "≈ 806 MB before framework overhead" },
-  { metric: "30d pane memory example", calculation: "100K active article keys × 8,640 panes × 4 bytes", value: "≈ 3.46 GB before framework overhead" },
-  { metric: "Leaderboard contexts", calculation: "windows × active regions × active categories", value: "Workload dependent" },
+  { metric: "5 minute panes for 7d", calculation: "7 x 24 x 12", value: "2,016 panes" },
+  { metric: "5 minute panes for 30d", calculation: "30 x 24 x 12", value: "8,640 panes" },
+  { metric: "7d pane memory example", calculation: "100K active article keys x 2,016 panes x 4 bytes", value: "≈ 806 MB before framework overhead" },
+  { metric: "30d pane memory example", calculation: "100K active article keys x 8,640 panes x 4 bytes", value: "≈ 3.46 GB before framework overhead" },
+  { metric: "Leaderboard contexts", calculation: "windows x active regions x active categories", value: "Workload dependent" },
 ];
 
 const apiSignatures = `// Core domain contracts for article sharing and top-K leaderboard queries
@@ -448,7 +448,7 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "What is the first thing that breaks as traffic grows 10×?",
+        question: "What is the first thing that breaks as traffic grows 10x?",
         answer:
           "A viral article can become the first hotspot when 1M shares arrive within 10 minutes and concentrate counter updates on one Redis key and one Flink keyed task. The gateway can coalesce serving-counter updates for 1 second while the raw share events remain durable in Kafka. Sustained hotspots can instead shard the counter across 8 deterministic sub-keys using hash(event_id) modulo 8, then sum the partial counts in a second aggregation stage. Monitoring tracks per-key QPS and can trigger sharding when an article exceeds an operational threshold such as 10K operations per minute. The threshold is a tuning heuristic rather than a universal limit.",
         level: "senior",

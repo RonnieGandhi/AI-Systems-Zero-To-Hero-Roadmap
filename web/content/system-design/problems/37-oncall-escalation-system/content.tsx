@@ -10,7 +10,7 @@ const capacityRows = [
   { metric: "Alerts / sec (avg)", calculation: "10,000 ÷ 86,400", value: "~0.12" },
   { metric: "Alerts / sec (cascade peak)", calculation: "100K alerts/min ÷ 60, before grouping", value: "~1,667 ungrouped alerts per second. The design target is well under 1 effective page per second for a single correlated storm after deduplication and grouping" },
   { metric: "Active On Call Schedules", calculation: "Derived", value: "50,000 teams" },
-  { metric: "Initial notifications / day", calculation: "10K alerts × ~2.5 channels avg", value: "~25,000" },
+  { metric: "Initial notifications / day", calculation: "10K alerts x ~2.5 channels avg", value: "~25,000" },
   { metric: "Escalations / day", calculation: "~5% of alerts reach L1+", value: "~500" },
 ];
 

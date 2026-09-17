@@ -227,11 +227,11 @@ Add with the **same depth** as existing content (article + video + skill pack wh
 - **Why:** many senior engineers interview across backend/fullstack roles.
 
 #### 4.5.3 Integration / API Design Round — **P1 (postpone)**
-- 10 problems × 4–5 parts, delivered as **GitHub repos** (preferred — feels like a real interview) and/or an in-browser execution environment.
+- 10 problems x 4–5 parts, delivered as **GitHub repos** (preferred — feels like a real interview) and/or an in-browser execution environment.
 - Skill pack optional if executable.
 
 #### 4.5.4 Debugging Round — **P1 (postpone)**
-- 10 problems × 2–3 bugs each, **GitHub repos** and/or in-browser execution.
+- 10 problems x 2–3 bugs each, **GitHub repos** and/or in-browser execution.
 
 #### 4.5.5 Multipart Problem Round — **P1/P2 (postpone)**
 - The one round that genuinely warrants an execution environment (DSA-like but problem-solving). Naturally becomes an **AI coding round** when run inside AI IDEs.
@@ -309,7 +309,7 @@ Question #104/#105 competes with pages you already own. Instead, build new **key
 | Channel | Action | Cadence |
 |---|---|---|
 | **Personal LinkedIn (~31k)** | Resource-style posts (not link dumps); share frameworks | Weekly |
-| **TheDesignRound page (~3k)** | Grow steadily; cross-post + behind-the-scenes | 2–3×/week |
+| **TheDesignRound page (~3k)** | Grow steadily; cross-post + behind-the-scenes | 2–3x/week |
 | **LeetCode discussions** | Answer relevant comments with helpful links | Ongoing |
 | **YouTube** | Unlisted while iterating; public Tier-A as events | Ramp to 50+ by Oct |
 | **Reels/Shorts** | Auto-cut from tradeoffs/concepts/patterns | Programmatic, frequent |
@@ -453,7 +453,7 @@ Extend "run this pack in Claude" into a channel:
 - **Attributed, shareable packs** — every pack footer links back.
 - **Tradeoff:** trades some on-site traffic for reach/brand. Capture value via on-site-only surfaces (progress, packs, interactive envs) + attribution.
 
-### 11.6 Sharpen the wedge — own `company × senior × round` — **P0 (GTM)**
+### 11.6 Sharpen the wedge — own `company x senior x round` — **P0 (GTM)**
 Highest-intent, least-served surface: the long tail of `{company}-{system-design | machine-coding}` at senior/staff — what Hello Interview (general SD) and LeetCode (DSA) don't serve deeply. ~200 such pages already exist; win this intersection first, then widen.
 
 ### 11.7 Latent second side (interviewers / B2B) — **optionality, Year 2+, parked**

@@ -502,7 +502,7 @@ Consolidation benefit:
 
 Vector index sizing:
   Storage: question_embeddings collection in Milvus (768-dimensional vectors across 500M entries)
-  Raw vector payload: 500M × 768 × 4 bytes ≈ 1.536 TB before ANN index structures, metadata, and replicas
+  Raw vector payload: 500M x 768 x 4 bytes ≈ 1.536 TB before ANN index structures, metadata, and replicas
   Latency: ~10ms retrieval for top-5 candidate matches as an illustrative benchmark target`;
 
 const voteConcurrencyExplainer = `Concurrent vote collision trace:
@@ -673,7 +673,7 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "What is the first thing that breaks as traffic grows 10×?",
+        question: "What is the first thing that breaks as traffic grows 10x?",
         answer:
           "Elasticsearch clusters are the first scaling concern in this scenario when search throughput approaches the illustrative 100K queries per second target over 5 TB of index data. Mitigations include topic based index sharding, dedicated query replicas, and caching top 1,000 frequent queries in Redis. The secondary bottleneck is timeline generation for users following hundreds of topics, which is handled through derived indexes, bounded Kafka fan out, and read time merging for high follower sources.",
         level: "senior",

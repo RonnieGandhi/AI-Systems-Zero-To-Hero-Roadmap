@@ -8,7 +8,7 @@ import Link from "@/components/link";
 const capacityRows = [
   { metric: "Posts with mentions / day", calculation: "Given", value: "200M" },
   { metric: "Avg mentions per post", calculation: "Given", value: "2" },
-  { metric: "Total mention events / day", calculation: "200M × 2", value: "400M" },
+  { metric: "Total mention events / day", calculation: "200M x 2", value: "400M" },
   { metric: "Mention events / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~4.6K" },
   { metric: "Autocomplete queries / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
   { metric: "Username lookup latency", calculation: "Given", value: "< 50 ms" },
@@ -253,7 +253,7 @@ export const content: ProblemContent = {
         }
       ],
       costDrivers: [
-        "Mentions table: 400M rows/day × 200B = 80 GB/day",
+        "Mentions table: 400M rows/day x 200B = 80 GB/day",
         "Push provider: scales with mention volume",
         "Redis autocomplete trie: ~1.6 GB for 50M usernames",
         "Kafka: 400M events/day"

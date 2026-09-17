@@ -14,9 +14,9 @@ const capacityRows = [
   { metric: "Target crawl rate", calculation: "Given (assumption documented in value)", value: "1B pages/day" },
   { metric: "Pages / sec", calculation: "Given", value: "~11,500" },
   { metric: "Avg page size", calculation: "Given (typical workload assumption)", value: "50 KB" },
-  { metric: "Download / day", calculation: "1B × 50 KB", value: "~50 TB" },
+  { metric: "Download / day", calculation: "1B x 50 KB", value: "~50 TB" },
   { metric: "Download bandwidth", calculation: "50 TB ÷ 86400", value: "~5 Gbps sustained" },
-  { metric: "URL frontier size", calculation: "10B URLs × 200 bytes", value: "~2 TB" },
+  { metric: "URL frontier size", calculation: "10B URLs x 200 bytes", value: "~2 TB" },
   { metric: "Content storage / month", calculation: "Raw payload: ~50 TB/day ≈ ~1.5 PB/month. Planned storage: ~3 PB/month including replication, metadata, retention/versioning, and storage overhead", value: "~3 PB planned (~1.5 PB raw payload)" },
   { metric: "Worker fleet", calculation: "~11,500 pages/sec ÷ ~4.5 pages/sec/worker ≈ ~2,500 concurrent fetch workers across 100 nodes", value: "100 nodes (~2,500 worker processes, ~25 per node)" },
 ];
@@ -247,10 +247,10 @@ export const content: ProblemContent = {
         },
       ],
       costDrivers: [
-        "Download bandwidth: 11.5K pages/sec × 50 KB = ~575 MB/sec (~4.6 Gbps payload, ~5 Gbps sustained wire traffic) ≈ 50 TB/day",
+        "Download bandwidth: 11.5K pages/sec x 50 KB = ~575 MB/sec (~4.6 Gbps payload, ~5 Gbps sustained wire traffic) ≈ 50 TB/day",
         "Worker fleet: 100 nodes with 4 CPUs each running ~2,500 concurrent fetch processes (~25 per node), primarily bound by I/O wait rather than CPU consumption",
-        "Frontier storage: 10B URLs × 200 bytes = 2 TB Redis/Cassandra",
-        "SimHash + seen-URL store: 1B entries × 100 bytes ≈ 100 GB Cassandra",
+        "Frontier storage: 10B URLs x 200 bytes = 2 TB Redis/Cassandra",
+        "SimHash + seen-URL store: 1B entries x 100 bytes ≈ 100 GB Cassandra",
       ],
       multiRegion: "Crawl workers run across multiple regions to provide geo-distributed content access and IP diversity. The URL frontier acts as a global single source of truth where domain-level partitioning prevents duplicate fetches across regions. The robots.txt cache is replicated globally, while regional DNS caches honor upstream TTLs. Output containing page metadata and content storage keys is streamed to the search indexer through regional Kafka topics.",
     },
@@ -619,7 +619,7 @@ value:
               code={`type: "Distributed Bloom Filter (Redis-backed or custom off-heap)"
 capacity: "100 billion URLs"
 false_positive_rate: "~1% (expected with 7 hash functions)"
-memory_size: "~120–125 GB (10 bits per element × 100B URLs = ~1 trillion bits)"
+memory_size: "~120–125 GB (10 bits per element x 100B URLs = ~1 trillion bits)"
 hash_functions: 7`}
             />
           </section>
@@ -939,7 +939,7 @@ hash_functions: 7`}
                   <li>
                     <strong>Scoring Equation:</strong>
                     <br />
-                    <code>Score = α × PageRank(domain) + β × depth_penalty + γ × freshness_need</code>
+                    <code>Score = α x PageRank(domain) + β x depth_penalty + γ x freshness_need</code>
                   </li>
                   <li><strong>✓ Pros:</strong> Helps prioritize high-value pages for earlier discovery and caching.</li>
                   <li><strong>✓ Adaptive Recrawling:</strong> Can reprioritize dynamic schedulers based on real-time change discovery.</li>

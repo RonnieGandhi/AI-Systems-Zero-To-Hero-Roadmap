@@ -10,9 +10,9 @@ const capacityRows = [
   { metric: "Events (purchases/downloads) / day", calculation: "Given (assumption documented in value)", value: "1B" },
   { metric: "Events / sec", calculation: "1B ÷ 86400", value: "~12K (peak 60K)" },
   { metric: "Event size", calculation: "Given (assumption documented in value)", value: "100 bytes" },
-  { metric: "Top K lists to maintain", calculation: "1000 (categories × time periods)", value: "1000 (categories × time periods)" },
-  { metric: "List storage", calculation: "1000 × 100 entries × 200B", value: "20 MB" },
-  { metric: "Event storage / day", calculation: "1B × 100B", value: "100 GB" },
+  { metric: "Top K lists to maintain", calculation: "1000 (categories x time periods)", value: "1000 (categories x time periods)" },
+  { metric: "List storage", calculation: "1000 x 100 entries x 200B", value: "20 MB" },
+  { metric: "Event storage / day", calculation: "1B x 100B", value: "100 GB" },
 ];
 
 const flinkExact = `Flink Pipeline Topology (Dimension-Aware Multi-Board Aggregation):
@@ -453,7 +453,7 @@ export const content: ProblemContent = {
     sheetGuidance: {
       arch25: "Start with event ingestion at 12K/sec (60K peak). Show local min-heap per partition maintaining Top-K candidates in O(log K) per event before scaling to multi-dimensional approximate sketches.",
       arch50: "Add Count-Min Sketch for 5M items, Flink tumbling windows for daily/weekly boards, Redis ZSET cache for reads.",
-      arch75: "Staff: multi-dimensional boards (1000 category × period combos), Spark hourly reconciliation, and time-decay scoring for trending."
+      arch75: "Staff: multi-dimensional boards (1000 category x period combos), Spark hourly reconciliation, and time-decay scoring for trending."
     },
     preamble: {
       prompt: "Design a top-K rankings system like the App Store or Amazon Bestsellers. Track 1B purchase/download events per day across 5M items and serve top-10/50/100 lists by category and time window within minutes.",
@@ -489,7 +489,7 @@ export const content: ProblemContent = {
       ],
       assumptions: [
         "1B events/day (~12K/sec, 60K peak), 5M items, rankings stale up to 5 minutes",
-        "1000 ranking lists (categories × time periods), with top-K reads completing in under 50ms",
+        "1000 ranking lists (categories x time periods), with top-K reads completing in under 50ms",
         "Approximate counts within 1% are acceptable for trending discovery, while exact counts are maintained for final daily boards"
       ]
     },
@@ -520,7 +520,7 @@ export const content: ProblemContent = {
         level: "staff"
       },
       {
-        question: "What is the first thing that breaks as traffic grows 10×?",
+        question: "What is the first thing that breaks as traffic grows 10x?",
         answer: "The primary bottleneck is the Flink stream processing job at 600K events per second, where single-operator heap updates become CPU-bound. Because partition counts were originally sized for 60K events per second (64 Kafka partitions consumed across 16 Flink subtasks), a tenfold increase requires scaling Kafka partitions and Flink parallelism proportionally. The secondary bottleneck is Redis hot key contention on viral items during rapid spikes. To resolve this, counters are sharded using an item_id hash prefix and subsequently aggregated during the flush step.",
         level: "senior"
       }
@@ -600,7 +600,7 @@ export const content: ProblemContent = {
         }
       ],
       costDrivers: [
-        "Kafka retention: 100 GB/day event storage at 1B × 100B",
+        "Kafka retention: 100 GB/day event storage at 1B x 100B",
         "Flink compute: scales with partition count and event rate",
         "Redis memory: 20 MB for 1000 boards provides cost-efficient storage, while Count-Min Sketch state adds approximately 10 MB",
         "Spark batch: hourly reconciliation job over 1B daily events"
@@ -709,7 +709,7 @@ export const content: ProblemContent = {
               <li>Probabilistic data structure consisting of d hash functions across a matrix of w counters</li>
               <li>On an event for item X, hash the item key with each of the d functions and increment the corresponding d counters</li>
               <li>To query the frequency of item X, evaluate all d mapped counters and take their minimum value</li>
-              <li><strong>Space</strong>: O(w × d), requiring typically 2 MB of memory for under 0.1% error rate</li>
+              <li><strong>Space</strong>: O(w x d), requiring typically 2 MB of memory for under 0.1% error rate</li>
               <li><strong>Error</strong>: The sketch always overcounts and never undercounts, with error bounded mathematically by ε = e / w</li>
             </ul>
             <p><strong>Min-Heap for Top K</strong>:</p>
@@ -889,7 +889,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Multi-Dimensional Rankings</h3>
             <p className="text-sm text-muted mb-2">
-              Note on leaderboard scale scenarios: 1000 lists is the baseline capacity assumption used for initial sizing; 12K lists is a larger staff-level multi-dimensional scenario (1000 categories × 4 time periods × 3 metrics); and 20K lists represents an expanded deployment across all orthogonal dimensions (50 categories × 20 geographies × 5 periods × 4 metrics).
+              Note on leaderboard scale scenarios: 1000 lists is the baseline capacity assumption used for initial sizing; 12K lists is a larger staff-level multi-dimensional scenario (1000 categories x 4 time periods x 3 metrics); and 20K lists represents an expanded deployment across all orthogonal dimensions (50 categories x 20 geographies x 5 periods x 4 metrics).
             </p>
             <CodeBlock language="yaml" code={multiDim} />
           </section>

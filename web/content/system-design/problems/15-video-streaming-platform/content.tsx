@@ -7,23 +7,23 @@ import { architectureAscii, dagPipelineAscii } from "./ascii";
 
 const capacityRows = [
   { metric: "Daily Active Users (DAU)", calculation: "Given (product assumption)", value: "200M users" },
-  { metric: "Videos watched / day", calculation: "200M DAU × ~6 videos / user", value: "1.2B views/day (~13,888 views/sec avg, ~50,000 views/sec peak)" },
+  { metric: "Videos watched / day", calculation: "200M DAU x ~6 videos / user", value: "1.2B views/day (~13,888 views/sec avg, ~50,000 views/sec peak)" },
   { metric: "Avg video duration", calculation: "Given (typical workload assumption)", value: "10 min" },
   { metric: "Average streaming bitrate", calculation: "Blended global average across resolutions and network profiles", value: "2.5 Mbps" },
   { metric: "Peak 1080p bitrate", calculation: "Baseline full-HD video profile (highest standard rendition)", value: "5 Mbps" },
   { metric: "Peak concurrent viewers", calculation: "Primary peak concurrency assumption (evening peak)", value: "25M viewers" },
-  { metric: "Peak CDN edge egress bandwidth", calculation: "25M concurrent viewers × 5 Mbps peak bitrate", value: "125 Tbps" },
-  { metric: "Peak origin egress bandwidth", calculation: "Logical origin-bound bandwidth before additional origin-shield coalescing: 125 Tbps × 5% edge miss", value: "6.25 Tbps" },
-  { metric: "Daily CDN edge egress volume", calculation: "200M DAU × 1 hr/day × 2.5 Mbps blended bitrate", value: "225 PB/day (~6.75 EB/month)" },
-  { metric: "Daily origin egress volume", calculation: "225 PB/day × 5% cache miss (logical upper bound before shield coalescing)", value: "11.25 PB/day (~337 PB/month)" },
+  { metric: "Peak CDN edge egress bandwidth", calculation: "25M concurrent viewers x 5 Mbps peak bitrate", value: "125 Tbps" },
+  { metric: "Peak origin egress bandwidth", calculation: "Logical origin-bound bandwidth before additional origin-shield coalescing: 125 Tbps x 5% edge miss", value: "6.25 Tbps" },
+  { metric: "Daily CDN edge egress volume", calculation: "200M DAU x 1 hr/day x 2.5 Mbps blended bitrate", value: "225 PB/day (~6.75 EB/month)" },
+  { metric: "Daily origin egress volume", calculation: "225 PB/day x 5% cache miss (logical upper bound before shield coalescing)", value: "11.25 PB/day (~337 PB/month)" },
   { metric: "Videos uploaded / day", calculation: "Given baseline workload (~5.8 uploads/sec avg, ~25 uploads/sec peak)", value: "500K uploads/day" },
   { metric: "Avg original video size", calculation: "10 min video at ~6.6 Mbps master ingest bitrate", value: "500 MB" },
-  { metric: "Raw master storage / day", calculation: "500K uploads/day × 500 MB", value: "250 TB/day" },
-  { metric: "Transcoded storage / day", calculation: "250 TB × 3 assumed encoded/packaged-media expansion factor covering rendition ladders, codecs, audio, and packaging overhead", value: "750 TB/day" },
+  { metric: "Raw master storage / day", calculation: "500K uploads/day x 500 MB", value: "250 TB/day" },
+  { metric: "Transcoded storage / day", calculation: "250 TB x 3 assumed encoded/packaged-media expansion factor covering rendition ladders, codecs, audio, and packaging overhead", value: "750 TB/day" },
   { metric: "Total new media storage growth", calculation: "250 TB raw masters + 750 TB packaged renditions", value: "1 PB/day (1,000 TB/day)" },
   { metric: "Existing catalog storage", calculation: "Cumulative multi-year video archive", value: "~1 EB (exabyte)" },
-  { metric: "Transcoding baseline workload", calculation: "500K uploads/day × 10 min = 5M min/day ≈ 83,333 hours/day", value: "58 video-hours/min" },
-  { metric: "Platform ingest capacity headroom", calculation: "Peak ingest capacity target (~8.6× average baseline workload)", value: "500 video-hours/min" },
+  { metric: "Transcoding baseline workload", calculation: "500K uploads/day x 10 min = 5M min/day ≈ 83,333 hours/day", value: "58 video-hours/min" },
+  { metric: "Platform ingest capacity headroom", calculation: "Peak ingest capacity target (~8.6x average baseline workload)", value: "500 video-hours/min" },
   { metric: "Playback beacon ingestion rate", calculation: "25M peak viewers emitting heartbeats every 10 seconds", value: "2.5M events/sec" },
 ];
 
@@ -374,12 +374,12 @@ export const content: ProblemContent = {
       ],
       assumptions: [
         "500K new uploads/day (~5.8/sec avg, ~25/sec peak), average 10 minutes duration, 1080p master source (~500 MB)",
-        "Baseline transcode workload: 58 video-hours/minute, with 500 video-hours/minute platform peak ingest capacity headroom (~8.6× average)",
+        "Baseline transcode workload: 58 video-hours/minute, with 500 video-hours/minute platform peak ingest capacity headroom (~8.6x average)",
         "200M DAU, 25M peak concurrent viewers, 1 hour average watch time/day",
         "Platform SLOs: 99.99% metadata/control-plane API availability, 99.9% playback streaming success, < 0.5% rebuffer ratio, p95 startup latency < 1.5s (p99 < 2.0s)",
         "Canonical rendition ladder: 5 baseline video renditions (240p, 360p, 480p, 720p, 1080p) plus 1 independent 128 Kbps audio track; conditional 4K produced only if source is native 4K",
         "Storage: 250 TB/day raw master ingest, 750 TB/day transcoded assets, 1 PB/day total new media growth before multi-region replication (~1 EB cumulative archive)",
-        "Egress: 25M peak concurrent viewers × 5 Mbps = 125 Tbps peak CDN egress, 6.25 Tbps logical origin-bound bandwidth at 5% edge cache miss before origin-shield coalescing, and 225 PB/day (~6.75 EB/month) total edge egress"
+        "Egress: 25M peak concurrent viewers x 5 Mbps = 125 Tbps peak CDN egress, 6.25 Tbps logical origin-bound bandwidth at 5% edge cache miss before origin-shield coalescing, and 225 PB/day (~6.75 EB/month) total edge egress"
       ]
     },
     probes: [
@@ -498,7 +498,7 @@ export const content: ProblemContent = {
       incidents: [
         {
           scenario: "CDN cache miss storm on new viral video",
-          detection: "Origin egress 10× baseline accompanied by spiking CloudFront origin error rates",
+          detection: "Origin egress 10x baseline accompanied by spiking CloudFront origin error rates",
           mitigation: "Enable origin shield, pre-warm top 50 segments via cache-prefetch API, temporarily extend segment TTL, and rate-limit manifest requests per IP"
         },
         {
@@ -513,9 +513,9 @@ export const content: ProblemContent = {
         }
       ],
       costDrivers: [
-        "CDN edge egress: 200M DAU × 1 hr/day × 2.5 Mbps blended global bitrate = 225 PB/day (~6.75 EB/month) edge egress. With a >95% edge cache hit ratio, origin egress represents <11.25 PB/day (<337 PB/month) logical miss volume before additional shield savings, drastically lowering origin bandwidth costs.",
-        "Transcoding compute: 500K uploads/day × 10 min avg = 5M video-minutes/day. At ~$0.015 to $0.03 total GPU compute cost per source video-minute across the 5 baseline rendition pipeline on worker pools ≈ $75,000 to $150,000 daily.",
-        "Storage growth: 500K uploads/day × 500 MB avg master size = 250 TB/day raw source, plus ~750 TB/day multi-rendition packaged assets = ~1 PB/day total new media storage before replication. S3 lifecycle policies transition cold assets to Glacier Flexible Retrieval after 30 days to reduce storage spend."
+        "CDN edge egress: 200M DAU x 1 hr/day x 2.5 Mbps blended global bitrate = 225 PB/day (~6.75 EB/month) edge egress. With a >95% edge cache hit ratio, origin egress represents <11.25 PB/day (<337 PB/month) logical miss volume before additional shield savings, drastically lowering origin bandwidth costs.",
+        "Transcoding compute: 500K uploads/day x 10 min avg = 5M video-minutes/day. At ~$0.015 to $0.03 total GPU compute cost per source video-minute across the 5 baseline rendition pipeline on worker pools ≈ $75,000 to $150,000 daily.",
+        "Storage growth: 500K uploads/day x 500 MB avg master size = 250 TB/day raw source, plus ~750 TB/day multi-rendition packaged assets = ~1 PB/day total new media storage before replication. S3 lifecycle policies transition cold assets to Glacier Flexible Retrieval after 30 days to reduce storage spend."
       ],
       multiRegion: "Active-active playback delivery via geo-routed Anycast and DNS to the nearest CDN edge PoPs. Master video metadata uses single-primary MySQL (or primary per creator geo) with read replicas across regional datacenters. Uploads land in the geographically nearest S3 bucket, followed by asynchronous cross-region replication (CRR) with eventual consistency. Transcoding executes in the ingest region, while remote regional origin shields pull packaged segments on first cache miss with local caching."
     }

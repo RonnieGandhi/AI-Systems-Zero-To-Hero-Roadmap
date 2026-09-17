@@ -13,7 +13,7 @@ const capacityRows = [
   { metric: "Venue search queries / sec", calculation: "Given (10K QPS peak)", value: "10K" },
   { metric: "Recommendation queries / sec", calculation: "Given (5K QPS peak)", value: "5K" },
   { metric: "Tips / day", calculation: "Given (2M tips/day)", value: "2M" },
-  { metric: "Total venue data", calculation: "100M × 2 KB", value: "200 GB" },
+  { metric: "Total venue data", calculation: "100M x 2 KB", value: "200 GB" },
 ];
 
 const checkinApi = `POST /api/v1/checkins
@@ -242,9 +242,9 @@ export const content: ProblemContent = {
         }
       ],
       "costDrivers": [
-        "ES: 100M venues × 2KB doc = 200GB index + replicas",
-        "Postgres: 10M check-ins/day × 365 × 500B = ~1.8 TB/year",
-        "ML embedding compute: nightly Spark on 15M users × 128-dim"
+        "ES: 100M venues x 2KB doc = 200GB index + replicas",
+        "Postgres: 10M check-ins/day x 365 x 500B = ~1.8 TB/year",
+        "ML embedding compute: nightly Spark on 15M users x 128-dim"
       ],
       "multiRegion": "Venues are global; check-ins stored in user's home region. Search uses geo-routed ES cluster per continent. Trending is per-city (no cross-region consistency needed)."
     }
@@ -357,7 +357,7 @@ Recommended: Elasticsearch for user-facing search; PostGIS for admin queries`} /
 
 ML Architecture:
   Offline: Spark computes user/venue embeddings (128-dim) nightly
-  Online: candidates from ES geo query → score = dot_product × recency × distance × context
+  Online: candidates from ES geo query → score = dot_product x recency x distance x context
   Cache in Redis (TTL: 15 min). Latency budget: ~100 ms total.`} />
           </section>
           <section>

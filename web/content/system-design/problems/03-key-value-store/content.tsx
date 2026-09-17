@@ -10,7 +10,7 @@ const capacityRows = [
   { metric: "Average key size", calculation: "Given", value: "~100 bytes" },
   { metric: "Average value size", calculation: "Given", value: "1 KB" },
   { metric: "Storage per entry", calculation: "100B + 1 KB", value: "~1.1 KB" },
-  { metric: "Replication factor 3", calculation: "1 PB × 3", value: "~3 PB physical" },
+  { metric: "Replication factor 3", calculation: "1 PB x 3", value: "~3 PB physical" },
   { metric: "Writes/sec (peak)", calculation: "Given", value: "1M" },
   { metric: "Reads/sec (peak)", calculation: "Given", value: "3M" },
   { metric: "Nodes (10 TB each)", calculation: "3 PB ÷ 10 TB", value: "~300 nodes" },
@@ -471,7 +471,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Tree Structure</strong>: Each node maintains a binary Merkle tree for each token range it manages. Leaf nodes represent hashes of individual key-value pairs, while parent nodes represent cryptographic hashes of their children.</li>
               <li><strong>Comparison Workflow</strong>: Two replicas compare root hashes for a shared token range. If root hashes match, the replicas are identical and no data transfer occurs. If root hashes differ, nodes traverse down tree branches to pinpoint the exact divergent subtrees.</li>
-              <li><strong>Bandwidth Optimization</strong>: For a token range with 1 million keys, comparing Merkle tree branches identifies divergent keys in O(log N × diff_count) operations, synchronizing only out-of-date records without transferring the full dataset.</li>
+              <li><strong>Bandwidth Optimization</strong>: For a token range with 1 million keys, comparing Merkle tree branches identifies divergent keys in O(log N x diff_count) operations, synchronizing only out-of-date records without transferring the full dataset.</li>
             </ul>
           </section>
 

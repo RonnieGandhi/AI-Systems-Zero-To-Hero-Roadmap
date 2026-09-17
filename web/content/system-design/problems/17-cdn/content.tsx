@@ -12,10 +12,10 @@ const capacityRows = [
   { metric: "Peak bandwidth", calculation: "Primary baseline egress (headroom for 100+ Tbps hyperscale)", value: "10 Tbps" },
   { metric: "Requests / sec", calculation: "From Requests / day ÷ 86400 (+ peak factor in value)", value: "50M (globally)" },
   { metric: "Cache storage per PoP", calculation: "Given (assumption documented in value)", value: "100 TB" },
-  { metric: "Total cached content", calculation: "200+ PoPs × 100 TB (scaling up to 30 PB across 300 PoPs at hyperscale)", value: "20 PB" },
-  { metric: "Edge misses (95% hit ratio)", calculation: "50M requests/sec × 5% edge miss rate", value: "2.5M/sec" },
-  { metric: "Origin requests with shield (90% hit)", calculation: "2.5M misses × 10% shield miss rate (0.5% of total traffic)", value: "250K/sec" },
-  { metric: "Degraded origin load (no shield)", calculation: "50M requests/sec × 10% unshielded edge miss rate (stress scenario)", value: "5M/sec" },
+  { metric: "Total cached content", calculation: "200+ PoPs x 100 TB (scaling up to 30 PB across 300 PoPs at hyperscale)", value: "20 PB" },
+  { metric: "Edge misses (95% hit ratio)", calculation: "50M requests/sec x 5% edge miss rate", value: "2.5M/sec" },
+  { metric: "Origin requests with shield (90% hit)", calculation: "2.5M misses x 10% shield miss rate (0.5% of total traffic)", value: "250K/sec" },
+  { metric: "Degraded origin load (no shield)", calculation: "50M requests/sec x 10% unshielded edge miss rate (stress scenario)", value: "5M/sec" },
 ];
 
 const ftRows = [

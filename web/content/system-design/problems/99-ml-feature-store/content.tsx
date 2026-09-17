@@ -66,7 +66,7 @@ const onlineStore = `Redis (most common choice):
   ✓ Sub-millisecond latency (memory-only, < 0.5ms p99)
   ✓ Flexible data types (Hash, String, List)
   ✓ TTL natively (features expire automatically)
-  ✗ Memory-only: 10M users × 50 features × 50B = 25 GB RAM
+  ✗ Memory-only: 10M users x 50 features x 50B = 25 GB RAM
   Best for: < 100M active users
 
 DynamoDB (AWS managed):
@@ -76,7 +76,7 @@ DynamoDB (AWS managed):
 
 Aerospike (Uber, Criteo, Twitter):
   ✓ NVMe SSD-optimized, < 1ms latency
-  ✓ 10-100× cheaper than Redis for same data volume
+  ✓ 10-100x cheaper than Redis for same data volume
   ✗ More complex to operate
   Best for: 1B+ entities where RAM is too expensive`;
 
@@ -216,7 +216,7 @@ export const content: ProblemContent = {
       { "question": "How would you design feature freshness?", "answer": "Invariant: online features reflect reality within SLA. Streaming features: Kafka → Flink → Redis (lag < 1 min). Batch features: daily Spark job → S3 → materialize to Redis (lag < 24h). Per-feature freshness SLA in registry. Alert when feature age exceeds SLA. 100K streaming events/sec update real-time features.", "level": "senior" },
       { "question": "How would you design point-in-time correctness?", "answer": "Invariant: training data has no future leakage. Offline store stores feature values with timestamps. Training join: for each label at time T, fetch feature value at T (not T+1). Implemented via ASOF JOIN in Spark or dedicated point-in-time join engine. Wrong join inflates offline AUC by 5-10% but model fails online.", "level": "senior" },
       { "question": "How would you design feature serving latency?", "answer": "Invariant: feature retrieval doesn't bottleneck inference. Batch fetch: MGET 50 to 200 features per entity in single Redis call < 5ms. 1M retrievals/sec across Redis cluster. Feature server SDK with local cache (30s TTL). Precompute aggregate features (user_7d_click_count) vs on-demand (current_page_category).", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Online store memory: 2 TB Redis becomes 20 TB at 10× entities. Fix: feature TTL (expire unused features), tiered storage (hot features in Redis, warm in ScyllaDB), feature selection (serve only top 50 features per model). Alert on Redis memory > 80%.", "level": "senior" },
+      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Online store memory: 2 TB Redis becomes 20 TB at 10x entities. Fix: feature TTL (expire unused features), tiered storage (hot features in Redis, warm in ScyllaDB), feature selection (serve only top 50 features per model). Alert on Redis memory > 80%.", "level": "senior" },
       { "question": "How do you roll out a schema or API change without downtime?", "answer": "Feature registry versioning: add feature_v2 alongside feature_v1. Dual-materialize both versions. Models migrate to v2 individually. Deprecate v1 after all consumers migrated. Backfill offline store with v2 values. Rollback: point models back to v1 feature names.", "level": "staff" }
     ],
     "evolution": [

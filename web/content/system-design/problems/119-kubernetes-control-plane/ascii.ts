@@ -19,7 +19,7 @@ export const architectureAscii = `
 │                    KUBERNETES CONTROL PLANE                              │
 │                                                                          │
 │  ┌────────────────────────────────────────────────────────────────────┐  │
-│  │ API Server  ×3+  behind L4 Load Balancer                           │  │
+│  │ API Server  x3+  behind L4 Load Balancer                           │  │
 │  │                                                                    │  │
 │  │ AuthN → AuthZ → Mutating Admission → Schema Validation             │  │
 │  │       → Validating Admission → persistence / reads / watches       │  │

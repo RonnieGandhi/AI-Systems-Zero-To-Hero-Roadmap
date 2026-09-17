@@ -414,7 +414,7 @@ export const content: ProblemContent = {
         },
         {
           "question": "How many concurrent viewers on a peak stream?",
-          "why": "10M viewers × 1 reaction each in 10 seconds = 1M reactions/sec. That drives the entire aggregation design."
+          "why": "10M viewers x 1 reaction each in 10 seconds = 1M reactions/sec. That drives the entire aggregation design."
         }
       ],
       "inScope": [
@@ -464,7 +464,7 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What breaks first at 10× reaction traffic?",
+        "question": "What breaks first at 10x reaction traffic?",
         "answer": "The single Redis counter for reaction_count:{content_id} becomes a hot key when one shard receives every HINCRBY for a viral stream. In process batching reduces command volume first, but batching alone still targets the same Redis shard. The production mitigation is to combine 100ms batching with sharded counters chosen by hash(user_id), then sum the shard values on reads. Operators monitor per content_id QPS and promote streams to sharded Redis counters and a multi partition Kafka key when traffic exceeds 100,000 reactions per second on one Redis shard or partition.",
         "level": "senior"
       }
@@ -607,12 +607,12 @@ export const content: ProblemContent = {
           <p>Viral live streams cause massive spikes in reaction volume, making it essential to size WebSocket fan out and counter aggregation before constructing the high level architecture diagram.</p>
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="yaml" code={`I/O and Bandwidth Calculations:
-  IngestionBandwidthPeak: "1,000,000 reactions/sec × 50 bytes = 50 MB/s incoming bandwidth"
+  IngestionBandwidthPeak: "1,000,000 reactions/sec x 50 bytes = 50 MB/s incoming bandwidth"
   DailyAggregateCounts:
     ActiveEvents: 10,000
     ReactionsPerEvent: 100,000
     TotalReactionsPerDay: "1 Billion reactions per day"
-    StoragePerDay: "1 Billion × 50 bytes = 50 GB storage space needed per day (raw persistence)"`} />
+    StoragePerDay: "1 Billion x 50 bytes = 50 GB storage space needed per day (raw persistence)"`} />
         </div>
       ),
     },

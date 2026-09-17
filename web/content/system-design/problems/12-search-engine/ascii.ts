@@ -19,7 +19,7 @@ export const architectureAscii = `
                                      │ (Cache Miss)                                    │
                                      ▼                                                 │
                      ┌──────────────────────────────┐                                  │
-                     │ Tier 0 Index (Top 1B Docs)   │  ← 100 logical shards (3× repl)  │
+                     │ Tier 0 Index (Top 1B Docs)   │  ← 100 logical shards (3x repl)  │
                      │ Document-Sharded Inverted Idx│    unconditional parallel search │
                      └──────────────┬───────────────┘                                  │
                                     │                                                  │
@@ -100,7 +100,7 @@ Step 1: Query Understanding (10 ms)
   └─ 10 ms total
 
 Step 2: Scatter to Index Shards (5 ms network)
-  ├─ Tier 0 index: 100 logical shards (top 1B pages, document-sharded, 3× replicas)
+  ├─ Tier 0 index: 100 logical shards (top 1B pages, document-sharded, 3x replicas)
   ├─ Query coordinator broadcasts query to ALL 100 shards in parallel
   ├─ Each shard receives query within ~5 ms (datacenter RTT)
   └─ Timeout: 150 ms — if a shard doesn't respond, dispatch hedged request / skip
@@ -114,14 +114,14 @@ Step 3: Per-Shard Processing (25 ms per shard, in parallel across 100 shards)
   │   │   → Candidate docs evaluated on this shard (~500 to thousands) (18 ms)
   │   ├─ BM25 scoring: evaluate candidate documents using global IDF (5 ms)
   │   ├─ Local top-K: min-heap priority queue maintains local Top-1,000 (2 ms)
-  │   └─ Return {doc_id, bm25_score, pagerank} × up to 1,000 to coordinator
+  │   └─ Return {doc_id, bm25_score, pagerank} x up to 1,000 to coordinator
   └─ All 100 shards complete in ~25 ms (parallel execution)
 
 Step 4: Gather + Merge (5 ms)
-  ├─ Coordinator receives up to 100 shards × 1,000 = 100,000 candidates
+  ├─ Coordinator receives up to 100 shards x 1,000 = 100,000 candidates
   ├─ K-way merge using Max-Heap (size 100, one entry per shard) → global Top-1,000
   ├─ BM25 scores are globally comparable (IDF precomputed globally via MapReduce)
-  └─ 5 ms for merge (O(K × log(num_shards)) ≈ 7,000 comparisons for K=1,000)
+  └─ 5 ms for merge (O(K x log(num_shards)) ≈ 7,000 comparisons for K=1,000)
 
 Step 5: ML Re-ranking (50 ms)
   ├─ Global Top-1,000 candidates → feature extraction (20 ms)
@@ -152,7 +152,7 @@ export const scatterGatherAscii = `
            ▼                                                                 ▼
 [ Tier 0: Primary Search (Top 1B Docs) ]               [ Fallback Cascade (If Insufficient) ]
 Broadcast to 100 Logical Shards in Parallel             Query subsequent tier only if candidate
-(Document-Sharded, 3× Physical Replicas)                count or relevance score falls below threshold:
+(Document-Sharded, 3x Physical Replicas)                count or relevance score falls below threshold:
     │                                                       │
     ├───► Shard 1   (Docs 0 - 10M)   [3 Replicas]           ├─► Tier 1: Top 10B Cumulative (+9B Docs)
     ├───► Shard 2   (Docs 10M - 20M) [3 Replicas]           │   (Document-sharded cluster)

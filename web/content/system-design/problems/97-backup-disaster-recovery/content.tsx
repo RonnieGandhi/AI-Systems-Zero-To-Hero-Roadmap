@@ -172,7 +172,7 @@ export const content: ProblemContent = {
         { "question": "RPO and RTO per service tier: payments vs analytics?", "why": "Payments: RPO 0, RTO 5 min. Analytics: RPO 1 hour, RTO 4 hours. Drives cost." },
         { "question": "Backup to same region or cross-region by default?", "why": "Regional failure destroys same-region backups; cross-region adds egress cost." },
         { "question": "Restore testing frequency: automated or manual DR drills?", "why": "Untested backups are Schrödinger's backups; quarterly drills catch silent corruption." },
-        { "question": "Deduplication and compression for 5 PB storage?", "why": "500 TB full × weekly + 25 TB/day incremental without dedup exceeds 10 PB quickly." }
+        { "question": "Deduplication and compression for 5 PB storage?", "why": "500 TB full x weekly + 25 TB/day incremental without dedup exceeds 10 PB quickly." }
       ],
       "inScope": [
         "RPO/RTO definitions",
@@ -194,11 +194,11 @@ export const content: ProblemContent = {
     },
     "probes": [
       { "question": "How would you design RPO/RTO definitions?", "answer": "Invariant: each service tier has explicit recovery targets. Tier 1 (payments): RPO 0 (sync replication), RTO 5 min. Tier 2 (user data): RPO 1 hour (hourly incremental), RTO 15 min. Tier 3 (analytics): RPO 24 hours, RTO 4 hours. Document in service catalog. 500 TB production data across tiers. DR runbook per tier with automated steps.", "level": "senior" },
-      { "question": "How would you design incremental backups?", "answer": "Invariant: no more than 1 hour of data loss for Tier 2. Full backup weekly (500 TB compressed to ~200 TB). Incremental hourly (25 TB/day change rate = ~1 TB/hour compressed). Block-level dedup reduces storage 3-5×. Retention: 30 days hot, 1 year warm, 7 years cold. Total ~5 PB with dedup. Verify backup integrity via checksum on write.", "level": "senior" },
+      { "question": "How would you design incremental backups?", "answer": "Invariant: no more than 1 hour of data loss for Tier 2. Full backup weekly (500 TB compressed to ~200 TB). Incremental hourly (25 TB/day change rate = ~1 TB/hour compressed). Block-level dedup reduces storage 3-5x. Retention: 30 days hot, 1 year warm, 7 years cold. Total ~5 PB with dedup. Verify backup integrity via checksum on write.", "level": "senior" },
       { "question": "How would you design cross-region replication?", "answer": "Invariant: regional disaster doesn't lose data. Async replication to secondary region (RPO ~minutes for Tier 1 with sync, ~1 hour for Tier 2). 3-2-1 rule: 3 copies, 2 media types, 1 offsite. Cross-region backup storage in separate cloud region. Restore throughput: 556 GB/sec needed for 15-min RTO on 500 TB.", "level": "senior" },
       { "question": "How would you design failover orchestration?", "answer": "Invariant: failover completes within RTO without manual steps for Tier 1. Automated: health check failure → promote read replica → update DNS (Route 53 failover) → notify on-call. Runbook for Tier 2/3 with manual approval gate. Chaos engineering validates quarterly. DNS TTL 60s for fast cutover. Test failover monthly in staging.", "level": "staff" },
       { "question": "How would you design DR drills?", "answer": "Invariant: backups are verified restorable, not just created. Quarterly full restore drill: pick random backup → restore to isolated environment → run smoke tests → measure actual RTO. Monthly incremental restore test. Document gaps between expected and actual RTO. Game day: simulate regional failure with traffic shift. Alert if drill RTO exceeds SLO.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Backup window exceeds interval: 25 TB/day incremental becomes 250 TB/day, so hourly backup takes > 1 hour, missing RPO. Mitigation: parallelize backup streams, incremental forever (no full after initial), snapshot-based backup (EBS and PD snapshots). Alert on backup duration > 80% of interval.", "level": "senior" }
+      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Backup window exceeds interval: 25 TB/day incremental becomes 250 TB/day, so hourly backup takes > 1 hour, missing RPO. Mitigation: parallelize backup streams, incremental forever (no full after initial), snapshot-based backup (EBS and PD snapshots). Alert on backup duration > 80% of interval.", "level": "senior" }
     ],
     "evolution": [
       { "phase": "Phase 1: Basic backups", "description": "Nightly full backup to S3. Manual restore. No defined RPO/RTO.", "components": ["Nightly cron backup", "S3 storage", "Manual restore runbook"], "trigger": "Compliance audit requires defined RPO/RTO" },
@@ -408,7 +408,7 @@ GET  /api/dr/status              → DR region health, replication lag`} />
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Cost optimization</strong>: Dedup + compression + lifecycle policies reduce storage 5-10×</li>
+            <li><strong>Cost optimization</strong>: Dedup + compression + lifecycle policies reduce storage 5-10x</li>
             <li><strong>Chaos engineering</strong>: Regularly test DR failover (GameDay exercises)</li>
             <li><strong>Multi-database consistency</strong>: Coordinated snapshot across systems (or accept small inconsistency window)</li>
             <li><strong>Backup bandwidth</strong>: Use incremental + local snapshot + async replication</li>

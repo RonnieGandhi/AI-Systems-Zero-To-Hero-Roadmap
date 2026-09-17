@@ -69,16 +69,16 @@ const nosqlDataModel = `{
 
 const capacityRows = [
   { metric: "Daily Active Users (DAU)", calculation: "Given", value: "100M" },
-  { metric: "Peak concurrent chat sessions", calculation: "DAU × 5%", value: "5M" },
-  { metric: "Messages / sec (peak)", calculation: "5M × 0.1 msg/min", value: "~8K msg/s" },
+  { metric: "Peak concurrent chat sessions", calculation: "DAU x 5%", value: "5M" },
+  { metric: "Messages / sec (peak)", calculation: "5M x 0.1 msg/min", value: "~8K msg/s" },
   { metric: "Avg prompt tokens", calculation: "Given (history + system)", value: "~2K tokens" },
   { metric: "Avg completion tokens", calculation: "Given", value: "~500 tokens" },
-  { metric: "Peak input tokens/sec", calculation: "8K × 2K tokens", value: "~16M input tokens/s" },
-  { metric: "Peak output tokens/sec", calculation: "8K × 500 tokens", value: "~4M output tokens/s" },
-  { metric: "Total tokens/sec (peak)", calculation: "8K × 2.5K tokens", value: "~20M tokens/s" },
+  { metric: "Peak input tokens/sec", calculation: "8K x 2K tokens", value: "~16M input tokens/s" },
+  { metric: "Peak output tokens/sec", calculation: "8K x 500 tokens", value: "~4M output tokens/s" },
+  { metric: "Total tokens/sec (peak)", calculation: "8K x 2.5K tokens", value: "~20M tokens/s" },
   { metric: "GPU decode capacity (A100 80GB equivalents)", calculation: "4M output tokens/s ÷ ~500 tokens/s/GPU effective generation rate", value: "~8K GPUs for decode" },
   { metric: "Naive all-token sizing check", calculation: "20M total tokens/s ÷ ~500 tokens/s/GPU = 40K", value: "40K is a naive upper bound, not a valid fleet count because 500 tokens/s is a decode assumption. Prefill requires a separate benchmark." },
-  { metric: "Chat history storage", calculation: "100M DAU × 50 msgs × 1KB", value: "~5 TB/day logical payload before replication and index overhead" },
+  { metric: "Chat history storage", calculation: "100M DAU x 50 msgs x 1KB", value: "~5 TB/day logical payload before replication and index overhead" },
 ];
 
 export const content: ProblemContent = {

@@ -151,7 +151,7 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10×?",
+        "question": "What is the first thing that breaks as traffic grows 10x?",
         "answer": "Hot coupon keys in Redis: a viral code like SUMMER25 triggers 50K concurrent validations, creating lock contention on a single key counter. Mitigations include sharding counters across the Redis cluster, pre-allocating redemption batches to worker instances, and omitting global counters entirely for unlimited-use percentage discounts while enforcing per-user keys.",
         "level": "senior"
       },

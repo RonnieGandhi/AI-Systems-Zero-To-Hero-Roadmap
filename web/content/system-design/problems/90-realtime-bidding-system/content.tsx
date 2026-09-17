@@ -11,8 +11,8 @@ const capacityRows = [
   { metric: "Bid requests / sec (outbound)", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "100M" },
   { metric: "Bid response time SLA", calculation: "Given", value: "< 50ms" },
   { metric: "Win notifications / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "5M" },
-  { metric: "Impressions / day (peak illustrative)", calculation: "5M wins/sec peak × 3,600 × 8 active hours", value: "~144B" },
-  { metric: "Auction log size / day", calculation: "864B auctions × ~1 KB", value: "~864 TB/day" },
+  { metric: "Impressions / day (peak illustrative)", calculation: "5M wins/sec peak x 3,600 x 8 active hours", value: "~144B" },
+  { metric: "Auction log size / day", calculation: "864B auctions x ~1 KB", value: "~864 TB/day" },
 ];
 
 const ftRows = [

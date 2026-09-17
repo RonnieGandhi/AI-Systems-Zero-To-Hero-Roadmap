@@ -114,7 +114,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "How would you design false positive management?",
-        "answer": "Monitor auto-block rate and alert if it exceeds 2× the 7-day baseline. Analyst 'false positive' label feeds back as negative training example within weekly retrain. Whitelist trusted merchants and recurring subscriptions. User-facing: instant unblock flow with step-up verification. Target < 5% false positive rate; each false block ≈ lost customer LTV.",
+        "answer": "Monitor auto-block rate and alert if it exceeds 2x the 7-day baseline. Analyst 'false positive' label feeds back as negative training example within weekly retrain. Whitelist trusted merchants and recurring subscriptions. User-facing: instant unblock flow with step-up verification. Target < 5% false positive rate; each false block ≈ lost customer LTV.",
         "level": "staff"
       },
       {
@@ -123,7 +123,7 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10×?",
+        "question": "What is the first thing that breaks as traffic grows 10x?",
         "answer": "Feature store Redis hot keys on popular merchants (every txn fetches merchant features). ML inference GPU pool saturation. Fix: replicate merchant features locally, batch inference (score 32 txns per GPU call), scale horizontally with model replicas behind load balancer.",
         "level": "senior"
       }
@@ -189,7 +189,7 @@ export const content: ProblemContent = {
       "incidents": [
         {
           "scenario": "ML model causes false positive spike",
-          "detection": "Auto-block rate > 2× baseline within 1 hour of deploy",
+          "detection": "Auto-block rate > 2x baseline within 1 hour of deploy",
           "mitigation": "Automatic rollback to previous model; switch to rules-only; analyst war room for unblock queue"
         },
         {

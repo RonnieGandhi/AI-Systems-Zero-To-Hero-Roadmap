@@ -5092,7 +5092,7 @@
     "article_url": "/machine-coding/problems/09-tic-tac-toe",
     "user_id": "00000000-0000-4000-8000-000000000083",
     "parent_id": null,
-    "content": "structuring Scalable N×N Board & Win Strategies in Tic-Tac-Toe using the Strategy pattern allows dynamic runtime algorithm selection",
+    "content": "structuring Scalable NxN Board & Win Strategies in Tic-Tac-Toe using the Strategy pattern allows dynamic runtime algorithm selection",
     "created_at": "2026-07-22T03:11:33.943Z"
   },
   {

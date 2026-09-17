@@ -9,7 +9,7 @@ const capacityRows = [
   { metric: "Concurrent players", calculation: "Given", value: "10M" },
   { metric: "Concurrent game sessions", calculation: "Given", value: "500K" },
   { metric: "Tick rate", calculation: "Given", value: "30 ticks/sec" },
-  { metric: "Total state updates / sec", calculation: "10M players × 30 ticks/sec", value: "300M" },
+  { metric: "Total state updates / sec", calculation: "10M players x 30 ticks/sec", value: "300M" },
   { metric: "Network per player", calculation: "Given", value: "~150 KB/sec" },
   { metric: "Total bandwidth", calculation: "Given", value: "1.5 TB/sec" },
   { metric: "Game servers needed", calculation: "Given", value: "~50K" },
@@ -107,7 +107,7 @@ export const content: ProblemContent = {
         { "scenario": "DDoS on game server UDP ports", "detection": "Abnormal spikes in UDP packet volume accompany widespread player disconnects.", "mitigation": "Enforce per-IP ingress rate limits, migrate active sessions to fresh server IPs, and leverage network-edge DDoS scrubbing." },
         { "scenario": "Matchmaking queue grows unbounded", "detection": "Average queue wait exceeds 5 minutes due to game server shortages.", "mitigation": "Autoscale the game server fleet via Agones, temporarily widen MMR rating bands, and alert when server utilization exceeds 90%." }
       ],
-      "costDrivers": ["Game server compute (50K servers × CPU for physics)", "Bandwidth (1.5 TB/sec egress)", "Matchmaking service compute", "Anti-cheat infrastructure"],
+      "costDrivers": ["Game server compute (50K servers x CPU for physics)", "Bandwidth (1.5 TB/sec egress)", "Matchmaking service compute", "Anti-cheat infrastructure"],
       "multiRegion": "Game servers allocated in region closest to players (matchmaking considers ping). Cross-region play only when player pool insufficient. State is session-local, so cross-region replication is not needed."
     }
   } as any,

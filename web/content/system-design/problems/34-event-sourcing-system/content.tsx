@@ -10,8 +10,8 @@ const capacityRows = [
   { metric: "Events / sec", calculation: "From Events / day ÷ 86,400 (+ peak factor in value)", value: "~58K avg (peak 200K)" },
   { metric: "Avg event size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
   { metric: "Write throughput", calculation: "Derived", value: "29 MB/s avg, 100 MB/s peak" },
-  { metric: "Storage / day", calculation: "Derived from upstream throughput × size", value: "2.5 TB" },
-  { metric: "Storage / year", calculation: "Daily storage × 365", value: "~900 TB" },
+  { metric: "Storage / day", calculation: "Derived from upstream throughput x size", value: "2.5 TB" },
+  { metric: "Storage / year", calculation: "Daily storage x 365", value: "~900 TB" },
   { metric: "Aggregates (entities)", calculation: "Derived", value: "500 Million" },
   { metric: "Avg events per aggregate", calculation: "Given (typical workload assumption)", value: "50" },
 ];
@@ -609,11 +609,11 @@ export const content: ProblemContent = {
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`I/O and Bandwidth Derivations:
 1. Daily Telemetry and Event Ingestion:
-   - 5 Billion events/day × 500 bytes/event = 2.5 TB per day.
+   - 5 Billion events/day x 500 bytes/event = 2.5 TB per day.
 2. Peak Write Throughput:
-   - 200,000 events/sec peak × 500 bytes = 100 MB/s network ingestion rate.
+   - 200,000 events/sec peak x 500 bytes = 100 MB/s network ingestion rate.
 3. Multi-Year Aggregate Storage Footprint:
-   - 2.5 TB/day × 365 days = ~912 TB/year.
+   - 2.5 TB/day x 365 days = ~912 TB/year.
    - Handled reliably through distributed object storage tiering and sharded database storage blocks.`} />
         </div>
       ),

@@ -10,7 +10,7 @@ const capacityRows = [
   { metric: "Users", calculation: "Given", value: "500M" },
   { metric: "Variant assignment calls / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "500K" },
   { metric: "Experiment events / day", calculation: "Given", value: "50B" },
-  { metric: "Event data storage / day", calculation: "50B events × ~100 B", value: "5 TB" },
+  { metric: "Event data storage / day", calculation: "50B events x ~100 B", value: "5 TB" },
 ];
 
 const ftRows = [
@@ -103,7 +103,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "How would you design metric pipeline?",
-        "answer": "Invariant: every exposure and conversion is counted exactly once. Client SDK fires events to Kafka (partition by user_id); Flink aggregates into ClickHouse materialized views. 50B events/day × ~100B = 5 TB/day. Dedup by (user_id, event_type, experiment_id, timestamp_bucket). Alert on Kafka consumer lag > 60s. Alternative (sync write to DB per event) breaks at 50B/day.",
+        "answer": "Invariant: every exposure and conversion is counted exactly once. Client SDK fires events to Kafka (partition by user_id); Flink aggregates into ClickHouse materialized views. 50B events/day x ~100B = 5 TB/day. Dedup by (user_id, event_type, experiment_id, timestamp_bucket). Alert on Kafka consumer lag > 60s. Alternative (sync write to DB per event) breaks at 50B/day.",
         "level": "senior"
       },
       {
@@ -122,7 +122,7 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10×?",
+        "question": "What is the first thing that breaks as traffic grows 10x?",
         "answer": "ClickHouse ingestion: 50B events/day becomes 500B, where Flink consumer lag exceeds 1 hour and experiment results become stale. Fix: increase Kafka partitions from 64 to 640, scale Flink task managers, and pre-aggregate in Flink before ClickHouse insertion. Alert on event pipeline lag > 5 min.",
         "level": "senior"
       }

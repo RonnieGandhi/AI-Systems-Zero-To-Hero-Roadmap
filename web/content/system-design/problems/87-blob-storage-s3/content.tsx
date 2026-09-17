@@ -11,7 +11,7 @@ const capacityRows = [
   { metric: "Requests / sec (global)", calculation: "From Requests / day ÷ 86400 (+ peak factor in value)", value: "100M+" },
   { metric: "Avg object size", calculation: "Given (typical workload assumption)", value: "100 KB (highly variable)" },
   { metric: "Metadata per object", calculation: "Given", value: "~1 KB" },
-  { metric: "Metadata storage", calculation: "100T × 1KB", value: "100 PB" },
+  { metric: "Metadata storage", calculation: "100T x 1KB", value: "100 PB" },
   { metric: "Write throughput", calculation: "Given (assumption documented in value)", value: "10M objects/sec" },
   { metric: "Replication factor", calculation: "Given (assumption documented in value)", value: "3 (cross-AZ) + erasure coding for cold" },
 ];
@@ -57,7 +57,7 @@ export const content: ProblemContent = {
       "prompt": "Design an S3-style blob storage system storing 100+ trillion objects at exabyte scale, serving 100M+ requests/sec with 11-nines durability and strong read-after-write consistency.",
       "clarifyingQuestions": [
         { "question": "Consistency model: strong read-after-write or eventual?", "why": "S3 guarantees strong read-after-write; eventual is cheaper but breaks PUT-then-GET workflows." },
-        { "question": "Replication (3× full copies) or erasure coding (6+3) for durability?", "why": "Replication = 3× storage cost; erasure coding = 1.5× but slower recovery." },
+        { "question": "Replication (3x full copies) or erasure coding (6+3) for durability?", "why": "Replication = 3x storage cost; erasure coding = 1.5x but slower recovery." },
         { "question": "Max object size and multipart threshold?", "why": "5 TB max with multipart; threshold at 100 MB drives upload API design." },
         { "question": "Pre-signed URLs for direct client upload: in scope?", "why": "Offloads 10M writes/sec from API gateway to data nodes directly." }
       ],
@@ -81,16 +81,16 @@ export const content: ProblemContent = {
       ]
     },
     "probes": [
-      { "question": "How would you design Object metadata store?", "answer": "Invariant: PUT then GET always returns what was written. Metadata KV store (DynamoDB-style) keyed by (bucket, key). Write path: replicate data to 3 nodes first, then write metadata last; if metadata write fails, orphan data GC'd later. 100T objects × 1 KB metadata = 100 PB metadata. Shard by bucket prefix. Alert on metadata write latency p99 > 50ms.", "level": "senior" },
-      { "question": "How would you design erasure coding vs replication?", "answer": "Invariant: 11-nines durability without 3× storage cost for cold data. Hot tier: 3× replication (RF=3, cross-AZ). Cold tier (> 30 days): erasure coding 6+3 (1.5× overhead, survives 3 node failures). Placement service assigns data nodes. Recovery: reconstruct from 6 data shards. 10M writes/sec mostly hot; lifecycle policy transitions to EC.", "level": "senior" },
+      { "question": "How would you design Object metadata store?", "answer": "Invariant: PUT then GET always returns what was written. Metadata KV store (DynamoDB-style) keyed by (bucket, key). Write path: replicate data to 3 nodes first, then write metadata last; if metadata write fails, orphan data GC'd later. 100T objects x 1 KB metadata = 100 PB metadata. Shard by bucket prefix. Alert on metadata write latency p99 > 50ms.", "level": "senior" },
+      { "question": "How would you design erasure coding vs replication?", "answer": "Invariant: 11-nines durability without 3x storage cost for cold data. Hot tier: 3x replication (RF=3, cross-AZ). Cold tier (> 30 days): erasure coding 6+3 (1.5x overhead, survives 3 node failures). Placement service assigns data nodes. Recovery: reconstruct from 6 data shards. 10M writes/sec mostly hot; lifecycle policy transitions to EC.", "level": "senior" },
       { "question": "How would you design multipart upload?", "answer": "Invariant: upload 5 TB objects reliably over unreliable networks. Initiate → upload parts (100 MB each, parallel) → complete with ETag list. Incomplete uploads GC'd after 7 days. Pre-allocate parts on data nodes. At 10M writes/sec, ~1% are multipart (large files). Coordinator tracks part ETags in metadata store.", "level": "senior" },
       { "question": "How would you design garbage collection?", "answer": "Invariant: deleted objects don't consume storage indefinitely. Delete = metadata tombstone immediately; data nodes mark chunks for GC. Background GC scanner walks data nodes, checks metadata for orphaned chunks. Versioned buckets: delete marker hides object; GC after retention period. Orphan detection from failed metadata writes. Alert on storage reclamation lag > 48h.", "level": "staff" },
-      { "question": "How would you design pre-signed URLs?", "answer": "Invariant: clients upload/download directly to data nodes without proxying through API. HMAC-SHA256 signed URL with expiry (15 min default), permissions (PUT/GET), and content-type constraint. Client PUTs directly to data node; node validates signature. Offloads 10M writes/sec from API gateway. Alternative (proxy all traffic) requires 10× API gateway capacity.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Metadata store hot partitions, where a viral bucket gets 10× traffic on single shard. Fix: scatter bucket keys with hash prefix (bucket/a3f9/key), auto-split hot shards, cache metadata for frequently accessed objects. Alert on single-shard RPS > 10K.", "level": "senior" }
+      { "question": "How would you design pre-signed URLs?", "answer": "Invariant: clients upload/download directly to data nodes without proxying through API. HMAC-SHA256 signed URL with expiry (15 min default), permissions (PUT/GET), and content-type constraint. Client PUTs directly to data node; node validates signature. Offloads 10M writes/sec from API gateway. Alternative (proxy all traffic) requires 10x API gateway capacity.", "level": "staff" },
+      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Metadata store hot partitions, where a viral bucket gets 10x traffic on single shard. Fix: scatter bucket keys with hash prefix (bucket/a3f9/key), auto-split hot shards, cache metadata for frequently accessed objects. Alert on single-shard RPS > 10K.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1: Single-region object store", "description": "Metadata KV + replicated data nodes. PUT/GET/DELETE. 3× replication.", "components": ["Metadata KV store", "Data nodes (RF=3)", "API gateway", "Placement service"], "trigger": "Storage exceeds single-region capacity or durability requirements increase" },
-      { "phase": "Phase 2: Scale to S3-level", "description": "100M req/sec, multipart upload, pre-signed URLs, versioning. Erasure coding for cold tier.", "components": ["Multipart coordinator", "Pre-signed URL service", "Lifecycle policies", "Erasure coding pipeline"], "trigger": "Storage cost unsustainable with 3× replication for cold data" },
+      { "phase": "Phase 1: Single-region object store", "description": "Metadata KV + replicated data nodes. PUT/GET/DELETE. 3x replication.", "components": ["Metadata KV store", "Data nodes (RF=3)", "API gateway", "Placement service"], "trigger": "Storage exceeds single-region capacity or durability requirements increase" },
+      { "phase": "Phase 2: Scale to S3-level", "description": "100M req/sec, multipart upload, pre-signed URLs, versioning. Erasure coding for cold tier.", "components": ["Multipart coordinator", "Pre-signed URL service", "Lifecycle policies", "Erasure coding pipeline"], "trigger": "Storage cost unsustainable with 3x replication for cold data" },
       { "phase": "Phase 3: Global storage", "description": "Cross-region replication, strong consistency via metadata ordering, GC at exabyte scale.", "components": ["Cross-region replication", "Global metadata federation", "Distributed GC", "Storage analytics"], "trigger": "Multi-region durability or compliance data residency" }
     ],
     "operational": {
@@ -105,7 +105,7 @@ export const content: ProblemContent = {
         { "scenario": "Metadata store shard overload (hot bucket)", "detection": "Single shard p99 > 200ms; throttling errors on hot prefix", "mitigation": "Auto-split shard; advise client to use hash prefix in keys; enable metadata cache for hot objects" },
         { "scenario": "Orphan data accumulation from failed writes", "detection": "Storage growth exceeds ingestion rate; GC scanner finds unmatched chunks", "mitigation": "Accelerate GC scanner; identify failing write pattern; metadata reconciliation job" }
       ],
-      "costDrivers": ["Storage (exabytes at 3× replication for hot tier)", "Data node hardware (disk + network)", "Cross-region replication bandwidth", "Metadata store (100 PB at 1 KB/object)"],
+      "costDrivers": ["Storage (exabytes at 3x replication for hot tier)", "Data node hardware (disk + network)", "Cross-region replication bandwidth", "Metadata store (100 PB at 1 KB/object)"],
       "multiRegion": "Data replicated within region (RF=3 cross-AZ). Cross-region replication async for disaster recovery. Metadata authoritative per region; global namespace via federation. Pre-signed URLs scoped to regional endpoint."
     }
   } as any,
@@ -317,11 +317,11 @@ POST   /api/presign
           <section>
             <h3>How 11-Nines Durability Is Achieved</h3>
             <ol>
-              <li><strong>3× replication across AZs</strong>: Probability of all 3 AZs failing simultaneously ~10^-9</li>
+              <li><strong>3x replication across AZs</strong>: Probability of all 3 AZs failing simultaneously ~10^-9</li>
               <li><strong>Checksums at every layer</strong>: Object-level SHA-256, block-level checksum, network checksum (TCP + TLS). Verified on every read → detect bit-rot.</li>
               <li><strong>Background scrubbing</strong>: Weekly comparison of all replica checksums. Any mismatch → re-replicate from healthy replica.</li>
               <li><strong>Rebuild on failure</strong>: Placement Service detects via heartbeat, triggers re-replication. Throttled at 100 MB/s per node.</li>
-              <li><strong>Erasure coding for cold data</strong>: RS(10,4): lose 4 fragments, still recoverable. 1.4× overhead vs 3× for replication.</li>
+              <li><strong>Erasure coding for cold data</strong>: RS(10,4): lose 4 fragments, still recoverable. 1.4x overhead vs 3x for replication.</li>
               <li><strong>Cross-region replication</strong> (optional): Asynchronous replication to another region.</li>
             </ol>
           </section>
@@ -389,7 +389,7 @@ POST   /api/presign
               <li>Split metadata store (bucket, key, version, replica locations) from blob data (append-only volumes on data nodes), establishing the defining architectural boundary.</li>
               <li>Write path order matters: stream data to 3 replicas and verify checksums first, then write metadata last. This is how strong read-after-write consistency is achieved.</li>
               <li>Multipart upload for objects &gt; 5 GB: upload parts independently, then complete assembly by updating metadata only with no data copy.</li>
-              <li>Erasure coding (RS 10+4) for cold and archive tiers yields 1.4× storage overhead vs 3× for hot replication.</li>
+              <li>Erasure coding (RS 10+4) for cold and archive tiers yields 1.4x storage overhead vs 3x for hot replication.</li>
               <li>Background scrubbing compares replica checksums weekly; bit-rot detected on read triggers re-replication from a healthy copy.</li>
               <li>Lifecycle policies automate tier transitions (Standard to IA to Glacier) to optimize cost without manual intervention.</li>
               <li>Strong consistency applies to GET, PUT, DELETE, and LIST alike (since Dec 2020); a new object appears in listObjects immediately. Only bucket-level config changes remain eventually consistent.</li>

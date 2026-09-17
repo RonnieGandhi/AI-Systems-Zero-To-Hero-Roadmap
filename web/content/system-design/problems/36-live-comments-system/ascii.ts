@@ -97,7 +97,7 @@ export const architectureAscii = `
   │ • comments PK: ((stream_id,            │
   │   bucket_start, bucket_shard),         │
   │   comment_id DESC)                     │
-  │ • 5 minute buckets × 16 shards         │
+  │ • 5 minute buckets x 16 shards         │
   │ • moderation_state + client_message_id │
   │ • TTL 90d                              │
   │ • comment_idempotency: durable 24h     │
@@ -115,7 +115,7 @@ export const architectureAscii = `
 
 HOT-STREAM FAN-OUT MATH:
 Comment Sampler → replicated sampled stream → regional Redis Hub(s) → gateway subscribers → local sockets
-10M viewers × 50 displayed comments/sec = 500M outbound WebSocket messages/sec
+10M viewers x 50 displayed comments/sec = 500M outbound WebSocket messages/sec
 ≈ 100 GB/s raw payload egress globally before JSON, framing, TLS, and protocol overhead
 
 RECOVERY PATH:

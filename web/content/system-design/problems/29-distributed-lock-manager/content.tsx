@@ -10,7 +10,7 @@ const capacityRows = [
   { metric: "Lock operations / sec", calculation: "Given peak", value: "100K" },
   { metric: "Avg lock hold time", calculation: "Typical lease", value: "5 seconds" },
   { metric: "Lock metadata size", calculation: "owner + token + TTL", value: "200 bytes" },
-  { metric: "Total memory", calculation: "1M × 200B", value: "200 MB" },
+  { metric: "Total memory", calculation: "1M x 200B", value: "200 MB" },
 ];
 
 const faultToleranceRows = [

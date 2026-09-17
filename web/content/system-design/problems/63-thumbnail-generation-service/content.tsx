@@ -12,7 +12,7 @@ const capacityRows = [
   { metric: "Total thumbnails / hour", calculation: "Given", value: "1.8M" },
   { metric: "Thumbnails / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "500" },
   { metric: "Avg thumbnail size", calculation: "Given", value: "20 KB" },
-  { metric: "Thumbnail storage / day", calculation: "1.8M/hr × 24 × 20 KB", value: "864 GB" },
+  { metric: "Thumbnail storage / day", calculation: "1.8M/hr x 24 x 20 KB", value: "864 GB" },
   { metric: "CDN bandwidth", calculation: "Given", value: "~100 Gbps" },
 ];
 
@@ -115,10 +115,10 @@ export const content: ProblemContent = {
       "assumptions": ["1.8M thumbnails/hour, 20 KB avg, 864 GB/day, default ready < 60s"]
     },
     "probes": [
-      { "question": "How do you pick 5 candidate frames?", "answer": "FFmpeg at 10%, 30%, 50%, 70%, and 90% duration avoids black frames. Resize to 640×360 WebP. ML scores sharpness and faces to set is_default on the highest scorer (around 8s CPU per video).", "level": "senior" },
+      { "question": "How do you pick 5 candidate frames?", "answer": "FFmpeg at 10%, 30%, 50%, 70%, and 90% duration avoids black frames. Resize to 640x360 WebP. ML scores sharpness and faces to set is_default on the highest scorer (around 8s CPU per video).", "level": "senior" },
       { "question": "Idempotent generation?", "answer": "S3 thumbs/{content_id}/candidate_{n}.webp overwrites. DB UPSERT on (content_id, variant_type). Skip if completed unless force=true.", "level": "senior" },
-      { "question": "Sprite sheet pipeline?", "answer": "Extract 1 frame every 10s, composite into a 10×12 grid, and generate WebVTT xywh tiles for player hover preview (approximately 15s extra FFmpeg, roughly 200 KB per sprite).", "level": "staff" },
-      { "question": "Daily storage/CDN?", "answer": "1.8M/hr × 24 × 20 KB ≈ 864 GB/day. CDN 100 Gbps for feed impressions. Cache-Control immutable 1 year.", "level": "senior" },
+      { "question": "Sprite sheet pipeline?", "answer": "Extract 1 frame every 10s, composite into a 10x12 grid, and generate WebVTT xywh tiles for player hover preview (approximately 15s extra FFmpeg, roughly 200 KB per sprite).", "level": "staff" },
+      { "question": "Daily storage/CDN?", "answer": "1.8M/hr x 24 x 20 KB ≈ 864 GB/day. CDN 100 Gbps for feed impressions. Cache-Control immutable 1 year.", "level": "senior" },
       { "question": "Separate queues for video vs image?", "answer": "Video jobs are CPU-heavy (around 8s), whereas image jobs take roughly 200ms. With a 10:1 image volume, separate Kafka topics prevent image starvation behind video backlogs.", "level": "senior" },
       { "question": "Thumb lag behind transcode?", "answer": "API returns processing status with a placeholder in the feed. A priority queue serves large channels, and alerts trigger when consumer lag exceeds 120s.", "level": "staff" }
     ],
@@ -153,7 +153,7 @@ export const content: ProblemContent = {
           <p>Start by asking your interviewer whether thumbnails are pre-generated on upload or produced on-demand, as that single architectural decision drives queue sizing and CDN strategy. Thumbnail processing works in close coordination with the <Link prefetch={false} href="/system-design/problems/60-video-transcoding-pipeline" className="content-internal-link">Video Transcoding Pipeline</Link> and the <Link prefetch={false} href="/system-design/problems/62-image-processing-pipeline" className="content-internal-link">Image Processing Pipeline</Link> to deliver fast asset previews.</p>
           <ul>
             <li><strong>Auto-generate thumbnails</strong>: From videos, images, PDFs, documents</li>
-            <li><strong>Multiple sizes</strong>: Small 150×150, medium 300×200, large 640×360</li>
+            <li><strong>Multiple sizes</strong>: Small 150x150, medium 300x200, large 640x360</li>
             <li><strong>Video thumbnails</strong>: Extract the "best" frame using ML scoring</li>
             <li><strong>Sprite sheets</strong>: Grid of thumbnails for video seek preview</li>
             <li><strong>Custom thumbnails</strong>: Upload or select from candidates</li>
@@ -221,16 +221,16 @@ export const content: ProblemContent = {
             <p>Throughput comes from horizontal workers rather than faster FFmpeg execution. Video and image jobs use separate queues so 500K image thumbnails per hour never queue behind 50K video extraction tasks.</p>
             <p>Upload triggers an S3 event that publishes a message to Kafka with the content identifier and processing options. The worker pool auto-scales on queue depth to meet the target of processing within 30 seconds at p99.</p>
             <CodeBlock language="text" code={`Queue sizing:
-  500 thumbs/sec × 2 sec avg FFmpeg job = ~1,000 concurrent workers
-  GPU workers for ML scoring: 50 nodes × 20 parallel = 1,000 inferences/sec
+  500 thumbs/sec x 2 sec avg FFmpeg job = ~1,000 concurrent workers
+  GPU workers for ML scoring: 50 nodes x 20 parallel = 1,000 inferences/sec
   Priority queue: user-facing uploads > batch backfill
 
 Worker lifecycle:
-  1. Pull job from queue (visibility timeout = 2× expected duration)
+  1. Pull job from queue (visibility timeout = 2x expected duration)
   2. Download source from S3 to local /tmp (streaming for large videos)
   3. FFmpeg extract frames → ML score → select best → resize → upload to S3
   4. Write metadata to MySQL, invalidate Redis cache
-  5. ACK message; on failure: retry 3× → DLQ with alert
+  5. ACK message; on failure: retry 3x → DLQ with alert
 
 Poison messages: corrupt video → skip segment, use adjacent frame;
   unrecoverable → mark failed, serve placeholder, notify uploader`} />
@@ -241,7 +241,7 @@ Poison messages: corrupt video → skip segment, use adjacent frame;
           </section>
           <section>
             <h3>Sprite Sheet Generation</h3>
-            <p>Extract 1 frame per 5 seconds, resize to 160×90, arrange in grid (10 cols × 12 rows). Generate VTT metadata file for client-side seek preview. Single HTTP request vs 120 individual requests.</p>
+            <p>Extract 1 frame per 5 seconds, resize to 160x90, arrange in grid (10 cols x 12 rows). Generate VTT metadata file for client-side seek preview. Single HTTP request vs 120 individual requests.</p>
           </section>
           <section>
             <h3>Animated Thumbnail (Hover Preview)</h3>
@@ -312,7 +312,7 @@ Redis: thumb:{content_id} → CDN URL (TTL: 86400)
         <ContentTable
           headers={["Concern", "Solution"]}
           rows={[
-            { concern: "FFmpeg crash", solution: "Retry 3× with exponential backoff; DLQ" },
+            { concern: "FFmpeg crash", solution: "Retry 3x with exponential backoff; DLQ" },
             { concern: "Corrupt video frame", solution: "Skip corrupt segment; use adjacent frame" },
             { concern: "ML model failure", solution: "Fall back to rule-based scoring" },
             { concern: "Missing thumbnail", solution: "CDN serves placeholder; queue regeneration" },

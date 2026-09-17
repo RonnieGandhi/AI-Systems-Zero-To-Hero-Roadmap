@@ -8,12 +8,12 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 const capacityRows = [
   { metric: "New URLs / month", calculation: "Given", value: "100M" },
   { metric: "Redirects / month", calculation: "100:1 read:write", value: "10B" },
-  { metric: "Writes / sec", calculation: "100M / (30 × 86400)", value: "~38 writes/s" },
-  { metric: "Reads / sec", calculation: "10B / (30 × 86400)", value: "~3,800 reads/s (peak 5×: ~19K)" },
+  { metric: "Writes / sec", calculation: "100M / (30 x 86400)", value: "~38 writes/s" },
+  { metric: "Reads / sec", calculation: "10B / (30 x 86400)", value: "~3,800 reads/s (peak 5x: ~19K)" },
   { metric: "Record size", calculation: "short_code + long_url + metadata", value: "~500 bytes" },
-  { metric: "Storage / year", calculation: "100M × 12 × 500B", value: "~600 GB" },
+  { metric: "Storage / year", calculation: "100M x 12 x 500B", value: "~600 GB" },
   { metric: "5-year storage", calculation: "", value: "~3 TB" },
-  { metric: "Cache size (20% hot)", calculation: "0.2 × daily_reads × 500B = 0.2 × 333M × 500B", value: "~33 GB" },
+  { metric: "Cache size (20% hot)", calculation: "0.2 x daily_reads x 500B = 0.2 x 333M x 500B", value: "~33 GB" },
 ];
 
 const createUrlExample = `POST /api/v1/urls
@@ -948,7 +948,7 @@ TTL:    86400 (24 hours)`} />
               ]}
             />
             <p>
-              <strong>Effective Latency Calculation</strong>: Under these illustrative cache-hit and component latency assumptions: 0.30 × 5ms + 0.25 × 0.01ms + 0.40 × 0.5ms + 0.05 × 3ms = <strong>~1.85 milliseconds weighted average latency</strong>, comfortably within the 10-millisecond p99 latency target.
+              <strong>Effective Latency Calculation</strong>: Under these illustrative cache-hit and component latency assumptions: 0.30 x 5ms + 0.25 x 0.01ms + 0.40 x 0.5ms + 0.05 x 3ms = <strong>~1.85 milliseconds weighted average latency</strong>, comfortably within the 10-millisecond p99 latency target.
             </p>
           </section>
 

@@ -10,10 +10,10 @@ const capacityRows = [
   { metric: "Stories posted / day", calculation: "Given", value: "500M" },
   { metric: "Story views / day", calculation: "Given", value: "10B" },
   { metric: "Avg story media size", calculation: "Given", value: "2 MB" },
-  { metric: "Upload storage / day", calculation: "500M × 2 MB", value: "1 PB logical media volume (24h window)" },
+  { metric: "Upload storage / day", calculation: "500M x 2 MB", value: "1 PB logical media volume (24h window)" },
   { metric: "Average view event rate", calculation: "10B ÷ 86400", value: "~115.7K events/sec" },
   { metric: "Peak story view requests / sec", calculation: "Scenario peak", value: "200K" },
-  { metric: "Theoretical CDN transfer / day", calculation: "10B × 2 MB", value: "20 PB/day upper bound before cache savings" },
+  { metric: "Theoretical CDN transfer / day", calculation: "10B x 2 MB", value: "20 PB/day upper bound before cache savings" },
   { metric: "Storage steady state", calculation: "Given", value: "~1 PB logical raw media (24h window, excluding variants and overhead)" },
 ];
 
@@ -416,7 +416,7 @@ export const content: ProblemContent = {
       {
         question: "What signals order the story tray rings?",
         answer:
-          "The ranking engine scores each followed author using the formula: Tray score = interaction_score × recency × unviewed_multiplier × close_friend_multiplier − fatigue. The exact weights are scenario assumptions rather than universal ranking constants. An offline Apache Spark pipeline calculates historical interaction affinity daily from direct messages, profile visits, and likes. Story tray results are cached in Redis under tray:{user_id} with a 5 minute TTL. Unviewed stories from an author receive the highest unviewed multiplier. Close friends receive an explicit 2× close_friend_multiplier based on the author's curated audience list, whose durable source of truth is MySQL with Redis as the low latency cache. A fatigue penalty diminishes the rank of authors whose stories the user skipped three or more times during the trailing week.",
+          "The ranking engine scores each followed author using the formula: Tray score = interaction_score x recency x unviewed_multiplier x close_friend_multiplier − fatigue. The exact weights are scenario assumptions rather than universal ranking constants. An offline Apache Spark pipeline calculates historical interaction affinity daily from direct messages, profile visits, and likes. Story tray results are cached in Redis under tray:{user_id} with a 5 minute TTL. Unviewed stories from an author receive the highest unviewed multiplier. Close friends receive an explicit 2x close_friend_multiplier based on the author's curated audience list, whose durable source of truth is MySQL with Redis as the low latency cache. A fatigue penalty diminishes the rank of authors whose stories the user skipped three or more times during the trailing week.",
         level: "senior",
       },
       {
@@ -432,7 +432,7 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "What is the first thing that breaks as traffic grows 10×?",
+        question: "What is the first thing that breaks as traffic grows 10x?",
         answer:
           "The initial point of failure is the CDN origin during a celebrity story upload. If 10M followers receive push notifications and open their trays simultaneously, cold edge caches could request the same 2 MB video from origin, creating a theoretical 20 TB transfer burst if every request misses and downloads the full asset. To mitigate this thundering herd, the platform automatically triggers CDN pre warming on publish for accounts with more than 100K followers, using 100K as an illustrative scenario threshold. It also deploys an origin shield layer to coalesce identical backend requests and rate-limits concurrent origin fetches per media key.",
         level: "senior",
@@ -519,7 +519,7 @@ export const content: ProblemContent = {
         },
       ],
       costDrivers: [
-        "CDN transfer upper bound: 10B views/day × 2 MB = 20 PB/day if every view downloads the full asset, while cache hits and partial playback reduce actual egress",
+        "CDN transfer upper bound: 10B views/day x 2 MB = 20 PB/day if every view downloads the full asset, while cache hits and partial playback reduce actual egress",
         "S3 storage: 1 PB steady-state logical story media rotating daily, plus processed variants and temporary staging overhead",
         "Cassandra: viewer list writes at 115K/sec average",
         "Kafka: view-event buffering before Cassandra batch write",
@@ -631,7 +631,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Story Tray Ordering Algorithm</h3>
             <p>
-              The story tray ranks followed accounts using a dynamic scoring function that balances unviewed state, historical affinity, content freshness, user fatigue, and audience tiering: <code>Score = interaction_score × recency × unviewed_multiplier × close_friend_multiplier − fatigue</code>. The exact weights are scenario assumptions. Offline Apache Spark jobs compute historical interaction scores daily by evaluating direct messages, comments, and profile visits. Close friends receive an explicit 2× multiplier, while unviewed stories receive the highest unviewed multiplier. To maintain sub-300 millisecond response times, computed tray orderings are cached in Redis under <code>tray:&#123;user_id&#125;</code> with a 5 minute TTL. The tray service still filters cached authors against current status and expires_at before returning results.
+              The story tray ranks followed accounts using a dynamic scoring function that balances unviewed state, historical affinity, content freshness, user fatigue, and audience tiering: <code>Score = interaction_score x recency x unviewed_multiplier x close_friend_multiplier − fatigue</code>. The exact weights are scenario assumptions. Offline Apache Spark jobs compute historical interaction scores daily by evaluating direct messages, comments, and profile visits. Close friends receive an explicit 2x multiplier, while unviewed stories receive the highest unviewed multiplier. To maintain sub-300 millisecond response times, computed tray orderings are cached in Redis under <code>tray:&#123;user_id&#125;</code> with a 5 minute TTL. The tray service still filters cached authors against current status and expires_at before returning results.
             </p>
           </section>
 

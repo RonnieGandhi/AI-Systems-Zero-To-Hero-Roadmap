@@ -111,7 +111,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "How would you design ML classifier + human review queue?",
-        "answer": "Invariant: borderline content gets human eyes, obvious violations auto-actioned. Score thresholds: > 0.9 auto-remove, 0.3 to 0.7 into the human queue, < 0.3 approve. Priority queue by severity × virality (engagement velocity). 5M cases/day ÷ 15K reviewers = ~333 cases/reviewer/day. SLA: 4 hours for priority-1. Audit trail on every decision.",
+        "answer": "Invariant: borderline content gets human eyes, obvious violations auto-actioned. Score thresholds: > 0.9 auto-remove, 0.3 to 0.7 into the human queue, < 0.3 approve. Priority queue by severity x virality (engagement velocity). 5M cases/day ÷ 15K reviewers = ~333 cases/reviewer/day. SLA: 4 hours for priority-1. Audit trail on every decision.",
         "level": "senior"
       },
       {
@@ -121,7 +121,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "How would you design false positive handling?",
-        "answer": "Invariant: legitimate content is never silently removed without recourse. Circuit breaker: if auto-remove rate spikes 3× baseline, switch all decisions to 'review' mode. Shadow-ban only for spam (reversible). Monitor precision/recall daily; auto-rollback model if precision drops > 5%. User 'this was a mistake' feedback feeds active learning pipeline.",
+        "answer": "Invariant: legitimate content is never silently removed without recourse. Circuit breaker: if auto-remove rate spikes 3x baseline, switch all decisions to 'review' mode. Shadow-ban only for spam (reversible). Monitor precision/recall daily; auto-rollback model if precision drops > 5%. User 'this was a mistake' feedback feeds active learning pipeline.",
         "level": "staff"
       },
       {
@@ -130,7 +130,7 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10×?",
+        "question": "What is the first thing that breaks as traffic grows 10x?",
         "answer": "Human review queue: 5M cases/day becomes 50M, while 15K reviewers can handle ~5M max. Fix: raise auto-action thresholds temporarily, auto-adjust ML thresholds to reduce borderline volume, and surge contractor reviewers. Alert on queue depth > 24-hour backlog.",
         "level": "senior"
       }
@@ -196,7 +196,7 @@ export const content: ProblemContent = {
       "incidents": [
         {
           "scenario": "ML model precision drops after retrain",
-          "detection": "Auto-remove rate spikes 3×; user appeal rate > 10%",
+          "detection": "Auto-remove rate spikes 3x; user appeal rate > 10%",
           "mitigation": "Auto-rollback to previous model version; switch to review-only mode; circuit breaker on auto-remove"
         },
         {
@@ -212,7 +212,7 @@ export const content: ProblemContent = {
       ],
       "costDrivers": [
         "GPU inference fleet (text + image classifiers at 6K + 1.2K/sec)",
-        "Human reviewer workforce (15K reviewers × cost per case)",
+        "Human reviewer workforce (15K reviewers x cost per case)",
         "LLM API costs for borderline text analysis (~10% of 500M posts/day)",
         "PhotoDNA hash database licensing and storage"
       ],
@@ -551,14 +551,14 @@ Prevention: shared industry hash databases (GIFCT, PhotoDNA/NCMEC)`} />
                   <li>Tiered filtering: Bloom + regex → ML classifier (6 min)</li>
                   <li>Image path: PhotoDNA hash match for CSAM first (5 min)</li>
                   <li>Three-way action: auto-remove, review queue, allow (5 min)</li>
-                  <li>Human review queue prioritized by severity × reach (4 min)</li>
+                  <li>Human review queue prioritized by severity x reach (4 min)</li>
                 </ul>
               </li>
               <li>Frame as a multi-modal pipeline with different latency budgets: text (&lt; 500 ms), image (&lt; 5 s), video (sampled key frames, not every frame).</li>
               <li>Describe tiered filtering: Bloom filter + regex to ML classifier (BERT) to LLM for borderline cases only, ensuring cost scales with uncertainty rather than volume.</li>
               <li>Image path: PhotoDNA hash match for CSAM first (immediate removal + NCMEC report), then CV classification for nudity/violence/gore.</li>
               <li>Three-way action framework: auto-remove (high confidence), auto-flag for human review (medium), allow (low risk), with thresholds tailored per violation category.</li>
-              <li>Prioritize the human review queue with <code>severity × reach × time_sensitivity</code> in a Redis sorted set, because 5M flagged items/day cannot be processed FIFO.</li>
+              <li>Prioritize the human review queue with <code>severity x reach x time_sensitivity</code> in a Redis sorted set, because 5M flagged items/day cannot be processed FIFO.</li>
               <li>Hybrid pre-publish vs post-publish routing: strict for new/low-trust users, async for established accounts with high trust scores.</li>
               <li>Common pitfall: using the same ML threshold for CSAM and spam; CSAM demands maximum recall at any precision cost, whereas spam tolerates false positives.</li>
             </ul>

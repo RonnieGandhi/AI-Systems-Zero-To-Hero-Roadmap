@@ -8,20 +8,20 @@ import { architectureAscii, pipelineDagAscii, runnerLifecycleAscii } from "./asc
 const capacityRows = [
   { metric: "Pipelines triggered / day", calculation: "Given", value: "5M" },
   { metric: "Avg jobs per pipeline", calculation: "Stages + matrix (~5 jobs typical)", value: "~5" },
-  { metric: "Total job executions / day", calculation: "5M × 5", value: "~25M" },
+  { metric: "Total job executions / day", calculation: "5M x 5", value: "~25M" },
   { metric: "Avg job duration", calculation: "Given", value: "30 min" },
   { metric: "Peak concurrent jobs", calculation: "Planning capacity target", value: "500K" },
-  { metric: "Implied average concurrency if 25M jobs/day each run for 30 min", calculation: "(25M ÷ 86400) × 1800s", value: "~521K (consistency check)" },
+  { metric: "Implied average concurrency if 25M jobs/day each run for 30 min", calculation: "(25M ÷ 86400) x 1800s", value: "~521K (consistency check)" },
   { metric: "Peak job completion rate (Little's Law)", calculation: "500K ÷ 1800s", value: "~278 jobs/sec" },
   { metric: "Avg job dispatch rate", calculation: "25M ÷ 86400", value: "~289 jobs/sec" },
-  { metric: "Peak dispatch rate (3× avg)", calculation: "289 × 3", value: "~870 jobs/sec" },
+  { metric: "Peak dispatch rate (3x avg)", calculation: "289 x 3", value: "~870 jobs/sec" },
   { metric: "Runner fleet at peak", calculation: "1 ephemeral runner per concurrent job", value: "~500K VMs/containers" },
   { metric: "Warm pool (pre provisioned)", calculation: "~10% of peak for latency", value: "~50K idle runners" },
-  { metric: "Log volume / day", calculation: "25M jobs × 5 MB avg logs", value: "~125 TB/day" },
-  { metric: "Artifact storage (7-day retention)", calculation: "20% jobs × 100 MB × 25M × 7 days", value: "~3.5 PB logical footprint before compression" },
-  { metric: "Docker layer cache", calculation: "100K tenants × 500 GB hot per large tenant", value: "~50 PB upper bound" },
-  { metric: "Pipeline metadata (PostgreSQL)", calculation: "25M jobs × 2 KB rows + DAG edges", value: "~50 GB/day logical row volume (partitioned, with indexes/WAL adding write amplification)" },
-  { metric: "Kafka dispatch payload throughput", calculation: "870 dispatch/sec × 4 KB payload", value: "~3.5 MB/sec peak ingress" },
+  { metric: "Log volume / day", calculation: "25M jobs x 5 MB avg logs", value: "~125 TB/day" },
+  { metric: "Artifact storage (7-day retention)", calculation: "20% jobs x 100 MB x 25M x 7 days", value: "~3.5 PB logical footprint before compression" },
+  { metric: "Docker layer cache", calculation: "100K tenants x 500 GB hot per large tenant", value: "~50 PB upper bound" },
+  { metric: "Pipeline metadata (PostgreSQL)", calculation: "25M jobs x 2 KB rows + DAG edges", value: "~50 GB/day logical row volume (partitioned, with indexes/WAL adding write amplification)" },
+  { metric: "Kafka dispatch payload throughput", calculation: "870 dispatch/sec x 4 KB payload", value: "~3.5 MB/sec peak ingress" },
 ];
 
 const ftRows = [
@@ -274,9 +274,9 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "What is the first thing that breaks at 10× traffic?",
+        question: "What is the first thing that breaks at 10x traffic?",
         answer:
-          "If traffic grows 10× while the 30-minute duration and job shape remain roughly unchanged, the implied concurrent workload moves toward roughly 5M jobs. Runner compute becomes the primary scaling pressure, causing queue depth to rise before the control plane necessarily saturates. Mitigations include multi region runner pools, aggressive queue-lag autoscaling, batch job deferrals, and strict per-tenant concurrency limits. The second bottleneck is artifact storage bandwidth during concurrent multi-gigabyte uploads, mitigated by presigned direct-upload URLs to S3. The third bottleneck is database contention on hot repositories, solved by sharding pipeline state by repository ID.",
+          "If traffic grows 10x while the 30-minute duration and job shape remain roughly unchanged, the implied concurrent workload moves toward roughly 5M jobs. Runner compute becomes the primary scaling pressure, causing queue depth to rise before the control plane necessarily saturates. Mitigations include multi region runner pools, aggressive queue-lag autoscaling, batch job deferrals, and strict per-tenant concurrency limits. The second bottleneck is artifact storage bandwidth during concurrent multi-gigabyte uploads, mitigated by presigned direct-upload URLs to S3. The third bottleneck is database contention on hot repositories, solved by sharding pipeline state by repository ID.",
         level: "senior",
       },
     ],
@@ -348,7 +348,7 @@ export const content: ProblemContent = {
           scenario: "Kafka dispatch lag with 50K jobs queued and 2-hour wait times",
           detection: "Consumer lag alert, p99 queue_wait > 30 min, and developer complaints",
           mitigation:
-            "Scale the runner fleet 2×, defer P2 scheduled jobs, enable the spot burst pool, communicate ETA per tenant, and temporarily raise concurrency caps for paying customers",
+            "Scale the runner fleet 2x, defer P2 scheduled jobs, enable the spot burst pool, communicate ETA per tenant, and temporarily raise concurrency caps for paying customers",
         },
         {
           scenario: "Secrets leaked in public fork pull request build log",
@@ -370,7 +370,7 @@ export const content: ProblemContent = {
         },
       ],
       costDrivers: [
-        "Runner compute: at peak, 500K runners × ~$0.01/min is ~$5K per minute, or ~$150K for a 30-minute full-capacity interval before discounts and utilization effects",
+        "Runner compute: at peak, 500K runners x ~$0.01/min is ~$5K per minute, or ~$150K for a 30-minute full-capacity interval before discounts and utilization effects",
         "S3 artifact and log storage: 125 TB/day of logical logs before compression, with lifecycle to cold tier critical",
         "Docker layer cache storage and egress bandwidth, with ~50 PB representing an upper bound if 100K tenants each reach the 500 GB hot-cache assumption",
         "Kafka cluster for durable queueing, partitioned priority lanes, replication, and burst absorption",

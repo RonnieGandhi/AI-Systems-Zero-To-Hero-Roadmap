@@ -11,7 +11,7 @@ const capacityRows = [
   { metric: "Location updates / sec", calculation: "From Location updates / day ÷ 86400 (+ peak factor in value)", value: "5M peak" },
   { metric: "Avg geofence polygon vertices", calculation: "Given (typical workload assumption)", value: "6" },
   { metric: "Geofence storage per fence", calculation: "Given", value: "~500 bytes" },
-  { metric: "Total geofence data", calculation: "100M × 500B", value: "50 GB" },
+  { metric: "Total geofence data", calculation: "100M x 500B", value: "50 GB" },
   { metric: "Trigger events / sec", calculation: "Given", value: "~50K" },
   { metric: "Event notification delivery", calculation: "Given (assumption documented in value)", value: "< 5 seconds" },
 ];
@@ -248,7 +248,7 @@ export const content: ProblemContent = {
       "incidents": [
         {
           "scenario": "GPS jitter storm near store boundaries",
-          "detection": "Trigger rate 10× baseline for single fence_id; customer complaints about duplicate alerts",
+          "detection": "Trigger rate 10x baseline for single fence_id; customer complaints about duplicate alerts",
           "mitigation": "Widen hysteresis buffer to 15m; increase dwell timer; suppress re-enter within 5 min cooldown"
         },
         {
@@ -263,10 +263,10 @@ export const content: ProblemContent = {
         }
       ],
       "costDrivers": [
-        "Kafka ingest: 5M msgs/sec × 100 bytes ≈ 500 MB/s sustained",
+        "Kafka ingest: 5M msgs/sec x 100 bytes ≈ 500 MB/s sustained",
         "Flink compute: ~50 task managers for 5M evals/sec with regional R-tree",
         "PostGIS storage: 50 GB fence data + GIST index overhead",
-        "ClickHouse: 50K trigger events/sec × 90-day retention for analytics"
+        "ClickHouse: 50K trigger events/sec x 90-day retention for analytics"
       ],
       "multiRegion": "Fence definitions replicate to regional PostGIS replicas so applications configure fences in their home region. Location evaluation executes in the region where the device is active using Geo-DNS routing on the ingest endpoint. Cross-region triggers occur only when a fence spans an administrative boundary, which is rare. The system evaluates those border cells using the parent-region R-tree index."
     }

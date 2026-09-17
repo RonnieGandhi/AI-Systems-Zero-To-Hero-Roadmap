@@ -9,13 +9,13 @@ const capacityRows = [
   { metric: "Videos uploaded / hour", calculation: "Given (assumption documented in value)", value: "10,000" },
   { metric: "Avg original video duration", calculation: "Given (typical workload assumption)", value: "10 minutes" },
   { metric: "Avg original file size", calculation: "Given (typical workload assumption)", value: "1 GB" },
-  { metric: "Upload storage / day", calculation: "Derived from upstream throughput × size", value: "240 TB" },
-  { metric: "Transcoded variants per video", calculation: "6 resolutions × 2 codecs", value: "12" },
-  { metric: "Expansion factor (transcoded/original)", calculation: "Given", value: "~3×" },
-  { metric: "Transcoded storage / day", calculation: "Derived from upstream throughput × size", value: "720 TB" },
+  { metric: "Upload storage / day", calculation: "Derived from upstream throughput x size", value: "240 TB" },
+  { metric: "Transcoded variants per video", calculation: "6 resolutions x 2 codecs", value: "12" },
+  { metric: "Expansion factor (transcoded/original)", calculation: "Given", value: "~3x" },
+  { metric: "Transcoded storage / day", calculation: "Derived from upstream throughput x size", value: "720 TB" },
   { metric: "CPU-hours per video (H.264)", calculation: "Given", value: "~2 CPU-hours" },
   { metric: "GPU-hours per video (H.265/AV1)", calculation: "Given", value: "~0.5 GPU-hours" },
-  { metric: "Total compute / day", calculation: "240K videos × (2 CPU-h + 0.5 GPU-h)", value: "~480K CPU-hours + ~120K GPU-hours" },
+  { metric: "Total compute / day", calculation: "240K videos x (2 CPU-h + 0.5 GPU-h)", value: "~480K CPU-hours + ~120K GPU-hours" },
 ];
 
 
@@ -59,7 +59,7 @@ export const content: ProblemContent = {
       "prompt": "Design a video transcoding pipeline that accepts uploads in any format and produces multi-resolution adaptive streaming packages (HLS/DASH) with thumbnails, subtitles, and optional DRM.",
       "clarifyingQuestions": [
         { "question": "What's the upload volume and turnaround SLA?", "why": "10K videos/hour with 30-min ready time drives segment parallelism vs one serial FFmpeg job." },
-        { "question": "How many codec/resolution variants per video?", "why": "12 variants (6 resolutions × 2 codecs) with 3× expansion = 720 TB transcoded output per day." },
+        { "question": "How many codec/resolution variants per video?", "why": "12 variants (6 resolutions x 2 codecs) with 3x expansion = 720 TB transcoded output per day." },
         { "question": "Must failed steps retry independently?", "why": "One bad 1080p segment should not restart transcode for all 12 variants." },
         { "question": "GPU or CPU for which codecs?", "why": "H.265 and AV1 run on GPU (~0.5 GPU-h per video) whereas H.264 runs on CPU (~2 CPU-h per video), requiring distinct worker pools and cost management." }
       ],
@@ -68,11 +68,11 @@ export const content: ProblemContent = {
       "assumptions": ["10K videos/hour, 1 GB avg upload, 30-min standard SLA", "Original never deleted; outputs regenerable", "~480K CPU-hours + ~120K GPU-hours per day"]
     },
     "probes": [
-      { "question": "Why split into GOP-aligned segments before transcoding?", "answer": "Serial: 6 resolutions × 20 min = 20 min wall-clock. Segmented: 60 ten-second chunks × 6 resolutions = 360 tasks at ~3 sec each. Forty workers finish transcode in ~30 sec. ffmpeg -c copy splits at I-frames without re-encoding. HLS segments serve directly as the output without requiring a separate concatenation step.", "level": "senior" },
-      { "question": "How does the DAG handle a single failed transcode task?", "answer": "Nodes: probe → split → transcode(per segment×variant) → package → post-process. Each task writes to S3 at deterministic path (video_id, segment, variant). Failure retries that task only. Three failures → DLQ. Orchestrator counts completed children; packaging waits for all transcode nodes. Progress exposed via Redis for upload UI.", "level": "senior" },
-      { "question": "How do you schedule GPU vs CPU workers?", "answer": "Tag jobs by codec. H.264 → CPU spot fleet (~2 CPU-h per 10-min video). H.265/AV1 → GPU pool (~0.5 GPU-h). At 10K videos/hr × 12 variants, queue depth peaks at ~120K, triggering autoscaling on depth. Reserve 20% GPU for priority queue. CPU spot saves ~70% vs on-demand for batch backlog.", "level": "senior" },
-      { "question": "Walk through daily storage numbers.", "answer": "Uploads: 10K/hr × 24 × 1 GB = 240 TB/day originals (S3, never delete). Transcoded: 240 TB × 3× factor = 720 TB/day across variants. Glacier originals after 30 days if re-transcode unlikely. CDN serves HLS; cold variants expire from edge after 90 days.", "level": "staff" },
-      { "question": "What happens during a 10× viral upload spike?", "answer": "Queue depth outruns autoscale. GPU capacity exhausts first, which stalls AV1 tasks. Mitigation: temporarily ship 1080p H.264 only, scale CPU spot 10×, extend SLA notification to creators. Originals safe in S3 regardless. Priority queue still drained first.", "level": "senior" },
+      { "question": "Why split into GOP-aligned segments before transcoding?", "answer": "Serial: 6 resolutions x 20 min = 20 min wall-clock. Segmented: 60 ten-second chunks x 6 resolutions = 360 tasks at ~3 sec each. Forty workers finish transcode in ~30 sec. ffmpeg -c copy splits at I-frames without re-encoding. HLS segments serve directly as the output without requiring a separate concatenation step.", "level": "senior" },
+      { "question": "How does the DAG handle a single failed transcode task?", "answer": "Nodes: probe → split → transcode(per segmentxvariant) → package → post-process. Each task writes to S3 at deterministic path (video_id, segment, variant). Failure retries that task only. Three failures → DLQ. Orchestrator counts completed children; packaging waits for all transcode nodes. Progress exposed via Redis for upload UI.", "level": "senior" },
+      { "question": "How do you schedule GPU vs CPU workers?", "answer": "Tag jobs by codec. H.264 → CPU spot fleet (~2 CPU-h per 10-min video). H.265/AV1 → GPU pool (~0.5 GPU-h). At 10K videos/hr x 12 variants, queue depth peaks at ~120K, triggering autoscaling on depth. Reserve 20% GPU for priority queue. CPU spot saves ~70% vs on-demand for batch backlog.", "level": "senior" },
+      { "question": "Walk through daily storage numbers.", "answer": "Uploads: 10K/hr x 24 x 1 GB = 240 TB/day originals (S3, never delete). Transcoded: 240 TB x 3x factor = 720 TB/day across variants. Glacier originals after 30 days if re-transcode unlikely. CDN serves HLS; cold variants expire from edge after 90 days.", "level": "staff" },
+      { "question": "What happens during a 10x viral upload spike?", "answer": "Queue depth outruns autoscale. GPU capacity exhausts first, which stalls AV1 tasks. Mitigation: temporarily ship 1080p H.264 only, scale CPU spot 10x, extend SLA notification to creators. Originals safe in S3 regardless. Priority queue still drained first.", "level": "senior" },
       { "question": "How are poison inputs handled?", "answer": "Corrupt file fails probe or crashes FFmpeg on segment 0. After 3 retries, job → DLQ, status failed, uploader notified. DLQ consumer never blocks main queue. Idempotent S3 paths prevent duplicate outputs on retry.", "level": "staff" }
     ],
     "evolution": [
@@ -182,7 +182,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Segment-Based Parallel Transcoding: The Core Optimization</h3>
             <p>Parallelism comes from segmenting before encoding, allowing the orchestrator to fan out hundreds of small FFmpeg tasks instead of a handful of long ones.</p>
-            <p><strong>Why split into segments?</strong> Without splitting: 1 video × 6 resolutions = 6 tasks at 20 minutes each = 20 min wall-clock. With splitting (10-second segments): 60 segments × 6 resolutions = 360 tasks at ~3 seconds each = ~30 seconds wall-clock with 40 workers.</p>
+            <p><strong>Why split into segments?</strong> Without splitting: 1 video x 6 resolutions = 6 tasks at 20 minutes each = 20 min wall-clock. With splitting (10-second segments): 60 segments x 6 resolutions = 360 tasks at ~3 seconds each = ~30 seconds wall-clock with 40 workers.</p>
             <p><strong>GOP-aligned splitting</strong>: Must split at GOP boundaries (I-frame positions). FFmpeg: <code>ffmpeg -i input.mp4 -c copy -f segment -segment_time 10 -reset_timestamps 1 segment_%03d.mp4</code>. The <code>-c copy</code> flag ensures no re-encoding during split (fast, lossless).</p>
             <p><strong>Reassembly</strong>: FFmpeg concat demuxer. For HLS, segments ARE the final output: no reassembly needed! Just generate the .m3u8 playlist.</p>
           </section>
@@ -462,7 +462,7 @@ worker:{worker_id}  → Hash { status, current_task, last_heartbeat }`} />
             <h3>Cost Optimization: When to Encode Which Codec</h3>
             <p><strong>Tier 1 (all videos)</strong>: H.264 at 480p, 720p, 1080p. Cost: ~$0.02/video.</p>
             <p style={{ marginTop: "1rem" }}><strong>Tier 2 (&gt; 100 views in first hour)</strong>: Add H.265. Cost: ~$0.08/video (GPU).</p>
-            <p style={{ marginTop: "1rem" }}><strong>Tier 3 (&gt; 10K views)</strong>: Add AV1. Cost: ~$0.50/video but saves 30% more bandwidth than H.265. At 10K views, ROI: 330×. Uploads trigger immediate H.264 encoding. An hourly job inspects view counts to schedule H.265 encoding, while a daily job schedules AV1 encoding for highly popular videos.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Tier 3 (&gt; 10K views)</strong>: Add AV1. Cost: ~$0.50/video but saves 30% more bandwidth than H.265. At 10K views, ROI: 330x. Uploads trigger immediate H.264 encoding. An hourly job inspects view counts to schedule H.265 encoding, while a daily job schedules AV1 encoding for highly popular videos.</p>
           </section>
         </div>
       ),

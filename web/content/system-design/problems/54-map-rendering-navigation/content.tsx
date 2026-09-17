@@ -18,9 +18,9 @@ const capacityRows = [
 
 const tileIoEstCode = `I/O Estimations:
 1. Map tile bandwidth:
-   - 2M tile requests/sec × 10 KB avg vector tile size = 20 GB/s egress bandwidth (handled by CDNs).
+   - 2M tile requests/sec x 10 KB avg vector tile size = 20 GB/s egress bandwidth (handled by CDNs).
 2. Traffic telemetry data ingest:
-   - 10M GPS updates/sec × 100 bytes/update = 1 GB/s ingress. Kafka handles this with dynamic partitioning.`;
+   - 10M GPS updates/sec x 100 bytes/update = 1 GB/s ingress. Kafka handles this with dynamic partitioning.`;
 
 const getTilesCode = `GET /api/v1/tiles/{z}/{x}/{y}.mvt
 Headers:
@@ -276,8 +276,8 @@ export const content: ProblemContent = {
         }
       ],
       costDrivers: [
-        "CDN egress: 2M tile req/sec × 10 KB × (1 - cache_hit) ≈ 20 GB/s at 95% hit rate",
-        "Kafka ingest: 10M GPS updates/sec × 100 B = 1 GB/s ingress storage",
+        "CDN egress: 2M tile req/sec x 10 KB x (1 - cache_hit) ≈ 20 GB/s at 95% hit rate",
+        "Kafka ingest: 10M GPS updates/sec x 100 B = 1 GB/s ingress storage",
         "Tile cache storage: ~500 TB SSD at edge POPs globally",
         "In-memory road graphs: ~300 GB RAM per major metro routing cluster"
       ],
@@ -368,8 +368,8 @@ export const content: ProblemContent = {
             <h3>1. Map Tile System: Pyramids and Vector Formats</h3>
             <p>Start with the tile pyramid and CDN edge caching hierarchy before explaining routing graphs and pathfinding algorithms.</p>
             <p>
-              The world map is represented as a tile pyramid. Zoom Level 0 covers the entire planet in one 256×256 px tile.
-              Each subsequent zoom level quadruples the number of tiles (2<sup>z</sup> × 2<sup>z</sup> grid). Zoom 18 street-level
+              The world map is represented as a tile pyramid. Zoom Level 0 covers the entire planet in one 256x256 px tile.
+              Each subsequent zoom level quadruples the number of tiles (2<sup>z</sup> x 2<sup>z</sup> grid). Zoom 18 street-level
               contains ~69 billion tiles.
             </p>
             <p><strong>Vector Tiles vs Raster Tiles:</strong></p>
@@ -477,9 +477,9 @@ export const content: ProblemContent = {
               To maintain sub-millisecond route checks, the entire global road graph is hosted in RAM across region shards:
             </p>
             <ul>
-              <li><strong>Nodes</strong>: 2 Billion × 16 Bytes (ID, coordinates, level) = 32 GB.</li>
-              <li><strong>Edges</strong>: 5 Billion × 32 Bytes (from, to, weight, attributes) = 160 GB.</li>
-              <li><strong>CH Shortcuts</strong>: ~3 Billion × 32 Bytes = 96 GB.</li>
+              <li><strong>Nodes</strong>: 2 Billion x 16 Bytes (ID, coordinates, level) = 32 GB.</li>
+              <li><strong>Edges</strong>: 5 Billion x 32 Bytes (from, to, weight, attributes) = 160 GB.</li>
+              <li><strong>CH Shortcuts</strong>: ~3 Billion x 32 Bytes = 96 GB.</li>
               <li><strong>Total Memory Footprint</strong>: ~288 GB (sharded into 20 global region servers of ~50-150 GB each). For distribution details, see <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link>.</li>
             </ul>
           </section>
@@ -529,7 +529,7 @@ export const content: ProblemContent = {
             <p>
               Sending raw arrays of floats for a long route (e.g. 5,000 lat/lng coordinates from SF to LA) would consume ~200 KB.
               Google's <strong>Encoded Polyline Algorithm</strong> uses delta compression (only encoding small variations from the previous point)
-              and base64-like character sets. This reduces the route coordinates footprint to ~15 KB (a 13× reduction), saving massive mobile data.
+              and base64-like character sets. This reduces the route coordinates footprint to ~15 KB (a 13x reduction), saving massive mobile data.
             </p>
           </section>
 

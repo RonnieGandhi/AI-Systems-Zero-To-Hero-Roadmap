@@ -585,7 +585,7 @@ export const content: ProblemContent = {
         level: "staff"
       },
       {
-        question: "What is the first thing that breaks as traffic grows 10×?",
+        question: "What is the first thing that breaks as traffic grows 10x?",
         answer: "Executing Redis geospatial search against a single monolithic users:geo key becomes a scaling bottleneck because one Redis Cluster key maps to one hash slot and therefore one primary shard at a time. To resolve this bottleneck, partition the geospatial index by geohash prefixes. Treat a 6-character prefix as an illustrative kilometer-scale cell rather than a uniform 1 km² guarantee, because physical cell dimensions vary by latitude. The deck worker queries the user's cell and enough neighboring cells to cover the requested radius, then applies exact distance filtering using candidate coordinates before ranking.",
         level: "senior"
       },
@@ -670,8 +670,8 @@ export const content: ProblemContent = {
         }
       ],
       costDrivers: [
-        "Photo storage and CDN: 25M users × 5 MB photos",
-        "Redis memory: deck queues (200 × 8B × 25M DAU) + geo index + swipe history Bloom filters",
+        "Photo storage and CDN: 25M users x 5 MB photos",
+        "Redis memory: deck queues (200 x 8B x 25M DAU) + geo index + swipe history Bloom filters",
         "Deck pre-computation compute: background workers per active user",
         "MySQL: 30M matches/day inserts + chat metadata"
       ],

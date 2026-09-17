@@ -7,10 +7,10 @@ import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 const capacityRows = [
   { metric: "Events ingested / sec", calculation: "", value: "50M" },
   { metric: "Avg event size", calculation: "", value: "500 bytes" },
-  { metric: "Ingestion throughput", calculation: "50M × 500B", value: "25 GB/sec" },
+  { metric: "Ingestion throughput", calculation: "50M x 500B", value: "25 GB/sec" },
   { metric: "Stateful jobs", calculation: "", value: "500" },
   { metric: "Avg keyed state per job", calculation: "", value: "100 GB" },
-  { metric: "Total state", calculation: "500 × 100 GB", value: "50 TB" },
+  { metric: "Total state", calculation: "500 x 100 GB", value: "50 TB" },
   { metric: "Checkpoints (every 1 min)", calculation: "~1% state churn on 50 TB", value: "~500 GB incremental per checkpoint cycle" },
   { metric: "Checkpoint storage", calculation: "S3", value: "~10 TB (retained checkpoints)" },
   { metric: "TaskManagers", calculation: "", value: "2,000 (8 cores, 32 GB each)" },
@@ -725,7 +725,7 @@ export const content: ProblemContent = {
     "sheetGuidance": {
       "arch25": "Draw the Flink cluster (JobManager, TaskManagers, RocksDB state) between Kafka sources and sinks. State 50M events/sec ingest and why checkpointing is the fault-tolerance backbone.",
       "arch50": "Add event-time watermarks, tumbling, sliding, and session windows, alongside exactly-once delivery via two-phase Kafka commits. Tie 50 TB keyed state to RocksDB compaction and checkpoint interval trade-offs.",
-      "arch75": "Staff: address partition skew at 10× traffic, controlled stateful upgrades with minimal planned downtime via savepoints (or blue-green dual-job cutover for zero-downtime), CEP for fraud patterns, and offline batch reconciliation for events beyond allowed lateness."
+      "arch75": "Staff: address partition skew at 10x traffic, controlled stateful upgrades with minimal planned downtime via savepoints (or blue-green dual-job cutover for zero-downtime), CEP for fraud patterns, and offline batch reconciliation for events beyond allowed lateness."
     },
     "preamble": {
       "prompt": "Design a distributed stream processing platform (Apache Flink) that ingests 50M events/sec, runs stateful windowed aggregations, and delivers results to Kafka, Elasticsearch, and ClickHouse with sub-second latency.",
@@ -744,7 +744,7 @@ export const content: ProblemContent = {
         },
         {
           "question": "How many stateful jobs and what keyed state per job?",
-          "why": "500 jobs × 100 GB = 50 TB total aggregate state. While 2,000 TaskManagers (8 cores, 32 GB each) serves as an illustrative capacity assumption for this scenario, actual sizing depends on CPU, managed memory, local state and disk capacity, network bandwidth, state distribution, checkpoint throughput, and operational headroom."
+          "why": "500 jobs x 100 GB = 50 TB total aggregate state. While 2,000 TaskManagers (8 cores, 32 GB each) serves as an illustrative capacity assumption for this scenario, actual sizing depends on CPU, managed memory, local state and disk capacity, network bandwidth, state distribution, checkpoint throughput, and operational headroom."
         }
       ],
       "inScope": [
@@ -794,8 +794,8 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10×?",
-        "answer": "Consumer lag and state backend size degrade first when partition skew leaves hot keys processing 10× events while other workers remain idle. Checkpoint duration can then exceed the interval, preventing recovery from catching up. Note that rebalance() before keyBy() does not solve a hot logical key because keyBy() immediately re-hashes records back to the same subtask. To mitigate genuine hot keys, implement two-stage aggregation with salted keys or local mini-batch pre-aggregation (reconstructing final logical keys in a second stage), redesign partitioning keys where domain semantics allow, increase parallelism on downstream operators, tune RocksDB compaction threads, and alert on p99 consumer lag before violating SLO targets.",
+        "question": "What is the first thing that breaks as traffic grows 10x?",
+        "answer": "Consumer lag and state backend size degrade first when partition skew leaves hot keys processing 10x events while other workers remain idle. Checkpoint duration can then exceed the interval, preventing recovery from catching up. Note that rebalance() before keyBy() does not solve a hot logical key because keyBy() immediately re-hashes records back to the same subtask. To mitigate genuine hot keys, implement two-stage aggregation with salted keys or local mini-batch pre-aggregation (reconstructing final logical keys in a second stage), redesign partitioning keys where domain semantics allow, increase parallelism on downstream operators, tune RocksDB compaction threads, and alert on p99 consumer lag before violating SLO targets.",
         "level": "senior"
       }
     ],
@@ -833,7 +833,7 @@ export const content: ProblemContent = {
           "Spark offline reconciliation",
           "Multi-AZ checkpoint replication"
         ],
-        "trigger": "Partition skew leaves hot keys running at 10× event rates, and 50 TB of state causes checkpoint cycles to exceed 60 seconds without incremental snapshots"
+        "trigger": "Partition skew leaves hot keys running at 10x event rates, and 50 TB of state causes checkpoint cycles to exceed 60 seconds without incremental snapshots"
       }
     ],
     "operational": {
@@ -862,11 +862,11 @@ export const content: ProblemContent = {
       "incidents": [
         {
           "scenario": "Checkpoint duration exceeds interval (50 TB state backlog)",
-          "detection": "Alert fires when checkpoint_duration_p99 > 2 × checkpoint_interval, accompanied by incomplete checkpoints accumulating in S3",
+          "detection": "Alert fires when checkpoint_duration_p99 > 2 x checkpoint_interval, accompanied by incomplete checkpoints accumulating in S3",
           "mitigation": "Enable incremental checkpoints, increase RocksDB compaction threads, reduce state TTL on windows, and temporarily increase the interval to 120 seconds"
         },
         {
-          "scenario": "Partition skew where one Kafka partition or logical key receives 10× events",
+          "scenario": "Partition skew where one Kafka partition or logical key receives 10x events",
           "detection": "Per-partition consumer lag diverges and a single TaskManager CPU reaches 100% while others remain idle",
           "mitigation": "At the Kafka layer, redesign message keys or repartition topics. At the Flink layer, note that rebalance() before keyBy() cannot solve a hot logical key, so implement two-stage aggregation with key salting and a second-stage merge, deploy local pre-aggregators, increase downstream operator parallelism, and tune RocksDB compaction threads"
         },
@@ -877,7 +877,7 @@ export const content: ProblemContent = {
         }
       ],
       "costDrivers": [
-        "TaskManager compute: 2,000 nodes × 8 cores × 32 GB, representing the dominant cost factor at 50M events/sec",
+        "TaskManager compute: 2,000 nodes x 8 cores x 32 GB, representing the dominant cost factor at 50M events/sec",
         "S3 checkpoint storage: ~10 TB retained snapshots with 7-day lifecycle",
         "Inter-operator network shuffle: ~10 GB/sec cluster-wide during peak windows",
         "RocksDB compaction IOPS on NVMe local disks per TaskManager"

@@ -11,8 +11,8 @@ const capacityRows = [
   { metric: "Search QPS", calculation: "Given", value: "200K" },
   { metric: "Orders / day", calculation: "Given", value: "10M" },
   { metric: "Orders / sec", calculation: "10M ÷ 86,400", value: "~116 avg, ~10K peak during flash sales" },
-  { metric: "Product page views / day", calculation: "100M DAU × ~50 views", value: "5B" },
-  { metric: "Cart operations / day", calculation: "100M DAU × ~5 ops", value: "500M" },
+  { metric: "Product page views / day", calculation: "100M DAU x ~50 views", value: "5B" },
+  { metric: "Cart operations / day", calculation: "100M DAU x ~5 ops", value: "500M" },
   { metric: "Avg order value", calculation: "Given", value: "$50" },
   { metric: "Daily GMV", calculation: "Given", value: "$500M" },
 ];

@@ -14,20 +14,20 @@ const capacityRows = [
   { metric: "Indexed pages (total web)", calculation: "Given tiered index baseline", value: "100B" },
   { metric: "Hot tier (always searched)", calculation: "Given interview baseline (Tier 0)", value: "1B" },
   { metric: "Avg page size (compressed)", calculation: "Given (typical workload assumption)", value: "100 KB" },
-  { metric: "Raw index size", calculation: "100B × 100 KB", value: "10 PB" },
+  { metric: "Raw index size", calculation: "100B x 100 KB", value: "10 PB" },
   { metric: "Inverted index size (logical)", calculation: "~10% of raw", value: "1 PB" },
-  { metric: "Queries / day", calculation: "10K peak × 86400 × ~0.1 duty cycle", value: "~86M" },
+  { metric: "Queries / day", calculation: "10K peak x 86400 x ~0.1 duty cycle", value: "~86M" },
   { metric: "Queries / sec (avg)", calculation: "86M ÷ 86400", value: "~1K" },
   { metric: "Queries / sec (peak)", calculation: "Given", value: "~10K" },
   { metric: "Logical index capacity", calculation: "1 PB ÷ 1 TB per server", value: "~1,000 servers (1 TB each)" },
-  { metric: "Physical index servers (3× replica)", calculation: "~1,000 logical × 3 replicas (plus headroom)", value: "~3,000 server-equivalents" },
+  { metric: "Physical index servers (3x replica)", calculation: "~1,000 logical x 3 replicas (plus headroom)", value: "~3,000 server-equivalents" },
   { metric: "Crawl rate", calculation: "Given (assumption documented in value)", value: "1B pages/day" },
 ];
 
 const ftRows = [
   {
     concern: "Index server failure",
-    solution: "Each index shard is replicated 3× across separate racks, allowing the coordinator to route queries to a healthy replica automatically.",
+    solution: "Each index shard is replicated 3x across separate racks, allowing the coordinator to route queries to a healthy replica automatically.",
   },
   {
     concern: "Index corruption",
@@ -297,12 +297,12 @@ export const content: ProblemContent = {
       },
       {
         question: "TF-IDF vs BM25: which approach is preferred and why?",
-        answer: "BM25 represents industry best practice over classical TF-IDF. In standard TF-IDF, score equals tf × log(N/df). The primary flaw is that term frequency grows linearly, meaning a document repeating 'apple' 100 times scores 10 times higher than one mentioning it 10 times. BM25 solves this by saturating term frequency, causing score contributions to plateau after roughly 3 to 5 occurrences, which prevents keyword stuffing. For formula intuition, the inverse document frequency IDF(term) = log((N - df + 0.5)/(df + 0.5)) ensures rare terms carry significantly higher weight. The overall BM25 document score is computed as Σ IDF(term) × (tf × (k1 + 1)) / (tf + k1 × (1 - b + b × docLen/avgDocLen)), using empirically tuned parameters k1 = 1.2 and b = 0.75. The document length normalization factor penalizes excessively long documents that mention query terms only incidentally. In an interview, focus on explaining the saturation intuition rather than deriving the formula. In production systems, BM25 executes stage-1 candidate retrieval to select the top 1,000 documents, while an ML ranker such as LambdaMART performs stage-2 reranking (with optional deep neural cross-encoders refining the top 100 to 200) to produce the final top 10 results.",
+        answer: "BM25 represents industry best practice over classical TF-IDF. In standard TF-IDF, score equals tf x log(N/df). The primary flaw is that term frequency grows linearly, meaning a document repeating 'apple' 100 times scores 10 times higher than one mentioning it 10 times. BM25 solves this by saturating term frequency, causing score contributions to plateau after roughly 3 to 5 occurrences, which prevents keyword stuffing. For formula intuition, the inverse document frequency IDF(term) = log((N - df + 0.5)/(df + 0.5)) ensures rare terms carry significantly higher weight. The overall BM25 document score is computed as Σ IDF(term) x (tf x (k1 + 1)) / (tf + k1 x (1 - b + b x docLen/avgDocLen)), using empirically tuned parameters k1 = 1.2 and b = 0.75. The document length normalization factor penalizes excessively long documents that mention query terms only incidentally. In an interview, focus on explaining the saturation intuition rather than deriving the formula. In production systems, BM25 executes stage-1 candidate retrieval to select the top 1,000 documents, while an ML ranker such as LambdaMART performs stage-2 reranking (with optional deep neural cross-encoders refining the top 100 to 200) to produce the final top 10 results.",
         level: "senior",
       },
       {
         question: "How do you shard the inverted index?",
-        answer: "Inverted index sharding balances two primary strategies. In document-based sharding (the primary production architecture), documents are partitioned by hashing doc_id to a shard, and each shard maintains an independent, complete inverted index for its assigned document subset. During a query, the coordinator broadcasts the request to all shards within the target tier, each shard gathers its local top-K results, and the coordinator performs a global merge. The main advantage is that incremental updates affect only a single shard, although queries fan out across shards within the target tier. In term-based sharding, terms are partitioned by hashing the term string, placing an entire posting list onto a single shard. Queries route only to the specific shards holding query terms before intersecting lists locally. While single-term queries touch only one shard, common terms create severe hot spots. Under document-based sharding, hot terms distribute occurrences across all shards, but viral terms can still bottleneck shard evaluation. Production search engines mitigate this by maintaining specialized, pre-warmed in-memory hot-term posting structures and caching posting-list fragments on query coordinators to bypass repeated shard traversal. At scale, a 1 PB logical index requires ~1,000 servers (1 TB each), which with 3× physical replication translates to ~3,000 physical server-equivalents plus operational headroom. For 1B Tier-0 documents across 100 logical shards (10M docs/shard), 10K QPS results in 1M internal lookups per second executed in parallel across healthy replicas.",
+        answer: "Inverted index sharding balances two primary strategies. In document-based sharding (the primary production architecture), documents are partitioned by hashing doc_id to a shard, and each shard maintains an independent, complete inverted index for its assigned document subset. During a query, the coordinator broadcasts the request to all shards within the target tier, each shard gathers its local top-K results, and the coordinator performs a global merge. The main advantage is that incremental updates affect only a single shard, although queries fan out across shards within the target tier. In term-based sharding, terms are partitioned by hashing the term string, placing an entire posting list onto a single shard. Queries route only to the specific shards holding query terms before intersecting lists locally. While single-term queries touch only one shard, common terms create severe hot spots. Under document-based sharding, hot terms distribute occurrences across all shards, but viral terms can still bottleneck shard evaluation. Production search engines mitigate this by maintaining specialized, pre-warmed in-memory hot-term posting structures and caching posting-list fragments on query coordinators to bypass repeated shard traversal. At scale, a 1 PB logical index requires ~1,000 servers (1 TB each), which with 3x physical replication translates to ~3,000 physical server-equivalents plus operational headroom. For 1B Tier-0 documents across 100 logical shards (10M docs/shard), 10K QPS results in 1M internal lookups per second executed in parallel across healthy replicas.",
         level: "senior",
       },
       {
@@ -394,12 +394,12 @@ export const content: ProblemContent = {
         },
         {
           scenario: "SEO spam flood indexing 10M low-quality pages in 1 hour",
-          detection: "Index growth rate spikes 100× above normal, average BM25 scores drop, and click-through rates decline sharply",
+          detection: "Index growth rate spikes 100x above normal, average BM25 scores drop, and click-through rates decline sharply",
           mitigation: "Tighten crawl admission policies immediately, execute bulk deletions by domain pattern, reindex affected shards, and add domain authority thresholds to the index ingestion gate",
         },
       ],
       costDrivers: [
-        "Index storage: 1 PB logical inverted index with 3× physical replication requires approximately 3,000 server-equivalents (1 TB SSD storage per node) plus operational headroom",
+        "Index storage: 1 PB logical inverted index with 3x physical replication requires approximately 3,000 server-equivalents (1 TB SSD storage per node) plus operational headroom",
         "Query serving: 10K QPS across 100 shards at 50 ms CPU requires approximately 500 active core-shards",
         "ML reranker: GPU and CPU inference on the top 1,000 candidates (with heavy neural cross-encoders on the top 100-200) at 10K QPS becomes significant unless batched into 50 ms execution windows",
         "Kafka indexer pipeline: Infrastructure costs scale proportionally to crawl ingestion rates rather than query traffic",
@@ -469,7 +469,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            Establish capacity calculations before selecting a sharding strategy. Corpus size and query QPS determine the number of index servers required, distinguishing between logical index capacity (~1,000 servers at 1 TB each for a 1 PB inverted index) and 3× replicated physical capacity (~3,000 server-equivalents plus operational headroom), while posting list compression dictates whether a petabyte-scale index is feasible.
+            Establish capacity calculations before selecting a sharding strategy. Corpus size and query QPS determine the number of index servers required, distinguishing between logical index capacity (~1,000 servers at 1 TB each for a 1 PB inverted index) and 3x replicated physical capacity (~3,000 server-equivalents plus operational headroom), while posting list compression dictates whether a petabyte-scale index is feasible.
           </p>
           <CapacityTable rows={capacityRows} />
         </>
@@ -530,7 +530,7 @@ export const content: ProblemContent = {
               <strong>Index Sharding</strong>: While term-based sharding partitions data by assigning a subset of terms to each shard, document-based sharding is strongly recommended and represents the industry standard. Under document-based sharding, each shard holds the complete inverted index for a dedicated slice of documents. The query coordinator broadcasts each query across shards within the active index tier simultaneously, each shard computes its local top-K candidates, and the coordinator merges these candidates into a unified global ranking. To mitigate hot-term traversal overhead across document shards, engines layer an optimization: maintaining specialized, pre-warmed in-memory hot-term posting structures or caching posting-list fragments on query coordinators to accelerate viral query lookups.
             </p>
             <p>
-              <strong>Index Compression</strong>: Posting lists are compressed using Variable-Byte Encoding or PForDelta algorithms. Document IDs are delta-encoded so that monotonically increasing IDs such as <code>[1, 5, 15, 22]</code> are stored as compact gaps <code>[1, 4, 10, 7]</code>, because smaller integer deltas compress significantly better. This optimization reduces overall index storage footprint by 5× to 10×.
+              <strong>Index Compression</strong>: Posting lists are compressed using Variable-Byte Encoding or PForDelta algorithms. Document IDs are delta-encoded so that monotonically increasing IDs such as <code>[1, 5, 15, 22]</code> are stored as compact gaps <code>[1, 4, 10, 7]</code>, because smaller integer deltas compress significantly better. This optimization reduces overall index storage footprint by 5x to 10x.
             </p>
           </section>
           <section>
@@ -545,7 +545,7 @@ export const content: ProblemContent = {
               <strong>Stage 2: Scoring (BM25 Text Relevance)</strong>: Evaluates candidate documents using BM25 (Best Matching 25), the industry standard text relevance function that balances term frequency saturation, document length normalization, and inverse document frequency, pruning candidates down to the top 1,000 documents.
             </p>
             <p>
-              <strong>Stage 3: PageRank (Link Graph Analysis)</strong>: Quantifies page authority based on the web graph of incoming hyperlinks. PageRank is computed offline using iterative MapReduce running 20 to 50 iterations until convergence, and scores are stored as precomputed features in the document index. While an illustrative linear formula like <code>final_score = α×BM25_norm + β×PageRank_norm</code> demonstrates the intuition of combining textual relevance with authority, raw BM25 scores (unbounded) and raw PageRank values (power-law distribution) are not directly comparable without non-linear transformation and feature normalization. In production systems, PageRank is ingested as a normalized numerical feature alongside BM25 and freshness into the Stage 4 Machine Learning ranking stack. Scores recalculate daily, while high-velocity or trending pages receive incremental updates from the crawl pipeline as detailed in{" "}
+              <strong>Stage 3: PageRank (Link Graph Analysis)</strong>: Quantifies page authority based on the web graph of incoming hyperlinks. PageRank is computed offline using iterative MapReduce running 20 to 50 iterations until convergence, and scores are stored as precomputed features in the document index. While an illustrative linear formula like <code>final_score = αxBM25_norm + βxPageRank_norm</code> demonstrates the intuition of combining textual relevance with authority, raw BM25 scores (unbounded) and raw PageRank values (power-law distribution) are not directly comparable without non-linear transformation and feature normalization. In production systems, PageRank is ingested as a normalized numerical feature alongside BM25 and freshness into the Stage 4 Machine Learning ranking stack. Scores recalculate daily, while high-velocity or trending pages receive incremental updates from the crawl pipeline as detailed in{" "}
               <Link prefetch={false} href="/system-design/problems/13-web-crawler" className="content-internal-link">
                 Web Crawler
               </Link>.
@@ -668,7 +668,7 @@ export const content: ProblemContent = {
             <h3>Index Serving Architecture: Tiered Search Execution</h3>
             <ul>
               <li>
-                <strong>Tier 0 (Top 1B Pages)</strong>: Holds the top 1B most authoritative and frequently accessed web documents, evaluated unconditionally in parallel on every search query. It operates as an independent document-sharded, 3× replicated server cluster.
+                <strong>Tier 0 (Top 1B Pages)</strong>: Holds the top 1B most authoritative and frequently accessed web documents, evaluated unconditionally in parallel on every search query. It operates as an independent document-sharded, 3x replicated server cluster.
               </li>
               <li>
                 <strong>Tier 1 (Extends Coverage to Top 10B Pages Total)</strong>: Expands cumulative coverage to the top 10B documents total by adding approximately the next 9B pages beyond Tier 0, organized as an independent document-sharded cluster. It is queried only if Tier 0 returns an insufficient candidate count or relevance threshold.
@@ -789,7 +789,7 @@ export const content: ProblemContent = {
                 Allocate your query budget with clear distinction between the external SLO (&lt; 200 ms p99) and the internal execution target (~110 ms, budgeting 10 ms for query understanding, 5 ms for network fan-out, 25 ms for per-shard evaluation, 5 ms for heap gathering, 50 ms for ML reranking, and 10 ms for snippet extraction, leaving ~90 ms of headroom for tail-latency hedging, queueing, and network jitter).
               </li>
               <li>
-                Distinguish between logical index capacity (~1,000 servers at 1 TB each for 1 PB inverted index) and physical capacity (~3,000 server-equivalents under 3× replication plus operational headroom).
+                Distinguish between logical index capacity (~1,000 servers at 1 TB each for 1 PB inverted index) and physical capacity (~3,000 server-equivalents under 3x replication plus operational headroom).
               </li>
               <li>Apply <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link> to popular queries, because roughly 25% of searches repeat within an hour and make result caching exceptionally high-impact.</li>
               <li>
@@ -909,7 +909,7 @@ export const content: ProblemContent = {
               <li>Repeat steps 3 and 4 until the target global top 1,000 candidates are fully extracted for the ML reranking stage.</li>
             </ol>
             <p>
-              This algorithm executes in <strong>O(K × log(num_shards))</strong> time, requiring only approximately 7,000 comparisons (<code>O(1000 × log(100))</code>) to merge 10,000 candidates.
+              This algorithm executes in <strong>O(K x log(num_shards))</strong> time, requiring only approximately 7,000 comparisons (<code>O(1000 x log(100))</code>) to merge 10,000 candidates.
             </p>
             <ul>
               <li><strong>Tie-Breaking:</strong> When text relevance scores are identical, static PageRank authority scores serve as a deterministic secondary sort key.</li>

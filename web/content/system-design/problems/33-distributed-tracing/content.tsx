@@ -9,16 +9,16 @@ const capacityRows = [
   { metric: "Microservices", calculation: "Derived", value: "2,000" },
   { metric: "Requests / sec (system-wide)", calculation: "Given baseline workload", value: "500K" },
   { metric: "Avg spans per trace", calculation: "Given (typical workload assumption)", value: "10" },
-  { metric: "Total spans / sec", calculation: "500K req/s × 10 spans/request", value: "5M (before sampling)" },
+  { metric: "Total spans / sec", calculation: "500K req/s x 10 spans/request", value: "5M (before sampling)" },
   { metric: "Effective retained trace rate", calculation: "Target", value: "10% (1 in 10 traces)" },
-  { metric: "Retained spans / sec", calculation: "5M × 10% retained-volume target", value: "500K" },
+  { metric: "Retained spans / sec", calculation: "5M x 10% retained-volume target", value: "500K" },
   { metric: "Avg span size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
-  { metric: "Raw span ingress bandwidth", calculation: "5M raw spans/sec × 500 bytes", value: "2.5 GB/s" },
-  { metric: "Retained ingestion throughput", calculation: "500K retained spans × 500 bytes", value: "250 MB/s" },
-  { metric: "Active traces in tail window", calculation: "500K req/s × 30 to 60 seconds", value: "15 to 30M trace contexts before per-span and state overhead" },
-  { metric: "Tail-sampling buffer (30 to 60s)", calculation: "5M raw spans/sec × 500 bytes × 30 to 60 seconds", value: "~75 to 150 GB raw buffer" },
-  { metric: "Logical storage / day (before compression)", calculation: "250 MB/s × 86400 = 21.6 TB", value: "21.6 TB" },
-  { metric: "Logical retention (14 days, before compression)", calculation: "21.6 TB × 14 ≈ 302 TB", value: "~300 TB" },
+  { metric: "Raw span ingress bandwidth", calculation: "5M raw spans/sec x 500 bytes", value: "2.5 GB/s" },
+  { metric: "Retained ingestion throughput", calculation: "500K retained spans x 500 bytes", value: "250 MB/s" },
+  { metric: "Active traces in tail window", calculation: "500K req/s x 30 to 60 seconds", value: "15 to 30M trace contexts before per-span and state overhead" },
+  { metric: "Tail-sampling buffer (30 to 60s)", calculation: "5M raw spans/sec x 500 bytes x 30 to 60 seconds", value: "~75 to 150 GB raw buffer" },
+  { metric: "Logical storage / day (before compression)", calculation: "250 MB/s x 86400 = 21.6 TB", value: "21.6 TB" },
+  { metric: "Logical retention (14 days, before compression)", calculation: "21.6 TB x 14 ≈ 302 TB", value: "~300 TB" },
 ];
 
 const samplingRows = [
@@ -426,7 +426,7 @@ export const content: ProblemContent = {
         }
       ],
       costDrivers: [
-        "Raw Kafka buffer: 5M raw spans/sec × 500 bytes × 86,400 seconds ≈ 216 TB/day before compression and replication. With replication factor 3, broker storage capacity must account for roughly 648 TB/day before compression, overhead, and retention headroom. At the 10M spans/sec staff stress case, these figures approximately double.",
+        "Raw Kafka buffer: 5M raw spans/sec x 500 bytes x 86,400 seconds ≈ 216 TB/day before compression and replication. With replication factor 3, broker storage capacity must account for roughly 648 TB/day before compression, overhead, and retention headroom. At the 10M spans/sec staff stress case, these figures approximately double.",
         "Storage cost example: Ingesting 10M spans per second with 1% sampling and 500 bytes per span produces approximately 3 TB of compressed columnar storage over 7 days under the stated compression assumption. This is a lower-retention cost scenario than the canonical 14-day planning model.",
         "Collector Compute: Node-local agents and central collector pods scale with ingestion rates, requiring modest compute relative to storage.",
         "Secondary Search Indexes: Inverted indexes over service names, operations, and durations add approximately 20% to 30% storage overhead."
@@ -496,11 +496,11 @@ export const content: ProblemContent = {
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`Bandwidth and Processing Calculations:
 1. Ingestion Volume (Sampled):
-   - 500,000 spans/sec × 500 bytes/span = 250 MB/s.
+   - 500,000 spans/sec x 500 bytes/span = 250 MB/s.
 2. Daily Storage Volume:
-   - 250 MB/s × 86,400 seconds = 21.6 TB per day (raw JSON before compression).
+   - 250 MB/s x 86,400 seconds = 21.6 TB per day (raw JSON before compression).
 3. Columnar ClickHouse Compression:
-   - Highly compressed ClickHouse schemas reduce this by ~5–10×, requiring only ~3 TB/day.`} />
+   - Highly compressed ClickHouse schemas reduce this by ~5–10x, requiring only ~3 TB/day.`} />
         </div>
       ),
     },

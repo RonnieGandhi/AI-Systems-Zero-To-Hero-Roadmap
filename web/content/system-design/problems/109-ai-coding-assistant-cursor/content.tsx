@@ -108,15 +108,15 @@ CREATE TABLE tool_audit_log (
 const capacityRows = [
   { metric: "Active developers (DAU)", calculation: "Given", value: "10M" },
   { metric: "Repos indexed (avg per user)", calculation: "Given", value: "3" },
-  { metric: "Total repositories", calculation: "10M users × 3 repos/user", value: "~30M repos" },
+  { metric: "Total repositories", calculation: "10M users x 3 repos/user", value: "~30M repos" },
   { metric: "Avg repo size", calculation: "Given", value: "50K files / 500 MB" },
-  { metric: "Aggregate source footprint", calculation: "30M repos × 500 MB", value: "~15 PB logical source data if every average repo is represented" },
-  { metric: "Agent chat requests/sec (peak)", calculation: "10M DAU × 20 requests/day ÷ 86400 × 5 peak factor", value: "~12K req/s" },
+  { metric: "Aggregate source footprint", calculation: "30M repos x 500 MB", value: "~15 PB logical source data if every average repo is represented" },
+  { metric: "Agent chat requests/sec (peak)", calculation: "10M DAU x 20 requests/day ÷ 86400 x 5 peak factor", value: "~12K req/s" },
   { metric: "Local index chunks per repo", calculation: "500 MB ÷ 2KB chunk", value: "~250K chunks" },
-  { metric: "Embedding dimensions", calculation: "Given", value: "1536 floats × 4 B = 6 KB/vector" },
-  { metric: "Vector payload floor per repo", calculation: "250K × 6KB", value: "~1.5 GB before text, metadata, ANN index, and allocator overhead" },
-  { metric: "Aggregate vector payload floor", calculation: "30M repos × 1.5 GB", value: "~45 PB if every repo is indexed at this vector floor. Actual footprint depends on adoption and metadata overhead." },
-  { metric: "Cloud LLM tokens/sec (peak)", calculation: "12K req/s × 8K average tokens/request", value: "~96M tokens/s" },
+  { metric: "Embedding dimensions", calculation: "Given", value: "1536 floats x 4 B = 6 KB/vector" },
+  { metric: "Vector payload floor per repo", calculation: "250K x 6KB", value: "~1.5 GB before text, metadata, ANN index, and allocator overhead" },
+  { metric: "Aggregate vector payload floor", calculation: "30M repos x 1.5 GB", value: "~45 PB if every repo is indexed at this vector floor. Actual footprint depends on adoption and metadata overhead." },
+  { metric: "Cloud LLM tokens/sec (peak)", calculation: "12K req/s x 8K average tokens/request", value: "~96M tokens/s" },
 ];
 
 const domainApiTypesCode = `export type ApprovalScope = "none" | "command" | "session";
@@ -296,7 +296,7 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as agent adoption grows 10×?",
+        "question": "What is the first thing that breaks as agent adoption grows 10x?",
         "answer": "Cloud LLM token spend and context bloat, where 10-fold request growth with undisciplined full-repo context can cause a 50-fold surge in token costs. Remediate this with hybrid BM25 and vector retrieval capped at 80% of the model window, LSP expansion only on retrieved symbols, and model routing using faster models for search and stronger models for refactoring. For local index freshness, trigger alerts when embedding lag exceeds 30 seconds after save.",
         "level": "senior"
       }
@@ -427,7 +427,7 @@ export const content: ProblemContent = {
         }
       ],
       "costDrivers": [
-        "Cloud LLM tokens (context size × conversation length)",
+        "Cloud LLM tokens (context size x conversation length)",
         "Embedding API for initial index (one time per repo)",
         "Optional cloud sync of rules/team prompts"
       ],
@@ -483,7 +483,7 @@ export const content: ProblemContent = {
           <p>
             Indexing is embarrassingly parallel per repo but bounded by local disk and embedding API rate limits.
             Initial indexing of a 500 MB repository (~250K chunks) takes 5 to 15 minutes in the background, while incremental re-embedding on save completes in under 1 second per file.
-            Cloud cost dominates with 12K agent requests/sec × 8K average tokens per request, producing approximately 96M tokens/sec. Model routing with fast models for retrieval planning and strong models for refactoring targets a 40% to 60% reduction in token spend for this workload assumption. Treat the 5 to 15 minute initial indexing time and under 1 second incremental re-embedding target as deployment sizing assumptions rather than universal guarantees.
+            Cloud cost dominates with 12K agent requests/sec x 8K average tokens per request, producing approximately 96M tokens/sec. Model routing with fast models for retrieval planning and strong models for refactoring targets a 40% to 60% reduction in token spend for this workload assumption. Treat the 5 to 15 minute initial indexing time and under 1 second incremental re-embedding target as deployment sizing assumptions rather than universal guarantees.
           </p>
         </>
       ),

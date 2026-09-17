@@ -7,7 +7,7 @@ import Link from "@/components/link";
 
 const capacityRows = [
   { metric: "Events / sec (tweets + searches + posts)", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "500K" },
-  { metric: "Equivalent events / day at 500K/sec sustained", calculation: "500,000 × 86,400", value: "43.2B" },
+  { metric: "Equivalent events / day at 500K/sec sustained", calculation: "500,000 x 86,400", value: "43.2B" },
   { metric: "Unique topics / hour", calculation: "Given", value: "10M" },
   { metric: "Trending topics displayed", calculation: "Given", value: "Top 20 per region" },
   { metric: "Regions", calculation: "Given", value: "200+ countries" },

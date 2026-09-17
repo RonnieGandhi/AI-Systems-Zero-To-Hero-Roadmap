@@ -10,13 +10,13 @@ const capacityRows = [
   { metric: "DAU", calculation: "Given (product assumption)", value: "200M" },
   { metric: "Total songs", calculation: "Given (assumption documented in value)", value: "100M" },
   { metric: "Avg song size (reference)", calculation: "Typical duration (~160s) @ 256 Kbps reference", value: "~5 MB" },
-  { metric: "Single-tier catalog storage", calculation: "100M songs × ~5 MB reference", value: "500 TB" },
-  { metric: "Multi-variant catalog storage (4 tiers)", calculation: "500 TB × (600 Kbps ÷ 256 Kbps) ≈ 2.34×", value: "~1.17 PB (planning estimate before overhead)" },
+  { metric: "Single-tier catalog storage", calculation: "100M songs x ~5 MB reference", value: "500 TB" },
+  { metric: "Multi-variant catalog storage (4 tiers)", calculation: "500 TB x (600 Kbps ÷ 256 Kbps) ≈ 2.34x", value: "~1.17 PB (planning estimate before overhead)" },
   { metric: "Concurrent listeners", calculation: "Given (peak load assumption)", value: "50M" },
-  { metric: "Aggregate streaming bandwidth", calculation: "50M × 256 Kbps reference", value: "12.8 Tbps" },
+  { metric: "Aggregate streaming bandwidth", calculation: "50M x 256 Kbps reference", value: "12.8 Tbps" },
   { metric: "CDN edge chunk request rate", calculation: "50M listeners ÷ 5-second chunk duration", value: "~10M req/sec" },
-  { metric: "Origin request rate (10% edge miss)", calculation: "10M req/sec × 10% miss rate", value: "~1M req/sec (shielded)" },
-  { metric: "Songs played / day", calculation: "200M DAU × 10 songs/day", value: "2B (10 per user)" },
+  { metric: "Origin request rate (10% edge miss)", calculation: "10M req/sec x 10% miss rate", value: "~1M req/sec (shielded)" },
+  { metric: "Songs played / day", calculation: "200M DAU x 10 songs/day", value: "2B (10 per user)" },
   { metric: "Baseline stream rate (ingestion)", calculation: "2B ÷ 86,400 seconds", value: "~23K streams/sec baseline" },
 ];
 
@@ -688,7 +688,7 @@ export const content: ProblemContent = {
       ],
       assumptions: [
         "200M DAU, 50M concurrent listeners, and 2B song plays per day (averaging ~23K streams per second)",
-        "100M songs at 5 MB reference (compressed at 256 kbps) totaling 500 TB single-tier, or ~1.17 PB across all four pre-encoded bitrates (600/256 ≈ 2.34× planning estimate before overhead) in S3 behind CDN edge caches",
+        "100M songs at 5 MB reference (compressed at 256 kbps) totaling 500 TB single-tier, or ~1.17 PB across all four pre-encoded bitrates (600/256 ≈ 2.34x planning estimate before overhead) in S3 behind CDN edge caches",
         "Peak aggregate bandwidth reaches 12.8 Tbps (10M chunk requests/sec at CDN edge, ~1M origin requests/sec at 10% miss) with an ideal normal-network startup target under 200 ms (time-to-first-playable-audio)",
         "Pre-encoded bitrates (24, 96, 160, and 320 kbps OGG Vorbis) without live transcoding on the synchronous playback path",
       ],
@@ -711,7 +711,7 @@ export const content: ProblemContent = {
       },
       {
         question: "How would you design codec selection?",
-        answer: "Codec choice balances audio fidelity against network bandwidth and object storage costs. We use four pre-encoded OGG Vorbis tiers: 24 kbps for low-bandwidth previews, 96 kbps for default cellular streaming, 160 kbps for standard Wi-Fi playback, and 320 kbps for premium high-fidelity listening. Codec tier selection occurs on the client based on network type, user preferences, and subscription status, eliminating server-side transcoding on the critical playback path. The catalog stores all four pre-encoded files per track in S3. Because audio size scales proportionally with bitrate (24 + 96 + 160 + 320 = 600 kbps total encoded across tiers, compared to the 256 kbps 5 MB reference), the four variants require approximately 600/256 ≈ 2.34× the reference storage, totaling ~1.17 PB before metadata and replication overhead for 100M songs, with cold tracks tiered to Glacier. Storing a single 128 kbps file would simplify storage but waste cellular data and sound degraded on premium headphones. Staff engineers also enforce loudness normalization through ReplayGain metadata so volume levels stay consistent between disparate album masters.",
+        answer: "Codec choice balances audio fidelity against network bandwidth and object storage costs. We use four pre-encoded OGG Vorbis tiers: 24 kbps for low-bandwidth previews, 96 kbps for default cellular streaming, 160 kbps for standard Wi-Fi playback, and 320 kbps for premium high-fidelity listening. Codec tier selection occurs on the client based on network type, user preferences, and subscription status, eliminating server-side transcoding on the critical playback path. The catalog stores all four pre-encoded files per track in S3. Because audio size scales proportionally with bitrate (24 + 96 + 160 + 320 = 600 kbps total encoded across tiers, compared to the 256 kbps 5 MB reference), the four variants require approximately 600/256 ≈ 2.34x the reference storage, totaling ~1.17 PB before metadata and replication overhead for 100M songs, with cold tracks tiered to Glacier. Storing a single 128 kbps file would simplify storage but waste cellular data and sound degraded on premium headphones. Staff engineers also enforce loudness normalization through ReplayGain metadata so volume levels stay consistent between disparate album masters.",
         level: "staff",
       },
       {
@@ -720,7 +720,7 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "What is the first thing that breaks as traffic grows 10×?",
+        question: "What is the first thing that breaks as traffic grows 10x?",
         answer: "The primary bottlenecks will occur at CDN origin egress and the Music Catalog MySQL read replicas. At a hypothetical 500M concurrent-listener peak (10x the 50M baseline, generating 100M chunk requests per second at the edge), even a modest 2% origin miss rate routes 2M requests per second against S3, which is unsustainable for origin throughput without tiered regional origin shielding. The remediation requires dynamic TTL adjustments on popularity-based edge caching, tiered regional origin shields, and caching the top 10,000 song metadata records in Redis clusters. The secondary bottleneck emerges in the playback-events Kafka cluster handling a hypothetical 10x ingestion surge of ~230K playback events per second (compared to the ~23K streams/sec baseline), which requires scaling partition counts and Flink worker parallelism proportionally.",
         level: "senior",
       },

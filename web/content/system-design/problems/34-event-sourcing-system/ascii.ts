@@ -119,7 +119,7 @@ WRITE PATH  (commands)
     ┌────────────────────────────────────────────┐  ┌────────────────────────────────────────────┐
     │         DURABILITY / MULTI-REGION          │  │       SCALE LIMITS + HOT PARTITIONS        │
     │                                            │  │                                            │
-    │ • Single authoritative write region        │  │ • First to break at 10× writes: projection │
+    │ • Single authoritative write region        │  │ • First to break at 10x writes: projection │
     │ • Event store: sync primary → standby, an  │  │   lag — alert on per-group offset lag      │
     │   11-nines target inside that domain       │  │ • One stream always stays on one partition │
     │ • Cross-region: async replication, so the  │  │ • Hot aggregate → decompose it or apply    │
@@ -131,6 +131,6 @@ WRITE PATH  (commands)
 
 CAPACITY ANCHORS
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-5B events/day × 500 B  →  2.5 TB/day, ~900 TB/year (historical segments tiered to S3)
-500M aggregates × ~50 events average lifetime  •  ~58K events/s sustained, 200K peak
+5B events/day x 500 B  →  2.5 TB/day, ~900 TB/year (historical segments tiered to S3)
+500M aggregates x ~50 events average lifetime  •  ~58K events/s sustained, 200K peak
 `;

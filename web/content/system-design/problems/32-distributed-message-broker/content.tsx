@@ -12,25 +12,25 @@ import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 const capacityRows = [
   { "Metric": "Messages / sec (system-wide peak)", "Calculation": "Given", "Value": "1 Million" },
   { "Metric": "Avg message size", "Calculation": "Given", "Value": "2 KB" },
-  { "Metric": "Throughput (write)", "Calculation": "1M × 2 KB", "Value": "2 GB/sec" },
-  { "Metric": "Throughput (read)", "Calculation": "3 consumer groups × 2 GB/s", "Value": "6 GB/sec" },
+  { "Metric": "Throughput (write)", "Calculation": "1M x 2 KB", "Value": "2 GB/sec" },
+  { "Metric": "Throughput (read)", "Calculation": "3 consumer groups x 2 GB/s", "Value": "6 GB/sec" },
   { "Metric": "Retention Period", "Calculation": "Given", "Value": "7 Days" },
-  { "Metric": "Storage per day (raw)", "Calculation": "2 GB/s × 86400", "Value": "~172.8 TB" },
-  { "Metric": "Storage for 7 days", "Calculation": "172.8 TB × 7", "Value": "~1.21 PB" },
-  { "Metric": "Replication factor 3", "Calculation": "1.21 PB × 3", "Value": "~3.63 PB total storage" },
+  { "Metric": "Storage per day (raw)", "Calculation": "2 GB/s x 86400", "Value": "~172.8 TB" },
+  { "Metric": "Storage for 7 days", "Calculation": "172.8 TB x 7", "Value": "~1.21 PB" },
+  { "Metric": "Replication factor 3", "Calculation": "1.21 PB x 3", "Value": "~3.63 PB total storage" },
   { "Metric": "Brokers (12 TB usable each, storage minimum)", "Calculation": "3.63 PB / 12 TB", "Value": "~303 brokers" },
   { "Metric": "Topics count", "Calculation": "Given", "Value": "10,000" },
   { "Metric": "Partitions (total)", "Calculation": "Given", "Value": "500,000" },
-  { "Metric": "Replica assignments (RF=3)", "Calculation": "500,000 × 3", "Value": "1.5 Million" },
+  { "Metric": "Replica assignments (RF=3)", "Calculation": "500,000 x 3", "Value": "1.5 Million" },
   { "Metric": "Planning brokers for ~4K replica assignments each", "Calculation": "1.5M / 4,000", "Value": "~375 brokers" },
   { "Metric": "Average network per broker at storage minimum", "Calculation": "(2 GB/s + 4 GB/s + 6 GB/s) ÷ 303", "Value": "~39.6 MB/s" },
   { "Metric": "Average replica assignments / storage-minimum broker", "Calculation": "1.5M ÷ 303", "Value": "~4,950" },
   { "Metric": "Average replica assignments / planning broker", "Calculation": "1.5M ÷ 375", "Value": "~4,000" },
-  { "Metric": "10× stress throughput", "Calculation": "10M × 2 KB", "Value": "20 GB/sec" }
+  { "Metric": "10x stress throughput", "Calculation": "10M x 2 KB", "Value": "20 GB/sec" }
 ];
 
 const capacityNotes = `Producer network: 2 GB/s ingress across cluster
-Replication network: 2 GB/s × 2 (RF=3 means 2 follower copies) = 4 GB/s intra-cluster
+Replication network: 2 GB/s x 2 (RF=3 means 2 follower copies) = 4 GB/s intra-cluster
 Consumer network: 6 GB/s egress for 3 full-stream consumer groups
 Total cluster I/O: ~12 GB/s (~96 Gb/s aggregate). Size broker links and network fabric for peak traffic, using 25GbE or 100GbE NICs as standard starting points
 
@@ -45,14 +45,14 @@ Planning note:
   ~375 brokers brings average replica assignments to ~4,000 per broker
   and leaves storage headroom above the theoretical ~303-broker minimum
 
-10× stress case:
+10x stress case:
   20 GB/s write ingress
   40 GB/s replication traffic
   60 GB/s consumer egress
   ~120 GB/s total cluster I/O
   If sustained for the full 7-day retention window:
     ~12.1 PB raw storage and ~36.3 PB at RF=3
-    The baseline ~303-broker cluster would therefore need roughly 10× storage capacity
+    The baseline ~303-broker cluster would therefore need roughly 10x storage capacity
   Sustaining the full stress case at the same per-broker load would require roughly 3030 brokers`;
 
 const lookupWalkthrough = `Consumer requests offset 1,500,042:
@@ -506,7 +506,7 @@ export const content: ProblemContent = {
         },
         {
           "question": "Expected throughput and retention period?",
-          "why": "1M msg/sec × 7 days drives disk sizing and partition count."
+          "why": "1M msg/sec x 7 days drives disk sizing and partition count."
         }
       ],
       "inScope": [

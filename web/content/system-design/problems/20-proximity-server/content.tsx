@@ -8,13 +8,13 @@ import { architectureAscii } from "./ascii";
 const capacityRows = [
   { metric: "Total businesses", calculation: "Given", value: "200M" },
   { metric: "Business metadata size", calculation: "Given (media stored in S3)", value: "1 KB" },
-  { metric: "Total business metadata", calculation: "200M × 1 KB", value: "200 GB" },
+  { metric: "Total business metadata", calculation: "200M x 1 KB", value: "200 GB" },
   { metric: "Search QPS", calculation: "Given", value: "100K" },
   { metric: "Business updates / day", calculation: "Given", value: "1M (low frequency)" },
   { metric: "Business updates / sec", calculation: "1M ÷ 86,400", value: "~11.57/sec" },
   { metric: "Implied search read/write ratio", calculation: "100K ÷ 11.57", value: "~8,640:1" },
   { metric: "Nearby Friends: Active users streaming location", calculation: "Given", value: "10M" },
-  { metric: "Location updates / sec", calculation: "10M users ÷ 4s", value: "2.5M (10M users × 1 update per 4s)" },
+  { metric: "Location updates / sec", calculation: "10M users ÷ 4s", value: "2.5M (10M users x 1 update per 4s)" },
 ];
 
 const getNearbyApi = `GET /api/v1/search/nearby?lat=37.7749&lng=-122.4194&radius=5000&category=restaurant&q=pizza&sort=distance&limit=20&cursor=...
@@ -194,7 +194,7 @@ Search algorithm:
 
 Building QuadTree: O(N log N), where N = number of businesses
 Search: O(log N + M), where M = businesses in result
-Memory: 200M businesses × 32-byte compact entries = ~6.4 GB (fits in memory on a single server)
+Memory: 200M businesses x 32-byte compact entries = ~6.4 GB (fits in memory on a single server)
 Rebuild: Every night. Incremental updates during the day`;
 
 const tradeOffsTable = `Approach           Query Type    Scale      Pros                                  Cons                                        Best For
@@ -236,7 +236,7 @@ Approach 2: Sorted distance (brute force in memory)
     3. Sort by distance and paginate without returning all 1K candidates
 
 Flat-earth approximation (fast, no trig, accurate to 0.1% for < 50 km):
-  d = sqrt((Δlat)² + (Δlng × cos(lat))²) × 111 km/degree`;
+  d = sqrt((Δlat)² + (Δlng x cos(lat))²) x 111 km/degree`;
 
 const privacyExplain = `Privacy concern: sharing exact GPS coordinates exposes home/work locations.
 
@@ -254,7 +254,7 @@ Level 2: Fuzzy location (recommended for Nearby Friends) ⭐:
   Still accurate enough for "Alice is in this neighborhood"
 
 Level 3: GeoHash cell (for approximate zone):
-  Share GeoHash of precision 5 (4.9 km × 4.9 km cells)
+  Share GeoHash of precision 5 (4.9 km x 4.9 km cells)
   "Alice is in this part of downtown", identifying an approximate neighborhood rather than a precise location
   Works for: "Friends in the same neighborhood" features
 
@@ -358,7 +358,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "How would you design ranking by distance and relevance?",
-        "answer": "Two-stage ranking keeps latency under 100 ms at 100K QPS. In stage one retrieval, the GeoHash search determines the complete bounded candidate set within the radius rather than truncating the set by distance before text filtering. In stage two scoring, candidates are re-scored using the weighted formula: score = 0.6 × (1 - distance/max_radius) + 0.3 × (avg_rating/5) + 0.1 × popularity_log, where popularity_log can be derived from log1p(review_count). If a text query such as 'pizza' is present, an inverted index intersects the text matches with the geospatial candidate set before final ranking. This avoids scanning hundreds of millions of text records while preventing distance-first truncation from hiding relevant matches. At staff scale, learned-to-rank algorithms like LambdaMART replace static weights using offline models trained on click-through engagement. All ranking updates undergo A/B testing on 1% of live traffic prior to full deployment.",
+        "answer": "Two-stage ranking keeps latency under 100 ms at 100K QPS. In stage one retrieval, the GeoHash search determines the complete bounded candidate set within the radius rather than truncating the set by distance before text filtering. In stage two scoring, candidates are re-scored using the weighted formula: score = 0.6 x (1 - distance/max_radius) + 0.3 x (avg_rating/5) + 0.1 x popularity_log, where popularity_log can be derived from log1p(review_count). If a text query such as 'pizza' is present, an inverted index intersects the text matches with the geospatial candidate set before final ranking. This avoids scanning hundreds of millions of text records while preventing distance-first truncation from hiding relevant matches. At staff scale, learned-to-rank algorithms like LambdaMART replace static weights using offline models trained on click-through engagement. All ranking updates undergo A/B testing on 1% of live traffic prior to full deployment.",
         "level": "staff"
       },
       {
@@ -367,7 +367,7 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10×?",
+        "question": "What is the first thing that breaks as traffic grows 10x?",
         "answer": "The first bottleneck is Nearby Friends location ingestion at 25M updates per second, which is 10 times the 2.5M baseline. Redis GEOADD commands on hot city cells become CPU-bound under this volume. To resolve this, subdivide hot city GeoHash prefixes across 10 or more spatial shards so location writes and nearby queries touch only the cells covering the requested area. The second bottleneck is GeoHash index synchronization under high CDC lag, where 10M business updates per day causes index staleness to exceed the 30 second SLO. The solution scales consumer workers and transitions strictly to incremental cell updates rather than periodic full index rebuilds.",
         "level": "senior"
       }
@@ -451,8 +451,8 @@ export const content: ProblemContent = {
       ],
       "costDrivers": [
         "In memory GeoHash index: ~6.4 GB per full replica for compact spatial entries, with 10 replicas using ~64 GB of RAM before overhead",
-        "Redis GEO cluster: 10M active users × ~100 bytes = 1 GB (minimal footprint relative to search index)",
-        "MySQL storage: 200M rows × 1 KB = 200 GB provisioned with multi-AZ read replicas",
+        "Redis GEO cluster: 10M active users x ~100 bytes = 1 GB (minimal footprint relative to search index)",
+        "MySQL storage: 200M rows x 1 KB = 200 GB provisioned with multi-AZ read replicas",
         "Kafka CDC: minimal resource consumption at 1M business updates per day (~12 events per second)"
       ],
       "multiRegion": "Business data is partitioned by metro region where each geography operates an autonomous search cluster. Nearby Friends routes through regional Redis GEO clusters. Cross region queries route through GeoDNS to the geographically closest point of presence. Each region owns writes for its geographic business partitions and maintains asynchronous read replicas in other regions for disaster recovery. Nearby Friends stays regional because location records are ephemeral."
@@ -776,7 +776,7 @@ export const content: ProblemContent = {
             <h3>Scaling the In-Memory Spatial Index</h3>
             <p>Privacy controls with fuzzed locations, dynamic geofencing, and historical location trails are natural follow-up topics.</p>
             <ul>
-              <li>200M businesses × 32 bytes ≈ 6.4 GB for compact spatial index entries, which fits in memory on a single commodity server.</li>
+              <li>200M businesses x 32 bytes ≈ 6.4 GB for compact spatial index entries, which fits in memory on a single commodity server.</li>
               <li>Replicate the in memory GeoHash index across multiple search servers to satisfy 100K QPS.</li>
               <li>For global scale, shard the GeoHash index by geographic regions such as North America, Europe, and Asia.</li>
             </ul>

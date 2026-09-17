@@ -132,7 +132,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk RAID levels as interview comparison steps. <strong>Step 1 — RAID 0:</strong> striping only — fast, zero redundancy. <strong>Step 2 — RAID 1:</strong> mirror — 2× capacity cost, survives one disk. <strong>Step 3 — RAID 5:</strong> parity striping — survives one disk, rebuild penalty. <strong>Step 4 — RAID 10:</strong> mirror + stripe — common DB choice, survives disk failure with lower rebuild risk. <strong>Step 5 — Distributed step:</strong> note RAID protects one machine; cross-node replication protects the rack.</p>
+          <p className="text-sm">Walk RAID levels as interview comparison steps. <strong>Step 1 — RAID 0:</strong> striping only — fast, zero redundancy. <strong>Step 2 — RAID 1:</strong> mirror — 2x capacity cost, survives one disk. <strong>Step 3 — RAID 5:</strong> parity striping — survives one disk, rebuild penalty. <strong>Step 4 — RAID 10:</strong> mirror + stripe — common DB choice, survives disk failure with lower rebuild risk. <strong>Step 5 — Distributed step:</strong> note RAID protects one machine; cross-node replication protects the rack.</p>
           <AsciiDiagram diagram={diagram1} />
         </div>
       )
@@ -148,8 +148,8 @@ export const content: ConceptContent = {
             <li><strong>RAID level comparison</strong> — fault tolerance, I/O profile, and typical use:</li>
           </ul>
           <ContentTable headers={["RAID Level", "Fault Tolerance Limit", "Read / Write Performance Impact", "Primary Use Case"]} rows={tableRaidLevels} />
-          <p className="text-sm mt-3"><strong>Erasure coding (cloud-scale durability):</strong> RAID parity protects one disk in one server. Object stores (S3, GCS) split each object into <em>k</em> data fragments + <em>m</em> parity fragments (e.g., 8+3 Reed-Solomon) distributed across separate racks and AZs. You can lose any 3 fragments and still reconstruct — ~1.375× storage overhead vs RAID 1&apos;s 2×. Glacier and cold tiers rely on erasure coding, not RAID mirrors. In interviews: RAID for on-prem DB hosts; erasure coding for distributed blob durability (ties to concept <strong>#21 Storage Types</strong> and problem <strong>#87 S3</strong>).</p>
-        
+          <p className="text-sm mt-3"><strong>Erasure coding (cloud-scale durability):</strong> RAID parity protects one disk in one server. Object stores (S3, GCS) split each object into <em>k</em> data fragments + <em>m</em> parity fragments (e.g., 8+3 Reed-Solomon) distributed across separate racks and AZs. You can lose any 3 fragments and still reconstruct — ~1.375x storage overhead vs RAID 1&apos;s 2x. Glacier and cold tiers rely on erasure coding, not RAID mirrors. In interviews: RAID for on-prem DB hosts; erasure coding for distributed blob durability (ties to concept <strong>#21 Storage Types</strong> and problem <strong>#87 S3</strong>).</p>
+
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
             <p className="text-sm mt-1">Say "RAID is not backup" — it protects disk failure, not accidental delete or ransomware. Interviewers nod when you distinguish redundancy from backup.</p>

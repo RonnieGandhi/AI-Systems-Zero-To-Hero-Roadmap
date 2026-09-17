@@ -166,7 +166,7 @@ export const content: ProblemContent = {
           why: "Staff interviews at cloud providers often expect both the core components, such as the scheduler and controllers, and the fleet layer for provisioning, upgrades, and multi cluster APIs.",
         },
         {
-          question: "What breaks first at 10× scale?",
+          question: "What breaks first at 10x scale?",
           why: "etcd size and write throughput, unpaginated LIST calls, watch reconnect storms, scheduler bind QPS. Quantify before proposing fixes.",
         },
       ],
@@ -248,9 +248,9 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "What is the first thing that breaks at 10× pod count?",
+        question: "What is the first thing that breaks at 10x pod count?",
         answer:
-          "In this 10× scenario, unpaginated LIST calls from controllers or operators become a primary risk. A single LIST of Pods across 5M objects can cause an out of memory condition on the API server and spike etcd latency. Mitigations include mandatory pagination, informer caches with selective watches or field selectors where appropriate, and avoiding reflection over unindexed objects. The second bottleneck is etcd database size and defragmentation duration. The third bottleneck in this scenario is scheduler queue depth. Mitigations include increasing parallel scheduling work and, where the platform architecture permits it, partitioning workloads across independent scheduling domains rather than assuming that one scheduler instance can absorb unlimited queue growth.",
+          "In this 10x scenario, unpaginated LIST calls from controllers or operators become a primary risk. A single LIST of Pods across 5M objects can cause an out of memory condition on the API server and spike etcd latency. Mitigations include mandatory pagination, informer caches with selective watches or field selectors where appropriate, and avoiding reflection over unindexed objects. The second bottleneck is etcd database size and defragmentation duration. The third bottleneck in this scenario is scheduler queue depth. Mitigations include increasing parallel scheduling work and, where the platform architecture permits it, partitioning workloads across independent scheduling domains rather than assuming that one scheduler instance can absorb unlimited queue growth.",
         level: "staff",
       },
     ],
@@ -332,7 +332,7 @@ export const content: ProblemContent = {
         },
         {
           scenario: "Watch storm after API server rolling restart",
-          detection: "apiserver_current_inflight_requests spikes while etcd read QPS reaches 10× baseline",
+          detection: "apiserver_current_inflight_requests spikes while etcd read QPS reaches 10x baseline",
           mitigation:
             "Use APF to throttle list and watch flows. Warm the watch cache before marking a server ready and increase API server replicas temporarily",
         },
@@ -475,7 +475,7 @@ export const content: ProblemContent = {
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Draw the API server connected to etcd first and state that Kubernetes control plane components persist cluster API state through the API server rather than writing to etcd directly. If asked what breaks at 10× scale, identify unpaginated LIST calls before scheduler throughput, because large object responses and controller concurrency can exhaust API server memory long before bind QPS saturates.</p>
+            <p className="text-sm mt-1">Draw the API server connected to etcd first and state that Kubernetes control plane components persist cluster API state through the API server rather than writing to etcd directly. If asked what breaks at 10x scale, identify unpaginated LIST calls before scheduler throughput, because large object responses and controller concurrency can exhaust API server memory long before bind QPS saturates.</p>
           </div>
           <section>
             <h3>Reconciliation Loop</h3>
@@ -802,7 +802,7 @@ metadata.uid            -> globally unique identifier`}
               language="text"
               code={`Deployment (desired: replicas=50, template)
     └── ReplicaSet (hash abc123, replicas=50)
-            └── Pod × 50 (nodeName, phase, conditions)
+            └── Pod x 50 (nodeName, phase, conditions)
                     └── bound to Node (allocatable CPU/mem)
                             └── kubelet reports status
 

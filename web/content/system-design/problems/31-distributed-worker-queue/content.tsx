@@ -257,8 +257,8 @@ export const content: ProblemContent = {
               { "Metric": "Average time in queue", "Value": "50 ms (real time) to 5 min (batch queues)" },
               { "Metric": "Active distinct queues", "Value": "50,000" },
               { "Metric": "Workers / consumers", "Value": "200,000" },
-              { "Metric": "In flight messages (unACKed)", "Value": "58K × 30s = ~1.74 Million" },
-              { "Metric": "Storage (1-day backlog worst-case stress)", "Value": "5B × 2 KB = 10 TB (Transient Storage)" },
+              { "Metric": "In flight messages (unACKed)", "Value": "58K x 30s = ~1.74 Million" },
+              { "Metric": "Storage (1-day backlog worst-case stress)", "Value": "5B x 2 KB = 10 TB (Transient Storage)" },
             ]}
           />
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">

@@ -20,12 +20,12 @@ export const architectureAscii = `
                                                      │
             ┌────────────────────────────────────────▼────────────────────────────────────────┐
             │                     Autocomplete Service Fleet (Stateless)                      │
-            │          Canonical: 6 shard tiers × ~50 GB, 3 replicas (~900 GB RAM)            │
+            │          Canonical: 6 shard tiers x ~50 GB, 3 replicas (~900 GB RAM)            │
             │          (Scale-out alternative: 256–4,096 fine-grained prefix shards)          │
             │                                                                                 │
             │  ┌───────────────────────────────────┐   ┌───────────────────────────────────┐  │
             │  │  Main Immutable Trie (~50 GB/tier)│   │  In-Memory Trending Trie Overlay  │  │
-            │  │ • 6 shard tiers × 3 replicas      │   │ • Lightweight local overlay       │  │
+            │  │ • 6 shard tiers x 3 replicas      │   │ • Lightweight local overlay       │  │
             │  │ • Precomputed top-10 per node     │   │ • Real-time breaking spike lookup │  │
             │  │ • O(prefix len) zero-lock lookup  │   │ • Synced every 5m from Redis      │  │
             │  │ • Hourly hot swap from S3         │   │ • Sub-millisecond prefix lookup   │  │
@@ -54,7 +54,7 @@ export const architectureAscii = `
                ┌─────────────────▼─────────────────┐   ┌─────────────────▼─────────────────┐
                │           Apache Flink            │   │           Apache Spark            │
                │  Parallelism: 64 (matches Kafka)  │   │   Historical query aggregation    │
-               │   Sliding(size=1h, slide=5min)    │   │  Exponential decay: Σ count×0.97^t│
+               │   Sliding(size=1h, slide=5min)    │   │  Exponential decay: Σ countx0.97^t│
                │  Compare vs 24h baseline velocity │   │   Noise, spam & PII filtering     │
                │  Watermark: 30s | Checkpoint: 30s │   │   Dictionary curation & pruning   │
                └─────────────────┬─────────────────┘   └─────────────────┬─────────────────┘
@@ -76,7 +76,7 @@ export const architectureAscii = `
                │  Sub-ms query on breakout terms   │   ┌─────────────────▼─────────────────┐
                └───────────────────────────────────┘   │         Amazon S3 Buckets         │
                                                        │     Immutable Trie Snapshots      │
-                                                       │  6 shard tiers × ~50 GB (~300 GB) │
+                                                       │  6 shard tiers x ~50 GB (~300 GB) │
                                                        │  Versioned immutable artifacts    │
                                                        └─────────────────┬─────────────────┘
                                                                          │

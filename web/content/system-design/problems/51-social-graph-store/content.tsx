@@ -193,7 +193,7 @@ export const content: ProblemContent = {
         },
         {
           scenario: "Cache invalidation storm after bulk unfollow",
-          detection: "Cache miss rate spikes to 30%; Cassandra read QPS 10× baseline",
+          detection: "Cache miss rate spikes to 30%; Cassandra read QPS 10x baseline",
           mitigation: "Batch invalidation with 1s debounce; warm cache from Cassandra for affected users; scale read replicas"
         },
         {
@@ -203,7 +203,7 @@ export const content: ProblemContent = {
         }
       ],
       costDrivers: [
-        "Cassandra storage: 500B edges × 32B = 16 TB (dual tables = 32 TB)",
+        "Cassandra storage: 500B edges x 32B = 16 TB (dual tables = 32 TB)",
         "TAO cache: ~100GB for hot 1-hop queries at 99.8% hit rate",
         "Spark 2-hop batch: nightly compute on full graph snapshot",
         "Kafka follow-events: 500M/day for async count updates and notifications"

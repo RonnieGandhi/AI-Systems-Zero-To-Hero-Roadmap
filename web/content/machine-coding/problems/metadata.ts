@@ -16,7 +16,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Utility",
     "difficulty": 2,
     "keyFocus": "Inheritance, Enums, Strategy Pattern",
-    "companies": ["Amazon","Google","Microsoft","Uber","Walmart"]
+    "companies": ["Amazon", "Google", "Microsoft", "Uber", "Walmart"]
   },
   "02-snake-and-ladder": {
     "title": "Snake & Ladder",
@@ -24,7 +24,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Games",
     "difficulty": 2,
     "keyFocus": "Entity Modeling, Game Loop",
-    "companies": ["Amazon","Flipkart","Microsoft","Grab"]
+    "companies": ["Amazon", "Flipkart", "Microsoft", "Grab"]
   },
   "03-elevator-system": {
     "title": "Elevator System",
@@ -32,7 +32,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 3,
     "keyFocus": "State, Strategy (Dispatching)",
-    "companies": ["Google","Amazon","Microsoft","Uber"]
+    "companies": ["Google", "Amazon", "Microsoft", "Uber"]
   },
   "04-meeting-scheduler": {
     "title": "Meeting Scheduler",
@@ -40,7 +40,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Productivity",
     "difficulty": 3,
     "keyFocus": "Concurrency, Interval Trees",
-    "companies": ["Microsoft","Google","Uber","Goldman Sachs"]
+    "companies": ["Microsoft", "Google", "Uber", "Goldman Sachs"]
   },
   "05-splitwise": {
     "title": "Splitwise",
@@ -48,7 +48,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Fintech",
     "difficulty": 4,
     "keyFocus": "Min-Cash Flow, Graph Modeling",
-    "companies": ["Uber","Microsoft","Flipkart","Grab"]
+    "companies": ["Uber", "Microsoft", "Flipkart", "Grab"]
   },
   "06-movie-booking-bms": {
     "title": "Movie Booking (BookMyShow)",
@@ -56,7 +56,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 4,
     "keyFocus": "Concurrency, Transactional Locks",
-    "companies": ["Amazon","Flipkart","Ticketmaster","Paytm"]
+    "companies": ["Amazon", "Flipkart", "Ticketmaster", "Paytm"]
   },
   "07-vending-machine": {
     "title": "Vending Machine",
@@ -64,7 +64,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Utility",
     "difficulty": 3,
     "keyFocus": "State Pattern (Idle/Dispense)",
-    "companies": ["Google","Amazon","Microsoft"]
+    "companies": ["Google", "Amazon", "Microsoft"]
   },
   "08-api-rate-limiter": {
     "title": "API Rate Limiter",
@@ -72,15 +72,15 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 3,
     "keyFocus": "Token Bucket, Sliding Window",
-    "companies": ["Stripe","Google","Amazon","Microsoft","Lyft"]
+    "companies": ["Stripe", "Google", "Amazon", "Microsoft", "Lyft"]
   },
   "09-tic-tac-toe": {
     "title": "Tic-Tac-Toe",
-    "summary": "Design an N×N Tic-Tac-Toe game supporting two or more players, win detection in O(1) per move, and extensible win check strategies.",
+    "summary": "Design an NxN Tic-Tac-Toe game supporting two or more players, win detection in O(1) per move, and extensible win check strategies.",
     "category": "Games",
     "difficulty": 2,
-    "keyFocus": "Scalable N×N Board & Win Strategies",
-    "companies": ["Google","Microsoft","Amazon","Uber"]
+    "keyFocus": "Scalable NxN Board & Win Strategies",
+    "companies": ["Google", "Microsoft", "Amazon", "Uber"]
   },
   "10-in-memory-kv-store": {
     "title": "In-Memory Key-Value Store",
@@ -88,7 +88,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 4,
     "keyFocus": "Nested Transactions & Command Logs",
-    "companies": ["RedisLabs","Google","Amazon","Microsoft"]
+    "companies": ["RedisLabs", "Google", "Amazon", "Microsoft"]
   },
   "11-pub-sub": {
     "title": "Pub-Sub System (Kafka-lite)",
@@ -96,7 +96,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 4,
     "keyFocus": "Observer & Thread-safe Offset Streams",
-    "companies": ["LinkedIn","Confluent","Uber","Netflix"]
+    "companies": ["LinkedIn", "Confluent", "Uber", "Netflix"]
   },
   "12-library-management": {
     "title": "Library Management System",
@@ -104,7 +104,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Utility",
     "difficulty": 2,
     "keyFocus": "Search & Strategy Penalty Logic",
-    "companies": ["Amazon","Microsoft","Google"]
+    "companies": ["Amazon", "Microsoft", "Google"]
   },
   "13-atm-machine": {
     "title": "ATM Machine",
@@ -112,7 +112,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Fintech",
     "difficulty": 3,
     "keyFocus": "Chain of Responsibility & State Pattern",
-    "companies": ["Google","Microsoft","JPMorgan Chase"]
+    "companies": ["Google", "Microsoft", "JPMorgan Chase"]
   },
   "14-chess-game": {
     "title": "Chess Game",
@@ -120,7 +120,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Games",
     "difficulty": 4,
     "keyFocus": "Validator Strategy & Command Move Reversal",
-    "companies": ["Amazon","Microsoft","Riot Games"]
+    "companies": ["Amazon", "Microsoft", "Riot Games"]
   },
   "15-logger-library": {
     "title": "Logger Library",
@@ -128,7 +128,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 3,
     "keyFocus": "Strategy Formatter & Asynchronous Composite Sinks",
-    "companies": ["Google","Amazon","Splunk","Microsoft"]
+    "companies": ["Google", "Amazon", "Splunk", "Microsoft"]
   },
   "16-hotel-booking": {
     "title": "Hotel Booking System",
@@ -136,7 +136,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 3,
     "keyFocus": "Strategy Refund & Fine-Grained Concurrent Booking",
-    "companies": ["Booking.com","Airbnb","Expedia"]
+    "companies": ["Booking.com", "Airbnb", "Expedia"]
   },
   "17-cricbuzz-scoreboard": {
     "title": "Cricbuzz Scoreboard",
@@ -144,7 +144,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Real-time",
     "difficulty": 3,
     "keyFocus": "Observer Pattern, Strategy Pattern, Thread Safety",
-    "companies": ["Yahoo","Paytm","Hotstar"]
+    "companies": ["Yahoo", "Paytm", "Hotstar"]
   },
   "18-notification-service": {
     "title": "Notification Service",
@@ -152,7 +152,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 3,
     "keyFocus": "Factory Method, Strategy Pattern, Decorator Pattern, Rate Limiting",
-    "companies": ["Meta","Amazon","Apple","Google"]
+    "companies": ["Meta", "Amazon", "Apple", "Google"]
   },
   "19-digital-wallet": {
     "title": "Digital Wallet",
@@ -160,7 +160,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Fintech",
     "difficulty": 4,
     "keyFocus": "Command Pattern, Deadlock Prevention, Transaction Rollback, ACID",
-    "companies": ["PayPal","Block","Stripe","Coinbase"]
+    "companies": ["PayPal", "Block", "Stripe", "Coinbase"]
   },
   "20-file-system": {
     "title": "File System (Unix-like)",
@@ -168,7 +168,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 3,
     "keyFocus": "Composite Pattern, Concurrent Read/Write Locks, Hierarchical Path Resolution",
-    "companies": ["Microsoft","Apple","Google","Dropbox"]
+    "companies": ["Microsoft", "Apple", "Google", "Dropbox"]
   },
   "21-task-planner": {
     "title": "Task Planner (Jira-lite)",
@@ -176,7 +176,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Productivity",
     "difficulty": 3,
     "keyFocus": "State Pattern, Observer Pattern, Factory Method, Capacity Check",
-    "companies": ["Atlassian","Microsoft","Slack"]
+    "companies": ["Atlassian", "Microsoft", "Slack"]
   },
   "22-food-delivery": {
     "title": "Food Delivery (Zomato-lite)",
@@ -184,7 +184,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Marketplace",
     "difficulty": 4,
     "keyFocus": "Strategy Pattern, Observer Pattern, Thread-Safe Resource Acquisition, State Transition Guards",
-    "companies": ["DoorDash","Uber","Swiggy","Zomato"]
+    "companies": ["DoorDash", "Uber", "Swiggy", "Zomato"]
   },
   "23-cab-sharing": {
     "title": "Cab Sharing (Uber-lite)",
@@ -192,7 +192,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Geo",
     "difficulty": 4,
     "keyFocus": "Strategy Pattern, Observer Pattern, Compare-And-Swap Concurrency, Geo Proximity",
-    "companies": ["Uber","Lyft","Grab","Ola"]
+    "companies": ["Uber", "Lyft", "Grab", "Ola"]
   },
   "24-inventory-management": {
     "title": "Inventory Management",
@@ -200,7 +200,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 4,
     "keyFocus": "Two-Phase Reservation, TTL Cleanup, Observer Pattern, Thread-Safe Inventory Decrements",
-    "companies": ["Amazon","Walmart","Shopify"]
+    "companies": ["Amazon", "Walmart", "Shopify"]
   },
   "25-search-engine-trie": {
     "title": "Search Engine with Trie",
@@ -208,7 +208,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Search",
     "difficulty": 4,
     "keyFocus": "Trie suggestions, Inverted Index, TF-IDF Strategy, Boolean Query Intersections",
-    "companies": ["Google","Microsoft","Yahoo"]
+    "companies": ["Google", "Microsoft", "Yahoo"]
   },
   "26-coffee-machine": {
     "title": "Coffee Machine",
@@ -216,7 +216,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Utility",
     "difficulty": 3,
     "keyFocus": "Decorator Pattern, State Pattern, Inventory Checks, Thread-Safe Brewing",
-    "companies": ["Google","Amazon","Microsoft"]
+    "companies": ["Google", "Amazon", "Microsoft"]
   },
   "27-online-judge": {
     "title": "Online Judge (LeetCode-lite)",
@@ -224,7 +224,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Education",
     "difficulty": 4,
     "keyFocus": "Sandbox Strategy, Observer Pattern, Thread-Safe Judge Pool, Leaderboard Aggregation",
-    "companies": ["Google","Microsoft","HackerRank"]
+    "companies": ["Google", "Microsoft", "HackerRank"]
   },
   "28-linkedin-social-graph": {
     "title": "LinkedIn (Social Graph)",
@@ -232,7 +232,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Social",
     "difficulty": 4,
     "keyFocus": "Bidirectional BFS, Strategy Pattern, Observer Pattern, Graph Traversals, Concurrent Graph Nodes",
-    "companies": ["LinkedIn","Meta","Twitter"]
+    "companies": ["LinkedIn", "Meta", "Twitter"]
   },
   "29-stock-brokerage": {
     "title": "Stock Brokerage System",
@@ -240,7 +240,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Fintech",
     "difficulty": 4,
     "keyFocus": "Command Pattern, Order Matching Engine, Priority Queues, Observer Pattern, Thread-Safe Order Books",
-    "companies": ["Robinhood","Coinbase","Goldman Sachs"]
+    "companies": ["Robinhood", "Coinbase", "Goldman Sachs"]
   },
   "30-distributed-id-gen": {
     "title": "Distributed ID Generator",
@@ -248,7 +248,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 3,
     "keyFocus": "Snowflake Strategy, Clock Providers, Resilient Clock-Skew Backoffs, Thread-Safe Bitwise Math",
-    "companies": ["Twitter","Meta","Microsoft","Amazon"]
+    "companies": ["Twitter", "Meta", "Microsoft", "Amazon"]
   },
   "31-in-memory-cache-lru": {
     "title": "In-Memory Cache (LRU/LFU)",
@@ -256,7 +256,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 3,
     "keyFocus": "Strategy Pattern, Generics, Concurrent Read-Write Locks, Eviction Mechanics",
-    "companies": ["RedisLabs","Amazon","Twitter","Google"]
+    "companies": ["RedisLabs", "Amazon", "Twitter", "Google"]
   },
   "32-job-scheduler": {
     "title": "Job Scheduler",
@@ -264,7 +264,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 4,
     "keyFocus": "Command & Observer Patterns, PriorityQueue, Exponential Backoff, Concurrent Locks",
-    "companies": ["Google","Airbnb","Netflix","Uber"]
+    "companies": ["Google", "Airbnb", "Netflix", "Uber"]
   },
   "33-deck-of-cards-poker": {
     "title": "Deck of Cards / Poker",
@@ -272,7 +272,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Games",
     "difficulty": 3,
     "keyFocus": "Rule Engine, Hand Evaluation, Sorting, Kickers Tie-breaking",
-    "companies": ["Sony","Microsoft","Zynga"]
+    "companies": ["Sony", "Microsoft", "Zynga"]
   },
   "34-car-rental-system": {
     "title": "Car Rental System",
@@ -280,7 +280,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Marketplace",
     "difficulty": 3,
     "keyFocus": "Strategy Pattern, State Pattern, Concurrent Collections, Atomic Reference locks, Observer Notifications",
-    "companies": ["Uber","Lyft","Hertz","Turo"]
+    "companies": ["Uber", "Lyft", "Hertz", "Turo"]
   },
   "35-smart-home-system": {
     "title": "Smart Home System",
@@ -288,7 +288,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "IoT",
     "difficulty": 3,
     "keyFocus": "Command & Composite Patterns, State Synchronization, Observer Registry, Bounded History Logs",
-    "companies": ["Apple","Google","Amazon"]
+    "companies": ["Apple", "Google", "Amazon"]
   },
   "36-coupon-management": {
     "title": "Coupon Management System",
@@ -296,7 +296,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 3,
     "keyFocus": "Rule Engine, Stacking Logic",
-    "companies": ["Amazon","Walmart","Shopify"]
+    "companies": ["Amazon", "Walmart", "Shopify"]
   },
   "37-discord-slack": {
     "title": "Discord / Slack (Messaging)",
@@ -304,7 +304,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Messaging",
     "difficulty": 4,
     "keyFocus": "Session Management, Pub-Sub",
-    "companies": ["Discord","Slack","Meta","Microsoft"]
+    "companies": ["Discord", "Slack", "Meta", "Microsoft"]
   },
   "38-circuit-breaker": {
     "title": "Circuit Breaker",
@@ -312,7 +312,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Resilience",
     "difficulty": 3,
     "keyFocus": "State Transitions (Open/Closed)",
-    "companies": ["Netflix","AWS","Google","Microsoft"]
+    "companies": ["Netflix", "AWS", "Google", "Microsoft"]
   },
   "39-in-memory-db-sql": {
     "title": "In-Memory SQL Database",
@@ -320,7 +320,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 4,
     "keyFocus": "Query Parser, Row Storage",
-    "companies": ["Oracle","Microsoft","AWS"]
+    "companies": ["Oracle", "Microsoft", "AWS"]
   },
   "40-expense-tracker": {
     "title": "Expense Tracker",
@@ -328,7 +328,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Fintech",
     "difficulty": 2,
     "keyFocus": "Aggregation, Category Strategy",
-    "companies": ["Robinhood","Block","Intuit"]
+    "companies": ["Robinhood", "Block", "Intuit"]
   },
   "41-ride-pooling-logic": {
     "title": "Ride Pooling Logic",
@@ -336,7 +336,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Geo",
     "difficulty": 4,
     "keyFocus": "Route Overlap Algorithms",
-    "companies": ["Uber","Lyft","Grab","Ola"]
+    "companies": ["Uber", "Lyft", "Grab", "Ola"]
   },
   "42-ad-serving-engine": {
     "title": "Ad-Serving Engine",
@@ -344,7 +344,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Ads",
     "difficulty": 4,
     "keyFocus": "Bid Selection, Auction Logic",
-    "companies": ["Google","TradeDesk","Meta"]
+    "companies": ["Google", "TradeDesk", "Meta"]
   },
   "43-survey-monkey": {
     "title": "Survey Monkey (Survey System)",
@@ -352,7 +352,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Productivity",
     "difficulty": 3,
     "keyFocus": "Dynamic Form Modeling",
-    "companies": ["Qualtrics","Google","Microsoft"]
+    "companies": ["Qualtrics", "Google", "Microsoft"]
   },
   "44-crypto-wallet": {
     "title": "Crypto Wallet",
@@ -360,7 +360,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Fintech",
     "difficulty": 4,
     "keyFocus": "Signing, Ledger Immutability",
-    "companies": ["Coinbase","Binance","Ledger","Kraken"]
+    "companies": ["Coinbase", "Binance", "Ledger", "Kraken"]
   },
   "45-tinder-swipe-engine": {
     "title": "Tinder Swipe Engine",
@@ -368,7 +368,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Social",
     "difficulty": 3,
     "keyFocus": "Matching Logic, Geo-filter",
-    "companies": ["Match Group","Tinder","Bumble"]
+    "companies": ["Match Group", "Tinder", "Bumble"]
   },
   "46-podcast-player": {
     "title": "Podcast Player",
@@ -376,7 +376,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Media",
     "difficulty": 3,
     "keyFocus": "State (Play/Pause), Playlists",
-    "companies": ["Spotify","Apple","Google"]
+    "companies": ["Spotify", "Apple", "Google"]
   },
   "47-workflow-engine": {
     "title": "Workflow Engine",
@@ -384,7 +384,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 4,
     "keyFocus": "DAG Execution, Callback",
-    "companies": ["Temporal","Uber","Netflix","Stripe"]
+    "companies": ["Temporal", "Uber", "Netflix", "Stripe"]
   },
   "48-ab-testing-library": {
     "title": "A/B Testing Library",
@@ -392,7 +392,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 3,
     "keyFocus": "Hashing, User Bucketing",
-    "companies": ["Netflix","Meta","Optimizely","Google"]
+    "companies": ["Netflix", "Meta", "Optimizely", "Google"]
   },
   "49-fraud-detection-rules": {
     "title": "Fraud Detection Rules Engine",
@@ -400,7 +400,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Security",
     "difficulty": 4,
     "keyFocus": "Predicate Logic, Thresholds",
-    "companies": ["Stripe","PayPal","Coinbase","Robinhood"]
+    "companies": ["Stripe", "PayPal", "Coinbase", "Robinhood"]
   },
   "50-blockchain-basic": {
     "title": "Basic Blockchain",
@@ -408,7 +408,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 3,
     "keyFocus": "Hashing, Chain Validation",
-    "companies": ["Coinbase","Binance","Ripple"]
+    "companies": ["Coinbase", "Binance", "Ripple"]
   },
   "51-package-manager": {
     "title": "Package Manager",
@@ -416,7 +416,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 4,
     "keyFocus": "Dependency Graph Resolution",
-    "companies": ["npm","GitHub","Microsoft","Google"]
+    "companies": ["npm", "GitHub", "Microsoft", "Google"]
   },
   "52-news-feed-ranker": {
     "title": "News Feed Ranker",
@@ -424,7 +424,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Social",
     "difficulty": 3,
     "keyFocus": "Scoring Algorithms",
-    "companies": ["Meta","ByteDance","Twitter","LinkedIn"]
+    "companies": ["Meta", "ByteDance", "Twitter", "LinkedIn"]
   },
   "53-airport-management": {
     "title": "Airport Management System",
@@ -432,7 +432,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 3,
     "keyFocus": "Resource Allocation (Gates)",
-    "companies": ["Amadeus","Sabre","Boeing"]
+    "companies": ["Amadeus", "Sabre", "Boeing"]
   },
   "54-auction-system": {
     "title": "Auction System",
@@ -440,7 +440,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 4,
     "keyFocus": "Observer, High-freq Bidding",
-    "companies": ["eBay","Alibaba","Sotheby's"]
+    "companies": ["eBay", "Alibaba", "Sotheby's"]
   },
   "55-unit-testing-framework": {
     "title": "Unit Testing Framework",
@@ -448,7 +448,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 3,
     "keyFocus": "Reflection, Annotation Logic",
-    "companies": ["JetBrains","Microsoft","Google"]
+    "companies": ["JetBrains", "Microsoft", "Google"]
   },
   "56-excel-spreadsheet": {
     "title": "Excel / Spreadsheet Engine",
@@ -456,7 +456,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Productivity",
     "difficulty": 4,
     "keyFocus": "Dependency Graph, Cell Eval",
-    "companies": ["Microsoft","Google","Apple"]
+    "companies": ["Microsoft", "Google", "Apple"]
   },
   "57-email-client": {
     "title": "Email Client",
@@ -464,7 +464,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Messaging",
     "difficulty": 3,
     "keyFocus": "Search, Folder Hierarchy",
-    "companies": ["Google","Microsoft","Yahoo"]
+    "companies": ["Google", "Microsoft", "Yahoo"]
   },
   "58-health-tracker": {
     "title": "Health Tracker",
@@ -472,7 +472,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Management",
     "difficulty": 2,
     "keyFocus": "Time-series Data Aggregation",
-    "companies": ["Apple","Fitbit","Google"]
+    "companies": ["Apple", "Fitbit", "Google"]
   },
   "59-food-recipe-app": {
     "title": "Food Recipe App",
@@ -480,7 +480,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Lifestyle",
     "difficulty": 2,
     "keyFocus": "Unit Conversion, Filtering",
-    "companies": ["Yummly","Tasty","Pinterest"]
+    "companies": ["Yummly", "Tasty", "Pinterest"]
   },
   "60-property-rental-airbnb": {
     "title": "Property Rental (Airbnb)",
@@ -488,7 +488,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Marketplace",
     "difficulty": 3,
     "keyFocus": "Search, Booking Consistency",
-    "companies": ["Airbnb","Booking.com","Expedia"]
+    "companies": ["Airbnb", "Booking.com", "Expedia"]
   },
   "61-ecommerce-cart": {
     "title": "E-commerce Cart & Checkout",
@@ -496,7 +496,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 3,
     "keyFocus": "Promotion Engine, Tax Logic",
-    "companies": ["Amazon","Walmart","Shopify","eBay"]
+    "companies": ["Amazon", "Walmart", "Shopify", "eBay"]
   },
   "62-railway-booking": {
     "title": "Railway Booking System",
@@ -504,7 +504,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 4,
     "keyFocus": "Quota Logic, Waitlisting",
-    "companies": ["Amtrak","IRCTC","Trainline"]
+    "companies": ["Amtrak", "IRCTC", "Trainline"]
   },
   "63-distributed-lock": {
     "title": "Distributed Lock Manager",
@@ -512,7 +512,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 4,
     "keyFocus": "Lease Management, Fencing",
-    "companies": ["Uber","Google","Amazon","HashiCorp"]
+    "companies": ["Uber", "Google", "Amazon", "HashiCorp"]
   },
   "64-pastebin-lld": {
     "title": "Pastebin (LLD)",
@@ -520,7 +520,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Web Services",
     "difficulty": 2,
     "keyFocus": "TTL, Base62 Encoding",
-    "companies": ["Google","Dropbox","Amazon"]
+    "companies": ["Google", "Dropbox", "Amazon"]
   },
   "65-image-gallery": {
     "title": "Image Gallery",
@@ -528,7 +528,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Media",
     "difficulty": 2,
     "keyFocus": "Metadata, Folder Structure",
-    "companies": ["Pinterest","Snap","Instagram"]
+    "companies": ["Pinterest", "Snap", "Instagram"]
   },
   "66-music-playlist": {
     "title": "Music Playlist Manager",
@@ -536,7 +536,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Media",
     "difficulty": 2,
     "keyFocus": "Doubly Linked List Logic",
-    "companies": ["Spotify","Apple","Amazon"]
+    "companies": ["Spotify", "Apple", "Amazon"]
   },
   "67-thumbnail-service": {
     "title": "Thumbnail Service",
@@ -544,7 +544,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Media",
     "difficulty": 3,
     "keyFocus": "Async Job Processing",
-    "companies": ["Pinterest","Netflix","Dropbox"]
+    "companies": ["Pinterest", "Netflix", "Dropbox"]
   },
   "68-ephemeral-stories": {
     "title": "Ephemeral Stories",
@@ -552,7 +552,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Social",
     "difficulty": 3,
     "keyFocus": "Soft Delete, Expiry Logic",
-    "companies": ["Meta","Snap","WhatsApp"]
+    "companies": ["Meta", "Snap", "WhatsApp"]
   },
   "69-user-presence": {
     "title": "User Presence System",
@@ -560,7 +560,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Messaging",
     "difficulty": 3,
     "keyFocus": "Heartbeat, Map State",
-    "companies": ["Slack","WhatsApp","Microsoft"]
+    "companies": ["Slack", "WhatsApp", "Microsoft"]
   },
   "70-follower-system": {
     "title": "Follower / Following System",
@@ -568,7 +568,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Social",
     "difficulty": 2,
     "keyFocus": "Asymmetric Relation Modeling",
-    "companies": ["Meta","Twitter","LinkedIn","Pinterest"]
+    "companies": ["Meta", "Twitter", "LinkedIn", "Pinterest"]
   },
   "71-mentions-tagging": {
     "title": "Mentions & Tagging System",
@@ -576,7 +576,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Social",
     "difficulty": 2,
     "keyFocus": "String Parsing, Notifications",
-    "companies": ["Meta","Twitter","Slack","LinkedIn"]
+    "companies": ["Meta", "Twitter", "Slack", "LinkedIn"]
   },
   "72-live-reactions": {
     "title": "Live Reactions System",
@@ -584,7 +584,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Real-time",
     "difficulty": 4,
     "keyFocus": "Aggregator, High Write Load",
-    "companies": ["Meta","ByteDance","Twitter","LinkedIn"]
+    "companies": ["Meta", "ByteDance", "Twitter", "LinkedIn"]
   },
   "73-live-comments": {
     "title": "Live Comments System",
@@ -592,7 +592,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Real-time",
     "difficulty": 3,
     "keyFocus": "Buffer Management, Ordering",
-    "companies": ["Meta","YouTube","Twitch","ByteDance"]
+    "companies": ["Meta", "YouTube", "Twitch", "ByteDance"]
   },
   "74-like-count-sharded": {
     "title": "Like Count System (Sharded)",
@@ -600,7 +600,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 3,
     "keyFocus": "Atomic Longs, Sharding",
-    "companies": ["Twitter","Meta","ByteDance"]
+    "companies": ["Twitter", "Meta", "ByteDance"]
   },
   "75-metrics-aggregator": {
     "title": "Metrics Aggregator",
@@ -608,7 +608,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "DevOps",
     "difficulty": 3,
     "keyFocus": "Rollup Logic, Percentiles",
-    "companies": ["Datadog","Splunk","Dynatrace"]
+    "companies": ["Datadog", "Splunk", "Dynatrace"]
   },
   "76-realtime-dashboard": {
     "title": "Real-time Dashboard",
@@ -616,7 +616,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "DevOps",
     "difficulty": 3,
     "keyFocus": "WebSocket Push, Materialized View",
-    "companies": ["Datadog","Grafana","AWS"]
+    "companies": ["Datadog", "Grafana", "AWS"]
   },
   "77-oncall-pager": {
     "title": "On-Call Pager / Escalation System",
@@ -624,7 +624,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "DevOps",
     "difficulty": 3,
     "keyFocus": "Escalation State Machine",
-    "companies": ["PagerDuty","Atlassian","Google"]
+    "companies": ["PagerDuty", "Atlassian", "Google"]
   },
   "78-geofencing-lib": {
     "title": "Geofencing Library",
@@ -632,7 +632,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Geo",
     "difficulty": 3,
     "keyFocus": "Point-in-Polygon Tests",
-    "companies": ["Uber","Lyft","DoorDash"]
+    "companies": ["Uber", "Lyft", "DoorDash"]
   },
   "79-foursquare-checkin": {
     "title": "Foursquare Check-In System",
@@ -640,7 +640,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Geo",
     "difficulty": 2,
     "keyFocus": "Venue Search, Badges",
-    "companies": ["Airbnb","Foursquare","Google"]
+    "companies": ["Airbnb", "Foursquare", "Google"]
   },
   "80-eta-calculator": {
     "title": "ETA Calculator",
@@ -648,7 +648,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Geo",
     "difficulty": 4,
     "keyFocus": "Dijkstra with Live Weights",
-    "companies": ["Uber","Lyft","Google"]
+    "companies": ["Uber", "Lyft", "Google"]
   },
   "81-bike-sharing": {
     "title": "Bike Sharing System",
@@ -656,7 +656,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Marketplace",
     "difficulty": 3,
     "keyFocus": "IoT Lock, Trip Lifecycle",
-    "companies": ["Lime","Bird","Lyft"]
+    "companies": ["Lime", "Bird", "Lyft"]
   },
   "82-tinder-advanced": {
     "title": "Tinder Advanced (Elo/Glicko)",
@@ -664,7 +664,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Social",
     "difficulty": 4,
     "keyFocus": "Elo/Glicko Scoring",
-    "companies": ["Match Group","Tinder","Bumble"]
+    "companies": ["Match Group", "Tinder", "Bumble"]
   },
   "83-quora-lld": {
     "title": "Quora (LLD)",
@@ -672,7 +672,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Search",
     "difficulty": 3,
     "keyFocus": "Topic Graph, Expertise Score",
-    "companies": ["Quora","Pinterest","Google"]
+    "companies": ["Quora", "Pinterest", "Google"]
   },
   "84-video-rec-engine": {
     "title": "Video Recommendation Engine (LLD)",
@@ -680,7 +680,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "ML",
     "difficulty": 4,
     "keyFocus": "Feature Serving, Ranking",
-    "companies": ["Netflix","YouTube","ByteDance"]
+    "companies": ["Netflix", "YouTube", "ByteDance"]
   },
   "85-shopping-cart-merge": {
     "title": "Shopping Cart (Guest Merge)",
@@ -688,7 +688,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 2,
     "keyFocus": "Guest vs Logged-in Merge",
-    "companies": ["Amazon","Walmart","Shopify"]
+    "companies": ["Amazon", "Walmart", "Shopify"]
   },
   "86-inventory-advanced": {
     "title": "Inventory Management (Advanced)",
@@ -696,7 +696,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 4,
     "keyFocus": "Overbooking, Global State",
-    "companies": ["Amazon","Walmart","Shopify","Target"]
+    "companies": ["Amazon", "Walmart", "Shopify", "Target"]
   },
   "87-order-manager": {
     "title": "Order Manager",
@@ -704,7 +704,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 2,
     "keyFocus": "State Machine, Event-driven",
-    "companies": ["Amazon","Walmart","Shopify","Target"]
+    "companies": ["Amazon", "Walmart", "Shopify", "Target"]
   },
   "88-review-system": {
     "title": "Review & Rating System",
@@ -712,7 +712,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 2,
     "keyFocus": "Weighted Average, Spam Filter",
-    "companies": ["Yelp","Amazon","Google","TripAdvisor"]
+    "companies": ["Yelp", "Amazon", "Google", "TripAdvisor"]
   },
   "89-price-compare": {
     "title": "Price Comparison Engine",
@@ -720,7 +720,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 2,
     "keyFocus": "Normalization, Entity Matching",
-    "companies": ["Google","Amazon","PayPal"]
+    "companies": ["Google", "Amazon", "PayPal"]
   },
   "90-discount-engine": {
     "title": "Discount Engine",
@@ -728,7 +728,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 3,
     "keyFocus": "Stacking Policy, Atomic Usage",
-    "companies": ["Amazon","Walmart","PayPal"]
+    "companies": ["Amazon", "Walmart", "PayPal"]
   },
   "91-surge-pricing": {
     "title": "Surge Pricing Engine",
@@ -736,7 +736,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Commerce",
     "difficulty": 4,
     "keyFocus": "Dynamic Multiplier, Zone-based",
-    "companies": ["Uber","Lyft","Bolt"]
+    "companies": ["Uber", "Lyft", "Bolt"]
   },
   "92-digital-wallet-advanced": {
     "title": "Digital Wallet (Advanced)",
@@ -744,7 +744,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Fintech",
     "difficulty": 4,
     "keyFocus": "Serialized Balance Updates",
-    "companies": ["PayPal","Block","Stripe"]
+    "companies": ["PayPal", "Block", "Stripe"]
   },
   "93-multi-currency": {
     "title": "Multi-Currency Wallet",
@@ -752,7 +752,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Fintech",
     "difficulty": 3,
     "keyFocus": "FX Rate Service, Rounding",
-    "companies": ["Stripe","PayPal","Wise","Airbnb"]
+    "companies": ["Stripe", "PayPal", "Wise", "Airbnb"]
   },
   "94-email-search": {
     "title": "Email Search Engine",
@@ -760,7 +760,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Messaging",
     "difficulty": 4,
     "keyFocus": "Inverted Index, Threading",
-    "companies": ["Google","Microsoft","Yahoo"]
+    "companies": ["Google", "Microsoft", "Yahoo"]
   },
   "95-crypto-exchange": {
     "title": "Crypto Exchange",
@@ -768,7 +768,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Fintech",
     "difficulty": 4,
     "keyFocus": "Hot/Cold Wallet, Block Confirmation",
-    "companies": ["Coinbase","Binance","Robinhood"]
+    "companies": ["Coinbase", "Binance", "Robinhood"]
   },
   "96-leaderboard-games": {
     "title": "Game Leaderboard (Min-Heap/Skip List)",
@@ -776,7 +776,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Games",
     "difficulty": 3,
     "keyFocus": "Min-Heap / Skip List Logic",
-    "companies": ["Riot Games","Epic Games","Roblox"]
+    "companies": ["Riot Games", "Epic Games", "Roblox"]
   },
   "97-shared-calendar": {
     "title": "Shared Calendar",
@@ -784,7 +784,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Productivity",
     "difficulty": 3,
     "keyFocus": "Recurring Event Expansion",
-    "companies": ["Google","Microsoft","Apple"]
+    "companies": ["Google", "Microsoft", "Apple"]
   },
   "98-backup-manager": {
     "title": "Backup Manager",
@@ -792,7 +792,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 2,
     "keyFocus": "Incrementals, RPO/RTO Logic",
-    "companies": ["AWS","Google","Microsoft","Dropbox"]
+    "companies": ["AWS", "Google", "Microsoft", "Dropbox"]
   },
   "99-feature-store": {
     "title": "Feature Store (ML)",
@@ -800,7 +800,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "ML",
     "difficulty": 4,
     "keyFocus": "Point-in-time Correctness",
-    "companies": ["Uber","Feast","Tecton","Airbnb","Google"]
+    "companies": ["Uber", "Feast", "Tecton", "Airbnb", "Google"]
   },
   "100-search-ranking": {
     "title": "Search Ranking (Learning to Rank)",
@@ -808,7 +808,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Search",
     "difficulty": 4,
     "keyFocus": "NDCG, Feature Engineering",
-    "companies": ["Google","Microsoft","Amazon","Netflix"]
+    "companies": ["Google", "Microsoft", "Amazon", "Netflix"]
   },
   "101-log-search-elk": {
     "title": "Log Search (ELK-style)",
@@ -816,7 +816,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "DevOps",
     "difficulty": 4,
     "keyFocus": "Index Rotation, Hot-Warm",
-    "companies": ["Splunk","Elastic","Datadog"]
+    "companies": ["Splunk", "Elastic", "Datadog"]
   },
   "102-auth-oauth-sso": {
     "title": "Auth Service (OAuth / SSO)",
@@ -824,7 +824,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Security",
     "difficulty": 4,
     "keyFocus": "Token Rotation, RBAC/ABAC",
-    "companies": ["Okta","Microsoft","Auth0","Google"]
+    "companies": ["Okta", "Microsoft", "Auth0", "Google"]
   },
   "103-banking-ledger": {
     "title": "Banking Ledger",
@@ -832,7 +832,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Fintech",
     "difficulty": 4,
     "keyFocus": "Double-entry, Immutability",
-    "companies": ["Stripe","Block","Revolut","JPMorgan Chase"]
+    "companies": ["Stripe", "Block", "Revolut", "JPMorgan Chase"]
   },
   "104-git-version-control": {
     "title": "Git Version Control",
@@ -840,7 +840,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "category": "Infrastructure",
     "difficulty": 4,
     "keyFocus": "Composite Pattern, Hashing, Directed Acyclic Graph (DAG)",
-    "companies": ["GitHub","GitLab","Atlassian","Microsoft"]
+    "companies": ["GitHub", "GitLab", "Atlassian", "Microsoft"]
   }
 };
 

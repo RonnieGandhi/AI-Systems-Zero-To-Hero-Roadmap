@@ -13,10 +13,10 @@ const capacityRows = [
   { metric: "Logical document count (approx)", calculation: "50 TB ÷ 3 KB, treating the 50 TB planning figure as source equivalent payload", value: "~17B docs" },
   { metric: "Target shard size", calculation: "Recommended range 10-50 GB/shard, with this design targeting ~40 GB/shard", value: "~40 GB/shard" },
   { metric: "Primary shards needed", calculation: "50 TB ÷ 40 GB", value: "~1,250 primaries" },
-  { metric: "Replica factor", calculation: "1 replica for HA + read scale", value: "2× total (~100 TB primary + replica store before other overhead)" },
+  { metric: "Replica factor", calculation: "1 replica for HA + read scale", value: "2x total (~100 TB primary + replica store before other overhead)" },
   { metric: "Data nodes (hot tier)", calculation: "100 TB replicated data ÷ 8 TB usable/node ≈ 12.5, then add headroom", value: "~14 hot nodes" },
-  { metric: "Ingest throughput (raw)", calculation: "100K × 3 KB", value: "~300 MB/sec" },
-  { metric: "Query fan out per request", calculation: "1,250 shards × 20K QPS (worst case)", value: "25M shard queries/sec*" },
+  { metric: "Ingest throughput (raw)", calculation: "100K x 3 KB", value: "~300 MB/sec" },
+  { metric: "Query fan out per request", calculation: "1,250 shards x 20K QPS (worst case)", value: "25M shard queries/sec*" },
   { metric: "Coordinating nodes", calculation: "20K QPS ÷ 2K QPS per node planning assumption, then add headroom", value: "~10-15 coordinating nodes" },
   { metric: "JVM heap per data node", calculation: "≤ 50% RAM and below compressed ordinary object pointer threshold", value: "~26-30 GB heap on 64 GB nodes, verify compressed oops" },
 ];
@@ -296,7 +296,7 @@ export const content: ProblemContent = {
       {
         question: "What breaks first under JVM heap pressure and how do circuit breakers help?",
         answer:
-          "Elasticsearch runs on the JVM, where heap stores query caches, aggregation buffers, and (if misconfigured) fielddata. A common sizing rule is to keep the heap around 50% of RAM and below the compressed object pointer threshold used by the deployment. Fielddata on analyzed text fields materializes field values in JVM heap for operations that need them, which can create severe memory pressure at scale. Use keyword sub-fields with doc_values instead. Circuit breakers include the parent breaker (total heap budget for aggregations), fielddata breaker, and request breaker for single query limits. When tripped, requests are rejected, commonly with HTTP 429, rather than allowing memory pressure to progress toward an out of memory failure. Under 10× traffic spikes, old-generation garbage collection pauses cause query latency spikes and coordinating timeouts. Mitigations include adding data nodes, reducing aggregation cardinality, shrinking shard count, moving to doc_values, and expanding the coordinating tier while monitoring jvm.memory.heap.used, circuit_breaker.tripped, and thread_pool.rejected.",
+          "Elasticsearch runs on the JVM, where heap stores query caches, aggregation buffers, and (if misconfigured) fielddata. A common sizing rule is to keep the heap around 50% of RAM and below the compressed object pointer threshold used by the deployment. Fielddata on analyzed text fields materializes field values in JVM heap for operations that need them, which can create severe memory pressure at scale. Use keyword sub-fields with doc_values instead. Circuit breakers include the parent breaker (total heap budget for aggregations), fielddata breaker, and request breaker for single query limits. When tripped, requests are rejected, commonly with HTTP 429, rather than allowing memory pressure to progress toward an out of memory failure. Under 10x traffic spikes, old-generation garbage collection pauses cause query latency spikes and coordinating timeouts. Mitigations include adding data nodes, reducing aggregation cardinality, shrinking shard count, moving to doc_values, and expanding the coordinating tier while monitoring jvm.memory.heap.used, circuit_breaker.tripped, and thread_pool.rejected.",
         level: "staff",
       },
       {
@@ -312,7 +312,7 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "What is the first thing that breaks at 10× ingest?",
+        question: "What is the first thing that breaks at 10x ingest?",
         answer:
           "The first likely failure is write thread pool rejection on data nodes, where the bulk queue exceeds capacity and clients receive HTTP 429 responses. The second is disk I/O saturation on the hot tier during concurrent Lucene segment merges. The third is master node overload if automatic index creation churns thousands of small indices. Mitigations include provisioning dedicated ingest nodes, increasing refresh_interval, using ILM rollover instead of creating tiny indices, scaling hot data nodes horizontally, and enforcing client side backoff. Replicas should never be disabled during ingest spikes because doing so sacrifices read high availability without fixing the write path bottleneck.",
         level: "senior",
@@ -473,7 +473,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            Interviewers frequently stress-test the operational tension between near real time search (~1s refresh) and bulk ingestion at 100K docs/sec. Tuning <code>refresh_interval</code> per index resolves this trade off. Index lifecycle management tiering controls storage costs at 50 TB, while JVM heap saturation and circuit breaker trips represent the primary failure points under 10× query load.
+            Interviewers frequently stress-test the operational tension between near real time search (~1s refresh) and bulk ingestion at 100K docs/sec. Tuning <code>refresh_interval</code> per index resolves this trade off. Index lifecycle management tiering controls storage costs at 50 TB, while JVM heap saturation and circuit breaker trips represent the primary failure points under 10x query load.
           </p>
           <ul>
             <li>
@@ -495,7 +495,7 @@ export const content: ProblemContent = {
               <strong>Elasticity</strong>: Add data, ingest, and coordinating nodes without planned downtime, with background shard relocation and rebalancing managed by the cluster.
             </li>
             <li>
-              <strong>Cost efficiency</strong>: ILM tiering can materially reduce local storage cost by moving colder data to searchable snapshots. This design uses approximately 10× as a planning assumption rather than a universal savings guarantee.
+              <strong>Cost efficiency</strong>: ILM tiering can materially reduce local storage cost by moving colder data to searchable snapshots. This design uses approximately 10x as a planning assumption rather than a universal savings guarantee.
             </li>
           </ul>
         </>
@@ -956,7 +956,7 @@ Restore (DR):
               <li>Scatter and gather query path: coordinating node heap merges and custom <code>_routing</code> for tenant locality.</li>
               <li>ILM tiering: automated transitions across hot, warm, cold, and frozen storage to manage cost at 50 TB.</li>
               <li>Split brain prevention: 3 dedicated masters, odd node counts, and quorum voting rules.</li>
-              <li>Circuit breakers and JVM heap: identifying bottlenecks and failure modes under 10× traffic spikes.</li>
+              <li>Circuit breakers and JVM heap: identifying bottlenecks and failure modes under 10x traffic spikes.</li>
               <li>Hybrid search integration: positioning Elasticsearch as the sparse BM25 leg alongside vector search.</li>
             </ul>
           </section>

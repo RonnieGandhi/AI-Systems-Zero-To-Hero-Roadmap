@@ -707,7 +707,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>PlayState Transition Engines</strong>: Manage player states (IDLE, PLAYING, PAUSED, BUFFERING) using a clean State design pattern interface.</li>
               <li><strong>Listen History Tracking</strong>: Save user playback progress for each episode to enable resuming where they left off.</li>
-              <li><strong>Variable Playback Speed Controllers</strong>: Support custom playback speed settings (0.5×–3×) dynamically.</li>
+              <li><strong>Variable Playback Speed Controllers</strong>: Support custom playback speed settings (0.5x–3x) dynamically.</li>
               <li><strong>Offline Queue Managers</strong>: Queue and download episodes in the background using parallel multi-threaded worker pools.</li>
             </ul>
           </section>

@@ -10,9 +10,9 @@ const capacityRows = [
   { metric: "Avg participants per meeting", calculation: "Given (typical workload assumption)", value: "5" },
   { metric: "Concurrent streams", calculation: "Given (peak load assumption)", value: "50M" },
   { metric: "Bandwidth per participant", calculation: "Given (assumption documented in value)", value: "2 Mbps down + 1.5 Mbps up (720p)" },
-  { metric: "Total bandwidth", calculation: "50M × 3.5 Mbps", value: "175 Tbps → Edge distribution critical" },
-  { metric: "Recording storage / day", calculation: "5M meetings × 30 min × 500 MB/hr", value: "1.25 PB/day" },
-  { metric: "Signaling messages / sec", calculation: "10M meetings × 2 signals/sec", value: "20M/sec" },
+  { metric: "Total bandwidth", calculation: "50M x 3.5 Mbps", value: "175 Tbps → Edge distribution critical" },
+  { metric: "Recording storage / day", calculation: "5M meetings x 30 min x 500 MB/hr", value: "1.25 PB/day" },
+  { metric: "Signaling messages / sec", calculation: "10M meetings x 2 signals/sec", value: "20M/sec" },
 ];
 
 
@@ -117,7 +117,7 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10×?",
+        "question": "What is the first thing that breaks as traffic grows 10x?",
         "answer": "TURN relay capacity: when NAT traversal fails for 30% of participants, TURN relays 15M streams at 3.5 Mbps each = 52 Tbps through relay servers. Fix: deploy TURN at edge PoPs, prefer SFU-direct paths, scale TURN horizontally. Alert on TURN relay bandwidth > 80% capacity.",
         "level": "senior"
       }
@@ -320,7 +320,7 @@ Latency budget: PSTN adds ~100-200ms one-way vs native WebRTC`} />
               ]}
             />
             <p>
-              SFU wins at scale because the server never decodes (roughly 10× less CPU than MCU), simulcast lets each
+              SFU wins at scale because the server never decodes (roughly 10x less CPU than MCU), simulcast lets each
               receiver get an appropriate quality layer, and the SFU can forward only active speakers instead of every
               participant&apos;s full stream.
             </p>
@@ -345,7 +345,7 @@ Latency budget: PSTN adds ~100-200ms one-way vs native WebRTC`} />
               30 Mbps inter-region relay vs 870 Mbps if every participant connected directly.
             </p>
             <p>Each meeting has a primary SFU and hot-standby. Hot-standby receives participant list + ICE candidates from signaling. On primary failure: signaling detects (heartbeat miss, &lt; 3 sec), signals clients to reconnect to backup, clients perform ICE restart (~1-2 sec).</p>
-            <p><strong>Multi-region cascading</strong>: Meeting with participants in US-East, EU-West, APAC → SFU-US-East, SFU-EU-West, SFU-APAC each fan-out locally. Each stream crosses region ONCE via SFU-to-SFU relay. Bandwidth: 30 Mbps inter-region vs 870 Mbps if all direct (29× saving).</p>
+            <p><strong>Multi-region cascading</strong>: Meeting with participants in US-East, EU-West, APAC → SFU-US-East, SFU-EU-West, SFU-APAC each fan-out locally. Each stream crosses region ONCE via SFU-to-SFU relay. Bandwidth: 30 Mbps inter-region vs 870 Mbps if all direct (29x saving).</p>
           </section>
 
           <section>

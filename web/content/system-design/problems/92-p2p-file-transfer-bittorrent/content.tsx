@@ -12,7 +12,7 @@ const capacityRows = [
   { metric: "Seeders (have complete file)", calculation: "Given (assumption documented in value)", value: "2,000" },
   { metric: "Leechers (downloading)", calculation: "Given (assumption documented in value)", value: "8,000" },
   { metric: "Per-peer upload capacity", calculation: "Given (assumption documented in value)", value: "1 Mbps avg" },
-  { metric: "Total swarm upload capacity", calculation: "10,000 × 1 Mbps", value: "10 Gbps" },
+  { metric: "Total swarm upload capacity", calculation: "10,000 x 1 Mbps", value: "10 Gbps" },
   { metric: "Download time (single peer, 10 Mbps)", calculation: "4 GB / 10 Mbps", value: "~53 min" },
   { metric: "Download time (full swarm)", calculation: "4 GB / 10 Gbps aggregate upload", value: "~5 min at equilibrium" },
 ];

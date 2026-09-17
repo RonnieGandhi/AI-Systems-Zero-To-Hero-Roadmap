@@ -9,9 +9,9 @@ const capacityRows = [
   { metric: "Images uploaded / day", calculation: "Given", value: "100M" },
   { metric: "Uploads / sec", calculation: "100M ÷ 86400", value: "~1,200" },
   { metric: "Avg original image size", calculation: "Given", value: "3 MB" },
-  { metric: "Upload storage / day", calculation: "100M × 3 MB", value: "300 TB" },
+  { metric: "Upload storage / day", calculation: "100M x 3 MB", value: "300 TB" },
   { metric: "Variants per image", calculation: "Given", value: "5" },
-  { metric: "Variant storage / day", calculation: "300 TB × ~1.5 (5 variants × ~30% of original)", value: "~450 TB" },
+  { metric: "Variant storage / day", calculation: "300 TB x ~1.5 (5 variants x ~30% of original)", value: "~450 TB" },
   { metric: "On-demand transforms / sec", calculation: "Given (read-path cache misses)", value: "50K" },
   { metric: "CDN bandwidth", calculation: "Given", value: "~500 Gbps" },
 ];
@@ -90,7 +90,7 @@ export const content: ProblemContent = {
       "prompt": "Design an image processing pipeline like Pinterest's backend: upload originals, generate variants, serve through CDN, support on-demand resize/format/crop.",
       "clarifyingQuestions": [
         { "question": "Upload throughput vs on-demand transform QPS?", "why": "1,200 uploads/sec vs 50K transforms/sec are different scaling problems." },
-        { "question": "Pre-generate variants or only on-demand?", "why": "5 variants × 100M uploads = 450 TB/day before any custom sizes." },
+        { "question": "Pre-generate variants or only on-demand?", "why": "5 variants x 100M uploads = 450 TB/day before any custom sizes." },
         { "question": "Is NSFW moderation required?", "why": "Public CDN URLs stay gated until ML/human approval." },
         { "question": "Smart crop for thumbnails?", "why": "Face detection metadata powers crop=smart on read path." }
       ],
@@ -99,10 +99,10 @@ export const content: ProblemContent = {
       "assumptions": ["100M images/day, 3 MB avg, 50K on-demand transforms/sec, 500 Gbps CDN"]
     },
     "probes": [
-      { "question": "Why presigned S3 upload?", "answer": "3 MB × 1,200 uploads/sec = 3.6 GB/s through API servers. Presigned PUT sends bytes direct to S3; API only authorizes and emits Kafka image-uploaded. Upload ACK < 200ms.", "level": "senior" },
+      { "question": "Why presigned S3 upload?", "answer": "3 MB x 1,200 uploads/sec = 3.6 GB/s through API servers. Presigned PUT sends bytes direct to S3; API only authorizes and emits Kafka image-uploaded. Upload ACK < 200ms.", "level": "senior" },
       { "question": "Walk through the async pipeline.", "answer": "Worker: fetch original → strip EXIF → write 5 variants (thumb through large, WebP) → S3 variants/ prefix → UPDATE processing_status=completed → CDN purge → webhook. Idempotent on image_id. Three retries then DLQ.", "level": "senior" },
       { "question": "On-demand transforms at 50K/sec?", "answer": "GET ?w=720&format=webp → CDN cache key is full query string. Miss: transform worker resizes, stores S3, 302 to CDN. Allowlist dimensions (max 4096) blocks abuse. Target >95% CDN hit at 500 Gbps.", "level": "senior" },
-      { "question": "Storage per day?", "answer": "Originals: 100M × 3 MB = 300 TB. Variants ≈ 450 TB at ~30% of original each × 5. Unbounded unique transform URLs are a cost trap, so normalize requests to a preset ladder on cache misses.", "level": "staff" },
+      { "question": "Storage per day?", "answer": "Originals: 100M x 3 MB = 300 TB. Variants ≈ 450 TB at ~30% of original each x 5. Unbounded unique transform URLs are a cost trap, so normalize requests to a preset ladder on cache misses.", "level": "staff" },
       { "question": "NSFW without blocking upload?", "answer": "CDN serves placeholder until moderation_status=approved. ML nsfw_score: >0.9 auto-reject, 0.5 to 0.9 review queue. User sees upload success immediately.", "level": "staff" },
       { "question": "Viral image cache stampede?", "answer": "Thousands of cache misses on same image_id: coalesce with single-flight locking where one worker generates transform while others await Redis lock. Single flyer per hot key.", "level": "senior" }
     ],
@@ -204,7 +204,7 @@ export const content: ProblemContent = {
             <h3>Async Processing Queue: Kafka + Worker Pool</h3>
             <p>S3 upload completion event → Kafka topic <code>image-processing</code> (partition by image_id for ordering). Workers pull jobs, process, ACK on success.</p>
             <CodeBlock language="text" code={`Scale:
-  1,200 images/sec upload × 5 variants × 200ms avg = ~1,200 workers (I/O bound)
+  1,200 images/sec upload x 5 variants x 200ms avg = ~1,200 workers (I/O bound)
   Moderation ML adds GPU pool: 200K inferences/sec ÷ 4 batch = 50 GPUs
 
 Backpressure:
@@ -219,7 +219,7 @@ DLQ: after 3 retries → human review queue for corrupt uploads`} />
           </section>
           <section>
             <h3>Pre-Processing vs On-Demand: Hybrid Architecture</h3>
-            <p><strong>Pre-process core variants</strong> on upload: thumbnail 150×150, feed 1080×1080, profile 640×640 (cover 90% of requests). <strong>On-demand</strong> for the long tail (10%): unusual sizes, formats, crops processed on first request and cached. 70% less compute than pre-processing all variants.</p>
+            <p><strong>Pre-process core variants</strong> on upload: thumbnail 150x150, feed 1080x1080, profile 640x640 (cover 90% of requests). <strong>On-demand</strong> for the long tail (10%): unusual sizes, formats, crops processed on first request and cached. 70% less compute than pre-processing all variants.</p>
           </section>
           <section>
             <h3>Image Format Pipeline</h3>
@@ -336,7 +336,7 @@ Bucket: image-processed (CDN-served)
           </section>
           <section>
             <h3>Image Bomb Detection</h3>
-            <p>Read the header to inspect dimensions before a full decode. Reject if width × height × 4 &gt; 1 GB. Set strict resource limits. Use libvips (streaming, which does not load the full image in memory). Timeout after 30 seconds.</p>
+            <p>Read the header to inspect dimensions before a full decode. Reject if width x height x 4 &gt; 1 GB. Set strict resource limits. Use libvips (streaming, which does not load the full image in memory). Timeout after 30 seconds.</p>
           </section>
           <section>
             <h3>Responsive Image Serving</h3>
@@ -354,7 +354,7 @@ Bucket: image-processed (CDN-served)
           <p>Image pipelines trade memory, CPU, and storage cost; choosing libvips vs ImageMagick and pre-generation vs on-demand are the primary pivots.</p>
           <section>
             <h3>ImageMagick vs libvips vs Pillow</h3>
-            <p><strong>libvips ⭐</strong>: 10x faster than ImageMagick, 10× less memory (20 MB RAM for resize). Streaming architecture. Recommended for production.</p>
+            <p><strong>libvips ⭐</strong>: 10x faster than ImageMagick, 10x less memory (20 MB RAM for resize). Streaming architecture. Recommended for production.</p>
             <p style={{ marginTop: "1rem" }}><strong>Sharp</strong> (Node.js): good for web backends.</p>
             <p style={{ marginTop: "1rem" }}><strong>Pillow</strong>: simple but single-threaded (GIL).</p>
           </section>

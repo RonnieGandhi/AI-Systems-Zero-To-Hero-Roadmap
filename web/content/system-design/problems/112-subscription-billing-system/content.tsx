@@ -10,12 +10,12 @@ const capacityRows = [
   { metric: "Billing cycles / day", calculation: "50M subs ÷ 30-day avg cycle", value: "~1.7M renewals/day" },
   { metric: "Average renewal rate", calculation: "1.7M renewals ÷ 86,400 sec/day", value: "~20 invoices/sec average" },
   { metric: "Peak billing TPS", calculation: "Given (midnight UTC batch + proration spikes)", value: "5K invoices/sec" },
-  { metric: "Peak to average renewal ratio", calculation: "5K ÷ ~20", value: "~250× burst" },
+  { metric: "Peak to average renewal ratio", calculation: "5K ÷ ~20", value: "~250x burst" },
   { metric: "Plans in catalog", calculation: "Given", value: "10K (across all merchants)" },
   { metric: "Invoice line items / invoice", calculation: "Given (avg)", value: "3 (base + proration + tax)" },
-  { metric: "Invoice storage / day", calculation: "1.7M × 2 KB", value: "~3.4 GB/day before additional proration, adjustment invoices, indexes, replication, and operational metadata" },
-  { metric: "Base invoice webhook events / day", calculation: "1.7M renewals × 3 events each", value: "~5M/day, excluding dunning, plan changes, and other lifecycle events" },
-  { metric: "Dunning retries / day", calculation: "~3% failure rate × 3 average retries", value: "~150K retry attempts" },
+  { metric: "Invoice storage / day", calculation: "1.7M x 2 KB", value: "~3.4 GB/day before additional proration, adjustment invoices, indexes, replication, and operational metadata" },
+  { metric: "Base invoice webhook events / day", calculation: "1.7M renewals x 3 events each", value: "~5M/day, excluding dunning, plan changes, and other lifecycle events" },
+  { metric: "Dunning retries / day", calculation: "~3% failure rate x 3 average retries", value: "~150K retry attempts" },
 ];
 
 const ftRows = [
@@ -60,8 +60,8 @@ Event store: append only subscription_events and invoice_events tables following
 
 const prorationExample = `Customer on Pro ($30/mo), upgrades to Enterprise ($100/mo) on Day 15 of 30:
 
-Unused Pro credit:  $30 × (15/30) = $15.00 credit
-Enterprise prorated: $100 × (15/30) = $50.00 charge
+Unused Pro credit:  $30 x (15/30) = $15.00 credit
+Enterprise prorated: $100 x (15/30) = $50.00 charge
 Net invoice line items:
   - Credit:  -$15.00  (unused Pro)
   - Charge:  +$50.00  (Enterprise remainder)

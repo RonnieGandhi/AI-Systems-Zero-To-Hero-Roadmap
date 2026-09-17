@@ -7,15 +7,15 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "DAU", calculation: "Given (product assumption)", value: "500M" },
-  { metric: "Photo uploads / day", calculation: "500M DAU × 0.2", value: "100M" },
+  { metric: "Photo uploads / day", calculation: "500M DAU x 0.2", value: "100M" },
   { metric: "Avg photo size (original)", calculation: "Typical camera payload assumption", value: "3 MB" },
-  { metric: "Original photo storage / day", calculation: "100M × 3 MB", value: "300 TB/day" },
-  { metric: "Original photo storage / year", calculation: "300 TB/day × 365", value: "~110 PB/year" },
+  { metric: "Original photo storage / day", calculation: "100M x 3 MB", value: "300 TB/day" },
+  { metric: "Original photo storage / year", calculation: "300 TB/day x 365", value: "~110 PB/year" },
   { metric: "Resized versions per photo", calculation: "4 variants (thumbnail, small, medium, large)", value: "3 MB total resizes" },
   { metric: "Total media storage / day", calculation: "300 TB originals + 300 TB resizes", value: "600 TB/day" },
-  { metric: "Total media ingest / year", calculation: "600 TB/day × 365 (raw annual ingest)", value: "~220 PB/year" },
-  { metric: "Feed reads / day", calculation: "500M DAU × 10 (read-heavy, ~58K reads/sec)", value: "5B" },
-  { metric: "Stories uploads / day", calculation: "500M DAU × 1 (24-hour ephemeral lifecycle)", value: "500M" },
+  { metric: "Total media ingest / year", calculation: "600 TB/day x 365 (raw annual ingest)", value: "~220 PB/year" },
+  { metric: "Feed reads / day", calculation: "500M DAU x 10 (read-heavy, ~58K reads/sec)", value: "5B" },
+  { metric: "Stories uploads / day", calculation: "500M DAU x 1 (24-hour ephemeral lifecycle)", value: "500M" },
 ];
 
 const instagramApiInterface = `export type MediaFilter = "normal" | "clarendon" | "gingham" | "juno" | "lark";
@@ -793,10 +793,10 @@ export const content: ProblemContent = {
         },
       ],
       costDrivers: [
-        "CDN egress: 5B feed reads/day × ~30 KB avg thumbnail = ~150 PB/month served, while WebP compression saves ~40%",
-        "S3 storage: 600 TB/day ingest × 365 ≈ 220 PB/year raw annual ingest before lifecycle tiering to Glacier and WebP compression savings",
+        "CDN egress: 5B feed reads/day x ~30 KB avg thumbnail = ~150 PB/month served, while WebP compression saves ~40%",
+        "S3 storage: 600 TB/day ingest x 365 ≈ 220 PB/year raw annual ingest before lifecycle tiering to Glacier and WebP compression savings",
         "Media processing compute: At least ~400M image-variant transformation tasks/day across 100M uploads, plus moderation, metadata, and video-processing workloads",
-        "Redis memory: 500M DAU × ~500 feed entries × 8 bytes/post_id ≈ 2 TB for feed cache cluster",
+        "Redis memory: 500M DAU x ~500 feed entries x 8 bytes/post_id ≈ 2 TB for feed cache cluster",
       ],
       multiRegion:
         "Start in a single region (such as us-east-1) with cross-AZ redundancy. Add CloudFront edge POPs globally for media delivery because the latency SLO is CDN-driven rather than API-driven. Move Cassandra and Vitess to multi-region active-active configurations only when data residency regulations require it, accepting conflict resolution for follower counts and like totals.",
@@ -936,7 +936,7 @@ export const content: ProblemContent = {
               <li><strong>Triggered by</strong>: The <code>post-created</code> Kafka event emitted after initial metadata persistence.</li>
               <li><strong>Processing steps</strong>:
                 <ol>
-                  <li><strong>Resize</strong>: Generate 4 standardized versions (150×150 thumbnail, 320×320 small, 640×640 medium, and 1080×1080 large).</li>
+                  <li><strong>Resize</strong>: Generate 4 standardized versions (150x150 thumbnail, 320x320 small, 640x640 medium, and 1080x1080 large).</li>
                   <li><strong>Apply filters</strong>: If the user selected an image filter, apply the transformation server-side or validate client-side pre-processing.</li>
                   <li><strong>Generate blurhash</strong>: Create a compact string hash representation for progressive placeholder rendering.</li>
                   <li><strong>Extract EXIF</strong>: Read GPS coordinates and camera metadata, and strip sensitive privacy data.</li>
@@ -1418,7 +1418,7 @@ export const content: ProblemContent = {
                 </ul>
               </li>
               <li>
-                <strong>Phase 1: Requirements, Scope, and Capacity Math (4 min)</strong>: Explicitly establish 500M DAU, 100M photo uploads/day, and 5B feed reads/day (~58K reads/sec). Clarify that direct messaging is out of scope for the session. Calculate 100M × 3 MB = 300 TB/day of original photos (~110 PB/year originals), scaling with 4 resized variants to 600 TB/day total ingest (~220 PB/year raw annual ingest).
+                <strong>Phase 1: Requirements, Scope, and Capacity Math (4 min)</strong>: Explicitly establish 500M DAU, 100M photo uploads/day, and 5B feed reads/day (~58K reads/sec). Clarify that direct messaging is out of scope for the session. Calculate 100M x 3 MB = 300 TB/day of original photos (~110 PB/year originals), scaling with 4 resized variants to 600 TB/day total ingest (~220 PB/year raw annual ingest).
               </li>
               <li>
                 <strong>Phase 2: Upload Flow &amp; Asynchronous Media Processing (6 min)</strong>: Detail the pre-signed S3 upload path that prevents application servers from proxying large payloads. Walk through initial post creation with <code>status = processing</code> and the emission of a <code>post-created</code> Kafka event. Explain variant generation, blurhash calculation, and automated moderation. Highlight the two-phase publishing gate: only after all variants pass moderation does the system atomically update the database to <code>status = published</code> and emit a <code>post-published</code> event, ensuring followers never encounter broken image links.

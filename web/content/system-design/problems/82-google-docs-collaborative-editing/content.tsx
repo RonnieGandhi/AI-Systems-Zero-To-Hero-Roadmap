@@ -12,7 +12,7 @@ const capacityRows = [
   { metric: "Avg editors per active doc", calculation: "Given (typical workload assumption)", value: "2-5 (up to 200 max)" },
   { metric: "Operations/sec (global)", calculation: "From Operations/day ÷ 86400 (+ peak factor in value)", value: "500K" },
   { metric: "Avg document size", calculation: "Given (typical workload assumption)", value: "50 KB (text) + 500 KB (images/embeds)" },
-  { metric: "Storage (docs)", calculation: "500M × 550 KB", value: "~275 TB" },
+  { metric: "Storage (docs)", calculation: "500M x 550 KB", value: "~275 TB" },
   { metric: "Version history (30 days)", calculation: "Given", value: "~500 TB (with delta compression)" },
   { metric: "WebSocket connections", calculation: "Given (assumption documented in value)", value: "20M concurrent" },
 ];
@@ -109,8 +109,8 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10×?",
-        "answer": "Hot document with 200 concurrent editors, causing collaboration server CPU saturation while transforming ops. Each keystroke generates an op; 200 editors × 5 keys/sec = 1000 ops/sec on one server. Fix: batch presence updates, op batching (merge adjacent inserts), view-only mode above 200 editors. For 10× global ops (5M/sec), shard collaboration servers and add more gateway instances.",
+        "question": "What is the first thing that breaks as traffic grows 10x?",
+        "answer": "Hot document with 200 concurrent editors, causing collaboration server CPU saturation while transforming ops. Each keystroke generates an op; 200 editors x 5 keys/sec = 1000 ops/sec on one server. Fix: batch presence updates, op batching (merge adjacent inserts), view-only mode above 200 editors. For 10x global ops (5M/sec), shard collaboration servers and add more gateway instances.",
         "level": "senior"
       }
     ],
@@ -190,7 +190,7 @@ export const content: ProblemContent = {
       ],
       "costDrivers": [
         "WebSocket gateway compute: 200 instances for 20M connections",
-        "Cassandra op log: 500K ops/sec × ~100B per op = 50 MB/s write throughput",
+        "Cassandra op log: 500K ops/sec x ~100B per op = 50 MB/s write throughput",
         "Version history storage: 500 TB with delta compression over 30 days",
         "Collaboration server memory: one in-memory doc per active document (10M concurrent)"
       ],
@@ -520,7 +520,7 @@ Tombstone GC:
 Solution:
 - Cursor debouncing (client-side): throttle to 100ms intervals
 - Cursor batching (server-side): aggregate all 200 positions, broadcast every 100ms
-- 200 individual msgs/100ms → 1 batch msg/100ms → 200× reduction`} />
+- 200 individual msgs/100ms → 1 batch msg/100ms → 200x reduction`} />
           </section>
 
           <section>

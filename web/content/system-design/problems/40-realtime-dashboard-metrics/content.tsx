@@ -9,7 +9,7 @@ const capacityRows = [
   { metric: "Active dashboards", calculation: "Given", value: "50K" },
   { metric: "Panels per dashboard (avg)", calculation: "Given", value: "10" },
   { metric: "Dashboard views / day", calculation: "Given", value: "2M" },
-  { metric: "Panel queries / sec (peak)", calculation: "50K active dashboards × 10 panels ÷ 10 sec refresh = 50K QPS planning ceiling", value: "50K" },
+  { metric: "Panel queries / sec (peak)", calculation: "50K active dashboards x 10 panels ÷ 10 sec refresh = 50K QPS planning ceiling", value: "50K" },
   { metric: "Panel query p99 target", calculation: "Given", value: "500 ms" },
   { metric: "Dashboard definitions storage", calculation: "Given", value: "< 1 GB (JSON configs)" },
 ];

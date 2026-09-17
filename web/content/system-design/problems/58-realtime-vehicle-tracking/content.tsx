@@ -8,10 +8,10 @@ import { architectureAscii } from "./ascii";
 const capacityRows = [
   { metric: "Active vehicles", calculation: "Given (assumption documented in value)", value: "10M" },
   { metric: "Avg location update interval", calculation: "Given (typical workload assumption)", value: "5 seconds" },
-  { metric: "Location updates / day", calculation: "2M/sec × 86400", value: "~173B events" },
+  { metric: "Location updates / day", calculation: "2M/sec x 86400", value: "~173B events" },
   { metric: "Location updates / sec", calculation: "10M vehicles ÷ 5 sec interval", value: "~2M" },
   { metric: "Location point size", calculation: "Given (assumption documented in value)", value: "100 bytes" },
-  { metric: "Raw data / day", calculation: "2M × 100B × 86400", value: "~17 TB" },
+  { metric: "Raw data / day", calculation: "2M x 100B x 86400", value: "~17 TB" },
   { metric: "Concurrent dashboard viewers", calculation: "Given (peak load assumption)", value: "500K" },
   { metric: "WebSocket connections", calculation: "Given (assumption documented in value)", value: "500K (dashboard) + 10M (vehicles)" },
   { metric: "Historical queries / sec", calculation: "From Historical queries / day ÷ 86400 (+ peak factor in value)", value: "10K" },
@@ -203,8 +203,8 @@ export const content: ProblemContent = {
       "costDrivers": [
         "MQTT broker cluster: 50 nodes for 10M persistent connections",
         "TimescaleDB storage: 17 TB/day raw, ~2 TB/day compressed after policy",
-        "Kafka: 2M msgs/sec × 100 bytes retention buffer",
-        "Redis: 10M vehicle_loc keys × ~200 bytes = 2 GB working set"
+        "Kafka: 2M msgs/sec x 100 bytes retention buffer",
+        "Redis: 10M vehicle_loc keys x ~200 bytes = 2 GB working set"
       ],
       "multiRegion": "Vehicles connect to the nearest MQTT broker via Geo-DNS routing, and raw location data remains in-region for data sovereignty compliance. Fleet dashboards can operate globally by aggregating updates across regional Redis read replicas, where a 1 to 2 second cross-region replication lag is acceptable for high-level fleet overviews. Historical trail data does not leave its originating jurisdiction."
     }
@@ -245,7 +245,7 @@ export const content: ProblemContent = {
           <p>Position updates every few seconds visible on map within 1-2 seconds. Millions of concurrent active trips.</p>
           <ul>
             <li><strong>Real-time</strong>: Location updates visible on dashboard within 3 seconds of device report</li>
-            <li><strong>High Throughput</strong>: Handle 2M location updates/sec (10M vehicles × 5s interval)</li>
+            <li><strong>High Throughput</strong>: Handle 2M location updates/sec (10M vehicles x 5s interval)</li>
             <li><strong>Scalability</strong>: Support 10M+ simultaneously tracked vehicles</li>
             <li><strong>Durability</strong>: No location data point lost (required for compliance, insurance, disputes)</li>
             <li><strong>Low Latency</strong>: Map updates in &lt; 3 seconds; dashboard aggregations in &lt; 500 ms</li>

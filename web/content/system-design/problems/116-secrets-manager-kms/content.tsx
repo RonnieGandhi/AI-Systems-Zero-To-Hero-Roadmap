@@ -10,12 +10,12 @@ const capacityRows = [
   { metric: "Secret versions (total)", calculation: "Given", value: "10M" },
   { metric: "Peak secret reads / sec", calculation: "Given", value: "50K" },
   { metric: "Avg secret payload size", calculation: "API keys ~256 B, TLS bundles ~8 KB, use 2 KB avg", value: "~2 KB" },
-  { metric: "Encrypted blob storage", calculation: "10M versions × 2 KB", value: "~20 GB (+ replicas)" },
+  { metric: "Encrypted blob storage", calculation: "10M versions x 2 KB", value: "~20 GB (+ replicas)" },
   { metric: "Metadata rows", calculation: "10M versions + 100K secret names", value: "~10M rows" },
   { metric: "KMS decrypt ops / sec (peak)", calculation: "1 decrypt per read (DEK unwrap)", value: "50K" },
   { metric: "Audit events / sec (peak)", calculation: "1 event per read + writes/rotations", value: "~55K" },
-  { metric: "Audit storage / day", calculation: "55K × 86400 × 500 B", value: "~2.4 TB/day (compressed ~400 GB)" },
-  { metric: "Dynamic secret leases active", calculation: "10% of services × 2 leases avg", value: "~20K concurrent" },
+  { metric: "Audit storage / day", calculation: "55K x 86400 x 500 B", value: "~2.4 TB/day (compressed ~400 GB)" },
+  { metric: "Dynamic secret leases active", calculation: "10% of services x 2 leases avg", value: "~20K concurrent" },
   { metric: "Rotation jobs / day", calculation: "5% of secrets on 30-day cycle", value: "~17K rotations/day" },
 ];
 
@@ -227,7 +227,7 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "What is the first thing that breaks at 10× traffic?",
+        question: "What is the first thing that breaks at 10x traffic?",
         answer:
           "KMS HSM decryption throughput is the primary bottleneck because 500K reads per second cannot invoke hardware modules synchronously. Remediation requires aggressive DEK caching, scaling read replicas, and shifting workloads to dynamic secrets to avoid static blob lookups. The secondary bottleneck is the audit pipeline, where 500K events per second requires expanding Kafka partitions and scaling ClickHouse ingestion buffers under strict backpressure guarantees to prevent event loss.",
         level: "senior",

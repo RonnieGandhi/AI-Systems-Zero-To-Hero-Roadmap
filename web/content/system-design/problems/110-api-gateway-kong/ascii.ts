@@ -111,7 +111,7 @@ Request
 │   last_refill_ms                                             │
 │ }                                                            │
 │                                                              │
-│ 1. Refill = elapsed_time × refill_rate                       │
+│ 1. Refill = elapsed_time x refill_rate                       │
 │ 2. tokens = min(capacity, tokens + refill)                   │
 │ 3. If tokens >= 1: consume 1 and ALLOW                       │
 │ 4. Else: DENY and return retry_after                         │

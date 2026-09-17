@@ -8,14 +8,14 @@ import Link from "@/components/link";
 const capacityRows = [
   { metric: "DAU", calculation: "Given platform scale", value: "500M" },
   { metric: "Videos watched / user / day", calculation: "Average session duration of 30 to 60 minutes", value: "150" },
-  { metric: "Total video plays / day", calculation: "500M users × 150 plays", value: "75B" },
+  { metric: "Total video plays / day", calculation: "500M users x 150 plays", value: "75B" },
   { metric: "Video uploads / day", calculation: "Given platform creator volume", value: "10M" },
   { metric: "Avg video size (encoded)", calculation: "Aggregated multiple bitrate ladder (360p to 1080p)", value: "15 MB" },
-  { metric: "Upload storage / day", calculation: "10M uploads × 15 MB", value: "150 TB" },
-  { metric: "CDN bandwidth / day", calculation: "75B plays × 3 MB average consumed", value: "225 PB" },
+  { metric: "Upload storage / day", calculation: "10M uploads x 15 MB", value: "150 TB" },
+  { metric: "CDN bandwidth / day", calculation: "75B plays x 3 MB average consumed", value: "225 PB" },
   { metric: "Video plays / sec", calculation: "75B plays ÷ 86,400 seconds", value: "~870K" },
   { metric: "Feed page requests / sec", calculation: "75B plays ÷ 20 videos per response ÷ 86,400 seconds", value: "~43.4K (assuming 20 videos consumed per feed response)" },
-  { metric: "Raw video embedding footprint", calculation: "10M videos × 128 dimensions × 4 bytes", value: "~5.12 GB per replica before HNSW overhead" },
+  { metric: "Raw video embedding footprint", calculation: "10M videos x 128 dimensions x 4 bytes", value: "~5.12 GB per replica before HNSW overhead" },
 ];
 
 const videosTable = `CREATE TABLE videos (

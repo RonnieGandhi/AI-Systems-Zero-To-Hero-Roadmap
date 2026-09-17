@@ -471,7 +471,7 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Advanced Job Execution</strong>: Schedule both one-time and interval-based recurring tasks.</li>
-              <li><strong>Exponential Backoff Retries</strong>: Delay failed executions exponentially (delay = base × 2^attempt).</li>
+              <li><strong>Exponential Backoff Retries</strong>: Delay failed executions exponentially (delay = base x 2^attempt).</li>
               <li><strong>Dynamic Cancellations</strong>: Cancel scheduled tasks by their unique string identifiers thread-safely.</li>
               <li><strong>Observer Monitoring Telemetry</strong>: Emit scheduling and execution state updates through registered observers.</li>
             </ul>

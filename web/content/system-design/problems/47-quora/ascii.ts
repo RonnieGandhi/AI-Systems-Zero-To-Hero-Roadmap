@@ -46,7 +46,7 @@ export const architectureAscii = `
                                      │      │ Milvus / Faiss                 │
                                      │      │ Question embeddings            │
                                      │      │                                │
-                                     │      │ • 500M × 768 dims × 4 B        │
+                                     │      │ • 500M x 768 dims x 4 B        │
                                      │      │   ≈ 1.536 TB raw vectors       │
                                      │      │ • ~10 ms top-5 lookup          │
                                      │      └────────────────────────────────┘

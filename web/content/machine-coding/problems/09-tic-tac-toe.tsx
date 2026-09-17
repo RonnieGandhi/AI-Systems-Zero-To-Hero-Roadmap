@@ -4,10 +4,10 @@ import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 
 export const title = "Tic-Tac-Toe";
-export const summary = "Design an N×N Tic-Tac-Toe game supporting two or more players, win detection in O(1) per move, and extensible win check strategies.";
+export const summary = "Design an NxN Tic-Tac-Toe game supporting two or more players, win detection in O(1) per move, and extensible win check strategies.";
 export const category = "Games";
 export const difficulty = 2;
-export const keyFocus = "Scalable N×N Board & Win Strategies";
+export const keyFocus = "Scalable NxN Board & Win Strategies";
 
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
@@ -598,7 +598,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Scalable N×N Grid Board</strong>: Support flexible board dimensions beyond standard 3×3 setups.</li>
+              <li><strong>Scalable NxN Grid Board</strong>: Support flexible board dimensions beyond standard 3x3 setups.</li>
               <li><strong>Multi-Player Integration</strong>: Handle gameplay turn management for two or more players dynamically.</li>
               <li><strong>Pluggable Win Strategies</strong>: Decouple win detection patterns using a clean strategy system.</li>
               <li><strong>O(1) Win Checks</strong>: Detect horizontal, vertical, and diagonal win configurations instantly in constant time.</li>

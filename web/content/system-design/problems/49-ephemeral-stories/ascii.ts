@@ -43,7 +43,7 @@ export const architectureAscii = `
                       │ 4. Transcode variants + automated moderation         │      │
                       │ 5. Persist status=ready or status=failed             │      │
                       │ 6. CDC → Kafka story-ready only after success        │      │
-                      │ 7. Retry ×3 → story-uploaded-dlq, status=failed      │      │
+                      │ 7. Retry x3 → story-uploaded-dlq, status=failed      │      │
                       │                                                      │      │
                       │ Staging lifecycle reclaims abandoned uploads (~6h)   │      │
                       └───────────────────────────┬──────────────────────────┘      │
@@ -100,7 +100,7 @@ export const architectureAscii = `
 │  2. Read tray:{user_id}, and on a miss, rebuild candidates from follows                          │
 │  3. Celebrity authors resolved from active_stories:{shard}, with standard from cache             │
 │  4. Check story_viewed:{viewer}:{author} for unviewed ring state                                 │
-│  5. Score = interaction × recency × unviewed × close_friend − fatigue                            │
+│  5. Score = interaction x recency x unviewed x close_friend − fatigue                            │
 │  6. Authorize current audience, filtering status, is_deleted, and expires_at                     │
 │  7. Return the first 20 authors with metadata                                                    │
 │  8. Cache tray:{user_id} for 5 minutes          (p99 target < 300 ms)                            │
@@ -148,7 +148,7 @@ export const architectureAscii = `
 │  │ • Staging (~6h lifecycle)  │  │ • stories (TTL→expires_at) │  │ • active_stories:{shard}   │  │
 │  │ • Processed variants       │  │ • story_viewers, 256 bkts  │  │   ZSET, 256 shards         │  │
 │  │ • Edge cache + pre-warm    │  │ • story_reactions, 256 bkts│  │ • tray:{user_id}, 5m TTL   │  │
-│  │ • Highlights: permanent    │  │ • story_expiry_queue ×256  │  │ • story_viewed:{v}:{a} 48h │  │
+│  │ • Highlights: permanent    │  │ • story_expiry_queue x256  │  │ • story_viewed:{v}:{a} 48h │  │
 │  │ • Lifecycle delete ≥ 24h   │  │ • expires_at authoritative │  │ • story_views:{s}:{b} 48h  │  │
 │  │ • Origin shield, fetch cap │  │ • TWCS reclaims expired    │  │   32 counter shards        │  │
 │  │ • Signed URL ≤ expires_at  │  │ • CDC feeds Kafka          │  │ • versioned audience cache │  │

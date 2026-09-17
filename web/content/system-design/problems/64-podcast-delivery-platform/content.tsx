@@ -11,13 +11,13 @@ const capacityRows = [
   { metric: "New episodes / day", calculation: "Given (assumption documented in value)", value: "100K" },
   { metric: "Avg episode duration", calculation: "Given (typical workload assumption)", value: "45 minutes" },
   { metric: "Avg episode size", calculation: "Given (typical workload assumption)", value: "50 MB (128 kbps MP3)" },
-  { metric: "Upload storage / day", calculation: "100K × 50 MB", value: "5 TB" },
+  { metric: "Upload storage / day", calculation: "100K x 50 MB", value: "5 TB" },
   { metric: "Total storage", calculation: "Given (assumption documented in value)", value: "5 PB" },
   { metric: "Daily active listeners", calculation: "Given (assumption documented in value)", value: "30M" },
   { metric: "Concurrent streams", calculation: "Given (peak load assumption)", value: "5M" },
-  { metric: "Stream bandwidth", calculation: "5M × 128 kbps", value: "640 Gbps" },
+  { metric: "Stream bandwidth", calculation: "5M x 128 kbps", value: "640 Gbps" },
   { metric: "Downloads / day", calculation: "Given (assumption documented in value)", value: "500M (including RSS aggregators)" },
-  { metric: "Download bandwidth", calculation: "500M × 50 MB", value: "25 PB / day" },
+  { metric: "Download bandwidth", calculation: "500M x 50 MB", value: "25 PB / day" },
 ];
 
 const faultToleranceRows = [
@@ -217,7 +217,7 @@ export const content: ProblemContent = {
     "preamble": {
       "prompt": "Design a podcast platform like Spotify/Apple Podcasts: creators upload episodes, listeners stream or download, RSS feeds syndicate to aggregators, with subscriptions and playback sync.",
       "clarifyingQuestions": [
-        { "question": "Stream vs download ratio?", "why": "500M downloads/day × 50 MB = 25 PB/day CDN, which dominates total cost." },
+        { "question": "Stream vs download ratio?", "why": "500M downloads/day x 50 MB = 25 PB/day CDN, which dominates total cost." },
         { "question": "RSS compatibility required?", "why": "Public rss_feed_url must stay stable; enclosure URLs point to CDN." },
         { "question": "Dynamic ad insertion?", "why": "DAI adds per-user m3u8 manifest; separate from static MP3." },
         { "question": "Offline listening?", "why": "Signed download URLs with expiry vs open RSS enclosures." }
@@ -228,7 +228,7 @@ export const content: ProblemContent = {
     },
     "probes": [
       { "question": "Episode processing pipeline?", "answer": "Upload raw WAV/MP3 to S3, publish to Kafka episode-uploaded, transcode into MP3 128k, AAC, and Opus, and generate waveform and chapters JSON. Update episode status to published in the database, purge CDN cache, and notify RSS subscribers via webhooks. This asynchronous flow allows creators to immediately see a processing state.", "level": "senior" },
-      { "question": "Why 25 PB/day download bandwidth?", "answer": "500M downloads × 50 MB equals 25 PB/day, primarily driven by Apple Podcasts and Google aggregators pulling full audio files. CDN caching and HTTP byte-range requests mitigate repeated egress, while RSS ETag and If-None-Match headers prevent re-downloading unchanged feeds. By comparison, live streaming for 5M concurrent listeners at 128 kbps requires 640 Gbps, which is significantly smaller than download syndication.", "level": "senior" },
+      { "question": "Why 25 PB/day download bandwidth?", "answer": "500M downloads x 50 MB equals 25 PB/day, primarily driven by Apple Podcasts and Google aggregators pulling full audio files. CDN caching and HTTP byte-range requests mitigate repeated egress, while RSS ETag and If-None-Match headers prevent re-downloading unchanged feeds. By comparison, live streaming for 5M concurrent listeners at 128 kbps requires 640 Gbps, which is significantly smaller than download syndication.", "level": "senior" },
       { "question": "RSS feed design?", "answer": "Maintain a stable rss_feed_url per show where items reference CDN enclosure URLs with length and MIME type. Set a 15-minute maximum TTL on the feed XML and purge on new episode publication. Include podcast:chapters and itunes:duration metadata tags. Because aggregators poll aggressively, feeds are heavily read-skewed rather than compute-bound.", "level": "senior" },
       { "question": "Playback progress sync?", "answer": "POST /playback/progress runs every 30 seconds from the client to upsert the user episode progress record. The home feed joins this table to provide one-tap resume. When listening offline, clients buffer progress locally and synchronize upon reconnecting, resolving timestamp conflicts with a last-write-wins policy.", "level": "staff" },
       { "question": "Dynamic ad insertion?", "answer": "Ad breaks defined in episode metadata allow the DAI service to dynamically stitch targeted ads into HLS playlists per user segment. In failure scenarios, the service gracefully falls back to serving an ad-free stream rather than failing audio playback. This path remains separated from static MP3 downloads on the CDN.", "level": "staff" },
@@ -266,7 +266,7 @@ export const content: ProblemContent = {
           <p>Start by confirming RSS syndication scope with your interviewer. External aggregators poll your public feeds, so stable enclosure URLs and full-file download bandwidth dominate infrastructure cost. Audio delivery integrates closely with the <Link prefetch={false} href="/system-design/problems/60-video-transcoding-pipeline" className="content-internal-link">Video Transcoding Pipeline</Link> and the <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN and Edge Delivery</Link> architecture.</p>
           <ul>
             <li><strong>Upload podcasts</strong>: Creators upload audio episodes with metadata (title, description, show notes, chapters)</li>
-            <li><strong>Streaming playback</strong>: Stream episodes with seeking, speed control (0.5× to 3×), skip silence</li>
+            <li><strong>Streaming playback</strong>: Stream episodes with seeking, speed control (0.5x to 3x), skip silence</li>
             <li><strong>Downloading</strong>: Offline download for listening without internet</li>
             <li><strong>RSS feed</strong>: Generate and serve RSS/Atom feeds for distribution to Apple Podcasts, Spotify, etc.</li>
             <li><strong>Show management</strong>: Create shows (series), manage episodes, schedule future releases</li>
@@ -359,7 +359,7 @@ Step 6: Speech-to-Text Transcription (Whisper API, cost-optimized: only run for 
             <p>Podcasts are distributed via RSS. Every external aggregator (Spotify, Apple, Overcast) polls RSS feeds constantly.</p>
             <AsciiDiagram diagram={rssDistributionAscii} />
             <CodeBlock language="text" code={`Feed serving at scale:
-  5M shows × polled every 15-30 minutes by 10+ aggregators = ~30M feed requests/hour
+  5M shows x polled every 15-30 minutes by 10+ aggregators = ~30M feed requests/hour
   
 Strategy:
   1. Pre-generate RSS XML for each show → store in S3
@@ -384,7 +384,7 @@ Storage: Redis
   Value: Hash { position, speed, duration, updated_at }
   TTL: 90 days (auto-cleanup old progress)
 
-Scale: 30M DAU × update every 30 sec = ~100K writes/sec (easily handled by 10 Redis Cluster shards)`} />
+Scale: 30M DAU x update every 30 sec = ~100K writes/sec (easily handled by 10 Redis Cluster shards)`} />
           </section>
 
           <section>
@@ -606,7 +606,7 @@ Adaptive threshold: Measure noise floor from first 2 seconds. Set threshold = no
             <h3>3. Podcast Discovery: Charts and Recommendations</h3>
             <p>For comprehensive ranking system designs, multi-stage candidate generation, and vector retrieval, explore the <Link prefetch={false} href="/system-design/problems/65-video-recommendation-engine" className="content-internal-link">Video Recommendation Engine</Link>.</p>
             <CodeBlock language="text" code={`Charts Ranking Formula:
-  score = w1 × new_subscribers_7d + w2 × downloads_7d + w3 × listener_retention + w4 × growth_velocity
+  score = w1 x new_subscribers_7d + w2 x downloads_7d + w3 x listener_retention + w4 x growth_velocity
 
   - High velocity weighting allows rising trending podcasts to break into charts.
   - Computed daily via Spark and cached in Redis Sorted Sets: charts:top:{category}.

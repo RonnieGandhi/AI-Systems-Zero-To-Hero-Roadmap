@@ -8,7 +8,7 @@ import Link from "@/components/link";
 const capacityRows = [
   { metric: "Products tracked", calculation: "Given", value: "100M" },
   { metric: "Retailers", calculation: "Given", value: "50+" },
-  { metric: "Price data points / day", calculation: "100M products × ~5 price updates", value: "500M (100M products x ~5 price updates avg)" },
+  { metric: "Price data points / day", calculation: "100M products x ~5 price updates", value: "500M (100M products x ~5 price updates avg)" },
   { metric: "Search queries / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "10K" },
   { metric: "Price alert checks / day", calculation: "Given (assumption documented in value)", value: "50M" },
   { metric: "Price history storage", calculation: "Given", value: "~2 TB/year" },
@@ -148,8 +148,8 @@ export const content: ProblemContent = {
         "level": "senior"
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10×?",
-        "answer": "Scraper fleet capacity and proxy budgets, because crawling every product at the same frequency wastes residential proxies on dead listings while hot SKUs go stale. At 10× price updates (5B/day), Flink consumer lag exceeds alert SLA. Fix: enforce tiered refresh, scale Flink partitions, batch alert queries (accumulate 1 min of price changes then one IN-query against alerts table).",
+        "question": "What is the first thing that breaks as traffic grows 10x?",
+        "answer": "Scraper fleet capacity and proxy budgets, because crawling every product at the same frequency wastes residential proxies on dead listings while hot SKUs go stale. At 10x price updates (5B/day), Flink consumer lag exceeds alert SLA. Fix: enforce tiered refresh, scale Flink partitions, batch alert queries (accumulate 1 min of price changes then one IN-query against alerts table).",
         "level": "senior"
       },
       {
@@ -229,7 +229,7 @@ export const content: ProblemContent = {
         },
         {
           "scenario": "Wrong product match spikes user reports",
-          "detection": "Report-wrong-match rate > 3× baseline",
+          "detection": "Report-wrong-match rate > 3x baseline",
           "mitigation": "Raise fuzzy-match confidence threshold; route low-confidence matches to human review queue; disable auto-match for affected category"
         },
         {
@@ -239,7 +239,7 @@ export const content: ProblemContent = {
         }
       ],
       "costDrivers": [
-        "Residential proxy bandwidth (~1,250 crawls/sec × page size)",
+        "Residential proxy bandwidth (~1,250 crawls/sec x page size)",
         "ClickHouse storage (~2 TB/year price history)",
         "Headless browser compute (200 Playwright pods)",
         "Elasticsearch index size for 100M products"

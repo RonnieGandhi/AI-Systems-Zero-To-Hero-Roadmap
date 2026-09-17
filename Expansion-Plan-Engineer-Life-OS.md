@@ -23,7 +23,7 @@ The product architecture (memory-rich AI companion) needs the right audience to 
 - **Acute mentor scarcity + acute career anxiety.** Mentor-rich engineers (top 5% at FAANG/elite startups) have Staff/Principal mentors. The other 95% are mentor-starved and crave guidance. The need exists; the infrastructure to serve it doesn't.
 - **Asymmetric access via thedesignround.com.** You already have the channel. No one else does.
 
-Without this audience, the same product architecture has 5–10× lower revenue ceiling. This is the strategic choice that makes everything downstream work.
+Without this audience, the same product architecture has 5–10x lower revenue ceiling. This is the strategic choice that makes everything downstream work.
 
 ---
 
@@ -33,7 +33,7 @@ Without this audience, the same product architecture has 5–10× lower revenue 
 
 **Why a focused career life-OS beats a general AI with memory:**
 
-1. **Depth of domain context per user (10–100×).** A general assistant accumulates shallow context across everything (recipes + travel + work + relationships). A focused career companion accumulates *months/years* of career-specific data: every job considered, every salary discussed, every manager dynamic, every promotion cycle. The depth gap compounds and is unbridgeable for a generalist.
+1. **Depth of domain context per user (10–100x).** A general assistant accumulates shallow context across everything (recipes + travel + work + relationships). A focused career companion accumulates *months/years* of career-specific data: every job considered, every salary discussed, every manager dynamic, every promotion cycle. The depth gap compounds and is unbridgeable for a generalist.
 
 2. **Proactive vs reactive.** Frontier AI is interrogated; this product *initiates*. The AI reaches out at the right moment ("offer letter dropped — want to walk through it?" / "your ESOPs vest in 12 days — let's plan"). Generalists wait for the user; specialists with context come to the user. This is the single biggest behavioral lever.
 
@@ -49,7 +49,7 @@ Without this audience, the same product architecture has 5–10× lower revenue 
 
 ## The wedge: thedesignround.com → Career Compass
 
-- **215 free HLD/LLD problems** = top of funnel. Current ~100/day; conservative 10–20× within months as marketing + word-of-mouth kick in; 20–30% global skew already.
+- **215 free HLD/LLD problems** = top of funnel. Current ~100/day; conservative 10–20x within months as marketing + word-of-mouth kick in; 20–30% global skew already.
 - **"Get reviewed by your AI mentor"** button on every problem submission → first contact.
 - **Mock interviewer mode is a FREE feature, not a standalone product.** Hello Interview owns the commoditized acute hook category; don't fight there. Use mock interviewer as the bridge into the chronic product.
 - **Transition prompt:** "Got the job? Want me to stick around for the career?" → conversion into Career Compass.
@@ -89,7 +89,7 @@ Hold this as a deliberate later play, not a near-term move:
 - **Same product architecture, different domain context.** Memory-rich AI navigating school → college → first job for a 16–22 year old, marketed to parents.
 - **GTM is completely different.** B2C2C (parents pay for kids), school/college distribution, longer decision cycles, credibility-gated (parents need to trust the recommendation engine).
 - **Reasons to defer:** different motion, dilutes engineer focus, requires brand credibility you don't have until engineer wedge is proven, regulatory considerations for minors.
-- **Reasons it could become the bigger company:** 10× the addressable users, higher WTP per family, decades-long retention (parent → child journey is 10+ years).
+- **Reasons it could become the bigger company:** 10x the addressable users, higher WTP per family, decades-long retention (parent → child journey is 10+ years).
 
 **Decision rule:** only open Phase 5 once engineer product has 1M+ MAU AND a co-founder/lead joins specifically for this wing. Don't try to run both as a solo founder.
 
@@ -97,8 +97,8 @@ Hold this as a deliberate later play, not a near-term move:
 
 ## Global from day one (non-optional)
 
-- **Geographic pricing tiers from launch.** USD for US/EU ($15–25/mo Pro); INR for India (₹300–500/mo Pro). 5–10× WTP gap is real and must be captured in both markets.
-- **GDPR/CCPA compliant from day one.** Retrofitting costs 10× more.
+- **Geographic pricing tiers from launch.** USD for US/EU ($15–25/mo Pro); INR for India (₹300–500/mo Pro). 5–10x WTP gap is real and must be captured in both markets.
+- **GDPR/CCPA compliant from day one.** Retrofitting costs 10x more.
 - **Payment rails:** Stripe Connect (global); Razorpay Route (India). Never build in-house.
 - **Marketing positioning:** SF, London, Bangalore simultaneously. Engineer culture is the most globally-homogeneous consumer segment that exists.
 - **Support hours:** 12-hour coverage by Phase 1; 24-hour by Phase 2.
@@ -156,7 +156,7 @@ This deserves its own treatment because it could dwarf consumer revenue at scale
 - **Pricing:** $5K–25K per successful hire (10–30% of comp, industry standard).
 - **Could be 50%+ of revenue by Year 5 if executed well.**
 
-**Volume math:** 100K Pro users × 40% opt-in × 10% annual job-change rate × $10K avg fee = **$40M/year** on B2B alone. At 1M Pro users → **$400M**. This is the line that turns the company from $200M acquisition into $2B independent.
+**Volume math:** 100K Pro users x 40% opt-in x 10% annual job-change rate x $10K avg fee = **$40M/year** on B2B alone. At 1M Pro users → **$400M**. This is the line that turns the company from $200M acquisition into $2B independent.
 
 ---
 
@@ -193,7 +193,7 @@ This deserves its own treatment because it could dwarf consumer revenue at scale
 | Series B | 30–48 months | $15–30M | Multi-domain conversion ≥20%, $5M ARR | Global scale, B2B recruiting layer |
 | Series C | 48+ months | $40–80M | $20M+ ARR, recruiting layer proven | Category leadership, optional pre-IPO |
 
-**Valuation logic:** revenue multiples for AI-native subscription products with strong retention are 8–15× ARR in normal markets, 15–30× in heated ones. At each stage, raise on metrics, not narrative.
+**Valuation logic:** revenue multiples for AI-native subscription products with strong retention are 8–15x ARR in normal markets, 15–30x in heated ones. At each stage, raise on metrics, not narrative.
 
 **Anti-dilution principle:** every raise loses 15–25% of the company. Five raises = founder owns <30%. **Stay lean. Skip rounds when you can.** Winners raise fewer rounds, not more.
 
@@ -256,7 +256,7 @@ This deserves its own treatment because it could dwarf consumer revenue at scale
 
 ## Acquirer landscape (the floor)
 
-- **Edtech:** Scaler, upGrad, Newton School ($300M–1B Indian) — 8–15× ARR strategic fit.
+- **Edtech:** Scaler, upGrad, Newton School ($300M–1B Indian) — 8–15x ARR strategic fit.
 - **Career/professional:** LinkedIn, Hired, levels.fyi — engaged audience play.
 - **Fintech:** Zerodha, Groww, INDmoney — viable once wealth module ships.
 - **Developer platforms:** GitHub/Microsoft, Stripe, Vercel — sleeper acquirers for the developer relationship layer.

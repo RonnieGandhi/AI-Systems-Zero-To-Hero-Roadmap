@@ -9,9 +9,9 @@ const capacityRows = [
   { metric: "Concurrent online users", calculation: "Given", value: "200M" },
   { metric: "Heartbeat interval", calculation: "Given", value: "30 seconds" },
   { metric: "Heartbeats / sec", calculation: "200M ÷ 30s heartbeat interval", value: "~6.7M" },
-  { metric: "Baseline Redis key refresh writes / sec", calculation: "6.7M heartbeats × 2 keys (device presence + WebSocket registry)", value: "~13.4M" },
+  { metric: "Baseline Redis key refresh writes / sec", calculation: "6.7M heartbeats x 2 keys (device presence + WebSocket registry)", value: "~13.4M" },
   { metric: "Status changes / sec", calculation: "Given scenario assumption", value: "~2M" },
-  { metric: "Filtered push attempts / sec before coalescing", calculation: "2M status changes × ~15 active chat recipients", value: "~30M" },
+  { metric: "Filtered push attempts / sec before coalescing", calculation: "2M status changes x ~15 active chat recipients", value: "~30M" },
   { metric: "Avg friends per user", calculation: "Given", value: "500" },
   { metric: "Fan out (optimized)", calculation: "Given", value: "~15 per change" },
 ];
@@ -770,7 +770,7 @@ export const content: ProblemContent = {
               <li>Return raw UTC last seen timestamps from the server and let the client format relative phrases such as &quot;2 minutes ago&quot; based on local device timezones.</li>
               <li>Handle typing indicators as ephemeral Redis SETEX keys with a 5 second TTL and a 3-second client throttle, ensuring no database persistence overhead.</li>
               <li>Scale to 200M concurrent users using Redis Cluster sharded by user identifier, distributing active keys evenly across the cluster nodes.</li>
-              <li>Avoid the common pitfall of polling a relational database every 5 seconds for every friend&apos;s online status, which causes query load to scale at O(friends × users) rather than O(users).</li>
+              <li>Avoid the common pitfall of polling a relational database every 5 seconds for every friend&apos;s online status, which causes query load to scale at O(friends x users) rather than O(users).</li>
             </ul>
           </section>
         </div>

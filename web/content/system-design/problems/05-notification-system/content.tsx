@@ -7,14 +7,14 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Daily active users (DAU)", calculation: "Given product assumption", value: "100M" },
-  { metric: "Total notifications per day", calculation: "100M DAU × 10 per user", value: "1B (10 per user daily average)" },
-  { metric: "Average notification throughput", calculation: "1B ÷ 86,400 seconds", value: "~11,574 / sec (peak 5×: ~60,000 / sec)" },
+  { metric: "Total notifications per day", calculation: "100M DAU x 10 per user", value: "1B (10 per user daily average)" },
+  { metric: "Average notification throughput", calculation: "1B ÷ 86,400 seconds", value: "~11,574 / sec (peak 5x: ~60,000 / sec)" },
   { metric: "Push notifications volume", calculation: "60% of total traffic", value: "600M per day (~7,000 / sec avg)" },
   { metric: "Email notifications volume", calculation: "30% of total traffic", value: "300M per day (~3,500 / sec avg)" },
   { metric: "SMS notifications volume", calculation: "10% of total traffic", value: "100M per day (~1,150 / sec avg)" },
   { metric: "Average notification payload size", calculation: "Rendered message record with metadata", value: "~500 bytes" },
-  { metric: "Daily storage ingestion rate", calculation: "1B × 500 bytes", value: "500 GB per day" },
-  { metric: "Annual storage footprint", calculation: "500 GB × 365 days", value: "~182.5 TB per year" },
+  { metric: "Daily storage ingestion rate", calculation: "1B x 500 bytes", value: "500 GB per day" },
+  { metric: "Annual storage footprint", calculation: "500 GB x 365 days", value: "~182.5 TB per year" },
 ];
 
 const sendNotifHttpExample = `POST /api/v1/notifications
@@ -496,7 +496,7 @@ export const content: ProblemContent = {
           <CapacityTable rows={capacityRows} />
           <h4>Throughput and Storage Sizing Details</h4>
           <ul>
-            <li><strong>Peak Ingress Rate</strong>: 1 billion daily notifications average roughly 11,574 requests per second. Factoring in a 5× peak traffic multiplier during flash sales yields a target peak ingress of approximately 60,000 notifications per second.</li>
+            <li><strong>Peak Ingress Rate</strong>: 1 billion daily notifications average roughly 11,574 requests per second. Factoring in a 5x peak traffic multiplier during flash sales yields a target peak ingress of approximately 60,000 notifications per second.</li>
             <li><strong>Channel Distribution</strong>: Push accounts for 600 million daily messages (~7,000/sec avg), email accounts for 300 million (~3,500/sec avg), and SMS represents 100 million (~1,150/sec avg).</li>
             <li><strong>Log Storage Footprint</strong>: Storing 500-byte notification records for 1 billion daily notifications generates 500 GB of logs daily, requiring roughly 45 TB for a 90-day retention window in Cassandra.</li>
           </ul>

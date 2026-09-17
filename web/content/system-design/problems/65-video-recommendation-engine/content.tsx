@@ -12,10 +12,10 @@ const capacityRows = [
   { metric: "Recommendation requests / sec", calculation: "From Recommendation requests / day ÷ 86400 (+ peak factor in value)", value: "200K (homepage loads, up-next)" },
   { metric: "User feature vector size", calculation: "256 floats", value: "1 KB" },
   { metric: "Video feature vector size", calculation: "256 floats", value: "1 KB" },
-  { metric: "User features total", calculation: "1B × 1 KB", value: "1 TB" },
-  { metric: "Video features total", calculation: "500M × 1 KB", value: "500 GB" },
+  { metric: "User features total", calculation: "1B x 1 KB", value: "1 TB" },
+  { metric: "Video features total", calculation: "500M x 1 KB", value: "500 GB" },
   { metric: "Model inference latency budget", calculation: "Given (assumption documented in value)", value: "< 50 ms" },
-  { metric: "Pre-computed recs cache", calculation: "500M users × 100 recs × 8B", value: "400 GB" },
+  { metric: "Pre-computed recs cache", calculation: "500M users x 100 recs x 8B", value: "400 GB" },
 ];
 
 const homeRecsApi = `GET /api/v1/recommendations/home?limit=20&cursor={last}
@@ -320,9 +320,9 @@ Two-Tower Model training:
   Objective: Maximize dot(user_emb, pos_video_emb) - dot(user_emb, neg_video_emb)
 
 ANN Index (FAISS IVF-PQ):
-  500M videos × 256 × 4 bytes = 512 GB raw → compressed to 32 GB with IVF-PQ
+  500M videos x 256 x 4 bytes = 512 GB raw → compressed to 32 GB with IVF-PQ
   IVF: cluster into 4096 groups → search nearest 50 groups
-  PQ: compress each vector to 64 bytes (16× compression)
+  PQ: compress each vector to 64 bytes (16x compression)
   Query time: < 5 ms per user embedding → serves 200K QPS across 10 replicas`} />
           </section>
         </div>
@@ -375,7 +375,7 @@ Full model retraining (daily):
             <CodeBlock language="text" code={`After ranking model outputs top 100 scored candidates:
 
 1. Diversity filter: Max 3 videos per channel, 30% per category. MMR algorithm.
-2. Freshness boost: < 24h old → 1.2×, < 7 days → 1.1×
+2. Freshness boost: < 24h old → 1.2x, < 7 days → 1.1x
 3. Quality filter: Remove < 40% avg watch pct, high dislike ratio, flagged content
 4. Explore vs Exploit: 90% exploitation + 10% exploration (ε-greedy)
 5. Business rules: Inject ads, boost premium, suppress blocked creators
@@ -406,7 +406,7 @@ New Video:
   - Channel prior: inherit channel's avg engagement metrics
   - Exploration allocation: 10% slots for < 24h old videos
   - Multi-armed bandit (Thompson Sampling): learn CTR after ~1000 impressions
-  - Blend: blended_emb = α × content_emb + (1-α) × collab_emb (α decays from 1.0 to 0.2)`} />
+  - Blend: blended_emb = α x content_emb + (1-α) x collab_emb (α decays from 1.0 to 0.2)`} />
           </section>
         </div>
       ),
@@ -532,10 +532,10 @@ YouTube's architecture: Two-Tower (Stage 1) + Wide & Deep (Stage 2)`} />
             </p>
             <CodeBlock language="text" code={`CTR: Maximize P(click) → clickbait wins, low satisfaction
 Watch Time: Maximize E[watch_time] → rewards engaging content
-  ✗ Bias toward long videos (60 min × 50% = 30 > 5 min × 100% = 5)
+  ✗ Bias toward long videos (60 min x 50% = 30 > 5 min x 100% = 5)
 
-Best: E[watch_time × watch_percentage] + multi-objective
-YouTube 2019+: w1×E[watch_time] + w2×P(like) + w3×P(share) - w4×P(dislike)`} />
+Best: E[watch_time x watch_percentage] + multi-objective
+YouTube 2019+: w1xE[watch_time] + w2xP(like) + w3xP(share) - w4xP(dislike)`} />
           </section>
           <section>
             <h3>Batch Pre-Computation vs Real-Time Inference</h3>

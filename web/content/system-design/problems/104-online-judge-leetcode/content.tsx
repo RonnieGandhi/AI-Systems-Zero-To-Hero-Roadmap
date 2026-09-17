@@ -7,12 +7,12 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Daily Active Users (DAU)", calculation: "Given", value: "1M" },
-  { metric: "Peak concurrent users", calculation: "DAU × 10%", value: "100K" },
-  { metric: "Submissions / sec (peak)", calculation: "100K × (1 submission / min ÷ 60)", value: "~1,600 submissions/s" },
+  { metric: "Peak concurrent users", calculation: "DAU x 10%", value: "100K" },
+  { metric: "Submissions / sec (peak)", calculation: "100K x (1 submission / min ÷ 60)", value: "~1,600 submissions/s" },
   { metric: "Problem reads / sec", calculation: "10x submissions", value: "~16,000 reads/s" },
   { metric: "Storage per submission", calculation: "Metadata + S3 pointer", value: "~2 KB" },
-  { metric: "Storage per year (subs)", calculation: "1M DAU × 2 subs/day × 365 × 2KB", value: "~1.5 TB/year" },
-  { metric: "Concurrent sandbox slots", calculation: "1,600 submissions/s × 2s execution", value: "~3,200 concurrent slots at 1 CPU core/slot" },
+  { metric: "Storage per year (subs)", calculation: "1M DAU x 2 subs/day x 365 x 2KB", value: "~1.5 TB/year" },
+  { metric: "Concurrent sandbox slots", calculation: "1,600 submissions/s x 2s execution", value: "~3,200 concurrent slots at 1 CPU core/slot" },
 ];
 
 const submitCodeExample = `POST /api/v1/submissions
@@ -260,8 +260,8 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as submission rate grows 10×?",
-        "answer": "Sandbox fleet capacity is the first bottleneck: 1,600 submissions/sec × 2s execution requires about 3,200 concurrent isolated environments. Fix with prewarmed sandbox pools, a baseline on demand fleet plus spot capacity for bursts, contest mode queueing with visible ETA, and graceful handling of spot interruptions. Alert on Kafka consumer lag > 30s or sandbox startup p99 > 200ms.",
+        "question": "What is the first thing that breaks as submission rate grows 10x?",
+        "answer": "Sandbox fleet capacity is the first bottleneck: 1,600 submissions/sec x 2s execution requires about 3,200 concurrent isolated environments. Fix with prewarmed sandbox pools, a baseline on demand fleet plus spot capacity for bursts, contest mode queueing with visible ETA, and graceful handling of spot interruptions. Alert on Kafka consumer lag > 30s or sandbox startup p99 > 200ms.",
         "level": "senior"
       }
     ],
@@ -368,7 +368,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress test sandbox isolation because every submission is malicious until proven otherwise. They will also test whether the system survives 100× contest spikes without polling storms overwhelming Redis. Lead with Firecracker or gVisor, push delivery, and then leaderboard scaling.</p>
+          <p>Your interviewer will stress test sandbox isolation because every submission is malicious until proven otherwise. They will also test whether the system survives 100x contest spikes without polling storms overwhelming Redis. Lead with Firecracker or gVisor, push delivery, and then leaderboard scaling.</p>
           <ul>
             <li><strong>High Availability</strong>: The platform must be highly available for browsing and submissions.</li>
             <li><strong>Scalability</strong>: Must handle sudden spikes during contests (e.g., 100x normal load).</li>
@@ -390,7 +390,7 @@ export const content: ProblemContent = {
           <h4>Compute Constraints</h4>
           <p>
             If a peak submission spike during a contest reaches 1,600 submissions/sec, and each submission takes ~2 seconds to compile and run against 50 test cases,
-            we need <code>1600 × 2 = 3200</code> concurrent sandbox environments available. This requires a horizontally scalable fleet of execution workers.
+            we need <code>1600 x 2 = 3200</code> concurrent sandbox environments available. This requires a horizontally scalable fleet of execution workers.
           </p>
         </>
       ),
@@ -410,7 +410,7 @@ export const content: ProblemContent = {
             from the outbox to Kafka, while a horizontally scaled sandbox fleet compiles, executes, and streams results back via SSE.
           </p>
           <p>
-            Contest spikes can push submission rate 100× above steady state, so Kafka absorbs bursts while autoscaling
+            Contest spikes can push submission rate 100x above steady state, so Kafka absorbs bursts while autoscaling
             workers drain the queue. S3 holds raw source code and massive hidden test-case files. Kafka carries only
             execution metadata, submission identifiers, immutable test suite versions, and S3 pointers rather than
             multi megabyte payloads.
@@ -575,14 +575,14 @@ export const content: ProblemContent = {
                 <ul className="minute-cut-list">
                   <li>Trust boundary and sandbox isolation for malicious user code (5 min)</li>
                   <li>Decouple ingestion from execution with Kafka and explain worker backpressure (6 min)</li>
-                  <li>Capacity math: 1,600 submissions/sec × 2s = ~3,200 concurrent sandbox slots (5 min)</li>
+                  <li>Capacity math: 1,600 submissions/sec x 2s = ~3,200 concurrent sandbox slots (5 min)</li>
                   <li>One sandbox per submission with batched test cases and pinned runtime versions (5 min)</li>
                   <li>Deliver incremental results through SSE and explain the polling failure mode (4 min)</li>
                 </ul>
               </li>
               <li>Lead with the trust boundary. Treat all user code as malicious and enforce sandbox isolation with Firecracker or gVisor, seccomp, namespaces, resource limits, and disabled networking.</li>
               <li>Decouple ingestion from execution. The API validates and enqueues metadata, while workers drain Kafka. Never block HTTP threads on compilation or execution.</li>
-              <li>Capacity math: peak submissions/sec × average execution seconds gives the required concurrent sandbox capacity, which is ~3,200 at 1,600 submissions/sec × 2 seconds.</li>
+              <li>Capacity math: peak submissions/sec x average execution seconds gives the required concurrent sandbox capacity, which is ~3,200 at 1,600 submissions/sec x 2 seconds.</li>
               <li>Use one sandbox per submission and batch all test cases inside it to avoid 150 sandbox boots per submission.</li>
               <li>Deliver results through SSE or WebSocket push. Polling at contest scale can exhaust Redis and the database. For leaderboard ranking patterns, see the <Link prefetch={false} href="/system-design/problems/09-real-time-gaming-leaderboard" className="content-internal-link">Real-Time Gaming Leaderboard</Link>.</li>
               <li>Store source code and large test cases in S3. PostgreSQL holds transactional metadata, version bindings, and durable submission status.</li>

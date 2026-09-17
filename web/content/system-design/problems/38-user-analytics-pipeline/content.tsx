@@ -10,8 +10,8 @@ const capacityRows = [
   { metric: "Events / sec", calculation: "100B / 86400 = ~1.157M/sec average. 1.2M/sec is the rounded design rate", value: "~1.2 Million" },
   { metric: "Avg event size", calculation: "Given (typical workload assumption)", value: "500 bytes" },
   { metric: "Ingestion throughput", calculation: "Derived", value: "600 MB/s" },
-  { metric: "Storage / day (raw)", calculation: "100B × 500 bytes = 50 TB rounded. 1.2M/sec × 500 bytes = 51.84 TB/day", value: "50 TB planning figure" },
-  { metric: "Storage / 90 days", calculation: "50 TB/day × 90 = 4.5 PB rounded. 51.84 TB/day × 90 = ~4.66 PB", value: "4.5 PB planning figure" },
+  { metric: "Storage / day (raw)", calculation: "100B x 500 bytes = 50 TB rounded. 1.2M/sec x 500 bytes = 51.84 TB/day", value: "50 TB planning figure" },
+  { metric: "Storage / 90 days", calculation: "50 TB/day x 90 = 4.5 PB rounded. 51.84 TB/day x 90 = ~4.66 PB", value: "4.5 PB planning figure" },
   { metric: "Unique users tracked", calculation: "Derived", value: "1 Billion" },
 ];
 
@@ -497,7 +497,7 @@ export const content: ProblemContent = {
         level: "staff"
       },
       {
-        question: "What breaks first at 10× event volume?",
+        question: "What breaks first at 10x event volume?",
         answer: "At 10 times volume, Kafka consumer lag spikes first on streaming jobs when hot site partitions overwhelm individual Flink task managers, followed by bottlenecked insert rates on single ClickHouse shards. To remediate this bottleneck, detect hot tenants and selectively salt their Kafka partition keys with a stable hash of client_id, then use a second-stage aggregation where the original site_id is required for the final metric. Scale Flink subtask parallelism across additional task slots and distribute ClickHouse tables across a multi-node cluster. If edge ingestion nears capacity limits, edge collectors return HTTP 503 with a Retry-After header, prompting client SDKs to buffer events locally in browser storage until capacity recovers.",
         level: "senior"
       }
@@ -580,9 +580,9 @@ export const content: ProblemContent = {
         }
       ],
       costDrivers: [
-        "S3 storage: 50 TB/day raw × 90 days = 4.5 PB",
+        "S3 storage: 50 TB/day raw x 90 days = 4.5 PB",
         "Kafka: ~600 MB/s ingress throughput plus replicated storage for the retention window",
-        "ClickHouse: compression ~10× but hot cluster RAM for merges"
+        "ClickHouse: compression ~10x but hot cluster RAM for merges"
       ],
       multiRegion: "Regional collectors ingest events into local Kafka clusters. Approved aggregate metrics can reach global ClickHouse instances through cross region replication or federated queries, while raw European event data and restricted identifiers remain within European storage boundaries under applicable GDPR requirements."
     }
@@ -648,10 +648,10 @@ export const content: ProblemContent = {
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`I/O and Bandwidth Derivations:
 - Global Ingestion rate: 100,000,000,000 events / 86,400 sec = ~1,157,400 events/sec average.
-- Network Bandwidth: 1.2M events/sec × 500 bytes = 600 MB/s network ingestion rate.
+- Network Bandwidth: 1.2M events/sec x 500 bytes = 600 MB/s network ingestion rate.
 - Storage Calculations (Raw Events):
-  - 600 MB/s × 86,400 sec = 51.84 TB raw logs per day.
-  - 90-Day Raw Storage Footprint: 51.84 TB × 90 = ~4.66 Petabytes.`} />
+  - 600 MB/s x 86,400 sec = 51.84 TB raw logs per day.
+  - 90-Day Raw Storage Footprint: 51.84 TB x 90 = ~4.66 Petabytes.`} />
         </div>
       ),
     },

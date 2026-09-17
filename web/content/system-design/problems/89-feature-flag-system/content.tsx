@@ -7,7 +7,7 @@ import { architectureAscii } from "./ascii";
 const capacityRows = [
   { metric: "Feature flags (total)", calculation: "Given", value: "10,000" },
   { metric: "Active flags", calculation: "Given", value: "2,000" },
-  { metric: "Flag evaluations / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~12K/sec per instance × 100 instances" },
+  { metric: "Flag evaluations / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~12K/sec per instance x 100 instances" },
   { metric: "Flag changes / day", calculation: "~50 ÷ 86400", value: "~50" },
   { metric: "SDK instances", calculation: "Given", value: "100,000" },
   { metric: "Flag definition payload", calculation: "Given", value: "~50 KB" },
@@ -52,7 +52,7 @@ export const content: ProblemContent = {
     "targetLevel": "staff",
     "sheetGuidance": {
       "arch25": "SDK local eval < 1ms. Config push via SSE. Disk cache survives restart.",
-      "arch50": "12K evals/sec per instance × 100K SDKs. 2K active flags, ~50 changes/day.",
+      "arch50": "12K evals/sec per instance x 100K SDKs. 2K active flags, ~50 changes/day.",
       "arch75": "Percentage rollouts, user segmentation, kill switches, flag dependency graph."
     },
     "preamble": {
@@ -82,12 +82,12 @@ export const content: ProblemContent = {
       ]
     },
     "probes": [
-      { "question": "How would you design Flag evaluation engine?", "answer": "Invariant: flag check adds < 1ms to request path. SDK loads full flag config (~50 KB for 2K flags) into memory on startup. Evaluation: check rules in order (user segment → percentage → default). Pure in-memory, no network call. Config refresh via SSE stream from relay server. Disk cache survives restart. 12K evals/sec per instance × 100K instances. Alert on SDK config age > 60s.", "level": "senior" },
+      { "question": "How would you design Flag evaluation engine?", "answer": "Invariant: flag check adds < 1ms to request path. SDK loads full flag config (~50 KB for 2K flags) into memory on startup. Evaluation: check rules in order (user segment → percentage → default). Pure in-memory, no network call. Config refresh via SSE stream from relay server. Disk cache survives restart. 12K evals/sec per instance x 100K instances. Alert on SDK config age > 60s.", "level": "senior" },
       { "question": "How would you design percentage rollouts?", "answer": "Invariant: same user always gets same variant. hash(flag_key + user_id) % 100 < rollout_percentage → enabled. Sticky across sessions and devices (tied to user_id, not session). Changing percentage from 10% to 20% adds new users, never removes existing. ~50 flag changes/day via admin API → Kafka → relay push. Alternative (random per request) breaks user experience consistency.", "level": "senior" },
       { "question": "How would you design user segmentation?", "answer": "Invariant: beta testers and enterprise customers get targeted experiences. Segment rules: user attributes (plan=tier_enterprise, country=US, created_at > date). Evaluated before percentage rollout. Explicit user ID allowlist for internal testing. Segments cached in SDK config payload. 2K active flags with ~100 segment definitions.", "level": "senior" },
       { "question": "How would you design kill switches?", "answer": "Invariant: bad feature disabled globally within 30 seconds. Kill switch = flag set to 0% rollout + default=false. Admin flips → PostgreSQL → Kafka event → relay SSE push → all 100K SDKs update within 30s. Polling fallback every 30s if SSE disconnected. Disk cache as last resort. Audit trail on every flag change. Alternative (redeploy to disable) takes minutes and risks further damage.", "level": "staff" },
       { "question": "How would you design flag dependency graph?", "answer": "Invariant: dependent flags respect parent state. Flag B (new_checkout) requires Flag A (new_payment_api) = true. Evaluation: check dependencies first; if parent disabled, child returns false regardless of own rules. DAG stored in config; cycle detection on flag creation. Topological sort determines evaluation order. Prevents enabling checkout redesign without payment backend ready.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Relay server SSE fan-out — 100K SDK connections becomes 1M; each flag change pushes to all connections (~1.7 MB/sec becomes 17 MB/sec). Fix: regional relay servers, coalesce changes (batch push every 100ms), connection pooling. Alert on relay push latency > 5s.", "level": "senior" }
+      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Relay server SSE fan-out — 100K SDK connections becomes 1M; each flag change pushes to all connections (~1.7 MB/sec becomes 17 MB/sec). Fix: regional relay servers, coalesce changes (batch push every 100ms), connection pooling. Alert on relay push latency > 5s.", "level": "senior" }
     ],
     "evolution": [
       { "phase": "Phase 1 — Config file flags", "description": "Feature flags in config files deployed with code. No runtime changes.", "components": ["Config file per environment", "Deploy pipeline", "Manual flag toggle"], "trigger": "Need runtime flag changes without deploy" },
@@ -106,7 +106,7 @@ export const content: ProblemContent = {
         { "scenario": "Accidental 100% rollout of untested feature", "detection": "Error rate spike correlated with flag change; guardrail metrics fire", "mitigation": "Kill switch flip (0% rollout); auto-rollback if error rate > 2σ within 5 min of flag change" },
         { "scenario": "Flag dependency cycle causes evaluation hang", "detection": "SDK evaluation timeout; CPU spike on flag check", "mitigation": "Cycle detection on flag save; evaluation timeout (5ms max); break cycle by disabling lowest-priority flag" }
       ],
-      "costDrivers": ["Relay server connections (100K SSE long-polls)", "Kafka change event throughput (~50/day, low volume)", "PostgreSQL for flag definitions (small, 2K active flags)", "SDK bandwidth (50 KB config × 100K instances on change)"],
+      "costDrivers": ["Relay server connections (100K SSE long-polls)", "Kafka change event throughput (~50/day, low volume)", "PostgreSQL for flag definitions (small, 2K active flags)", "SDK bandwidth (50 KB config x 100K instances on change)"],
       "multiRegion": "Regional relay servers push config to local SDK instances. Flag definitions authoritative in primary region; replicated to regional PostgreSQL read replicas. Kill switch propagates to all regions within 30s via Kafka → regional relays."
     }
   } as any,
@@ -383,11 +383,11 @@ SET flag_version:production 42`} />
   SDK replaces entire in-memory map atomically
   ✓ Always consistent
   ✓ Recovery is trivial
-  ✗ Bandwidth: 100K SDKs × 50 KB × 50 updates/day = 250 GB/day
+  ✗ Bandwidth: 100K SDKs x 50 KB x 50 updates/day = 250 GB/day
 
 Delta Updates:
   Only send the changed flag definition (~1 KB)
-  ✓ 50× less bandwidth
+  ✓ 50x less bandwidth
   ✗ Ordering matters: missed delta → state diverges
   ✗ Need sequence numbers and gap detection
 

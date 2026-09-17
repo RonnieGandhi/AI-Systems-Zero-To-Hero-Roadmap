@@ -1,5 +1,5 @@
 export const diagram1 = `
-  RAID 0 — striping (speed, no redundancy)     RAID 1 — mirroring (2× capacity cost)
+  RAID 0 — striping (speed, no redundancy)     RAID 1 — mirroring (2x capacity cost)
   ┌──────────┐    ┌──────────┐                 ┌──────────┐    ┌──────────┐
   │  Disk A  │    │  Disk B  │                 │  Disk A  │    │  Disk B  │
   ├──────────┤    ├──────────┤                 ├──────────┤    ├──────────┤

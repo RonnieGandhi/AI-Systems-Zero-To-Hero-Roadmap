@@ -14,7 +14,7 @@ const capacityRows = [
   { metric: "Confirmed decrements / sec", calculation: "From Confirmed decrements / day ÷ 86400 (+ peak factor in value)", value: "5K (orders placed)" },
   { metric: "Flash sale peak", calculation: "Given (peak load assumption)", value: "500K stock ops/sec for hot SKUs" },
   { metric: "Stock record size", calculation: "Given", value: "~200 bytes" },
-  { metric: "Total data", calculation: "500M × 200B", value: "100 GB" },
+  { metric: "Total data", calculation: "500M x 200B", value: "100 GB" },
 ];
 
 const checkStockApi = `GET /api/v1/inventory/{sku_id}/stock?warehouse_id=WH-NYC
@@ -369,8 +369,8 @@ Allocation strategies:
    Pick minimum cost
 
 4. Hybrid ⭐ (Amazon's approach):
-   score = w1 × (1 / distance) + w2 × stock_level + w3 × (1 / cost) 
-           + w4 × delivery_speed_guarantee
+   score = w1 x (1 / distance) + w2 x stock_level + w3 x (1 / cost) 
+           + w4 x delivery_speed_guarantee
    Pick highest score
 
 Split shipment:

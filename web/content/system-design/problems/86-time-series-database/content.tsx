@@ -11,7 +11,7 @@ const capacityRows = [
   { metric: "Avg tags per series", calculation: "Given (typical workload assumption)", value: "5 to 10" },
   { metric: "Raw data point size", calculation: "Given (assumption documented in value)", value: "16 bytes (8B timestamp + 8B value)" },
   { metric: "Compressed data point", calculation: "Given (assumption documented in value)", value: "2 to 4 bytes (Gorilla compression)" },
-  { metric: "Raw ingestion bandwidth", calculation: "10M × 16B", value: "160 MB/sec" },
+  { metric: "Raw ingestion bandwidth", calculation: "10M x 16B", value: "160 MB/sec" },
   { metric: "Compressed storage / day", calculation: "Given", value: "~3.5 TB/day" },
   { metric: "Query rate", calculation: "Given (assumption documented in value)", value: "10K queries/sec" },
 ];
@@ -83,9 +83,9 @@ export const content: ProblemContent = {
       { "question": "How would you design Write-optimized storage (LSM/columnar)?", "answer": "Invariant: 10M writes/sec without random I/O. WAL append for durability → in-memory HEAD block (sorted by series) → flush to immutable block on disk every 2h. Gorilla compression: 16B raw → 2-4B compressed. LSM leveled compaction merges blocks. 160 MB/sec raw ingestion bandwidth. Alternative (B-tree in-place updates) breaks at 10M writes/sec due to random I/O.", "level": "senior" },
       { "question": "How would you design downsampling?", "answer": "Invariant: old data occupies less storage without losing trend visibility. Compaction job rolls 15s resolution → 5-min averages after 7 days → 1-hr averages after 90 days. Storage drops from ~3.5 TB/day raw to ~50 GB/day at 1-hr resolution. Query planner auto-selects resolution tier based on time range. Alert on compaction backlog > 24h.", "level": "senior" },
       { "question": "How would you design rollup aggregation?", "answer": "Invariant: dashboard queries over 30-day ranges complete in < 1s. Pre-computed rollups stored alongside raw blocks. Query: SELECT avg(value) FROM metrics WHERE tag='cpu' AND time > now()-30d uses 5-min rollup (8,640 points) not raw (2.6M points). Rollup computed during compaction, not at query time. 10K queries/sec served from pre-aggregated blocks.", "level": "senior" },
-      { "question": "How would you design retention policies?", "answer": "Invariant: storage cost bounded despite infinite ingestion. Per-metric retention: raw 7d, 5-min rollup 90d, 1-hr rollup 2yr, then delete. TTL enforced during compaction (drop blocks older than retention). ~3.5 TB/day × 7 days raw + rollups = ~30 TB hot storage. Cold tier (S3) for 2yr rollups. Alert on storage growth rate exceeding projection.", "level": "staff" },
-      { "question": "How would you design tag-based indexing?", "answer": "Invariant: filter by any tag combination in < 100ms. Inverted index: tag_key → tag_value → [series_ids]. Postings list compressed with Roaring bitmaps. 10M series × 5-10 tags = 50-100M index entries. Cardinality guard: reject series with > 30 tags or tag values > 100K unique. Alternative (full scan) breaks at 10M series.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Compaction backlog: 100M writes/sec generates blocks faster than leveled compaction can merge them. Disk fills with L0 blocks; read amplification spikes query latency 10×. Fix: increase compaction parallelism, switch to tiered compaction (higher write amp, lower read amp), add nodes. Alert on L0 block count > 100.", "level": "senior" }
+      { "question": "How would you design retention policies?", "answer": "Invariant: storage cost bounded despite infinite ingestion. Per-metric retention: raw 7d, 5-min rollup 90d, 1-hr rollup 2yr, then delete. TTL enforced during compaction (drop blocks older than retention). ~3.5 TB/day x 7 days raw + rollups = ~30 TB hot storage. Cold tier (S3) for 2yr rollups. Alert on storage growth rate exceeding projection.", "level": "staff" },
+      { "question": "How would you design tag-based indexing?", "answer": "Invariant: filter by any tag combination in < 100ms. Inverted index: tag_key → tag_value → [series_ids]. Postings list compressed with Roaring bitmaps. 10M series x 5-10 tags = 50-100M index entries. Cardinality guard: reject series with > 30 tags or tag values > 100K unique. Alternative (full scan) breaks at 10M series.", "level": "staff" },
+      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Compaction backlog: 100M writes/sec generates blocks faster than leveled compaction can merge them. Disk fills with L0 blocks; read amplification spikes query latency 10x. Fix: increase compaction parallelism, switch to tiered compaction (higher write amp, lower read amp), add nodes. Alert on L0 block count > 100.", "level": "senior" }
     ],
     "evolution": [
       { "phase": "Phase 1: Single-node TSDB", "description": "Prometheus-style: WAL + HEAD block + local disk. 1M writes/sec. Basic PromQL queries.", "components": ["WAL", "In-memory HEAD block", "Local SSD storage", "PromQL query engine"], "trigger": "Ingestion exceeds 1M/sec or retention > 30 days" },
@@ -157,7 +157,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Run this math before you size compression. Data points per second and retention window tell you disk growth; downsampling tiers reduce long-term storage by 10 to 100×.</p>
+          <p>Run this math before you size compression. Data points per second and retention window tell you disk growth; downsampling tiers reduce long-term storage by 10 to 100x.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -189,7 +189,7 @@ export const content: ProblemContent = {
             <p><strong>Key insight</strong>: consecutive data points in a time series are similar.</p>
             <p><strong>Timestamp compression (Delta-of-Delta)</strong>: t0 stored full (64 bits), t1 stores delta (variable bits), t2 stores delta-of-delta (if regular interval → 1 bit). Most points: 1 bit per timestamp when scrape interval is regular.</p>
             <p><strong>Value compression (XOR)</strong>: v0 stored full (64 bits), v1 stores XOR with v0 (only changed bits), v2 same as v1 → 1 bit. For slowly changing metrics: ~2 bits per value.</p>
-            <p><strong>Result</strong>: 16 bytes raw → 1.37 bytes average (12× compression). This is why TSDBs can handle 10M points/sec on modest hardware.</p>
+            <p><strong>Result</strong>: 16 bytes raw → 1.37 bytes average (12x compression). This is why TSDBs can handle 10M points/sec on modest hardware.</p>
           </section>
 
           <section>
@@ -327,9 +327,9 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
             <ContentTable
               headers={["Aspect", "PostgreSQL", "TSDB"]}
               rows={[
-                { aspect: "Storage", pg: "Row-based → 100+ bytes/point", tsdb: "Column/chunk → 2-4 bytes/point (50× less)" },
+                { aspect: "Storage", pg: "Row-based → 100+ bytes/point", tsdb: "Column/chunk → 2-4 bytes/point (50x less)" },
                 { aspect: "Write pattern", pg: "B-tree index → write amplification", tsdb: "Append-only → no index maintenance during write" },
-                { aspect: "Compression", pg: "No time-series patterns", tsdb: "Gorilla compression → 12×" },
+                { aspect: "Compression", pg: "No time-series patterns", tsdb: "Gorilla compression → 12x" },
                 { aspect: "Throughput", pg: "10K writes/sec max", tsdb: "10M writes/sec" },
               ]}
             />
@@ -346,9 +346,9 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
             </p>
             <ul>
               <li>Index lookup: label matchers → ~50 series IDs (~2ms)</li>
-              <li>Block pruning: 24h at 2h/block → 12 blocks × 50 series = 600 block reads</li>
-              <li>Cache hit (80%): ~120 disk reads × 5ms = 600ms; cache miss adds ~2s</li>
-              <li>Aggregation: 1,440 points/series × 50 series in-memory (~50ms)</li>
+              <li>Block pruning: 24h at 2h/block → 12 blocks x 50 series = 600 block reads</li>
+              <li>Cache hit (80%): ~120 disk reads x 5ms = 600ms; cache miss adds ~2s</li>
+              <li>Aggregation: 1,440 points/series x 50 series in-memory (~50ms)</li>
               <li><strong>Total p99: ~800ms hot cache, ~2.5s cold</strong>, highlighting why downsampling to 5m resolution is critical for dashboards spanning weeks.</li>
             </ul>
           </section>
@@ -368,7 +368,7 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
                 </ul>
               </li>
               <li>Frame as fundamentally different from OLTP: append-only time-ordered writes, not random read/write on indexed rows: justify why PostgreSQL fails at 10M points/sec.</li>
-              <li>Explain Gorilla compression: delta-of-delta timestamps and XOR value encoding exploit temporal locality: ~12× compression vs raw storage.</li>
+              <li>Explain Gorilla compression: delta-of-delta timestamps and XOR value encoding exploit temporal locality: ~12x compression vs raw storage.</li>
               <li>Walk through block-based storage: in-memory HEAD block → flush immutable 2-hour blocks → background compaction merges adjacent blocks.</li>
               <li>WAL for write durability; inverted index (label → series IDs) for query-time series filtering via bitwise AND on label matchers.</li>
               <li>High cardinality is the silent killer: unbounded tags like <code>user_id</code> or <code>request_id</code> explode the index; enforce limits and route high-cardinality data to ClickHouse.</li>
@@ -395,7 +395,7 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
           <section>
             <h3>Cardinality Explosion: The TSDB Killer</h3>
             <p><strong>Low cardinality:</strong> <code>{"cpu_usage{host=\"web-01\"}"}</code> → 100 series for 100 hosts.</p>
-            <p><strong>High cardinality (dangerous):</strong> <code>{"http_requests{path=\"/api/users/12345\"}"}</code> → 500M unique paths. Cardinality bomb: adding user_id tag → 1M users × 100 metrics = 100M series → OOM crash.</p>
+            <p><strong>High cardinality (dangerous):</strong> <code>{"http_requests{path=\"/api/users/12345\"}"}</code> → 500M unique paths. Cardinality bomb: adding user_id tag → 1M users x 100 metrics = 100M series → OOM crash.</p>
             <p><strong>Solutions:</strong> label value limits (reject &gt; 10K unique values), label normalization (use cohort labels instead of user_id), hierarchical metrics (roll up to coarser granularity), Bloom filter on series existence (1 GB for 100M series, O(1) check). Rule of thumb: max 1M unique series per Prometheus instance.</p>
           </section>
 

@@ -8,14 +8,14 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 const capacityRows = [
   { metric: "Concurrent workflows", calculation: "Given capacity target", value: "100K" },
   { metric: "Peak workflow starts / sec", calculation: "Peak workload capacity", value: "10K" },
-  { metric: "Peak activity dispatch capacity", calculation: "10K workflow starts/sec × 10 activities/workflow if all activities dispatch immediately", value: "100K/sec" },
+  { metric: "Peak activity dispatch capacity", calculation: "10K workflow starts/sec x 10 activities/workflow if all activities dispatch immediately", value: "100K/sec" },
   { metric: "Concurrency sanity check", calculation: "100K concurrent workflows ÷ 300 seconds", value: "~333 average starts/sec at 5-minute average duration" },
   { metric: "Avg activities per workflow", calculation: "Given (typical workload assumption)", value: "10" },
   { metric: "Avg workflow duration", calculation: "Given (typical workload assumption)", value: "5 minutes (some: months)" },
-  { metric: "Event history per workflow", calculation: "avg 50 events × 2 KB", value: "100 KB" },
-  { metric: "Peak history write throughput", calculation: "10K starts/sec × 100 KB/workflow", value: "~1 GB/sec if the peak start rate is sustained" },
-  { metric: "History storage if peak rate is sustained", calculation: "10K starts/sec × 50 events/workflow × 2 KB/event × 86400", value: "~86 TB/day" },
-  { metric: "History retention at sustained peak (30 days)", calculation: "~86 TB/day × 30", value: "~2.5 PB" },
+  { metric: "Event history per workflow", calculation: "avg 50 events x 2 KB", value: "100 KB" },
+  { metric: "Peak history write throughput", calculation: "10K starts/sec x 100 KB/workflow", value: "~1 GB/sec if the peak start rate is sustained" },
+  { metric: "History storage if peak rate is sustained", calculation: "10K starts/sec x 50 events/workflow x 2 KB/event x 86400", value: "~86 TB/day" },
+  { metric: "History retention at sustained peak (30 days)", calculation: "~86 TB/day x 30", value: "~2.5 PB" },
 ];
 
 const durableExecution = `HOW THIS WORKS:

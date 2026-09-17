@@ -39,8 +39,8 @@ export const architectureAscii = `
 │              ┌────────────────────────────────────────────────────────────────────────────────────┐          │
 │              │ STAGE 2: FINE RANKING                                                              │          │
 │              │ Transformer cross encoder                                                          │          │
-│              │ 500 → 50  |  ~100 ms isolated target  |  query × document text                     │          │
-│              │ Capacity implication: 100K QPS × 500 = 50M candidate scores / sec                  │          │
+│              │ 500 → 50  |  ~100 ms isolated target  |  query x document text                     │          │
+│              │ Capacity implication: 100K QPS x 500 = 50M candidate scores / sec                  │          │
 │              └──────────────────────────────────────┬─────────────────────────────────────────────┘          │
 │                                                     │                                                        │
 │                                                     ▼                                                        │

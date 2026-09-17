@@ -10,7 +10,7 @@ const capacityRows = [
   { metric: "Active wallets (monthly)", calculation: "Given", value: "30M" },
   { metric: "Transactions / day", calculation: "Given (assumption documented in value)", value: "50M" },
   { metric: "Transactions / sec (peak)", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "~600 (peak 5K)" },
-  { metric: "Ledger entries / day", calculation: "50M txns × 2 (double-entry)", value: "100M (double-entry)" },
+  { metric: "Ledger entries / day", calculation: "50M txns x 2 (double-entry)", value: "100M (double-entry)" },
   { metric: "Ledger storage / year", calculation: "Given", value: "~18 TB" },
   { metric: "Redis keys (active)", calculation: "Given", value: "~65M" },
 ];
@@ -310,7 +310,7 @@ export const content: ProblemContent = {
         "level": "staff"
       },
       {
-        "question": "What is the first thing that breaks as traffic grows 10×?",
+        "question": "What is the first thing that breaks as traffic grows 10x?",
         "answer": "Row lock contention on hot wallets (merchant settlement accounts, popular P2P recipients). p99 spikes → timeout retries amplify load. Fix: queue writes per wallet_id, partition ledger by month, shorten transaction scope, idempotent retries with dedup table.",
         "level": "senior"
       }
@@ -645,7 +645,7 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Idempotency: The Most Critical Pattern for Wallets</h3>
-            <p>At 50M txns/day × 2% retry rate = 1M retries/day. Without idempotency: 1M potential double-charges per day. Three layers: Redis fast-path, PostgreSQL UNIQUE, application FOR UPDATE.</p>
+            <p>At 50M txns/day x 2% retry rate = 1M retries/day. Without idempotency: 1M potential double-charges per day. Three layers: Redis fast-path, PostgreSQL UNIQUE, application FOR UPDATE.</p>
           </section>
         </div>
       ),

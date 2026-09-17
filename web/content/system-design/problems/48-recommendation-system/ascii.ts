@@ -48,7 +48,7 @@ export const architectureAscii = `
 │                                          RANKING MODEL                                           │
 │                                  ~500 candidates → scored list                                   │
 │                                                                                                  │
-│  Features: user + item + context + user × item cross features (~200 per pair)                    │
+│  Features: user + item + context + user x item cross features (~200 per pair)                    │
 │  Model:    XGBoost / LightGBM / DCN / DNN, depending on the serving design                       │
 │  Execution: batched feature fetch (~20 ms) + batched inference                                   │
 │                                                                                                  │

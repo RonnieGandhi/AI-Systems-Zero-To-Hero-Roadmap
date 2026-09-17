@@ -65,7 +65,7 @@ export const architectureAscii = `
                                        │ score = share_count│
                                        │   + fractional     │
                                        │   tie-break        │
-                                       │ TTL = 2 × window   │
+                                       │ TTL = 2 x window   │
                                        │ + trim / rebuild   │
                                        │   every 60 seconds │
                                        │                    │

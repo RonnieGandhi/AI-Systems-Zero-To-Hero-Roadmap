@@ -7,7 +7,7 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Target cluster generation rate", calculation: "Design target", value: "1M IDs/sec cluster-wide" },
-  { metric: "Configured active workers", calculation: "5 DC bits × 5 worker bits", value: "1,024 maximum worker instances" },
+  { metric: "Configured active workers", calculation: "5 DC bits x 5 worker bits", value: "1,024 maximum worker instances" },
   { metric: "Average throughput per worker", calculation: "1M IDs/sec ÷ 1,024 workers", value: "~977 IDs/sec (sustainable baseline)" },
   { metric: "Theoretical burst capacity per worker", calculation: "2^12 sequence values per millisecond", value: "4,096 IDs/ms (4,096,000 IDs/sec max)" },
   { metric: "Timestamp bit field width", calculation: "41 bits", value: "2^41 ms ≈ 2,199,023,255,552 ms ≈ 69.73 years" },

@@ -11,15 +11,15 @@ const capacityRows = [
   { metric: "Baseline user item interactions / day", calculation: "Given in prompt scale", value: "1B" },
   { metric: "Planning DAU", calculation: "Growth planning assumption", value: "300M" },
   { metric: "Recommendation requests / sec", calculation: "Planning peak target", value: "100K" },
-  { metric: "Planning recommendation requests / day", calculation: "100K × 86,400", value: "8.64B" },
+  { metric: "Planning recommendation requests / day", calculation: "100K x 86,400", value: "8.64B" },
   { metric: "Planning recommendation requests / DAU / day", calculation: "8.64B ÷ 300M", value: "~28.8" },
   { metric: "Planning catalog size", calculation: "Growth planning assumption", value: "100M items" },
   { metric: "Planning user item interactions / day", calculation: "Growth planning assumption", value: "10B" },
   { metric: "Average planning interaction ingest rate", calculation: "10B ÷ 86,400", value: "~115.7K events/sec" },
   { metric: "Model artifact size", calculation: "Given planning range, excluding large embedding tables", value: "10-50 GB" },
   { metric: "Feature store planning scale", calculation: "Given planning scale", value: "300M users + 100M items" },
-  { metric: "Hot user embedding working set", calculation: "1M active users × 512B", value: "~512 MB raw" },
-  { metric: "Ranking candidate score throughput", calculation: "100K requests/sec × 500 ranked candidates", value: "50M candidate scores/sec" },
+  { metric: "Hot user embedding working set", calculation: "1M active users x 512B", value: "~512 MB raw" },
+  { metric: "Ranking candidate score throughput", calculation: "100K requests/sec x 500 ranked candidates", value: "50M candidate scores/sec" },
   { metric: "Illustrative GPU worker capacity", calculation: "5,000 scores ÷ 0.05 sec", value: "100K scores/sec per benchmark worker" },
   { metric: "Illustrative ranking workers before headroom", calculation: "50M ÷ 100K", value: "~500 workers" },
   { metric: "Candidate generation latency", calculation: "Given target", value: "< 50 ms" },
@@ -318,8 +318,8 @@ recommendation_candidates:{uid}:
   description: Precomputed top candidate item IDs for active users`;
 
 const modelArtifactsTree = `s3://models/retrieval-two-tower/v42/
-  ├── user_embeddings.npy     (300M × 128 × 4 = ~150 GB)
-  ├── item_embeddings.npy     (100M × 128 × 4 = ~50 GB)
+  ├── user_embeddings.npy     (300M x 128 x 4 = ~150 GB)
+  ├── item_embeddings.npy     (100M x 128 x 4 = ~50 GB)
   └── model_metadata.json
 
 s3://models/collaborative-filtering/v42/

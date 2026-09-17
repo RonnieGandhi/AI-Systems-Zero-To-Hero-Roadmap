@@ -12,7 +12,7 @@ export const architectureAscii = `
 │    User: age, gender, interests, past CTR, session depth         │
 │    Ad: category, advertiser, creative size, historical CTR       │
 │    Context: page category, time of day, device, geo              │
-│    Cross: user_interest × ad_category (interaction features)     │
+│    Cross: user_interest x ad_category (interaction features)     │
 └──────────────────────────────────────────────────────────────────┘
 
 ┌──────────────────────────────────────────────────────────────────┐

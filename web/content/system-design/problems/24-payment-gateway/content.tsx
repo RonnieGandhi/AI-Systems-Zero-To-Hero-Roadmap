@@ -9,8 +9,8 @@ const capacityRows = [
   { metric: "Transactions / day", calculation: "Given (500M txn/day)", value: "500M" },
   { metric: "Transactions / sec", calculation: "Given", value: "~6,000 (peak 20K)" },
   { metric: "Avg transaction size", calculation: "Given (1 KB metadata per txn)", value: "1 KB (metadata)" },
-  { metric: "Ledger entries / day", calculation: "500M txn × 2 entries (debit + credit)", value: "1B (2 entries per txn: debit + credit)" },
-  { metric: "Ledger storage / day", calculation: "1B × 500 bytes", value: "500 GB" },
+  { metric: "Ledger entries / day", calculation: "500M txn x 2 entries (debit + credit)", value: "1B (2 entries per txn: debit + credit)" },
+  { metric: "Ledger storage / day", calculation: "1B x 500 bytes", value: "500 GB" },
   { metric: "Ledger storage / year", calculation: "Given", value: "~180 TB" },
   { metric: "Active merchants", calculation: "Given (5M merchants)", value: "5M" },
 ];

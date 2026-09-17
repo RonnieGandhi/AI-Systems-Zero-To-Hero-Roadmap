@@ -13,7 +13,7 @@ const capacityRows = [
   { metric: "Cancels / sec", calculation: "From Cancels / day ÷ 86400 (+ peak factor in value)", value: "500K" },
   { metric: "Order book depth", calculation: "Given", value: "~1,000 price levels per side" },
   { metric: "Market data updates / sec", calculation: "From Market data updates / day ÷ 86400 (+ peak factor in value)", value: "5M" },
-  { metric: "WAL write throughput", calculation: "1M events/sec × ~200 bytes", value: "200 MB/sec" },
+  { metric: "WAL write throughput", calculation: "1M events/sec x ~200 bytes", value: "200 MB/sec" },
   { metric: "Daily trade records", calculation: "Given", value: "~500M" },
 ];
 
@@ -94,9 +94,9 @@ export const content: ProblemContent = {
       { "question": "How would you design the order book?", "answer": "Per-symbol order book: sorted map of price levels, each level is FIFO queue (price-time priority). Bids descending, asks ascending. O(1) best bid/ask. ~1,000 price levels per side. Single-threaded matcher per symbol for determinism. Hot stock (AAPL): 10K orders/sec on one thread; shard symbols across matcher cores.", "level": "senior" },
       { "question": "How would you design the matching algorithm?", "answer": "Incoming market order: walk ask book from best price until filled or book exhausted. Limit order: match what you can, remainder rests on book. Sequencer assigns monotonic seq_num before matcher sees order, which enables audit and replay. Invariant: every trade price ≤ best ask and ≥ best bid.", "level": "senior" },
       { "question": "How would you design lock-free queues?", "answer": "Gateway parses FIX, publishes to SPSC ring buffer per symbol shard (~0.1 μs). Matcher consumes without mutex. Back-pressure: reject orders when ring full. Mutex queue adds 1 to 2 μs jitter, which is unacceptable at a 10 μs budget.", "level": "senior" },
-      { "question": "How would you design the sequencer and WAL?", "answer": "Every order assigned seq_num and written to NVMe WAL before matcher processes (~1-2 μs). On crash: replay WAL, rebuild order book in < 1 sec. Fencing token (epoch_id) prevents split-brain stale leader. 200 MB/sec WAL at 1M events/sec × 200 bytes.", "level": "staff" },
+      { "question": "How would you design the sequencer and WAL?", "answer": "Every order assigned seq_num and written to NVMe WAL before matcher processes (~1-2 μs). On crash: replay WAL, rebuild order book in < 1 sec. Fencing token (epoch_id) prevents split-brain stale leader. 200 MB/sec WAL at 1M events/sec x 200 bytes.", "level": "staff" },
       { "question": "How would you design market data dissemination?", "answer": "Every book change and trade published to multicast feed. 5M updates/sec. Gap detection via seq_num; clients request snapshot + replay on gap. Separate path from order ingress; never block matching on a slow subscriber.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Hot symbol matcher thread: 10K orders/sec on one symbol exceeds single-core throughput. Fix: per-firm throttle, kill switch, LULD circuit breaker per instrument.", "level": "senior" }
+      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Hot symbol matcher thread: 10K orders/sec on one symbol exceeds single-core throughput. Fix: per-firm throttle, kill switch, LULD circuit breaker per instrument.", "level": "senior" }
     ],
     "evolution": [
       { "phase": "Phase 1: Single-symbol prototype", "description": "In-memory order book, FIX gateway, synchronous match.", "components": ["Order book", "FIX parser", "Trade log"], "trigger": "Need multi-symbol at 1M orders/sec" },
@@ -261,7 +261,7 @@ Per-instrument parallelism:
             <h3>4. Pre-Trade Risk Engine: Sub-Microsecond Checks</h3>
             <p>Shared memory allows non-blocking, sub-100ns checks across gateway threads.</p>
             <ul>
-              <li><strong>Fat-Finger Detection</strong>: if order.price &gt; 2× last_traded_price → REJECT</li>
+              <li><strong>Fat-Finger Detection</strong>: if order.price &gt; 2x last_traded_price → REJECT</li>
               <li><strong>Position Limit</strong>: net exposure tracker updated on every fill, validated on new orders</li>
               <li><strong>Order Rate Throttle</strong>: token bucket per firm to prevent DDoS spikes</li>
               <li><strong>Self-Trade Prevention (STP)</strong>: automatically skips or cancels matched same-firm orders</li>
@@ -592,7 +592,7 @@ Amend Price:
             <h3>7. Market Data Distribution: Multicast UDP vs TCP</h3>
             <p>Distributing 5M updates/second to 10K clients requires optimized network routing.</p>
             <CodeBlock language="text" code={`TCP Unicast:
-  5M updates × 10,000 clients = 50B packets/sec (overwhelming, doesn't scale).
+  5M updates x 10,000 clients = 50B packets/sec (overwhelming, doesn't scale).
 
 Multicast UDP:
   - Exchange publishes 1 packet to a multicast group (e.g. 224.1.1.1 per partition).

@@ -108,12 +108,12 @@ const capacityRows = [
   { metric: "RPS per node", calculation: "5M ÷ 2000", value: "~2,500 RPS/node" },
   { metric: "Avg request size", calculation: "Given", value: "2 KB" },
   { metric: "Avg response size", calculation: "Assumed", value: "2 KB" },
-  { metric: "Bidirectional bandwidth (peak)", calculation: "5M × 2KB × 2 (request + response)", value: "~20 GB/s" },
+  { metric: "Bidirectional bandwidth (peak)", calculation: "5M x 2KB x 2 (request + response)", value: "~20 GB/s" },
   { metric: "Concurrent connections", calculation: "Given", value: "50M" },
   { metric: "Concurrent connections per node", calculation: "50M ÷ 2000", value: "~25K/node average" },
   { metric: "Route configuration count", calculation: "Given", value: "100K" },
   { metric: "Strict global Redis checks/sec", calculation: "One atomic decision per request", value: "Up to 5M ops/s across sharded Redis" },
-  { metric: "Sampled global Redis checks/sec", calculation: "5M checks × 10% reconciliation", value: "~500K ops/s with bounded overshoot" },
+  { metric: "Sampled global Redis checks/sec", calculation: "5M checks x 10% reconciliation", value: "~500K ops/s with bounded overshoot" },
 ];
 
 const mtlsWafSection = `mTLS (service to service):

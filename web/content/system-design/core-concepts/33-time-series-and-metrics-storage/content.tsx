@@ -144,7 +144,7 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <p className="text-sm">Walk ingestion and query as interview steps. <strong>Step 1 — Ingest:</strong> agents push metrics with timestamp + tags. <strong>Step 2 — Buffer:</strong> batch writes to LSM or columnar chunks. <strong>Step 3 — Index tags:</strong> inverted index on labels for filter. <strong>Step 4 — Query:</strong> time-range scan + aggregation (sum, rate, histogram). <strong>Step 5 — Retention:</strong> downsample old data; state roll-up policy.</p>
           <AsciiDiagram diagram={diagram1} />
-        
+
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
             <p className="text-sm mt-1">Warn about label cardinality — high-cardinality tags (user_id on every metric) explode storage. Use bounded tags and aggregate at ingest.</p>
@@ -295,7 +295,7 @@ Rollup 3 (1d avg/max)   → retain 5+ years → cold archive (Parquet)`} />
           <p className="text-sm">In interviews, metrics dashboards → TSDB; business analytics over click events → Kafka + columnar warehouse; grep-able logs → search index. Many production stacks use all three with clear boundaries.</p>
 
           <h3>Capacity Sketch</h3>
-          <p className="text-sm">10k pods × 500 metrics × 1 sample/15s ≈ 333k samples/sec. At ~2 bytes compressed per sample (optimistic), that is ~600 MB/min raw — retention and cardinality multiply this quickly. Always estimate <strong>active series count</strong> (unique metric+label combinations), not just sample rate.</p>
+          <p className="text-sm">10k pods x 500 metrics x 1 sample/15s ≈ 333k samples/sec. At ~2 bytes compressed per sample (optimistic), that is ~600 MB/min raw — retention and cardinality multiply this quickly. Always estimate <strong>active series count</strong> (unique metric+label combinations), not just sample rate.</p>
         </div>
       ),
     },

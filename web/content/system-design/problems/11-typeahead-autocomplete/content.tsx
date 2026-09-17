@@ -7,14 +7,14 @@ import { architectureAscii, flinkStreamingAscii } from "./ascii";
 
 const capacityRows = [
   { metric: "DAU", calculation: "Given", value: "500M" },
-  { metric: "Searches / day", calculation: "500M DAU × 10", value: "5B" },
+  { metric: "Searches / day", calculation: "500M DAU x 10", value: "5B" },
   { metric: "Autocomplete requests / search", calculation: "Given", value: "6 (avg 6 keystrokes before selecting)" },
-  { metric: "Autocomplete requests / day", calculation: "5B searches × 6", value: "30B" },
+  { metric: "Autocomplete requests / day", calculation: "5B searches x 6", value: "30B" },
   { metric: "Autocomplete requests / sec (avg)", calculation: "30B ÷ 86400", value: "~350K" },
-  { metric: "Autocomplete requests / sec (peak)", calculation: "350K × 5× peak factor", value: "~1.7M" },
+  { metric: "Autocomplete requests / sec (peak)", calculation: "350K x 5x peak factor", value: "~1.7M" },
   { metric: "Unique query terms", calculation: "Given", value: "100M" },
   { metric: "Avg query length", calculation: "Given", value: "20 characters" },
-  { metric: "Trie storage (top-10 pruned)", calculation: "6 shard tiers × ~50 GB each", value: "~300 GB logical (~900 GB aggregate across 3 replicas)" },
+  { metric: "Trie storage (top-10 pruned)", calculation: "6 shard tiers x ~50 GB each", value: "~300 GB logical (~900 GB aggregate across 3 replicas)" },
 ];
 
 const ftRows = [
@@ -86,7 +86,7 @@ export const content: ProblemContent = {
       "clarifyingQuestions": [
         {
           "question": "What's the query volume and corpus size?",
-          "why": "A volume of ~350K average QPS (peaking at ~1.7M) with 100M terms fits within an in-memory sharded trie (6 shard tiers × ~50 GB each × 3 replicas = ~900 GB aggregate serving RAM), whereas 1B terms requires multi-character prefix sharding (such as 256 to 4,096 shards) and coordinated blue-green rebuilds."
+          "why": "A volume of ~350K average QPS (peaking at ~1.7M) with 100M terms fits within an in-memory sharded trie (6 shard tiers x ~50 GB each x 3 replicas = ~900 GB aggregate serving RAM), whereas 1B terms requires multi-character prefix sharding (such as 256 to 4,096 shards) and coordinated blue-green rebuilds."
         },
         {
           "question": "Static corpus or dynamic (updates from user queries)?",
@@ -124,7 +124,7 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "Trie with top-10 per node: how does it work and what is stored?",
-        "answer": "Each trie node represents a character prefix. At each node, store the top 10 (term, frequency) pairs representing the highest-frequency completions from that prefix downward (the general algorithm supports top-K; top-10 is the canonical production setting). Looking up 'appl' traverses nodes a, p, p, and l to return the node's cached top-10 list in O(prefix_length) = O(4) time without requiring a depth-first search traversal at query time. The unpruned logical storage requirement reaches approximately 100M terms × average depth 10 × 10 entries × 30 bytes ≈ 300 GB. Pruning nodes with fewer than 100 descendant terms and partitioning across 6 shard tiers of ~50 GB each keeps each tier well within single-machine RAM limits. During offline index construction, frequency scores are propagated upward and the top-10 lists are computed for each node. The resulting trie is published to S3 as an immutable snapshot. Serving nodes load this immutable snapshot with zero in-place mutation locks, while hourly offline batch jobs publish refreshed versions.",
+        "answer": "Each trie node represents a character prefix. At each node, store the top 10 (term, frequency) pairs representing the highest-frequency completions from that prefix downward (the general algorithm supports top-K; top-10 is the canonical production setting). Looking up 'appl' traverses nodes a, p, p, and l to return the node's cached top-10 list in O(prefix_length) = O(4) time without requiring a depth-first search traversal at query time. The unpruned logical storage requirement reaches approximately 100M terms x average depth 10 x 10 entries x 30 bytes ≈ 300 GB. Pruning nodes with fewer than 100 descendant terms and partitioning across 6 shard tiers of ~50 GB each keeps each tier well within single-machine RAM limits. During offline index construction, frequency scores are propagated upward and the top-10 lists are computed for each node. The resulting trie is published to S3 as an immutable snapshot. Serving nodes load this immutable snapshot with zero in-place mutation locks, while hourly offline batch jobs publish refreshed versions.",
         "level": "senior"
       },
       {
@@ -139,7 +139,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "Sampling at scale: how do you estimate term frequency without counting every query?",
-        "answer": "Apply deterministic or probabilistic 1-in-10 request sampling at the API gateway into the search-events Kafka topic (the canonical 1-in-10 baseline, configurable from 1-in-10 to 1-in-100 depending on traffic volume and accuracy targets). This is fixed-rate stream event sampling rather than reservoir sampling, ensuring predictable stream ingress rates. Flink aggregates these sampled counts and scales them by 10× (or the inverse sampling rate) to estimate global frequency. Sampling introduces estimation error, so the sampling rate is tuned against ranking-quality metrics and can be increased for low-frequency or high-accuracy workloads. Rare tail terms with frequencies below 10 queries per day are excluded from the index since autocomplete should avoid suggesting rare queries. A Bloom filter populated with materialized prefixes can reject prefixes that have no indexed descendants before routing to a trie shard. HyperLogLog structures estimate unique query counts per prefix at low memory cost to decide whether to materialize a prefix node. Production systems such as Google Search apply differential privacy noise to aggregated search logs, following this same sampling principle at scale.",
+        "answer": "Apply deterministic or probabilistic 1-in-10 request sampling at the API gateway into the search-events Kafka topic (the canonical 1-in-10 baseline, configurable from 1-in-10 to 1-in-100 depending on traffic volume and accuracy targets). This is fixed-rate stream event sampling rather than reservoir sampling, ensuring predictable stream ingress rates. Flink aggregates these sampled counts and scales them by 10x (or the inverse sampling rate) to estimate global frequency. Sampling introduces estimation error, so the sampling rate is tuned against ranking-quality metrics and can be increased for low-frequency or high-accuracy workloads. Rare tail terms with frequencies below 10 queries per day are excluded from the index since autocomplete should avoid suggesting rare queries. A Bloom filter populated with materialized prefixes can reject prefixes that have no indexed descendants before routing to a trie shard. HyperLogLog structures estimate unique query counts per prefix at low memory cost to decide whether to materialize a prefix node. Production systems such as Google Search apply differential privacy noise to aggregated search logs, following this same sampling principle at scale.",
         "level": "staff"
       },
       {
@@ -214,7 +214,7 @@ export const content: ProblemContent = {
         {
           "scenario": "Hot prefix shard ('co' for COVID-related surge) overloaded",
           "detection": "Shard 'co' p99 latency >200ms, CPU reaches 95%, while other shards operate normally",
-          "mitigation": "Perform emergency scaling of the 'co' shard to 10× replicas, enable CDN edge caching for the top-100 'co*' prefixes, and rate-limit autocomplete requests to 50 requests per second per IP as a circuit breaker."
+          "mitigation": "Perform emergency scaling of the 'co' shard to 10x replicas, enable CDN edge caching for the top-100 'co*' prefixes, and rate-limit autocomplete requests to 50 requests per second per IP as a circuit breaker."
         },
         {
           "scenario": "Bad batch index deploys offensive suggestions",
@@ -228,10 +228,10 @@ export const content: ProblemContent = {
         }
       ],
       "costDrivers": [
-        "Trie shard fleet: Canonical baseline requires 6 shard tiers × ~50 GB each × 3 replicas ≈ ~900 GB aggregate serving RAM (before operational buffer); alternative scaled-out enterprise fleets with 4,096 fine-grained shards × 3 replicas × 8 GB RAM reach ~100 TB aggregate RAM for billion-term multi-tenant deployments",
-        "Kafka query log ingestion: 350K QPS × 50 bytes = 17.5 MB/sec, representing modest network bandwidth",
+        "Trie shard fleet: Canonical baseline requires 6 shard tiers x ~50 GB each x 3 replicas ≈ ~900 GB aggregate serving RAM (before operational buffer); alternative scaled-out enterprise fleets with 4,096 fine-grained shards x 3 replicas x 8 GB RAM reach ~100 TB aggregate RAM for billion-term multi-tenant deployments",
+        "Kafka query log ingestion: 350K QPS x 50 bytes = 17.5 MB/sec, representing modest network bandwidth",
         "Batch rebuild compute: hourly and nightly batch jobs aggregating 100M terms",
-        "Personalization Redis: 300M users × 20 recent searches × 30 bytes ≈ 180 GB"
+        "Personalization Redis: 300M users x 20 recent searches x 30 bytes ≈ 180 GB"
       ],
       "multiRegion": "The core trie index is read-only and replicated globally, allowing identical immutable snapshots to deploy across all regions. Cross-region network RTT can consume a significant portion of the latency budget, so requests should normally be routed to the nearest healthy region via GeoDNS. Query logs aggregate into a primary region for frequency calculation to prevent double-counting, while user personalization data remains localized within each region. Deployments coordinate globally so that all regions switch snapshot versions within a 5-minute window."
     }
@@ -312,7 +312,7 @@ export const content: ProblemContent = {
             The architecture separates into two decoupled pathways: an online read path where keystrokes route through a prefix router to an in-memory trie shard and trending overlay returning the top 10 completions by popularity, and an offline update path where search logs flow through Kafka, Flink streaming aggregation, and offline batch rebuilds to publish immutable trie blobs deployed via S3. These paths are intentionally decoupled because slightly stale suggestions are acceptable whereas slow lookups violate the &lt;50ms p99 latency contract.
           </p>
           <p>
-            Each trie node caches its precomputed top-10 completions so lookup operates in O(prefix length) time rather than performing a subtree scan. Shards partition by prefix range across 6 canonical shard tiers (~50 GB each, replicated 3× for ~900 GB aggregate serving RAM). A prefix-aware trending trie overlay bridges the gap between hourly trie rebuilds and breaking-news velocity.
+            Each trie node caches its precomputed top-10 completions so lookup operates in O(prefix length) time rather than performing a subtree scan. Shards partition by prefix range across 6 canonical shard tiers (~50 GB each, replicated 3x for ~900 GB aggregate serving RAM). A prefix-aware trending trie overlay bridges the gap between hourly trie rebuilds and breaking-news velocity.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -682,9 +682,9 @@ string_table:
             <ul>
               <li>High-volume search engines avoid recording every individual query event into the aggregation pipeline.</li>
               <li><strong>Canonical Baseline</strong>: Apply deterministic or probabilistic 1-in-10 request sampling at the API gateway (configurable from 1-in-10 to 1-in-100 based on traffic volume and accuracy targets). This operates as fixed-rate stream event sampling rather than reservoir sampling.</li>
-              <li>Downstream aggregators scale recorded frequencies by 10× (the inverse sampling rate) to derive accurate global popularity estimates.</li>
+              <li>Downstream aggregators scale recorded frequencies by 10x (the inverse sampling rate) to derive accurate global popularity estimates.</li>
               <li>Sampling introduces estimation error, so the sampling rate is tuned against ranking-quality metrics and can be increased for low-frequency or high-accuracy workloads.</li>
-              <li>This sampling strategy cuts data pipeline storage and compute overhead by 10× (and up to 100× when configured for extreme traffic reduction).</li>
+              <li>This sampling strategy cuts data pipeline storage and compute overhead by 10x (and up to 100x when configured for extreme traffic reduction).</li>
             </ul>
           </section>
           <section>
@@ -759,7 +759,7 @@ string_table:
           <section>
             <h3>Trie Sharding for Very Large Query Corpuses</h3>
             <p><strong>Approach 1: Sharding by Initial Characters</strong>. Partitioning the trie based on the first two or three characters simplifies routing logic, but vocabulary skew leads to uneven shard sizes and prevents efficient cross-shard suggestion aggregation unless hot shards are split or replicated.</p>
-            <p><strong>Approach 2: Full Trie Replicated on Every Server (Alternative for Aggressively Pruned Corpora)</strong>. In this alternative configuration, each serving instance loads the entire trie into memory, enabling any node to answer any autocomplete prefix without a prefix router. For an aggressively pruned ~50 GB corpus, allocating 50 GB across 20 servers requires 1 TB of aggregate RAM, offering high operational simplicity. For our canonical ~300 GB baseline, however, replicating the full trie on every node is memory-prohibitive, which is why the 6-shard partitioned fleet (~50 GB per shard tier × 3 replicas = ~900 GB RAM) is the canonical production choice.</p>
+            <p><strong>Approach 2: Full Trie Replicated on Every Server (Alternative for Aggressively Pruned Corpora)</strong>. In this alternative configuration, each serving instance loads the entire trie into memory, enabling any node to answer any autocomplete prefix without a prefix router. For an aggressively pruned ~50 GB corpus, allocating 50 GB across 20 servers requires 1 TB of aggregate RAM, offering high operational simplicity. For our canonical ~300 GB baseline, however, replicating the full trie on every node is memory-prohibitive, which is why the 6-shard partitioned fleet (~50 GB per shard tier x 3 replicas = ~900 GB RAM) is the canonical production choice.</p>
             <p><strong>Approach 3: Two-Level Hierarchical Trie</strong>. A global Level 1 cache replicated across all servers hosts the top 100,000 queries within 1 GB of RAM to absorb more than 80% of total traffic. Meanwhile, a sharded Level 2 tier holds the long-tail dictionary. This hybrid model maximizes throughput for common keystrokes while accepting slightly higher latency for rare queries.</p>
           </section>
         </div>

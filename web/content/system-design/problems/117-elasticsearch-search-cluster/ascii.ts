@@ -1,84 +1,245 @@
 export const architectureAscii = `
-┌──────────────┐  ┌──────────────┐  ┌─────────────────┐  ┌──────────────┐
-│ App / ETL    │  │ Log Shipper  │  │ Hybrid Search   │  │ Kibana /     │
-│ (bulk index) │  │(beats/fluent)│  │ (sparse leg)    │  │ Admin UI     │
-└──────┬───────┘  └──────┬───────┘  └────────┬────────┘  └──────┬───────┘
-       │ _bulk           │ _bulk             │ _search          │ cluster API
-┌──────▼─────────────────▼───────────────────▼──────────────────▼───────────┐
-│                    Coordinating Nodes (stateless)                         │
-│   Parse query → scatter to shards → gather/merge → sort → return hits     │
-└──────┬────────────────────────────────────────────────────────────────────┘
-       │
-┌──────▼─────────────────────────────────────────────────────────────────────┐
-│                         Elasticsearch Cluster                              │
-│  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────────────┐     │
-│  │ Master-eligible │  │ Ingest nodes    │  │ Data nodes (hot/warm/   │     │
-│  │ (cluster state) │  │ (pipelines)     │  │ cold/frozen tiers)      │     │
-│  │ quorum leader   │  │ grok, enrich    │  │ inverted index +        │     │
-│  │ election        │  │                 │  │ doc_values on disk      │     │
-│  └────────┬────────┘  └──────┬──────────┘  └────────────┬────────────┘     │
-│           │                  │                          │                  │
-│  ┌────────▼──────────────────▼──────────────────────────▼────────────────┐ │
-│  │  Index: logs-2026.06  (50 primary shards + 1 replica each)            │ │
-│  │  Routing: hash(_routing) % num_primary_shards → shard_id              │ │
-│  │  Segment files on local NVMe; translog WAL per shard (durability)     │ │
-│  └───────────────────────────────────────────────────────────────────────┘ │
-└────────────────────────────────────────────────────────────────────────────┘
-          │ ILM rollover                    │ Snapshot to S3 (frozen tier)
-┌─────────▼────────────────────────────────────────────────────────────────────┐
-│  Cluster State (metadata): indices, mappings, shard allocation, ILM policy   │
-│  Stored on master; replicated to all master-eligible nodes (consensus)       │
-└──────────────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────────────────┐
+│                                      CLIENTS                                            │
+│                                                                                         │
+│  ┌────────────────┐   ┌────────────────┐   ┌────────────────────┐   ┌────────────────┐  │
+│  │ App / ETL      │   │ Log Shipper    │   │ Hybrid Search      │   │ Kibana /       │  │
+│  │                │   │                │   │ coordinator / app  │   │ Admin UI       │  │
+│  │ _bulk ingest   │   │ _bulk ingest   │   │ sparse BM25 leg    │   │ cluster APIs   │  │
+│  └───────┬────────┘   └───────┬────────┘   └──────────┬─────────┘   └───────┬────────┘  │
+└──────────┼────────────────────┼───────────────────────┼─────────────────────┼───────────┘
+           │ _bulk              │ _bulk                 │ _search             │ cluster API
+           │                    │                       │                     │
+           ├────────────────────┴───────────────────────┘                     │
+           │                                                                  │
+           ▼                                                                  ▼
+┌──────────────────────────────────────────────┐                    ┌───────────────────────┐
+│               INGEST EDGE                    │                    │ COORDINATING EDGE     │
+│                                              │                    │                       │
+│  Ingest nodes (optional dedicated tier)      │                    │ Coordinating nodes    │
+│  • Parse / enrich / normalize                │                    │ stateless             │
+│  • Grok / GeoIP pipelines                    │                    │                       │
+│  • Backpressure on saturation                │                    │ • Parse / route       │
+│  • Forward bulk batches to data primaries    │                    │ • Scatter / gather    │
+└──────────────────────┬───────────────────────┘                    │ • Merge / sort top-K  │
+                       │                                            │ • Return responses    │
+                       │ bulk ingest                                └───────────┬───────────┘
+                       │                                                        │
+                       └──────────────────────────────┬─────────────────────────┘
+                                                      │
+                                                      ▼
+┌──────────────────────────────────────────────────────────────────────────────────────────┐
+│                                  ELASTICSEARCH CLUSTER                                   │
+│                                                                                          │
+│  ┌──────────────────────┐   ┌─────────────────────────┐   ┌────────────────────────────┐ │
+│  │ 3 Dedicated Master   │   │ Data Nodes              │   │ Hot / Warm / Cold / Frozen │ │
+│  │ Eligible Nodes       │   │                         │   │ lifecycle tiers            │ │
+│  │                      │   │ • Lucene shards         │   │                            │ │
+│  │ • Cluster state      │   │ • Inverted index        │   │ • Hot: local NVMe          │ │
+│  │ • Elections / quorum │   │ • doc_values            │   │ • Warm: lower cost storage │ │
+│  │ • Shard allocation   │   │ • JVM / circuit breakers│   │ • Cold: searchable snapshot│ │
+│  └──────────┬───────────┘   └────────────┬────────────┘   │ • Frozen: searchable       │ │
+│             │                            │                │   snapshots / lower cost   │ │
+│             │ cluster state              │                └────────────────────────────┘ │
+│             │                            │                                               │
+│             │                ┌───────────▼───────────────────────────────────────────┐   │
+│             │                │                 INDEX / SHARDS                        │   │
+│             │                │                                                       │   │
+│             │                │  Rolled indices behind aliases:                       │   │
+│             │                │    logs-write → current write index                   │   │
+│             │                │    logs-read  → retained searchable indices           │   │
+│             │                │                                                       │   │
+│             │                │  Capacity: ~1,250 primary shards across retained data │   │
+│             │                │  Target: ~40 GB / primary • 1 replica → ~2,500 copies │   │
+│             │                │  Routing: hash(_routing) % num_primaries              │   │
+│             │                │  Lucene segments on local NVMe                        │   │
+│             │                │  Translog per shard for write durability              │   │
+│             │                └──────────────────────┬────────────────────────────────┘   │
+│             │                                       │                                    │
+│             │                                       │ write path                         │
+│             │                                       ▼                                    │
+│             │                ┌────────────────────────────────────────────────────────┐  │
+│             │                │ PRIMARY → REPLICAS → REFRESH                           │  │
+│             │                │                                                        │  │
+│             │                │ • Primary applies write and records translog           │  │
+│             │                │ • Replicates to allocated replica shards               │  │
+│             │                │ • ACK follows translog durability + active shard rule  │  │
+│             │                │ • Refresh opens Lucene segment for search visibility   │  │
+│             │                │                                                        │  │
+│             │                │  durability acknowledgement ≠ search visibility        │  │
+│             │                └──────────────────────┬─────────────────────────────────┘  │
+└─────────────┼───────────────────────────────────────┼────────────────────────────────────┘
+              │                                       │
+              │ ILM rollover / tier movement          │ snapshots / recovery
+              ▼                                       ▼
+┌──────────────────────────────────────┐     ┌──────────────────────────────────────────────┐
+│ MASTER MANAGED METADATA              │     │ DURABLE RECOVERY PLANE                       │
+│                                      │     │                                              │
+│ • Indices / mappings / aliases       │     │ Amazon S3 snapshots                          │
+│ • Shard routing / allocation state   │     │ • Critical snapshots every 15 min            │
+│ • ILM policies / templates           │     │ • Restore primary data after loss            │
+│ • Persistent cluster settings        │     │ • Cold / frozen searchable snapshots         │
+│ • Published cluster state versions   │     │                                              │
+└──────────────────────────────────────┘     └──────────────────────────────────────────────┘
+
+HYBRID SEARCH BOUNDARY:
+
+┌───────────────────────────────┐                    ┌───────────────────────────────┐
+│ Elasticsearch                 │                    │ Vector Database               │
+│                               │                    │                               │
+│ Sparse retrieval              │                    │ Dense HNSW ANN                │
+│ BM25 + filters                │                    │ Semantic retrieval            │
+└───────────────┬───────────────┘                    └───────────────┬───────────────┘
+                │                                                    │
+                └──────────────────────┬─────────────────────────────┘
+                                       ▼
+                           ┌────────────────────────┐
+                           │ Application / Query    │
+                           │ Coordinator            │
+                           │ RRF result fusion      │
+                           └────────────────────────┘
 `;
 
 export const queryScatterGatherAscii = `
-QUERY SCATTER-GATHER (coordinating node):
+QUERY SCATTER AND GATHER (COORDINATING NODE):
 
   Client: GET /products/_search?q=laptop&size=20
+              │
+              ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │ Coordinating node                                        │
+  │ 1. Parse query                                           │
+  │ 2. Resolve index / aliases / routing                     │
+  │ 3. Select one copy for each target shard                 │
+  │    (primary OR replica)                                  │
+  └───────────────────────────┬──────────────────────────────┘
+                              │
+                 SCATTER      │
+      ┌───────────────────────┼───────────────────────────┐
+      │                       │                           │
+      ▼                       ▼                           ▼
+   Shard 1                 Shard 2                     Shard N
+ primary OR replica       primary OR replica           primary OR replica
+      │                       │                           │
+      │ local BM25 / filters / aggregations               │
+      └───────────────────────┼───────────────────────────┘
+                              ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │ QUERY PHASE                                              │
+  │ Each selected shard returns candidate IDs, scores,       │
+  │ sort values, and partial aggregation state               │
+  └───────────────────────────┬──────────────────────────────┘
+                              │ GATHER
+                              ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │ Coordinating node                                        │
+  │ • Heap merge top-K shard results                         │
+  │ • Merge aggregation states                               │
+  │ • Apply global ordering and pagination                   │
+  └───────────────────────────┬──────────────────────────────┘
+                              │
+                              │ FETCH PHASE
+                              │ selected IDs only
+                              ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │ Target shard copies                                      │
+  │ Retrieve _source / stored fields for final top-K docs    │
+  └───────────────────────────┬──────────────────────────────┘
+                              ▼
+                       Final response
 
-  1. Coordinating node parses query, resolves index → shard routing table
-  2. SCATTER: fan out to every shard (primary OR replica, load-balanced):
-       shard-0 (data-node-A)  → local inverted index lookup → top 20 local hits
-       shard-1 (data-node-B)  → ...
-       ...
-       shard-N (data-node-Z)  → top 20 local hits each
-  3. GATHER: merge shard results on coordinating node:
-       - Combine score-sorted hit lists (heap merge)
-       - Dedupe by _id if routing caused duplicates (rare)
-       - Apply global sort, pagination (from/size or search_after)
-  4. FETCH (optional second round): retrieve _source for final top-K docs
-  5. Return unified response to client
+Worst-case planning model without routing:
+  1,250 primary shards × 20K QPS
+  ≈ 25M shard-level query executions/sec*
 
-  Cost scales with shard count: 500 shards × 20K QPS = millions of internal
-  sub-requests. Keep shards per GB guideline (~20-50 GB/shard) and avoid oversharding.
+  *This is a planning worst case. Actual shard-level query load depends on
+   routing, query mix, replica selection, and workload skew.
 
-  _routing key: index with routing=user_id. All documents for the user land on
-  one shard, so scatter-gather touches 1 shard instead of N (10× faster for tenant queries).
+With tenant routing:
+  _routing = tenant_id can reduce each tenant-scoped query to
+  one target shard per targeted index instead of the full shard set.
+
+Deep pagination:
+  search_after + optional point in time (PIT) for a stable view
+  rather than repeatedly increasing from/size offsets.
 `;
 
 export const invertedIndexAscii = `
-INVERTED INDEX + DOC VALUES (per shard):
+INVERTED INDEX + DOC VALUES (PER SHARD):
 
-  Document ingest:
-    { "title": "Elasticsearch cluster design", "price": 49.99, "tags": ["search"] }
-         │
-         ▼
-  ┌─────────────────────────────────────────────────────────────┐
-  │ Analysis chain (index time): lowercase → tokenize → stem    │
-  │ "Elasticsearch" → [elastic, search]  (inverted index terms) │
-  └─────────────────────────────────────────────────────────────┘
-         │
-         ├── Inverted index (text fields): term → [doc_id, positions, freq]
-         │      "search" → [doc_1: pos 2, doc_7: pos 0, doc_99: pos 5]
-         │
-         └── Doc values (sort/agg/filter): columnar on disk
-                price column: [49.99, 12.00, ...]  (no fielddata heap load)
+  DOCUMENT INGEST
+        │
+        ▼
+  ┌───────────────────────────────────────────────────────────┐
+  │ Analysis chain                                            │
+  │ analyzer-dependent tokenization / normalization           │
+  │ Example: "Elasticsearch cluster" → terms such as          │
+  │ "elasticsearch", "cluster"                                │
+  └──────────────────────────────┬────────────────────────────┘
+                                 │
+                                 ├──────────────► Translog
+                                 │                durable write path
+                                 │
+                                 ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │ IN-MEMORY INDEX BUFFER                                   │
+  │                                                          │
+  │ Newly indexed documents are not yet searchable until     │
+  │ a refresh opens a Lucene segment.                        │
+  └──────────────────────────────┬───────────────────────────┘
+                                 │ refresh
+                                 ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │ INVERTED INDEX                                           │
+  │                                                          │
+  │ term → posting list                                      │
+  │                                                          │
+  │ "search"  → [doc_1, doc_7, doc_99, ...]                  │
+  │ "cluster" → [doc_1, doc_4, doc_99, ...]                  │
+  │                                                          │
+  │ Posting data can include term frequency and positions    │
+  └──────────────────────────────┬───────────────────────────┘
+                                 │
+                                 │ lexical retrieval
+                                 ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │ BM25                                                     │
+  │ • term frequency                                         │
+  │ • inverse document frequency                             │
+  │ • field / length normalization                           │
+  └──────────────────────────────┬───────────────────────────┘
+                                 │
+             ┌───────────────────┴────────────────────┐
+             │                                        │
+             ▼                                        ▼
+  ┌─────────────────────────────┐        ┌─────────────────────────────┐
+  │ doc_values                  │        │ _source / stored fields     │
+  │                             │        │                             │
+  │ Columnar on disk values     │        │ Fetches selected documents  │
+  │ for keyword / numeric /     │        │ after the query phase       │
+  │ date fields                 │        │                             │
+  │                             │        │                             │
+  │ • sorting                   │        │                             │
+  │ • aggregations              │        │                             │
+  │ • field value access        │        │                             │
+  └─────────────────────────────┘        └─────────────────────────────┘
 
-  Near-real-time (NRT):
-    - Doc written to translog + in-memory buffer (not yet searchable)
-    - refresh interval (default 1s): buffer → new Lucene segment → searchable
-    - Trade-off: refresh=1s → 1s indexing lag; refresh=-1 → manual/bulk only
+NEAR REAL TIME (NRT):
 
-  NEVER use fielddata on text fields at query time (loads entire field into heap).
-  Use keyword sub-field or doc_values for aggregations/sorts.
+  1. Write reaches the primary shard and translog.
+  2. Replica shards receive the operation according to active shard settings.
+  3. With translog.durability=request, the durable write path is acknowledged
+     after the required translog durability conditions are satisfied.
+  4. Refresh opens a Lucene segment for search visibility.
+  5. Default active-index refresh target ≈ 1s.
+  6. Bulk backfill can use refresh_interval=30s.
+  7. refresh_interval=-1 disables automatic refresh until explicitly refreshed.
+
+KEY DISTINCTION:
+  durability acknowledgement != search visibility
+
+FIELD RULE:
+  text     → inverted index for full-text retrieval
+  keyword  → doc_values for filters / aggregations / sorting / routing
+  Avoid enabling fielddata on large analyzed text fields because it uses heap.
 `;

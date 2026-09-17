@@ -125,8 +125,8 @@ export const content: ProblemContent = {
     slug: "54-map-rendering-navigation",
     targetLevel: "senior",
     sheetGuidance: {
-      arch25: "Start with the tile pyramid and explain why CDN cache hits matter at 2M tile requests per second. Contrast vector MVT versus raster tiles and outline basic route planning.",
-      arch50: "Detail contraction hierarchies versus customizable route planning for live traffic, Hidden Markov Model map matching on 10M GPS points per second, and turn-by-turn rerouting.",
+      arch25: "Start with the tile pyramid and explain why CDN cache hits matter at 2M tile requests per second. Contrast vector MVT vs raster tiles and outline basic route planning.",
+      arch50: "Detail contraction hierarchies vs customizable route planning for live traffic, Hidden Markov Model map matching on 10M GPS points per second, and turn-by-turn rerouting.",
       arch75: "Staff: analyze 500 TB tile cache tiering, 20 GB/s CDN egress calculations, Flink traffic aggregation windows, and offline region packaging."
     },
     preamble: {
@@ -134,7 +134,7 @@ export const content: ProblemContent = {
       clarifyingQuestions: [
         {
           question: "Vector tiles or pre-rendered raster tiles?",
-          why: "Vector MVT tiles at ~10 KB per tile versus 20 to 50 KB raster tiles drastically changes CDN egress economics at 2M requests per second."
+          why: "Vector MVT tiles at ~10 KB per tile vs 20 to 50 KB raster tiles drastically changes CDN egress economics at 2M requests per second."
         },
         {
           question: "How fresh must traffic data be for routing?",
@@ -185,7 +185,7 @@ export const content: ProblemContent = {
         level: "senior"
       },
       {
-        question: "When does the client reroute locally versus calling the server?",
+        question: "When does the client reroute locally vs calling the server?",
         answer: "Initial route computation runs server-side with access to the global live traffic graph. During navigation, the mobile client tracks location against the route polyline. If the vehicle deviates by more than 50 meters, the client immediately calculates a local reroute using cached road tiles to avoid driver hesitation. Concurrently, it queries the routing service asynchronously to fetch traffic-optimized global adjustments.",
         level: "staff"
       },
@@ -372,7 +372,7 @@ export const content: ProblemContent = {
               Each subsequent zoom level quadruples the number of tiles (2<sup>z</sup> × 2<sup>z</sup> grid). Zoom 18 street-level
               contains ~69 billion tiles.
             </p>
-            <p><strong>Vector Tiles versus Raster Tiles:</strong></p>
+            <p><strong>Vector Tiles vs Raster Tiles:</strong></p>
             <ContentTable
               headers={["Aspect", "Raster Tiles (Traditional)", "Vector Tiles (Modern) ⭐"]}
               rows={[
@@ -582,7 +582,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Architectural Trade-offs</h3>
-            <p>Map rendering architectures balance vector versus raster tile formats, offline storage burdens against connectivity, and pre-computed static hierarchies against dynamic traffic routing.</p>
+            <p>Map rendering architectures balance vector vs raster tile formats, offline storage burdens against connectivity, and pre-computed static hierarchies against dynamic traffic routing.</p>
           </section>
           <section>
             <h3>1. Map Tile Pre-Rendering vs On-Demand</h3>

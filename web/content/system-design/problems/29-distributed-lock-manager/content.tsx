@@ -45,7 +45,7 @@ export const content: ProblemContent = {
     "sheetGuidance": {
       "arch25": "A correctness first primitive: master lease based locks, the rationale behind Martin Kleppmann's critique of TTL only leases, and fencing tokens enforced at the storage tier.",
       "arch50": "Compare Redlock against consensus backed etcd and ZooKeeper ephemeral znodes, addressing bounded clock drift, long GC pauses exceeding TTLs, and fair FIFO lock queues.",
-      "arch75": "At the staff level, evaluate when single node or Redlock Redis locks suffice, such as cache stampede deduplication, versus when Raft or Paxos consensus is mandatory, such as financial ledger mutations, and guarantee multi holder prevention using monotonic fencing tokens."
+      "arch75": "At the staff level, evaluate when single node or Redlock Redis locks suffice, such as cache stampede deduplication, vs when Raft or Paxos consensus is mandatory, such as financial ledger mutations, and guarantee multi holder prevention using monotonic fencing tokens."
     },
     "preamble": {
       "prompt": "Design a distributed lock manager that provides mutual exclusion across processes in a cluster. Support lease based locks with TTL, fencing tokens, and high availability without permanent deadlocks.",
@@ -83,7 +83,7 @@ export const content: ProblemContent = {
       ],
       "assumptions": [
         "Distributed systems interview prioritizing linearizable correctness under network partition and node failures",
-        "Clarify consistency versus availability trade offs before deciding on quorum topologies",
+        "Clarify consistency vs availability trade offs before deciding on quorum topologies",
         "The engineering team can provision managed Kafka, etcd, or RDS clusters, allowing interview focus on application semantics"
       ]
     },

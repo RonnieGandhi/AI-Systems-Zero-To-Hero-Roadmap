@@ -188,7 +188,7 @@ export const content: ProblemContent = {
       },
       {
         question: "What happens when a user edits a post and changes @mentions?",
-        answer: "The service re-parses content on PATCH and diffs old versus new mention sets. Newly added users receive insert records and Kafka notification events, while removed users are marked inactive without triggering removal notices. A UNIQUE(content_id, mentioned_user) constraint prevents duplicate rows on re-saving, and edits are capped at 5 per post per hour.",
+        answer: "The service re-parses content on PATCH and diffs old vs new mention sets. Newly added users receive insert records and Kafka notification events, while removed users are marked inactive without triggering removal notices. A UNIQUE(content_id, mentioned_user) constraint prevents duplicate rows on re-saving, and edits are capped at 5 per post per hour.",
         level: "staff"
       }
     ],
@@ -506,7 +506,7 @@ Kafka topic: mention-events (partitioned by mentioned_user_id)`} />
         <div className="stack-md">
           <section>
             <h3>System Trade-offs</h3>
-            <p>Mentions architectures balance synchronous versus asynchronous notification delivery, in-memory prefix tries against full-text search engines, and aggressive spam filters against friction.</p>
+            <p>Mentions architectures balance synchronous vs asynchronous notification delivery, in-memory prefix tries against full-text search engines, and aggressive spam filters against friction.</p>
           </section>
           <section>
             <h3>Inline vs Separate Table for Mentions</h3>

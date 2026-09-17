@@ -451,7 +451,7 @@ Rule:
 
           <section>
             <h3>Schema Evolution Without Downtime</h3>
-            <p>Schema evolution is a staff level follow up that breaks naive pipelines, so explain Avro registry compatibility before describing what happens on ALTER TABLE ADD COLUMN versus DROP COLUMN.</p>
+            <p>Schema evolution is a staff level follow up that breaks naive pipelines, so explain Avro registry compatibility before describing what happens on ALTER TABLE ADD COLUMN vs DROP COLUMN.</p>
             <CodeBlock language="text" code={schemaEvolution} />
           </section>
 

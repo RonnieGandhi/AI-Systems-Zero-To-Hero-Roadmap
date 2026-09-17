@@ -257,7 +257,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test TTFT (time to first token) versus TPOT (time per output token) as separate tuning knobs, because users feel latency until the first token arrives and then care about ongoing generation speed. They will also probe context window overflow and how history is truncated or summarized without losing coherence.</p>
+          <p>Your interviewer will stress-test TTFT (time to first token) vs TPOT (time per output token) as separate tuning knobs, because users feel latency until the first token arrives and then care about ongoing generation speed. They will also probe context window overflow and how history is truncated or summarized without losing coherence.</p>
           <ul>
             <li><strong>Low TTFT (Time To First Token)</strong>: Treat 500ms as the user experience stretch target for the first visible token, while the engineering SLO targets TTFT p99 below 1.5s.</li>
             <li><strong>High Throughput (Tokens per Second)</strong>: Generation speed should match or exceed human reading speed (~20-30 tokens/sec).</li>

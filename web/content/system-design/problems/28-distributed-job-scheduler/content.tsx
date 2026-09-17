@@ -758,7 +758,7 @@ CREATE INDEX idx_child
             <h3>System Metrics to Monitor</h3>
             <ul>
               <li><strong>Lag Time</strong>: Difference between scheduled and actual start execution time. Target &lt; 1s.</li>
-              <li><strong>Success Rate</strong>: Completed versus failed jobs. Target &gt; 99.9%.</li>
+              <li><strong>Success Rate</strong>: Completed vs failed jobs. Target &gt; 99.9%.</li>
               <li><strong>DLQ Depth</strong>: Backlog of permanently failed tasks (alert if growing).</li>
               <li><strong>Resource Utilization</strong>: Redis CPU/RAM, worker CPU utilization.</li>
             </ul>
@@ -809,7 +809,7 @@ CREATE INDEX idx_child
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on the core scheduling loop first, then expand to priority queues and fault tolerance if interviewing at staff level.</p>
                 <ul className="minute-cut-list">
                   <li>Requirements and effectively once side effect guarantees (3 min)</li>
-                  <li>Redis sorted set timer buckets versus hierarchical timing wheels (7 min)</li>
+                  <li>Redis sorted set timer buckets vs hierarchical timing wheels (7 min)</li>
                   <li>Leader elected Schedule Manager for cron dispatch (6 min)</li>
                   <li>Idempotency keys and distributed execution locks (5 min)</li>
                   <li>Worker pool execution, backoff retries, and dead letter queues (4 min)</li>
@@ -856,7 +856,7 @@ CREATE INDEX idx_child
         <div className="stack-md">
           <section>
             <h3>1. End-to-End Execution Flow</h3>
-            <p>Your interviewer will push on the worker dispatch model and queue backend. Walk through push versus pull, then explain which choice you would use for scheduling a million jobs.</p>
+            <p>Your interviewer will push on the worker dispatch model and queue backend. Walk through push vs pull, then explain which choice you would use for scheduling a million jobs.</p>
             <p>Consider a recurring job scheduled for execution at 15:00:00 UTC:</p>
             <ul>
               <li><strong>T minus 60 minutes (Submission)</strong>: The client submits the job specification. PostgreSQL stores the canonical record. Because the execution time falls within the 24 hour active window, the job ID is added to the Redis sorted set timer bucket for 15:00:00.</li>

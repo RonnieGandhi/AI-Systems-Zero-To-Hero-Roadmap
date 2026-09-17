@@ -221,7 +221,7 @@ export const content: ProblemContent = {
       ],
       inScope: [
         "Event CRUD with RRULE recurrence and exception handling (EXDATE, edit-this, and edit-following)",
-        "Free/busy merge across N attendees with privacy filters (busy-only versus full detail)",
+        "Free/busy merge across N attendees with privacy filters (busy-only vs full detail)",
         "Room and resource booking with exclusion constraints to prevent double-booking",
         "Reminder scheduling and multi-channel notification fan-out",
         "CalDAV sync, timezone and DST correctness, and sharding by calendar_id",
@@ -327,7 +327,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by clarifying whether external calendar synchronization (via CalDAV and iCal) and conference room bookings are in scope, because they require exclusion constraints and cross-attendee free/busy queries. Verify RRULE recurrence support and the sharing privacy model (busy-only versus full detail) before detailing notification channels.</p>
+          <p>Start by clarifying whether external calendar synchronization (via CalDAV and iCal) and conference room bookings are in scope, because they require exclusion constraints and cross-attendee free/busy queries. Verify RRULE recurrence support and the sharing privacy model (busy-only vs full detail) before detailing notification channels.</p>
           <ul>
             <li><strong>Create, update, delete events</strong>: Title, time, location, description, and recurrence rules.</li>
             <li><strong>Recurring events</strong>: Daily, weekly, monthly, yearly, and custom schedules matching RFC 5545 RRULE.</li>
@@ -498,7 +498,7 @@ calendar:{user_id}:{month} -> expanded events for month`} />
                 <strong><Link prefetch={false} href="/system-design/problems/05-notification-system" className="content-internal-link">Notification System</Link></strong>: The calendar functions as the authoritative upstream event source that schedules time-offset notification dispatches, delegating multi-channel fan-out and retry logic to the notification platform.
               </li>
               <li>
-                <strong><Link prefetch={false} href="/system-design/problems/28-distributed-job-scheduler" className="content-internal-link">Distributed Job Scheduler</Link></strong>: While both systems parse recurring rules (RRULE versus cron expressions), a calendar system serves interactive, user-facing scheduling with real-time free/busy evaluations and timezone-aware DST shifts.
+                <strong><Link prefetch={false} href="/system-design/problems/28-distributed-job-scheduler" className="content-internal-link">Distributed Job Scheduler</Link></strong>: While both systems parse recurring rules (RRULE vs cron expressions), a calendar system serves interactive, user-facing scheduling with real-time free/busy evaluations and timezone-aware DST shifts.
               </li>
             </ul>
           </section>
@@ -520,7 +520,7 @@ calendar:{user_id}:{month} -> expanded events for month`} />
                 <strong>25-minute interview progression</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on the core algorithmic trade-offs before diving into edge-case details.</p>
                 <ul className="minute-cut-list">
-                  <li>Expand recurring events on read versus write with RRULE caching (8 min)</li>
+                  <li>Expand recurring events on read vs write with RRULE caching (8 min)</li>
                   <li>Free/busy aggregation via interval sweep-line and Redis bitmasks (9 min)</li>
                   <li>Sharding topology by calendar_id with room booking isolation (8 min)</li>
                 </ul>

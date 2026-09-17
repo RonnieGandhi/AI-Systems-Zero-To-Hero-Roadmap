@@ -351,7 +351,7 @@ Bucket: image-processed (CDN-served)
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Image pipelines trade memory, CPU, and storage cost; choosing libvips versus ImageMagick and pre-generation versus on-demand are the primary pivots.</p>
+          <p>Image pipelines trade memory, CPU, and storage cost; choosing libvips vs ImageMagick and pre-generation vs on-demand are the primary pivots.</p>
           <section>
             <h3>ImageMagick vs libvips vs Pillow</h3>
             <p><strong>libvips ⭐</strong>: 10x faster than ImageMagick, 10× less memory (20 MB RAM for resize). Streaming architecture. Recommended for production.</p>
@@ -364,7 +364,7 @@ Bucket: image-processed (CDN-served)
           </section>
           <section>
             <h3>Storage Cost Optimization</h3>
-            <p>Format conversion (JPEG to WebP saves 30%), perceptual quality targeting (quality 85 versus 95 saves 40%), storage tiering (S3 Standard to Infrequent Access to Glacier), deduplication via perceptual hash, and progressive deletion of regenerable variants.</p>
+            <p>Format conversion (JPEG to WebP saves 30%), perceptual quality targeting (quality 85 vs 95 saves 40%), storage tiering (S3 Standard to Infrequent Access to Glacier), deduplication via perceptual hash, and progressive deletion of regenerable variants.</p>
           </section>
         </div>
       ),

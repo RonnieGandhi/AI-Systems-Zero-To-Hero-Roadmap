@@ -497,7 +497,7 @@ export const content: ProblemContent = {
     targetLevel: "staff",
     sheetGuidance: {
       arch25:
-        "In machine learning systems design interviews, clearly explain the retrieval and ranking funnel, two tower architecture, approximate nearest neighbor candidate generation, the role of the feature store, cold start strategies, and exploration versus exploitation trade offs using multi armed bandits. Demonstrate a complete understanding of the end to end serving pipeline rather than focusing solely on collaborative filtering.",
+        "In machine learning systems design interviews, clearly explain the retrieval and ranking funnel, two tower architecture, approximate nearest neighbor candidate generation, the role of the feature store, cold start strategies, and exploration vs exploitation trade offs using multi armed bandits. Demonstrate a complete understanding of the end to end serving pipeline rather than focusing solely on collaborative filtering.",
       arch50:
         "Add real time feature freshness, A/B testing infrastructure, model serving latency budgets, and re ranking for diversity.",
       arch75:
@@ -656,7 +656,7 @@ export const content: ProblemContent = {
         },
         {
           metric: "Recommendation quality KPI",
-          target: "Example launch threshold: > 5% relative conversion lift versus baseline with no guardrail regression",
+          target: "Example launch threshold: > 5% relative conversion lift vs baseline with no guardrail regression",
           rationale: "Recommendation quality is a product KPI rather than a reliability SLO. Launch decisions should combine the primary business metric with retention, diversity, and coverage guardrails.",
         },
       ],
@@ -703,7 +703,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            Recommendation systems solve a multi stage retrieval and ranking problem rather than scoring every catalog item on demand. When scoping the architecture with an interviewer, confirm the candidate generation boundaries, ranking criteria, cold start expectations, and explore-versus-exploit diversity requirements.
+            Recommendation systems solve a multi stage retrieval and ranking problem rather than scoring every catalog item on demand. When scoping the architecture with an interviewer, confirm the candidate generation boundaries, ranking criteria, cold start expectations, and explore-vs-exploit diversity requirements.
           </p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
@@ -1062,7 +1062,7 @@ export const content: ProblemContent = {
                   <li>Illustrate the two tower funnel, walking through user and item embedding generation, approximate nearest neighbor vector recall, and cross feature ranking (6 minutes).</li>
                   <li>Explain the dual role of the feature store in uniting offline batch feature tables with real time streaming signals from Kafka (5 minutes).</li>
                   <li>Address cold start strategies, explaining popularity fallbacks for new accounts and catalog attribute embeddings for newly published products (5 minutes).</li>
-                  <li>For staff level discussions, detail exploration versus exploitation bandits, A/B experimentation frameworks, and diversity constraints during re ranking (4 minutes).</li>
+                  <li>For staff level discussions, detail exploration vs exploitation bandits, A/B experimentation frameworks, and diversity constraints during re ranking (4 minutes).</li>
                 </ul>
               </li>
               <li>Structure the architecture as a multi stage funnel that progresses from candidate retrieval narrowing millions of items down to hundreds, through neural ranking, and finally to business rule re ranking.</li>

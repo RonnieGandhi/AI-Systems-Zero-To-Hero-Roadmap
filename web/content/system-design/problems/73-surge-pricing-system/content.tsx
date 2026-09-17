@@ -376,7 +376,7 @@ Result: supply arrives BEFORE demand spike -> surge is lower -> better UX for ev
       content: (
         <section>
           <h3>Window Semantics: Sliding vs Tumbling Windows</h3>
-          <p>Tumbling versus sliding windows directly affect surge user experience, as counters resetting at fixed minute boundaries cause sudden price drops.</p>
+          <p>Tumbling vs sliding windows directly affect surge user experience, as counters resetting at fixed minute boundaries cause sudden price drops.</p>
           <CodeBlock language="text" code={`Tumbling window (5 min): counts reset every 5 min.
   At minute 4:59 -> high surge. At minute 5:00 -> counter resets to 0 -> surge drops to 1x.
   Sudden drops at window boundaries = bad UX.

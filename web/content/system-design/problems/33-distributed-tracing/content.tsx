@@ -448,7 +448,7 @@ export const content: ProblemContent = {
           </p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
-              In the room: if asked to design Jaeger or Zipkin, verify early whether the interviewer prioritizes OpenTelemetry standard compliance, specific storage engines, and head versus tail sampling mechanics.
+              In the room: if asked to design Jaeger or Zipkin, verify early whether the interviewer prioritizes OpenTelemetry standard compliance, specific storage engines, and head vs tail sampling mechanics.
             </p>
           </div>
           <ul>
@@ -491,7 +491,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Telemetry volume grows rapidly in microservice architectures. Calculating raw versus sampled throughput demonstrates why sampling is a core system requirement rather than an optional optimization, because ingesting millions of spans per second without filtering creates unsustainable petabyte-scale storage costs.
+            Telemetry volume grows rapidly in microservice architectures. Calculating raw vs sampled throughput demonstrates why sampling is a core system requirement rather than an optional optimization, because ingesting millions of spans per second without filtering creates unsustainable petabyte-scale storage costs.
           </p>
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={`Bandwidth and Processing Calculations:

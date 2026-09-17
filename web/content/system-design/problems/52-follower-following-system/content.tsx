@@ -96,7 +96,7 @@ export const content: ProblemContent = {
     sheetGuidance: {
       arch25: "Draw the dual-table Cassandra model (following and followers). Explain the is-following hot path, celebrity bucket sharding, and fan-out threshold (100K). Show the follow write sequence with idempotency.",
       arch50: "Detail count reconciliation, block list enforcement, Kafka fan-out lag SLOs, and Redis failure fallback to Cassandra. Quantify celebrity fan-out cost (100M × 64B).",
-      arch75: "Staff: analyze the TAO pattern versus native graph databases for multi-hop queries, follow spam bot detection, and cross-region follow consistency."
+      arch75: "Staff: analyze the TAO pattern vs native graph databases for multi-hop queries, follow spam bot detection, and cross-region follow consistency."
     },
     preamble: {
       prompt: "Design a follower/following system like Twitter. Users can follow and unfollow accounts, view paginated follower and following lists, inspect counter badges on profiles, and receive follow suggestions while handling celebrity accounts with 100M+ followers.",
@@ -107,7 +107,7 @@ export const content: ProblemContent = {
         },
         {
           question: "What is the fan-out strategy for feed delivery?",
-          why: "Balancing fan-out-on-write versus fan-out-on-read determines whether the follow graph resides on the critical write path for posts."
+          why: "Balancing fan-out-on-write vs fan-out-on-read determines whether the follow graph resides on the critical write path for posts."
         },
         {
           question: "How fresh must follower counts appear?",
@@ -160,7 +160,7 @@ export const content: ProblemContent = {
         level: "staff"
       },
       {
-        question: "Graph DB (Neo4j) versus TAO pattern: when does each win?",
+        question: "Graph DB (Neo4j) vs TAO pattern: when does each win?",
         answer: "Native graph databases like Neo4j win for multi-hop graph walks (such as 2-hop to 3-hop friend recommendations and shortest paths) but hit write bottlenecks around 10B edges. The TAO pattern (Cassandra paired with Redis) handles single-hop lookups across 200B+ edges at massive write throughput. Production systems adopt a hybrid model: TAO for online 1-hop checks and offline Spark batch jobs for daily 2-hop suggestion generation.",
         level: "staff"
       }
@@ -461,7 +461,7 @@ suggestions:{uid}     -> List (pre-computed, TTL: 24h)`} />
                   <li>Draw the dual-table Cassandra model (following and followers) and explain the is-following hot path (5 min)</li>
                   <li>Explain celebrity bucket sharding when a single follower list exceeds partition boundaries (6 min)</li>
                   <li>Walk through the follow write sequence with idempotency keys and fan-out thresholds (~100K followers) (5 min)</li>
-                  <li>Contrast push versus pull feed fan-out for standard users versus celebrities (5 min)</li>
+                  <li>Contrast push vs pull feed fan-out for standard users vs celebrities (5 min)</li>
                   <li>Staff depth: account blocking, rate limits, and eventual consistency on follower counts (4 min)</li>
                 </ul>
               </li>
@@ -486,7 +486,7 @@ suggestions:{uid}     -> List (pre-computed, TTL: 24h)`} />
         <div className="stack-md">
           <section>
             <h3>Architecture Trade-offs</h3>
-            <p>Social follower systems balance counter denormalization against on-read aggregation, and push versus pull fan-out delivery.</p>
+            <p>Social follower systems balance counter denormalization against on-read aggregation, and push vs pull fan-out delivery.</p>
           </section>
           <section>
             <h3>Graph DB (Neo4j) vs Cassandra + Redis (TAO Pattern)</h3>

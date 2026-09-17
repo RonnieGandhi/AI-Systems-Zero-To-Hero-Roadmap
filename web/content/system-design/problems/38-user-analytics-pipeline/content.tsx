@@ -439,7 +439,7 @@ export const content: ProblemContent = {
           why: "100B events daily (~1.2M/sec) drives Kafka partition planning, edge collector horizontal scaling, and peak capacity headroom."
         },
         {
-          question: "Real time versus batch latency requirements?",
+          question: "Real time vs batch latency requirements?",
           why: "Active user counts in 1-minute windows require Flink streaming, whereas daily executive reports tolerate hours of batch latency, leading to a Lambda architecture."
         },
         {
@@ -472,7 +472,7 @@ export const content: ProblemContent = {
     },
     probes: [
       {
-        question: "Lambda versus Kappa architecture: which do you choose and why?",
+        question: "Lambda vs Kappa architecture: which do you choose and why?",
         answer: "A Lambda architecture maintains a speed layer where Flink writes real time counters to Redis, paired with a batch layer where Spark reads raw S3 Parquet and produces historical ClickHouse rollups. This dual-pipeline approach increases implementation and reconciliation complexity. A Kappa architecture can use a single durable event log and one streaming computation path for both real time processing and replay. Lambda is preferable when heavy multi pass joins, session reconstruction, or batch reprocessing are materially easier in Spark than in the streaming path. The choice depends on workload shape and operational priorities.",
         level: "senior"
       },
@@ -487,7 +487,7 @@ export const content: ProblemContent = {
         level: "senior"
       },
       {
-        question: "ETL versus ELT: where should transformations execute?",
+        question: "ETL vs ELT: where should transformations execute?",
         answer: "In ETL, data is transformed before loading, where Spark cleans and enriches raw records, writes structured Parquet to S3, and loads the output into ClickHouse. This fits workloads where raw logs are malformed or sensitive personal data must be stripped prior to storage. In ELT, raw records load directly into storage, and transformations execute downstream using SQL or dbt models. This works well when schemas evolve rapidly and columnar engines execute SQL aggregations quickly. This analytics pipeline adopts a hybrid approach: edge collectors perform lightweight ETL to scrub PII and filter bot noise before appending to Kafka, Flink maintains live Redis counters, and Spark plus ClickHouse handle downstream batch transformations and historical rollups.",
         level: "staff"
       },
@@ -943,7 +943,7 @@ export const content: ProblemContent = {
           <section>
             <h3>1. Columnar OLAP Database Analysis</h3>
             <p>
-              Key architectural trade-offs evaluate columnar storage efficiency, real time versus batch reconciliation, and multi step conversion funnel calculations.
+              Key architectural trade-offs evaluate columnar storage efficiency, real time vs batch reconciliation, and multi step conversion funnel calculations.
             </p>
             <p>
               Comparing analytical storage engines across query latency, ingestion throughput, compression efficiency, and operational overhead:

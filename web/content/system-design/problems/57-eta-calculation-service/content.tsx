@@ -116,7 +116,7 @@ export const content: ProblemContent = {
       "prompt": "Design an ETA calculation service for a ride-hailing or navigation app. Given origin, destination, and mode, return accurate travel time estimates that reflect live traffic. Support single ETAs, batch driver-to-pickup queries, and live updates during an active trip.",
       "clarifyingQuestions": [
         {
-          "question": "What is the latency budget for a single ETA versus a batch of 20?",
+          "question": "What is the latency budget for a single ETA vs a batch of 20?",
           "why": "A 100ms single and 500ms batch SLO drives caching and compute trade-offs because the engine cannot afford to run full routing 20 separate times."
         },
         {
@@ -169,7 +169,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "Why add ML if the route engine already has traffic weights?",
-        "answer": "Physics-based routing misses systematic human biases such as heavier braking near schools, protracted left turns, and non-linear delays caused by rain. The machine learning model trains on 50M completed trips in ClickHouse comparing predicted versus actual trip durations. Models retrain weekly and undergo online A/B testing prior to deployment. A typical correction adds around 10% on Friday evening urban corridors. Without ML correction, ETA errors exceed the ±10% SLO on nearly 30% of trips.",
+        "answer": "Physics-based routing misses systematic human biases such as heavier braking near schools, protracted left turns, and non-linear delays caused by rain. The machine learning model trains on 50M completed trips in ClickHouse comparing predicted vs actual trip durations. Models retrain weekly and undergo online A/B testing prior to deployment. A typical correction adds around 10% on Friday evening urban corridors. Without ML correction, ETA errors exceed the ±10% SLO on nearly 30% of trips.",
         "level": "staff"
       },
       {

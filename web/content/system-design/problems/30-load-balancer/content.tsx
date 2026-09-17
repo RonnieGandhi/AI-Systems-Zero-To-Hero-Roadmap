@@ -27,7 +27,7 @@ const dsrExample = `Client -> LB -> LB forwards packet to backend (rewrites Laye
 Backend -> Responds DIRECTLY to client (bypasses load balancer completely on the return path)
 
 Throughput Advantage: Load balancer avoids return-path processing, reducing LB bandwidth load substantially.
-                    In the illustrative 1 KB request versus 100 KB response mix, the LB handles roughly 100x less
+                    In the illustrative 1 KB request vs 100 KB response mix, the LB handles roughly 100x less
                     response traffic than NAT mode because outbound responses are much larger than requests`;
 
 const l7Routing = `Rule 1: /api/v1/users/*   -> User Service (servers 1 through 5)
@@ -337,7 +337,7 @@ const dsrWalkthrough = `Layer 4 Load Balancer (Direct Server Return / DSR Mode) 
      
   Operational Advantages:
     Asymmetric bandwidth optimization: In typical web traffic, incoming requests average 1 KB while outgoing responses exceed 100 KB.
-    The load balancer avoids return-path processing, so in the illustrative 1 KB request versus 100 KB response mix it handles roughly 100x less response traffic than NAT mode.
+    The load balancer avoids return-path processing, so in the illustrative 1 KB request vs 100 KB response mix it handles roughly 100x less response traffic than NAT mode.
     
   Network Constraints:
     Classic ARP-based DSR typically requires the load balancer and backend servers to share a Layer 2 broadcast domain.
@@ -365,7 +365,7 @@ const l7Walkthrough = `Layer 7 Load Balancer (Full Application Inspection) Reque
   
   Operational Trade-offs:
     Overhead: Full TCP connection termination, TLS cryptographic decryption, and HTTP parsing on every request.
-    Throughput: Approximately 100K requests per second per instance in this illustrative comparison, versus millions of packets per second for tuned Layer 4 forwarding.
+    Throughput: Approximately 100K requests per second per instance in this illustrative comparison, vs millions of packets per second for tuned Layer 4 forwarding.
     Capabilities: Enables content-based routing, header rewriting, response caching, compression, and Web Application Firewall inspection.`;
 
 const connTableScaling = `Scaling the Layer 4 NAT Connection Table:
@@ -506,8 +506,8 @@ export const content: ProblemContent = {
     targetLevel: "senior",
     sheetGuidance: {
       arch25: "Classic infrastructure question. Distinguish clearly between Layer 4 and Layer 7, explain consistent hashing for stateful backends, design active and passive health checks, detail connection draining, and evaluate the trade-offs of sticky sessions.",
-      arch50: "Incorporate Global Server Load Balancing (GSLB) with DNS and Anycast routing, discuss TLS termination versus passthrough, implement weighted routing for canary releases, and walk through failure detection timing calculations.",
-      arch75: "Staff level: evaluate Anycast BGP versus DNS GSLB convergence, analyze SYN flood mitigation techniques, and address the load balancer as an architectural bottleneck when processing more than 1M connections per second."
+      arch50: "Incorporate Global Server Load Balancing (GSLB) with DNS and Anycast routing, discuss TLS termination vs passthrough, implement weighted routing for canary releases, and walk through failure detection timing calculations.",
+      arch75: "Staff level: evaluate Anycast BGP vs DNS GSLB convergence, analyze SYN flood mitigation techniques, and address the load balancer as an architectural bottleneck when processing more than 1M connections per second."
     },
     preamble: {
       prompt: "Design a load balancer that distributes incoming traffic across a pool of backend servers. Support health checking, graceful connection draining during deploys, session affinity where needed, and both Layer 4 (TCP) and Layer 7 (HTTP) routing modes.",
@@ -530,7 +530,7 @@ export const content: ProblemContent = {
         }
       ],
       inScope: [
-        "Layer 4 versus Layer 7 load balancing architectures",
+        "Layer 4 vs Layer 7 load balancing architectures",
         "Consistent hashing and Maglev hashing for stable backend affinity",
         "Active and passive health check mechanisms",
         "Connection draining for graceful deployments",
@@ -739,7 +739,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
-              In the interview, clarify Layer 4 versus Layer 7 scope early because it dictates whether path routing and TLS termination occur at the load balancer.
+              In the interview, clarify Layer 4 vs Layer 7 scope early because it dictates whether path routing and TLS termination occur at the load balancer.
             </p>
           </div>
           <p>
@@ -756,7 +756,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            The following sections analyze Layer 4 versus Layer 7 forwarding mechanics, core load balancing algorithms, active and passive health checking, Virtual Router Redundancy Protocol (VRRP) failover, and graceful connection draining.
+            The following sections analyze Layer 4 vs Layer 7 forwarding mechanics, core load balancing algorithms, active and passive health checking, Virtual Router Redundancy Protocol (VRRP) failover, and graceful connection draining.
           </p>
           <section>
             <h3>Layer 4 (Transport Layer: TCP/UDP)</h3>
@@ -1093,17 +1093,17 @@ export const content: ProblemContent = {
                 <strong>25-minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50 and arch75 depth unless the interview targets staff level.</p>
                 <ul className="minute-cut-list">
-                  <li>Requirements clarification and Layer 4 versus Layer 7 scope (3 min)</li>
+                  <li>Requirements clarification and Layer 4 vs Layer 7 scope (3 min)</li>
                   <li>Balancing algorithms and stateful session affinity (7 min)</li>
-                  <li>Active versus passive health check mechanics (5 min)</li>
-                  <li>TLS termination strategy versus passthrough (5 min)</li>
+                  <li>Active vs passive health check mechanics (5 min)</li>
+                  <li>TLS termination strategy vs passthrough (5 min)</li>
                   <li>Connection draining and high availability failover (5 min)</li>
                 </ul>
               </li>
-              <li>Clarify Layer 4 versus Layer 7 scope early because Layer 4 forwards packets by IP and port with minimal latency, whereas Layer 7 parses HTTP headers, URLs, and cookies to support path routing.</li>
+              <li>Clarify Layer 4 vs Layer 7 scope early because Layer 4 forwards packets by IP and port with minimal latency, whereas Layer 7 parses HTTP headers, URLs, and cookies to support path routing.</li>
               <li>Contrast core algorithms by explaining that round robin assumes homogeneous servers, least connections prevents overloading on long-lived connections, and consistent hashing preserves cache affinity.</li>
               <li>Detail health checks by combining active periodic probes with passive error detection, noting how grace periods during connection draining prevent dropping in-flight requests.</li>
-              <li>Address TLS termination at the load balancer versus passthrough, noting that edge termination centralizes certificates and enables HTTP/2 multiplexing at the cost of additional cryptographic CPU load.</li>
+              <li>Address TLS termination at the load balancer vs passthrough, noting that edge termination centralizes certificates and enables HTTP/2 multiplexing at the cost of additional cryptographic CPU load.</li>
               <li>Evaluate sticky session trade-offs between Layer 7 cookie injection and Layer 4 IP hashing, highlighting that IP hashing creates uneven hotspots when users sit behind corporate NAT gateways.</li>
               <li>Introduce Direct Server Return (DSR) as an optimization for Layer 4 architectures when egress response payload dwarfs inbound request volume.</li>
               <li>Highlight the pitfall of applying naive round robin across heterogeneous backend instances, which causes underpowered nodes to experience elevated p99 latencies.</li>
@@ -1174,7 +1174,7 @@ export const content: ProblemContent = {
             Interviewers frequently evaluate trade-offs around routing algorithms, kernel network bottlenecks, and high availability tiers. Be prepared to compare round robin, least connections, and consistent hashing, explaining how each behaves when managing stateful WebSocket backends.
           </p>
           <section>
-            <h3>Layer 4 versus Layer 7 Packet Path Walkthrough</h3>
+            <h3>Layer 4 vs Layer 7 Packet Path Walkthrough</h3>
             <CodeBlock language="text" code={l4Walkthrough} />
             <CodeBlock language="text" code={dsrWalkthrough} />
             <CodeBlock language="text" code={l7Walkthrough} />

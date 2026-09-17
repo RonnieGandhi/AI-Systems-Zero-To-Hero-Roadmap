@@ -1203,7 +1203,7 @@ export const content: ProblemContent = {
                 </ul>
               </li>
               <li>Open with the distinction between event time and processing time, because explaining watermarks and late-arriving data provides the primary signal of senior-level depth.</li>
-              <li>Diagram the end-to-end data flow from source to Kafka, through the stream processor, and into downstream sinks, clearly labeling where at-least-once versus exactly-once semantics are required.</li>
+              <li>Diagram the end-to-end data flow from source to Kafka, through the stream processor, and into downstream sinks, clearly labeling where at-least-once vs exactly-once semantics are required.</li>
               <li>Explain checkpointing and idempotent sinks as the practical path to exactly-once without two-phase commit everywhere.</li>
               <li>Compare tumbling, sliding, and session windows with a concrete use case for each (billing, metrics, user sessions).</li>
               <li>Mention backpressure and credit-based flow control when downstream sinks (DB, API) cannot keep pace with ingress.</li>

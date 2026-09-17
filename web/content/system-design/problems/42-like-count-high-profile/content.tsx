@@ -186,7 +186,7 @@ CREATE TABLE like_state_by_post_bucket (
 -- operation_day = UTC day of creation, and operation_bucket = hash(operation_id) % 4096.
 -- The bucket count is an illustrative bound for the stated 5B/day workload and should be tuned to the target partition size.
 -- request_fingerprint prevents reuse of one operation_id for a different request.
--- status records pending versus committed. expires_at defines the 24-hour guaranteed idempotency horizon.
+-- status records pending vs committed. expires_at defines the 24-hour guaranteed idempotency horizon.
 -- The application checks the current and previous operation-day buckets on retry, then purges expired buckets asynchronously.
 CREATE TABLE like_operation_by_day (
     operation_day        DATE,

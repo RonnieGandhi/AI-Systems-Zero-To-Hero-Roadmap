@@ -141,7 +141,7 @@ export const content: ProblemContent = {
     targetLevel: "senior",
     sheetGuidance: {
       arch25:
-        "This is a classic problem where interviewers explore deep architectural trade-offs. Be ready to explain Key Generation Service versus hashing, 301 versus 302 redirect behaviors, multi-layer caching, and concrete capacity calculations.",
+        "This is a classic problem where interviewers explore deep architectural trade-offs. Be ready to explain Key Generation Service vs hashing, 301 vs 302 redirect behaviors, multi-layer caching, and concrete capacity calculations.",
       arch50:
         "Cover the end-to-end analytics pipeline, abuse prevention mechanisms, and multi-datacenter failover strategies.",
       arch75:
@@ -371,7 +371,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
-              Interview tip: Ask about HTTP 301 versus 302 redirects early because it changes whether every click reaches your application servers.
+              Interview tip: Ask about HTTP 301 vs 302 redirects early because it changes whether every click reaches your application servers.
             </p>
           </div>
           <p>
@@ -451,7 +451,7 @@ export const content: ProblemContent = {
               <li>If a cache miss occurs, query Cassandra for the long URL, populate the Redis cache, and return the redirect.</li>
               <li>Asynchronously publish a click event to Kafka for analytics processing.</li>
             </ol>
-            <p><strong>HTTP 301 versus 302 Redirects</strong>:</p>
+            <p><strong>HTTP 301 vs 302 Redirects</strong>:</p>
             <ul>
               <li><strong>HTTP 301 (Permanent Redirect)</strong>: The browser caches the redirect URL, reducing server load on repeat visits, but preventing the server from recording individual click analytics.</li>
               <li><strong>HTTP 302 (Temporary Redirect)</strong>: Every click routes through our servers, allowing comprehensive real-time click tracking.</li>
@@ -780,12 +780,12 @@ TTL:    86400 (24 hours)`} />
                   <li>Functional and Non-Functional Requirements (3 min)</li>
                   <li>Capacity Calculations (5 min)</li>
                   <li>Read Path and Multi-Layer Cache Architecture (8 min)</li>
-                  <li>Key Generation Service versus Hashing (5 min)</li>
+                  <li>Key Generation Service vs Hashing (5 min)</li>
                   <li>Asynchronous Analytics Pipeline (4 min)</li>
                 </ul>
               </li>
               <li>Highlight the 100:1 read-to-write ratio early. Redirect performance is the core bottleneck, so design the read path before detailing URL creation.</li>
-              <li>Discuss HTTP 301 versus 302 redirect trade-offs upfront, noting that 302 preserves click analytics while 301 reduces server traffic via browser and CDN caching.</li>
+              <li>Discuss HTTP 301 vs 302 redirect trade-offs upfront, noting that 302 preserves click analytics while 301 reduces server traffic via browser and CDN caching.</li>
               <li>Compare KGS against URL hashing. Hashing offers automatic deduplication but requires collision retry handling, whereas KGS pre-allocates keys so write operations avoid runtime collision overhead.</li>
               <li>Detail the four caching layers (CDN, local memory, Redis cluster, and Cassandra) and connect the 1.9-millisecond average latency back to the 10-millisecond p99 SLO.</li>
               <li>Explain how a Bloom filter pre-check quickly identifies definitely absent custom aliases so the system can skip preliminary existence reads before Cassandra executes an authoritative conditional insert.</li>
@@ -807,7 +807,7 @@ TTL:    86400 (24 hours)`} />
           </p>
 
           <section>
-            <h3>Key Generation Strategy: KGS versus Hashing</h3>
+            <h3>Key Generation Strategy: KGS vs Hashing</h3>
             <p>
               Selecting the method for producing short codes impacts collision handling, write latency, and storage deduplication.
             </p>
@@ -855,7 +855,7 @@ TTL:    86400 (24 hours)`} />
           </section>
 
           <section>
-            <h3>Database Selection: Cassandra versus Alternatives</h3>
+            <h3>Database Selection: Cassandra vs Alternatives</h3>
             <p>
               The database tier must support high write throughput, massive dataset growth, and low-latency key-value lookups.
             </p>
@@ -895,7 +895,7 @@ TTL:    86400 (24 hours)`} />
           </section>
 
           <section>
-            <h3>HTTP Redirect Status Codes: 301 versus 302</h3>
+            <h3>HTTP Redirect Status Codes: 301 vs 302</h3>
             <p>
               The choice of HTTP status code determines how browsers and intermediate caches handle redirects.
             </p>
@@ -953,7 +953,7 @@ TTL:    86400 (24 hours)`} />
           </section>
 
           <section>
-            <h3>Encoding Schemes: Base62 versus Base58 and Base64</h3>
+            <h3>Encoding Schemes: Base62 vs Base58 and Base64</h3>
             <p>
               The character set chosen for short codes affects URL readability, length, and transmission safety.
             </p>

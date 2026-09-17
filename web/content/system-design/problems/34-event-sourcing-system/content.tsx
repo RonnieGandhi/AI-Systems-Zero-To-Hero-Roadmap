@@ -386,7 +386,7 @@ export const content: ProblemContent = {
     sheetGuidance: {
       arch25: "Event log as the single source of truth using append only event streams, per aggregate strict ordering, and compare-and-swap checks on stream versions. Contrast this model with destructive CRUD mutations and explain why full auditability and state replay justify the architecture.",
       arch50: "Incorporate CQRS materialized projections, snapshot checkpoints every N events to bound replay overhead, saga coordination patterns across distributed services, and dynamic schema upcasting for immutable events.",
-      arch75: "Staff level: large scale projection rebuild strategies at 5B events per day, distinguishing global positions from per-stream sequence versions, evaluating Kafka as a durable log versus EventStoreDB, and implementing point in time temporal queries.",
+      arch75: "Staff level: large scale projection rebuild strategies at 5B events per day, distinguishing global positions from per-stream sequence versions, evaluating Kafka as a durable log vs EventStoreDB, and implementing point in time temporal queries.",
     },
     preamble: {
       prompt: "Design an event sourcing system where application state is derived from an immutable append only event log. Support CQRS read models, snapshots, sagas, and temporal as-of queries.",
@@ -657,7 +657,7 @@ export const content: ProblemContent = {
             <CodeBlock language="json" code={eventStreamStreamCode} />
             <p><strong>Compare-And-Swap (CAS) Concurrency Protocol:</strong></p>
             <CodeBlock language="text" code={compareCasCode} />
-            <p><strong>Event Sourcing versus Traditional CRUD:</strong></p>
+            <p><strong>Event Sourcing vs Traditional CRUD:</strong></p>
             <CodeBlock language="sql" code={compareCrudCode} />
           </section>
 
@@ -820,7 +820,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Saga Choreography versus Orchestration</h3>
+            <h3>Saga Choreography vs Orchestration</h3>
             <p>
               Managing distributed transactions across multiple aggregate boundaries requires choosing between choreography and orchestration.
             </p>
@@ -884,7 +884,7 @@ export const content: ProblemContent = {
               <li>
                 <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">
                   CAP Theorem and Consistency Models
-                </Link> analyzes strong versus eventual consistency boundaries between write models and asynchronous projections.
+                </Link> analyzes strong vs eventual consistency boundaries between write models and asynchronous projections.
               </li>
               <li>
                 <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">

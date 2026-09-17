@@ -863,7 +863,7 @@ export const content: ProblemContent = {
       prompt: "Design an on call escalation system like PagerDuty. Ingest alerts from monitoring systems, route to the right on call engineer via schedules and escalation policies, notify across channels, and escalate if unacknowledged.",
       clarifyingQuestions: [
         {
-          question: "Alert volume during steady state versus cascading outage peak?",
+          question: "Alert volume during steady state vs cascading outage peak?",
           why: "A peak rate of 100,000 alerts per minute during site wide incidents necessitates aggressive grouping and deduplication because the system cannot page responders for every raw event."
         },
         {
@@ -888,7 +888,7 @@ export const content: ProblemContent = {
       ],
       outOfScope: [
         "Full incident management war-room UI",
-        "Building a single monitoring tool versus integrating with upstream systems",
+        "Building a single monitoring tool vs integrating with upstream systems",
         "Log search and distributed trace analysis"
       ],
       assumptions: [
@@ -1008,7 +1008,7 @@ export const content: ProblemContent = {
         },
         {
           scenario: "Cascading alert storm reaching 100,000 alerts per minute",
-          detection: "Ingestion reaches about 100,000 alerts per minute versus a normal average of about 6.9 alerts per minute, roughly 14,400 times the baseline, with growing notification queue depth",
+          detection: "Ingestion reaches about 100,000 alerts per minute vs a normal average of about 6.9 alerts per minute, roughly 14,400 times the baseline, with growing notification queue depth",
           mitigation: "Enable aggressive sliding window grouping, widen deduplication windows, and suppress dependent downstream alerts."
         },
         {
@@ -1444,7 +1444,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>2. Notification Delivery Mechanisms: Push versus SMS versus Voice</h3>
+            <h3>2. Notification Delivery Mechanisms: Push vs SMS vs Voice</h3>
             <p>
               Different communication channels exhibit distinct latency, reliability, battery, and financial trade offs:
             </p>
@@ -1455,7 +1455,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>3. Alert Grouping Latency versus Notification Promptness</h3>
+            <h3>3. Alert Grouping Latency vs Notification Promptness</h3>
             <p>
               This comparison balances alert aggregation delay against prompt notification during critical incidents.
             </p>

@@ -110,7 +110,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Clarify input formats, output renditions (ABR ladder), and SLA. You&apos;ll want upload, probe, transcode to multiple bitrates, and package for HLS/DASH, and confirm live versus VOD scope.</p>
+          <p>Clarify input formats, output renditions (ABR ladder), and SLA. You&apos;ll want upload, probe, transcode to multiple bitrates, and package for HLS/DASH, and confirm live vs VOD scope.</p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: spot instances save 60% to 80% on compute costs but require idempotent segment jobs. Highlight that tradeoff when discussing operational expense.</p>
           </div>

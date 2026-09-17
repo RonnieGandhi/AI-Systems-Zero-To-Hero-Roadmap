@@ -273,7 +273,7 @@ export const content: ProblemContent = {
     targetLevel: "senior",
     sheetGuidance: {
       arch25:
-        "Separate MySQL metadata from S3 blob content. Evaluate KGS versus random keys where random keys easily suffice at this scale, detail cache sizing calculations, and explain the background expiry worker. Trace the end to end read path through CDN, Redis, MySQL, and S3.",
+        "Separate MySQL metadata from S3 blob content. Evaluate KGS vs random keys where random keys easily suffice at this scale, detail cache sizing calculations, and explain the background expiry worker. Trace the end to end read path through CDN, Redis, MySQL, and S3.",
       arch50:
         "Add private, unlisted, and burn after reading semantics, abuse prevention, and asynchronous analytics pipelines decoupled from the synchronous creation path, with a transactional outbox for reliable Kafka publication.",
       arch75:

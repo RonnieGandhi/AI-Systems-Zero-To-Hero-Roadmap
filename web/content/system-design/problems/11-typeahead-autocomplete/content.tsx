@@ -719,7 +719,7 @@ string_table:
                 <strong>25-minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
                 <ul className="minute-cut-list">
-                  <li>Latency budget (&lt;50ms backend p99) and trie versus database tradeoffs (3 min)</li>
+                  <li>Latency budget (&lt;50ms backend p99) and trie vs database tradeoffs (3 min)</li>
                   <li>Trie structure with precomputed top-10 candidates per node (6 min)</li>
                   <li>Prefix sharding (canonical 6-shard baseline vs fine-grained 4,096 shards) (6 min)</li>
                   <li>Offline pipeline: search logs through Flink streaming and Spark batch to rebuilds (5 min)</li>

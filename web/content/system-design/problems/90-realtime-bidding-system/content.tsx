@@ -122,7 +122,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by confirming the 50ms server-side auction deadline and OpenRTB fan-out scope. Inquire about first-price versus second-price auction mechanics, budget enforcement, and frequency capping requirements.</p>
+          <p>Start by confirming the 50ms server-side auction deadline and OpenRTB fan-out scope. Inquire about first-price vs second-price auction mechanics, budget enforcement, and frequency capping requirements.</p>
           <ul>
             <li>Real-time auction within 50ms server-side when a user loads a webpage containing ad slots using OpenRTB fan-out and auction resolution</li>
             <li>Send bid requests to multiple Demand-Side Platforms (DSPs) simultaneously</li>

@@ -619,7 +619,7 @@ export const content: ProblemContent = {
         },
         {
           question: "How should timeline feeds be delivered: via pull on load or push fan-out for followed topics?",
-          why: "Baseline browsing traffic is read dominant (1M non feed and non search reads per minute versus 10K answer writes per minute). Dedicated feed and search capacity is modeled separately, and hybrid fan out isolates prolific authors from high volume updates.",
+          why: "Baseline browsing traffic is read dominant (1M non feed and non search reads per minute vs 10K answer writes per minute). Dedicated feed and search capacity is modeled separately, and hybrid fan out isolates prolific authors from high volume updates.",
         },
       ],
       inScope: [
@@ -1095,7 +1095,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Server Side Rendering versus Client Side Rendering for SEO</h3>
+            <h3>Server Side Rendering vs Client Side Rendering for SEO</h3>
             <p>
               Crawlability and indexing efficiency directly influence organic discovery for question and answer platforms.
             </p>
@@ -1103,7 +1103,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Relational MySQL via Vitess versus Document Store</h3>
+            <h3>Relational MySQL via Vitess vs Document Store</h3>
             <p>
               This comparison evaluates ACID transaction guarantees, join relationships, and unbounded document scaling.
             </p>

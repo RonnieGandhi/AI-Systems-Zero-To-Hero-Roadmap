@@ -861,7 +861,7 @@ TTL:    24 hours for live streams`} />
           <section>
             <h3>1. Write Path Tiering (Speed vs Durability)</h3>
             <p>
-              Exact versus approximate counts, push versus poll architectures, and regional fan out strategies represent the key trade offs in high concurrency reaction systems. Writing every reaction synchronously to durable storage at 1M/sec would add unnecessary persistence pressure to the live path. We trade synchronous database durability for highly responsive in memory writes. If a collector or persistence worker crashes, broadcast freshness may lag and Cassandra may trail by up to the planned 5 second batch window, but acknowledged Kafka events remain available for replay so durable counts can catch up.
+              Exact vs approximate counts, push vs poll architectures, and regional fan out strategies represent the key trade offs in high concurrency reaction systems. Writing every reaction synchronously to durable storage at 1M/sec would add unnecessary persistence pressure to the live path. We trade synchronous database durability for highly responsive in memory writes. If a collector or persistence worker crashes, broadcast freshness may lag and Cassandra may trail by up to the planned 5 second batch window, but acknowledged Kafka events remain available for replay so durable counts can catch up.
             </p>
           </section>
 

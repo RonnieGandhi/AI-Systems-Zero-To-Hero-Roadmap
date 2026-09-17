@@ -195,7 +195,7 @@ export const content: ProblemContent = {
             Start by clarifying task queue semantics with your interviewer. RabbitMQ uses explicit acknowledgments and exchanges, while SQS uses receive, visibility, and delete operations. Both provide at least once processing patterns, dead letter handling, and buffering. Confirm whether priority, delay, ordering, and rich routing rules are in scope.
           </p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In an interview, clarify whether the interviewer expects RabbitMQ or SQS task queue semantics versus Kafka append only log semantics, as this choice shapes the underlying storage engine.</p>
+            <p className="text-sm text-muted">In an interview, clarify whether the interviewer expects RabbitMQ or SQS task queue semantics vs Kafka append only log semantics, as this choice shapes the underlying storage engine.</p>
           </div>
           <ul>
             <li><strong>Enqueue messages</strong>: RabbitMQ producers publish through exchanges and routers, while SQS producers send directly to named queues.</li>
@@ -425,7 +425,7 @@ never scaling to petabytes of historical logs.`} />
           </section>
 
           <section>
-            <h3>7. Push versus Pull Delivery Models</h3>
+            <h3>7. Push vs Pull Delivery Models</h3>
             <ul>
               <li>
                 <strong>RabbitMQ (Push First Architecture)</strong>: Consumers establish persistent connections and register subscription channels. The broker pushes messages to consumers up to a configured <code>prefetch_count</code> window, enabling low dispatch latency while requiring explicit backpressure management.
@@ -759,7 +759,7 @@ Mitigation: Restrict prefetch_count to small values (such as 10) to maintain bal
                 <strong>25 minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
                 <ul className="minute-cut-list">
-                  <li>Clarify task queue versus log broker, then diagram the flow from producer through exchange and queue to worker acknowledgment (5 min)</li>
+                  <li>Clarify task queue vs log broker, then diagram the flow from producer through exchange and queue to worker acknowledgment (5 min)</li>
                   <li>Explain at least once delivery via visibility timeout leases and identify why workers require idempotent handling (6 min)</li>
                   <li>Cover dead letter queue routing for poison messages and priority sub-queues for segregating slow batch jobs from interactive tasks (5 min)</li>
                   <li>Sketch backpressure handling with consumer lag metrics, autoscaling worker pools, and broker credit flow control (5 min)</li>

@@ -253,7 +253,7 @@ export const content: ProblemContent = {
     targetLevel: "senior",
     sheetGuidance: {
       arch25:
-        "Compare configurable Snowflake (64-bit, time-ordered) against UUID v4 (122-bit random) and UUID v7 (128-bit time-ordered). Explain k-sortable indexing advantages for B-tree page locality, clock rollback failure modes, theoretical bit limits versus sustainable throughput, and worker leasing invariants.",
+        "Compare configurable Snowflake (64-bit, time-ordered) against UUID v4 (122-bit random) and UUID v7 (128-bit time-ordered). Explain k-sortable indexing advantages for B-tree page locality, clock rollback failure modes, theoretical bit limits vs sustainable throughput, and worker leasing invariants.",
       arch50:
         "Detail dynamic worker ID leasing via ZooKeeper or etcd with split-brain safeguards, fencing generation tokens, self-terminating watchdog heartbeats, Kubernetes StatefulSet ordinal scoping, and database range ticket server alternatives.",
       arch75:
@@ -842,7 +842,7 @@ Epoch Migration Strategy (Prior to 2089):
           </p>
 
           <section>
-            <h3>Snowflake versus UUID: The Primary Architectural Decision</h3>
+            <h3>Snowflake vs UUID: The Primary Architectural Decision</h3>
             <p>
               Choosing between 64-bit Snowflake IDs and 128-bit random UUIDs fundamentally affects database write throughput and indexing efficiency.
             </p>

@@ -339,7 +339,7 @@ export const content: ProblemContent = {
     sheetGuidance: {
       arch25: "Focus on the money path where interviewers evaluate idempotency keys, authorize and capture workflows, double charge prevention, and reconciliation. Never store raw PAN in gateway application services and clarify PCI scope boundaries.",
       arch50: "Add multi PSP routing, partial failure handling when authorization succeeds but capture fails, double entry ledger bookkeeping, and webhook idempotency.",
-      arch75: "Staff level topics include settlement versus authorization timing, chargeback lifecycle management, multi currency FX hedging, and audit trails for financial regulators.",
+      arch75: "Staff level topics include settlement vs authorization timing, chargeback lifecycle management, multi currency FX hedging, and audit trails for financial regulators.",
     },
     preamble: {
       prompt: "Design a payment gateway that processes card payments for merchants. Support authorization, capture, refunds, and voids. Integrate with external payment service providers (PSPs) like Stripe or Adyen. Ensure no double charging and provide reconciliation with PSP settlement files.",

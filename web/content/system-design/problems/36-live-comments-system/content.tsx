@@ -740,7 +740,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>3. Ephemerality Versus Strict Comment Ordering</h3>
+            <h3>3. Ephemerality vs Strict Comment Ordering</h3>
             <p>
               In a globally distributed streaming platform, network propagation delays between diverse geographical edge locations mean packets inevitably arrive out of physical order at backend ingress gateways. Attempting to enforce globally synchronized total order across millions of distributed clients would require expensive consensus protocols that ruin real time performance.
             </p>
@@ -809,14 +809,14 @@ export const content: ProblemContent = {
                 <ul className="minute-cut-list">
                   <li>Frame the throughput mismatch: 100,000 comments/sec incoming, viewers need batched delivery rather than per-comment pushes (5 minutes).</li>
                   <li>Propose a tiered pipeline: ingest, Kafka queuing, stream sampling, and WebSocket fan-out to edge gateways (6 minutes).</li>
-                  <li>Compare Redis Pub/Sub (low latency, ephemeral) versus Apache <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Kafka</Link> (durable, replayable) for the broadcast and persistence layers (5 minutes).</li>
+                  <li>Compare Redis Pub/Sub (low latency, ephemeral) vs Apache <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Kafka</Link> (durable, replayable) for the broadcast and persistence layers (5 minutes).</li>
                   <li>WebSocket fan-out through edge servers rather than pushing from a single origin to millions of client sockets (5 minutes).</li>
                   <li>Apply per-user rate limits and asynchronous moderation to prevent bot floods during viral streams (4 minutes).</li>
                 </ul>
               </li>
               <li>Frame the problem as a throughput mismatch: 100,000 comments/sec incoming traffic while viewers can only comfortably consume approximately 10 to 50 comments/sec, making server side sampling mandatory rather than optional.</li>
               <li>Propose a tiered delivery pipeline consisting of ingest, filtering and sampling, and edge broadcast, with a dedicated high priority bypass lane for hosts and verified accounts.</li>
-              <li>Compare Redis Pub/Sub (low latency, fire and forget) versus Apache <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Kafka</Link> (durable, replayable) for the broadcast layer and justify your architectural choice.</li>
+              <li>Compare Redis Pub/Sub (low latency, fire and forget) vs Apache <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Kafka</Link> (durable, replayable) for the broadcast layer and justify your architectural choice.</li>
               <li>Use WebSocket fan-out through edge servers, avoiding direct pushes from a single origin to millions of clients (similar to patterns examined in <Link prefetch={false} href="/system-design/problems/07-real-time-chat" className="content-internal-link">Real-Time Chat System</Link>).</li>
               <li>Apply per-user rate limiting to prevent bot floods from starving legitimate viewers in the sampling pool.</li>
               <li>Persist all comments via <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link> even if only a sample is broadcast, because replay and moderation require the full log.</li>
@@ -834,7 +834,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>1. Redis Pub/Sub Versus Apache Kafka for Real Time Broadcasting</h3>
+            <h3>1. Redis Pub/Sub vs Apache Kafka for Real Time Broadcasting</h3>
             <p>
               Balancing delivery speed against durability, strict ordering against throughput, and safety against latency dictates the core architectural trade offs of live streaming chat.
             </p>
@@ -847,7 +847,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>2. Synchronous Inline Moderation Versus Asynchronous Post-Broadcast Auditing</h3>
+            <h3>2. Synchronous Inline Moderation vs Asynchronous Post-Broadcast Auditing</h3>
             <p>
               Synchronous moderation inspects every comment before broadcast, ensuring that abusive or violating content never reaches viewer viewports. However, deep neural language models require 50 to 150 milliseconds of inference latency. Under viral stream peaks of 100,000 comments per second, GPU inference pools saturate, creating backpressure that blocks clean comments and degrades chat responsiveness. Asynchronous moderation publishes comments immediately to viewers and dispatches evaluation jobs in the background. While this guarantees sub-50ms ingestion latency and protects system availability, viewers may be exposed to toxic content for 1 to 2 seconds until an asynchronous delete event arrives.
             </p>
@@ -857,7 +857,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>3. Strict Global Total Ordering Versus Approximate Snowflake Clustering</h3>
+            <h3>3. Strict Global Total Ordering vs Approximate Snowflake Clustering</h3>
             <p>
               Strict global total ordering requires all comments across all regions to pass through a single coordinator or consensus group (such as Raft or a centralized database sequencer). This introduces cross-region round-trip network latency and forms a severe throughput bottleneck that cannot scale to 100,000 writes per second. Approximate ordering generates 64-bit time-ordered <Link prefetch={false} href="/system-design/problems/04-unique-id-generator" className="content-internal-link">Snowflake ID generator</Link> tokens at the ingest tier. Comments retain millisecond timestamp ordering, but network jitter can cause packets from different regions to arrive with minor millisecond deviations.
             </p>
@@ -867,7 +867,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>4. 100% Broadcast Delivery Versus Dynamic Server-Side Sampling</h3>
+            <h3>4. 100% Broadcast Delivery vs Dynamic Server-Side Sampling</h3>
             <p>
               Delivering 100% of comments during a 100,000 comments per second mega-stream to 10,000,000 viewers would require transmitting 1,000,000,000,000 messages every second across the gateway fleet. This instantly saturates edge network bandwidth, exhausts client device battery and CPU, and causes the chat interface to blur into an illegible cascade. Server-side sampling caps client delivery at approximately 50 comments per second, maintaining an engaging and readable chat velocity while dramatically slashing egress bandwidth. However, users whose comments are sampled out may feel ignored if not handled transparently.
             </p>

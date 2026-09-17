@@ -216,7 +216,7 @@ Cache-Control: private, no-store
 # no-store:  Never write to disk or cache memory, and always re-fetch from origin
 
 Vary: Accept-Encoding
-# Instructs CDN to maintain separate cache entries for gzip versus brotli`;
+# Instructs CDN to maintain separate cache entries for gzip vs brotli`;
 
 const cacheEntryYaml = `cache_key: "https://cdn.example.com/images/logo.png"
 metadata:
@@ -275,7 +275,7 @@ export const content: ProblemContent = {
       arch50:
         "Add dynamic content caching through edge compute, TLS termination at the edge, and defenses against cache poisoning and request smuggling.",
       arch75:
-        "Staff level: design a CDN control plane with tenant isolation, configuration propagation to 200+ PoPs, and a cost model evaluating build versus buy at 10 Tbps peak.",
+        "Staff level: design a CDN control plane with tenant isolation, configuration propagation to 200+ PoPs, and a cost model evaluating build vs buy at 10 Tbps peak.",
     },
     preamble: {
       prompt:
@@ -287,7 +287,7 @@ export const content: ProblemContent = {
         },
         {
           question: "Invalidation latency requirement?",
-          why: "Immediate purge in under 30 seconds globally versus eventual expiration via TTL requires a fundamentally different control plane design.",
+          why: "Immediate purge in under 30 seconds globally vs eventual expiration via TTL requires a fundamentally different control plane design.",
         },
         {
           question: "Single tenant or multi-tenant CDN-as-a-service?",
@@ -344,7 +344,7 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "Geo-routing: Anycast versus GeoDNS versus latency-based routing",
+        question: "Geo-routing: Anycast vs GeoDNS vs latency-based routing",
         answer:
           "Anycast announces the same IP address from every PoP using BGP so the internet routing fabric directs packets to the topologically closest location. Anycast avoids DNS TTL-based failover delays, but actual failover depends on health-check withdrawal and BGP route convergence (typically 30 to 60 seconds) during PoP outages, and lacks awareness of real-time application latency. GeoDNS returns specific PoP IP addresses based on the client resolver location, providing explicit administrative control and weighted traffic splitting for capacity management. However, DNS TTL caching between 30 and 300 seconds delays failover, and recursive resolver IP locations do not always match the end user location. A production best practice combines Anycast for general HTTP ingress with automated BGP health-check route withdrawal, layered under a GeoDNS overlay for granular capacity steering such as shifting 10% of European traffic from Frankfurt to Amsterdam. CDNs refine these routing tables continuously by collecting round-trip latency telemetry via lightweight client SDK beacons.",
         level: "staff",
@@ -464,7 +464,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            Start by asking your interviewer about static versus dynamic content, cache invalidation requirements, and geographic coverage. Origin shielding and TLS termination are almost always in scope.
+            Start by asking your interviewer about static vs dynamic content, cache invalidation requirements, and geographic coverage. Origin shielding and TLS termination are almost always in scope.
           </p>
           <ul>
             <li>Cache and serve static content including images, videos, CSS, JavaScript, and web fonts from edge servers closest to the user.</li>
@@ -739,7 +739,7 @@ export const content: ProblemContent = {
           </p>
 
           <section>
-            <h3>Push versus Pull CDN</h3>
+            <h3>Push vs Pull CDN</h3>
             <p>
               In a <strong>Pull CDN</strong>, edge servers do not cache content until a user requests it. On that initial cache miss, the edge node fetches the asset from origin, stores it locally, and serves subsequent requests directly from cache. This pattern is ideal for dynamic websites, rapidly evolving user-generated content, and sites with broad, unpredictable catalogs.
             </p>
@@ -840,14 +840,14 @@ export const content: ProblemContent = {
                 </p>
                 <ul className="minute-cut-list">
                   <li>Functional and non-functional requirements with traffic profiling (3 min)</li>
-                  <li>GeoDNS versus Anycast routing trade-offs (6 min)</li>
+                  <li>GeoDNS vs Anycast routing trade-offs (6 min)</li>
                   <li>Cache key design, Vary headers, and TTL strategies (7 min)</li>
                   <li>Origin shield architecture for cache miss collapse (5 min)</li>
-                  <li>Active purge API versus TTL-only invalidation (4 min)</li>
+                  <li>Active purge API vs TTL-only invalidation (4 min)</li>
                 </ul>
               </li>
               <li>Start with the read-heavy traffic profile to establish why origin offload is the primary engineering objective, referencing <Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">System Design Interview Patterns</Link> to structure the cache hierarchy discussion.</li>
-              <li>Explain DNS-based GeoDNS versus Anycast routing to the nearest PoP, contrasting how DNS TTL caching delays failover during origin outages against BGP route convergence.</li>
+              <li>Explain DNS-based GeoDNS vs Anycast routing to the nearest PoP, contrasting how DNS TTL caching delays failover during origin outages against BGP route convergence.</li>
               <li>Walk through cache key design encompassing URLs, Vary headers, and query string stripping policies, including negative caching rules for HTTP 404 responses.</li>
               <li>Detail cache invalidation strategies across TTL expiration, active purge APIs with pub/sub fan-out, and content-addressed immutable URLs for static assets.</li>
               <li>Explain how an origin shield leverages <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link> and singleflight request coalescing to collapse thundering herds during cache miss storms.</li>
@@ -864,7 +864,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Your interviewer will evaluate your judgment on routing trade-offs and invalidation mechanics. Contrast push versus pull caching paradigms and defend your architectural recommendations for global asset distribution.
+            Your interviewer will evaluate your judgment on routing trade-offs and invalidation mechanics. Contrast push vs pull caching paradigms and defend your architectural recommendations for global asset distribution.
           </p>
 
           <section>
@@ -897,7 +897,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Cache Warming versus On-Demand Pull</h3>
+            <h3>Cache Warming vs On-Demand Pull</h3>
             <p>
               Under default on-demand pull caching, the first incoming user request triggers a cold miss that fetches content from origin. While this avoids wasting cache capacity on unrequested files, the initial user in each PoP experiences higher latency. Conversely, proactive cache warming pushes content to edge servers ahead of time, ensuring zero cold-start latency for end users at the cost of consuming valuable edge SSD space if the content fails to achieve expected viewership. Production systems favor a hybrid architecture that relies on on-demand pull caching as the general default while selectively pre-warming high-impact assets like major software updates and anticipated video releases.
             </p>

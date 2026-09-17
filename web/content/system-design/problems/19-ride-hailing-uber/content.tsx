@@ -605,7 +605,7 @@ export interface LocationUpdate {
               <li>
                 <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">
                   Network Protocols: HTTP, gRPC, WebSocket &amp; DNS
-                </Link>: Persistent bidirectional WebSocket streams versus HTTP polling for real time mobile telemetry.
+                </Link>: Persistent bidirectional WebSocket streams vs HTTP polling for real time mobile telemetry.
               </li>
               <li>
                 <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">

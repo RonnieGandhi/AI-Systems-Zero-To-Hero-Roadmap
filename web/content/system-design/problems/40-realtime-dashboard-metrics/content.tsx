@@ -884,7 +884,7 @@ export const content: ProblemContent = {
               <li>
                 <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">
                   Network Protocols: HTTP, gRPC, WebSocket, DNS
-                </Link>: Protocol trade-offs governing persistent WebSocket push channels versus stateless HTTP polling for real time visualization.
+                </Link>: Protocol trade-offs governing persistent WebSocket push channels vs stateless HTTP polling for real time visualization.
               </li>
               <li>
                 <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">
@@ -933,7 +933,7 @@ export const content: ProblemContent = {
             Architectural decisions in real time dashboards balance client rendering interactivity against server computational load, and persistent WebSocket streams against cacheable HTTP polling.
           </p>
           <section>
-            <h3>Server-Side versus Client-Side Dashboard Rendering</h3>
+            <h3>Server-Side vs Client-Side Dashboard Rendering</h3>
             <p>
               Evaluating client side canvas and SVG graph rendering against server-rendered static image panels shapes browser memory consumption and interactive drill-down capabilities.
             </p>
@@ -956,7 +956,7 @@ export const content: ProblemContent = {
             />
           </section>
           <section>
-            <h3>WebSocket Push Streaming versus Periodic HTTP Polling</h3>
+            <h3>WebSocket Push Streaming vs Periodic HTTP Polling</h3>
             <p>
               Choosing between persistent bidirectional WebSocket connections and decoupled periodic HTTP polling impacts gateway connection scale, cache hit rates, and incident survivability.
             </p>

@@ -152,7 +152,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel">
-            <p className="text-sm text-muted">In the room: ask HLS versus WebRTC early, because segment latency (2s to 10s) versus sub-second interaction changes your entire ingest path.</p>
+            <p className="text-sm text-muted">In the room: ask HLS vs WebRTC early, because segment latency (2s to 10s) vs sub-second interaction changes your entire ingest path.</p>
           </div>
           <p>Walk your interviewer through two parallel pipelines: video flows from RTMP ingest to transcode to HLS segments to CDN, while chat flows WebSocket to Kafka to fan-out per channel. Never let chat backpressure block segment generation, because they share a viewer experience but not infrastructure.</p>
           <AsciiDiagram diagram={architectureAscii} />

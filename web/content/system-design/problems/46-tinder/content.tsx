@@ -364,7 +364,7 @@ const bloomFilterComparisonText = `Raw Redis Set Storage (Baseline):
 Bloom Filter Optimization:
   Target capacity: 50,000 items with 0.1% false-positive rate
   Memory required per filter: ~90 KB per active user (for 50,000 items at 0.1% false-positive rate, before implementation overhead)
-  Fleet memory for 25M active users: 25,000,000 * 90 KB = ~2.25 TB (roughly 9x memory reduction versus the simplified raw-set model)
+  Fleet memory for 25M active users: 25,000,000 * 90 KB = ~2.25 TB (roughly 9x memory reduction vs the simplified raw-set model)
   Fleet memory for 200M total accounts: 200,000,000 * 90 KB = ~18 TB
 
 Impact of False Positives:
@@ -1062,13 +1062,13 @@ export const content: ProblemContent = {
                 <Link prefetch={false} href="/system-design/core-concepts/06-sql-vs-nosql" className="content-internal-link">
                   SQL vs NoSQL
                 </Link>
-                {" "}: Strict ACID guarantees for mutual match pairs versus wide-column append only stores for swipe activity logs.
+                {" "}: Strict ACID guarantees for mutual match pairs vs wide-column append only stores for swipe activity logs.
               </li>
               <li>
                 <Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">
                   System Design Interview Patterns
                 </Link>
-                {" "}: Structuring scoping discussions, balancing read versus write workloads, and communicating engineering trade-offs.
+                {" "}: Structuring scoping discussions, balancing read vs write workloads, and communicating engineering trade-offs.
               </li>
             </ul>
           </section>
@@ -1082,7 +1082,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Elo Rating versus Machine Learning Recommendation</h3>
+            <h3>Elo Rating vs Machine Learning Recommendation</h3>
             <p>
               Trade-offs between single-dimensional competitive scoring and multi-feature predictive models for candidate generation:
             </p>

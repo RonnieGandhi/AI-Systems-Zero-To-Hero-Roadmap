@@ -359,7 +359,7 @@ export const content: ProblemContent = {
             <h3>Race Conditions</h3>
             <p>
               Double-spend, cancel-during-match, and withdraw-while-trading are the three classic failure modes.
-              Redis Lua and PostgreSQL <code>SELECT FOR UPDATE</code> split available versus reserved balances
+              Redis Lua and PostgreSQL <code>SELECT FOR UPDATE</code> split available vs reserved balances
               so concurrent orders cannot oversell the same coins.
             </p>
             <CodeBlock language="text" code={raceConditions} />

@@ -39,7 +39,7 @@ const ftRows = [
   {
     concern: "Scheduler hotspot where all pods land on few nodes",
     solution:
-      "Enable PodTopologySpread + NodeResourcesFit. Balance MostAllocated (bin pack) versus LeastAllocated (spread) through scoring weights. Use Pod anti affinity for critical services. Monitor node utilization variance and alert if σ > 20%",
+      "Enable PodTopologySpread + NodeResourcesFit. Balance MostAllocated (bin pack) vs LeastAllocated (spread) through scoring weights. Use Pod anti affinity for critical services. Monitor node utilization variance and alert if σ > 20%",
   },
   {
     concern: "Admission webhook timeout blocks all creates",
@@ -162,7 +162,7 @@ export const content: ProblemContent = {
           why: "SaaS platforms often use namespaces and quotas on shared clusters, whereas regulated enterprises get dedicated clusters. The isolation mechanisms therefore differ between namespace controls and full cluster boundaries.",
         },
         {
-          question: "Build versus operate: design upstream Kubernetes or the managed service layer?",
+          question: "Build vs operate: design upstream Kubernetes or the managed service layer?",
           why: "Staff interviews at cloud providers often expect both the core components, such as the scheduler and controllers, and the fleet layer for provisioning, upgrades, and multi cluster APIs.",
         },
         {
@@ -226,7 +226,7 @@ export const content: ProblemContent = {
       {
         question: "What is level triggered vs edge triggered reconciliation?",
         answer:
-          "Edge triggered designs react only to change events and can miss transitions if a watcher disconnects. Level triggered controllers compare desired versus actual state on every synchronization pass. Watch events trigger re queuing, and a periodic resync can catch drift when the controller configures one. The previously cited 5 min interval is a scenario setting, not a universal Kubernetes default. The kubelet follows the same reconciliation principle by comparing desired Pod state from the API server with running containers. A common staff level pitfall is assuming that one watch event guarantees convergence. Controllers must handle watch expiry or HTTP 410 Gone by relisting and then resuming the watch from an appropriate resourceVersion.",
+          "Edge triggered designs react only to change events and can miss transitions if a watcher disconnects. Level triggered controllers compare desired vs actual state on every synchronization pass. Watch events trigger re queuing, and a periodic resync can catch drift when the controller configures one. The previously cited 5 min interval is a scenario setting, not a universal Kubernetes default. The kubelet follows the same reconciliation principle by comparing desired Pod state from the API server with running containers. A common staff level pitfall is assuming that one watch event guarantees convergence. Controllers must handle watch expiry or HTTP 410 Gone by relisting and then resuming the watch from an appropriate resourceVersion.",
         level: "senior",
       },
       {
@@ -523,7 +523,7 @@ export const content: ProblemContent = {
 
           <section>
             <h3>2. Scheduler (filter + score + bind)</h3>
-            <p>Filter infeasible nodes, score the remainder, and bind with optimistic concurrency, recognizing that bin packing versus spread is an intentional tuning trade off.</p>
+            <p>Filter infeasible nodes, score the remainder, and bind with optimistic concurrency, recognizing that bin packing vs spread is an intentional tuning trade off.</p>
             <ul>
               <li>
                 <strong>Scheduling queue</strong>: ActiveQ for unscheduled pods, BackoffQ for failed attempts, and UnschedulableQ for pods that cannot currently be scheduled
@@ -917,7 +917,7 @@ CREATE INDEX idx_clusters_region ON clusters(region, status);`}
                   <li>API server, etcd, controllers, scheduler, and kubelet architecture overview (5 min)</li>
                   <li>State etcd storage limits early, covering 2 GB default quota, pagination requirements, and watch cache caching (6 min)</li>
                   <li>Explain level triggered reconciliation with a step by step Deployment rollout example (5 min)</li>
-                  <li>Scheduler pipeline: filter infeasible nodes, score remainder, and bind with bin packing versus spread trade offs (5 min)</li>
+                  <li>Scheduler pipeline: filter infeasible nodes, score remainder, and bind with bin packing vs spread trade offs (5 min)</li>
                   <li>Multi tenant isolation: namespace, ResourceQuota, NetworkPolicy, and RBAC governance (4 min)</li>
                 </ul>
               </li>

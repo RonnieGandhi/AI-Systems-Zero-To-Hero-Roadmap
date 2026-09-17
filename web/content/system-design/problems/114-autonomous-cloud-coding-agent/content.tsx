@@ -457,7 +457,7 @@ export const content: ProblemContent = {
       arch50:
         "Event sourced state machine, scratchpad context management, tool output truncation, and multi day durable workflows.",
       arch75:
-        "Staff: contrast local copilot versus cloud autonomy. Cover egress filtering, tenant isolation, cost caps, optional Kafka audit, and optional documentation RAG.",
+        "Staff: contrast local copilot vs cloud autonomy. Cover egress filtering, tenant isolation, cost caps, optional Kafka audit, and optional documentation RAG.",
     },
     preamble: {
       prompt:

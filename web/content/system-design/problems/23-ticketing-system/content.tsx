@@ -71,7 +71,7 @@ export const content: ProblemContent = {
     slug: "23-ticketing-system",
     targetLevel: "senior",
     sheetGuidance: {
-      arch25: "Concurrency under contention. Nail the seat map model, lock TTL semantics, pessimistic versus optimistic locking trade-offs, double booking prevention, and the fair waiting queue.",
+      arch25: "Concurrency under contention. Nail the seat map model, lock TTL semantics, pessimistic vs optimistic locking trade-offs, double booking prevention, and the fair waiting queue.",
       arch50: "Add dynamic pricing tiers, season ticket holder priority, and the resale marketplace with transfer locks.",
       arch75: "Staff depth: prove correctness under partition and explain how Ticketmaster scale on-sales differ from normal checkout traffic.",
     },
@@ -127,7 +127,7 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "Pessimistic versus optimistic locking: when should each be used?",
+        question: "Pessimistic vs optimistic locking: when should each be used?",
         answer: "Pessimistic locking through SELECT FOR UPDATE locks the seat row during the transaction. It is safe and serial for a contested seat, but it collapses during major on-sales when hundreds of thousands of transactions wait on hot rows and exhaust database connection pools. Optimistic locking through compare-and-swap or version checks avoids row locks during reads and detects conflicts during writes. Under severe contention, however, a large fraction of attempts can fail and retry, producing a thundering herd. Production architectures use a hybrid model. Redis atomic reservations absorb the initial burst, and the virtual waiting room admits a controlled number of users per second so PostgreSQL transactions stay within safe capacity.",
         level: "staff",
       },
@@ -241,7 +241,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer about reserved versus general admission seating, hold duration during checkout, and cancellation policies. Virtual waiting rooms for hot on-sales are almost always discussed.</p>
+          <p>Start by asking your interviewer about reserved vs general admission seating, hold duration during checkout, and cancellation policies. Virtual waiting rooms for hot on-sales are almost always discussed.</p>
           <ul>
             <li><strong>Browse events</strong>: Search and browse movies, concerts, and sports events by location, date, and genre.</li>
             <li><strong>View available seats</strong>: Display the venue seat map with real time availability states across available, held, and booked seats.</li>
@@ -1267,7 +1267,7 @@ def waitlist_score(user, created_at):
                   <li>Functional and non-functional requirements with on-sale spike framing (3 min)</li>
                   <li>Virtual waiting room for admission control (7 min)</li>
                   <li>Redis atomic seat holds with TTL (7 min)</li>
-                  <li>Reserved versus general admission scope (4 min)</li>
+                  <li>Reserved vs general admission scope (4 min)</li>
                   <li>Hold to database reconciliation on checkout (4 min)</li>
                 </ul>
               </li>
@@ -1293,8 +1293,8 @@ def waitlist_score(user, created_at):
       content: (
         <div className="stack-md">
           <section>
-            <h3>Pessimistic versus Optimistic Locking versus Redis Atomic Holds</h3>
-            <p>Interviewers probe heavily into concurrency control during popular on-sale events. Walk through pessimistic versus optimistic locking and justify the hybrid model when one million users compete simultaneously.</p>
+            <h3>Pessimistic vs Optimistic Locking vs Redis Atomic Holds</h3>
+            <p>Interviewers probe heavily into concurrency control during popular on-sale events. Walk through pessimistic vs optimistic locking and justify the hybrid model when one million users compete simultaneously.</p>
             <p>
               <strong>Pessimistic Locking (SELECT FOR UPDATE)</strong> offers strong transactional correctness directly within the relational database by preventing another transaction from modifying locked rows. However, it scales poorly under massive on-sale demand because hundreds of thousands of concurrent requests block waiting for the same row locks, rapidly exhausting database connection pools and degrading overall throughput.
             </p>

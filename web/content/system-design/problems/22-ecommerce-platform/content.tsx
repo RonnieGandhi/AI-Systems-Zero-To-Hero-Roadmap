@@ -255,7 +255,7 @@ With CQRS (Command Query Responsibility Segregation):
     Transactional writes record domain events in an outbox, and an outbox relay publishes them to Kafka so read models update asynchronously.
   
   Benefits:
-    - Reads and writes scale independently according to traffic asymmetry. In this baseline, 5B product page views versus 10M daily orders represents roughly 500 product page views per order, which illustrates the much heavier browsing workload.
+    - Reads and writes scale independently according to traffic asymmetry. In this baseline, 5B product page views vs 10M daily orders represents roughly 500 product page views per order, which illustrates the much heavier browsing workload.
     - Each database technology is optimized for its specific access pattern.
     - Write database load during peak flash sales is isolated from catalog read capacity, reducing the chance that checkout spikes degrade browsing latency.
   Trade-offs:
@@ -1187,7 +1187,7 @@ SET flash:stock:sel_54321:prod_98721 1000
                 <strong>25 minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on core catalog and checkout paths, deferring multi warehouse and edge details unless requested.</p>
                 <ul className="minute-cut-list">
-                  <li>Functional and non functional requirements with catalog versus checkout separation (3 min)</li>
+                  <li>Functional and non functional requirements with catalog vs checkout separation (3 min)</li>
                   <li>Fast checkout walkthrough covering cart session, inventory reservation, and payment authorization (7 min)</li>
                   <li>CQRS pattern separating read heavy catalog queries from write heavy order processing (6 min)</li>
                   <li>Inventory reservation mechanics using optimistic locking or Redis atomic counters (5 min)</li>

@@ -515,7 +515,7 @@ export const content: ProblemContent = {
             <li><strong>High Availability</strong>: Maintain 99.99% availability with graceful fallback to reverse-chronological feeds during ranking service degradations.</li>
             <li><strong>Massive Scalability</strong>: Support 400 million daily active users and 500 million tweets per day.</li>
             <li><strong>Eventual Consistency</strong>: Accept brief propagation delays of up to 5 seconds for fan-out timeline updates.</li>
-            <li><strong>Read-Heavy Architecture</strong>: Optimize for a 20:1 read-to-write traffic ratio (10 billion timeline views versus 500 million tweets published daily).</li>
+            <li><strong>Read-Heavy Architecture</strong>: Optimize for a 20:1 read-to-write traffic ratio (10 billion timeline views vs 500 million tweets published daily).</li>
             <li><strong>Dual-Write Mitigation</strong>: Remove application-level database-to-Kafka dual-write windows by bridging committed Cassandra mutations to Kafka via CommitLog CDC.</li>
           </ul>
         </>
@@ -999,7 +999,7 @@ Scores:  trend_velocity_score`} />
                   <li>Capacity math and write amplification calculations (4 min)</li>
                 </ul>
               </li>
-              <li>Open with the fan-out on write versus fan-out on read dilemma, explaining how this single choice dictates storage, latency, and celebrity handling across the architecture.</li>
+              <li>Open with the fan-out on write vs fan-out on read dilemma, explaining how this single choice dictates storage, latency, and celebrity handling across the architecture.</li>
               <li>Propose the hybrid model early: precompute timelines for normal creators (&lt;10K followers) while pulling celebrity tweets at read time.</li>
               <li>Detail the Cassandra CommitLog CDC pattern to demonstrate senior awareness of dual-write failure modes between the database and message broker.</li>
               <li>Walk through the 7-stage timeline merge step-by-step: Candidate Generation (~300 candidates), Visibility Filtering, Celebrity Merge, Retweet Deduplication, Ranking, Hydration (top 20), and Response.</li>

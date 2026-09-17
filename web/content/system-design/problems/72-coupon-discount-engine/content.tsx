@@ -103,7 +103,7 @@ export const content: ProblemContent = {
           "why": "Stack groups and exclusive flags alter evaluation ordering, where an incorrect policy erodes profit margins."
         },
         {
-          "question": "For global limits versus per-user limits, what happens during concurrent checkouts?",
+          "question": "For global limits vs per-user limits, what happens during concurrent checkouts?",
           "why": "Two users finishing checkout simultaneously for the last redemption slot needs Redis INCR + DB constraint."
         },
         {

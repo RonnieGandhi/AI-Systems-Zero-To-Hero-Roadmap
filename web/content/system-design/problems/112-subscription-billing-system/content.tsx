@@ -247,7 +247,7 @@ export const content: ProblemContent = {
         },
         {
           question: "What happens when a renewal payment fails?",
-          why: "Dunning smart retries and customer communication determine churn versus recovery. The workload assumption uses approximately 40% recovery for optimized retry timing.",
+          why: "Dunning smart retries and customer communication determine churn vs recovery. The workload assumption uses approximately 40% recovery for optimized retry timing.",
         },
       ],
       inScope: [
@@ -528,7 +528,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Walk your interviewer through orchestration versus delegation first. Subscription billing <strong>orchestrates</strong> recurring charges but <strong>delegates</strong> card network processing to the{" "}
+            Walk your interviewer through orchestration vs delegation first. Subscription billing <strong>orchestrates</strong> recurring charges but <strong>delegates</strong> card network processing to the{" "}
             <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">
               Payment Gateway
             </Link>, executing one initial payment attempt per finalized invoice rather than keeping a standing authorization. Later dunning retries create distinct payment attempts with their own idempotency keys.

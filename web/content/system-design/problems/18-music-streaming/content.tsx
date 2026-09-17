@@ -466,7 +466,7 @@ Content-Type: audio/ogg
 Cache-Control: public, max-age=31536000, immutable
 ETag: "trk_9b8f2a1c_320_p0"`;
 
-const rangeRequestsExplainYaml = `# HTTP byte-range streaming mechanics versus monolithic downloads
+const rangeRequestsExplainYaml = `# HTTP byte-range streaming mechanics vs monolithic downloads
 range_request_rationale:
   byte_to_duration_math: "At 256 Kbps, 1 second of audio is 32 KB. A 5-second chunk is roughly 160 KB (5s * 256 Kbps / 8). A 256 KB chunk represents roughly 8 seconds of audio (256 KB * 8 / 256 Kbps = 8s)"
   startup_latency_reconciliation: "Playback begins as soon as initial frame headers and first playable data arrive, targeting < 200 ms time-to-first-playable-audio on normal networks rather than waiting for a full 5-second chunk"
@@ -543,7 +543,7 @@ export function ditheredShuffle(tracks: QueueTrack[]): QueueTrack[] {
   return positioned.map((item) => item.track);
 }`;
 
-const shuffleAlgorithmYaml = `# Comparison of naive random shuffle versus Spotify dithered shuffle
+const shuffleAlgorithmYaml = `# Comparison of naive random shuffle vs Spotify dithered shuffle
 fisher_yates_naive_random:
   implementation: "Pure uniform permutation of queue elements"
   flaw: "Produces statistical clusters where tracks by the same artist play consecutively"

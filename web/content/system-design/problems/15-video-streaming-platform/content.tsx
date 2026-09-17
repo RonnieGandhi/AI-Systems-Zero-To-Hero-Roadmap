@@ -334,7 +334,7 @@ export const content: ProblemContent = {
     slug: "15-video-streaming-platform",
     targetLevel: "senior",
     sheetGuidance: {
-      arch25: "VOD-first YouTube and Netflix style architecture. Master HLS versus DASH segment models, canonical 5-rendition transcoding ladders, CDN edge caching with signed URLs and origin shielding, and view count aggregation without blocking playback.",
+      arch25: "VOD-first YouTube and Netflix style architecture. Master HLS vs DASH segment models, canonical 5-rendition transcoding ladders, CDN edge caching with signed URLs and origin shielding, and view count aggregation without blocking playback.",
       arch50: "Add live streaming with LL-HLS, CENC DRM key delivery, per-title encoding ladders, and cold-start viral video hot-key mitigations on origin storage.",
       arch75: "Staff level: multi-CDN failover routing, egress cost modeling at 200M DAU scale, and migration strategies for encoding profiles without re-transcoding the full media library."
     },
@@ -394,7 +394,7 @@ export const content: ProblemContent = {
         level: "senior"
       },
       {
-        question: "How do pre-signed URLs work at the CDN edge versus origin and DRM?",
+        question: "How do pre-signed URLs work at the CDN edge vs origin and DRM?",
         answer: "Three distinct security mechanisms protect the media lifecycle. For upload, the client obtains a short-lived S3 pre-signed multipart upload URL scoped strictly to the target object path with size and MIME type constraints, valid for 1 hour. For playback authorization, the API issues a time-bounded CDN signed URL or signed cookie containing an HMAC signature evaluated over a wildcard path such as /videos/{id}/*, which the CDN edge PoP verifies locally without contacting origin. For premium or licensed catalog content, Common Encryption (CENC AES-128 in CTR 'cenc' or CBC 'cbcs' mode) encrypts the media samples. The player acquires decryption keys by presenting an authenticated entitlement token to a dedicated DRM license server supporting Google Widevine, Apple FairPlay, or Microsoft PlayReady. This three-tier model prevents API gateways from proxying video payloads while ensuring secure edge delivery and cryptographic content protection.",
         level: "senior"
       },
@@ -530,7 +530,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            Start by clarifying video-on-demand versus live streaming, upload and transcoding scope, and whether recommendations operate in-band. Video-on-demand adaptive bitrate streaming and global CDN delivery are core to the platform architecture.
+            Start by clarifying video-on-demand vs live streaming, upload and transcoding scope, and whether recommendations operate in-band. Video-on-demand adaptive bitrate streaming and global CDN delivery are core to the platform architecture.
           </p>
           <ul>
             <li><strong>Upload videos</strong>: Users upload videos with title, description, tags, and thumbnails via direct-to-storage resumable multipart upload.</li>
@@ -588,7 +588,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
-              In the room: clarify video-on-demand versus live streaming upfront, because live video introduces sub-5-second glass-to-glass latency constraints and real-time segment transcoding.
+              In the room: clarify video-on-demand vs live streaming upfront, because live video introduces sub-5-second glass-to-glass latency constraints and real-time segment transcoding.
             </p>
           </div>
           <p>
@@ -933,14 +933,14 @@ export const content: ProblemContent = {
                   Skip staff-level live streaming and DRM details unless interviewing for senior or staff roles.
                 </p>
                 <ul className="minute-cut-list">
-                  <li>Functional and non-functional requirements with VOD versus live scope (3 min)</li>
+                  <li>Functional and non-functional requirements with VOD vs live scope (3 min)</li>
                   <li>Upload architecture, multipart S3 ingest, and transactional outbox pipeline (7 min)</li>
                   <li>HLS and DASH adaptive bitrate delivery mechanics with CMAF packaging (6 min)</li>
                   <li>CDN placement, origin shielding, and edge signed cookie security (6 min)</li>
                   <li>Asynchronous view count aggregation architecture (3 min)</li>
                 </ul>
               </li>
-              <li>Clarify video-on-demand versus live streaming early, because live video introduces real-time transcoding, short HLS segments, and sub-5-second glass-to-glass latency constraints.</li>
+              <li>Clarify video-on-demand vs live streaming early, because live video introduces real-time transcoding, short HLS segments, and sub-5-second glass-to-glass latency constraints.</li>
               <li>Walk through the upload path sequentially, demonstrating how direct-to-S3 ingest triggers asynchronous workers that transcode source media into multiple resolutions, package files as HLS or DASH segments, and persist assets into partitioned object storage.</li>
               <li>Position a distributed CDN in front of video delivery, explaining how client-side adaptive bitrate algorithms dynamically switch quality levels based on measured network throughput.</li>
               <li>When scoping for VOD only, establish that low-latency live streaming is out of scope, which allows 6-to-10-second segments where glass-to-glass latency is unconstrained.</li>
@@ -960,7 +960,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Interview discussions frequently evaluate HLS versus DASH protocol selection, multi-codec transcoding investments, and where state aggregation occurs. Walk through each trade-off and state what you would pick for a YouTube-scale platform.
+            Interview discussions frequently evaluate HLS vs DASH protocol selection, multi-codec transcoding investments, and where state aggregation occurs. Walk through each trade-off and state what you would pick for a YouTube-scale platform.
           </p>
           <section>
             <h3>HLS vs DASH vs WebRTC: Choosing the Streaming Protocol</h3>

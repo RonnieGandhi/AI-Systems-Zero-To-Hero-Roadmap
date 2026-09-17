@@ -282,7 +282,7 @@ export const content: ProblemContent = {
       arch50:
         "Template rendering pipelines, quiet-hours scheduling, device token lifecycle management, bounce suppression lists, and poison-message dead letter queues for malformed payloads.",
       arch75:
-        "Staff-level depth: global broadcast incident blasts versus transactional per-user caps, cross-channel suppression rules, and regulatory compliance including TCPA, GDPR marketing consent, and PII masking in delivery logs.",
+        "Staff-level depth: global broadcast incident blasts vs transactional per-user caps, cross-channel suppression rules, and regulatory compliance including TCPA, GDPR marketing consent, and PII masking in delivery logs.",
     },
     preamble: {
       prompt:
@@ -610,7 +610,7 @@ export const content: ProblemContent = {
             </p>
             <ul>
               <li><strong>Regional Routing</strong>: Directs domestic North American traffic through Twilio and international deliveries through regional aggregators like Sinch or MessageBird.</li>
-              <li><strong>Segment Optimization</strong>: Validates character encodings (GSM-7 versus UCS-2) to avoid accidental multi-segment billing overhead.</li>
+              <li><strong>Segment Optimization</strong>: Validates character encodings (GSM-7 vs UCS-2) to avoid accidental multi-segment billing overhead.</li>
             </ul>
           </section>
 
@@ -925,7 +925,7 @@ Value: SET of serialized {device_token, platform, app_version, last_active}`} />
           </p>
 
           <section>
-            <h3>Push versus Pull for Notification Delivery</h3>
+            <h3>Push vs Pull for Notification Delivery</h3>
             <p>
               Choosing between server-initiated push delivery and client-initiated polling determines real-time latency and network efficiency.
             </p>
@@ -955,7 +955,7 @@ Value: SET of serialized {device_token, platform, app_version, last_active}`} />
           </section>
 
           <section>
-            <h3>Channel-Specific Topics versus Unified Topic Architecture</h3>
+            <h3>Channel-Specific Topics vs Unified Topic Architecture</h3>
             <p>
               Partitioning Kafka topics by delivery channel prevents slow providers from introducing head-of-line blocking across the system.
             </p>
@@ -977,7 +977,7 @@ Value: SET of serialized {device_token, platform, app_version, last_active}`} />
           </section>
 
           <section>
-            <h3>Delivery Guarantees: At-Least-Once versus Exactly-Once</h3>
+            <h3>Delivery Guarantees: At-Least-Once vs Exactly-Once</h3>
             <p>
               Distributed notification systems balance delivery guarantees against latency overhead and deduplication complexity.
             </p>

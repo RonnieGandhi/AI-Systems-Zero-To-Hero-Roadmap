@@ -175,71 +175,71 @@ export const content: ProblemContent = {
   slug: "99-ml-feature-store",
   category: "machine-learning",
   difficulty: "hard",
-  companies: ["Uber","Feast","Tecton","Airbnb","Google"],
-  relatedConcepts: ["12-caching-patterns-and-invalidation","06-sql-vs-nosql","18-kafka-architecture-and-guarantees","20-stream-processing-basics"],
+  companies: ["Uber", "Feast", "Tecton", "Airbnb", "Google"],
+  relatedConcepts: ["12-caching-patterns-and-invalidation", "06-sql-vs-nosql", "18-kafka-architecture-and-guarantees", "20-stream-processing-basics"],
   seniorDepth: {
-  "slug": "99-ml-feature-store",
-  "targetLevel": "staff",
-  "sheetGuidance": {
-    "arch25": "Online store (Redis, < 5ms) + offline store (S3/Parquet). Same feature definitions.",
-    "arch50": "1M retrievals/sec, 2 TB online, 100 TB offline. 10K feature definitions.",
-    "arch75": "Point-in-time correctness, streaming ingestion (100K events/sec), feature freshness SLAs."
-  },
-  "preamble": {
-    "prompt": "Design an ML feature store serving 1M online feature retrievals/sec from a 2 TB Redis cluster, with 100 TB offline training data in S3 and point-in-time correct joins for 10K feature definitions.",
-    "clarifyingQuestions": [
-      { "question": "Online store latency budget: 1ms or 5ms?", "why": "1M retrievals/sec; 5ms budget allows batch fetch of 50 to 200 features per entity." },
-      { "question": "Point-in-time correctness required for training?", "why": "Without it, training uses future data → inflated offline metrics, poor online performance." },
-      { "question": "Batch features (daily aggregates) or streaming (real-time)?", "why": "100K streaming events/sec for real-time; 2 TB/day batch for historical aggregates." },
-      { "question": "Feature sharing across teams: governance model?", "why": "10K definitions across teams needs registry, versioning, and access control." }
+    "slug": "99-ml-feature-store",
+    "targetLevel": "staff",
+    "sheetGuidance": {
+      "arch25": "Online store (Redis, < 5ms) + offline store (S3/Parquet). Same feature definitions.",
+      "arch50": "1M retrievals/sec, 2 TB online, 100 TB offline. 10K feature definitions.",
+      "arch75": "Point-in-time correctness, streaming ingestion (100K events/sec), feature freshness SLAs."
+    },
+    "preamble": {
+      "prompt": "Design an ML feature store serving 1M online feature retrievals/sec from a 2 TB Redis cluster, with 100 TB offline training data in S3 and point-in-time correct joins for 10K feature definitions.",
+      "clarifyingQuestions": [
+        { "question": "Online store latency budget: 1ms or 5ms?", "why": "1M retrievals/sec; 5ms budget allows batch fetch of 50 to 200 features per entity." },
+        { "question": "Point-in-time correctness required for training?", "why": "Without it, training uses future data → inflated offline metrics, poor online performance." },
+        { "question": "Batch features (daily aggregates) or streaming (real-time)?", "why": "100K streaming events/sec for real-time; 2 TB/day batch for historical aggregates." },
+        { "question": "Feature sharing across teams: governance model?", "why": "10K definitions across teams needs registry, versioning, and access control." }
+      ],
+      "inScope": [
+        "Online vs offline store",
+        "Feature freshness",
+        "Point-in-time correctness",
+        "Feature serving latency",
+        "Capacity estimation with shown math"
+      ],
+      "outOfScope": [
+        "GPU cluster training and hyperparameter tuning",
+        "Content moderation of recommended items",
+        "Ad auction / sponsored placement ranking"
+      ],
+      "assumptions": [
+        "Clarify scale (DAU, QPS, data volume) for ml feature store in the first 5 minutes",
+        "Standard reliability target 99.9% to 99.99% unless problem implies higher (payments, booking)",
+        "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      ]
+    },
+    "probes": [
+      { "question": "How would you design Online vs offline store?", "answer": "Invariant: training and serving read identical feature values. Online: Redis cluster (2 TB, < 5ms p99) for 1M retrievals/sec. Offline: S3/Parquet (100 TB) for batch training. Same feature definitions in registry; materialization jobs sync offline → online. Key: entity_id + feature_name → value. Alternative (single store) can't serve both 1M/sec reads and 100 TB batch scans.", "level": "senior" },
+      { "question": "How would you design feature freshness?", "answer": "Invariant: online features reflect reality within SLA. Streaming features: Kafka → Flink → Redis (lag < 1 min). Batch features: daily Spark job → S3 → materialize to Redis (lag < 24h). Per-feature freshness SLA in registry. Alert when feature age exceeds SLA. 100K streaming events/sec update real-time features.", "level": "senior" },
+      { "question": "How would you design point-in-time correctness?", "answer": "Invariant: training data has no future leakage. Offline store stores feature values with timestamps. Training join: for each label at time T, fetch feature value at T (not T+1). Implemented via ASOF JOIN in Spark or dedicated point-in-time join engine. Wrong join inflates offline AUC by 5-10% but model fails online.", "level": "senior" },
+      { "question": "How would you design feature serving latency?", "answer": "Invariant: feature retrieval doesn't bottleneck inference. Batch fetch: MGET 50 to 200 features per entity in single Redis call < 5ms. 1M retrievals/sec across Redis cluster. Feature server SDK with local cache (30s TTL). Precompute aggregate features (user_7d_click_count) vs on-demand (current_page_category).", "level": "staff" },
+      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Online store memory: 2 TB Redis becomes 20 TB at 10× entities. Fix: feature TTL (expire unused features), tiered storage (hot features in Redis, warm in ScyllaDB), feature selection (serve only top 50 features per model). Alert on Redis memory > 80%.", "level": "senior" },
+      { "question": "How do you roll out a schema or API change without downtime?", "answer": "Feature registry versioning: add feature_v2 alongside feature_v1. Dual-materialize both versions. Models migrate to v2 individually. Deprecate v1 after all consumers migrated. Backfill offline store with v2 values. Rollback: point models back to v1 feature names.", "level": "staff" }
     ],
-    "inScope": [
-      "Online vs offline store",
-      "Feature freshness",
-      "Point-in-time correctness",
-      "Feature serving latency",
-      "Capacity estimation with shown math"
+    "evolution": [
+      { "phase": "Phase 1: Shared Redis cache", "description": "Teams store features in shared Redis. No registry, no point-in-time joins. Ad-hoc feature definitions.", "components": ["Shared Redis", "Manual feature writes", "Per-team conventions"], "trigger": "Training/serving skew causes model performance regression" },
+      { "phase": "Phase 2: Feature store platform", "description": "Feature registry, online/offline stores, materialization pipelines. 10K definitions, 1M retrievals/sec.", "components": ["Feature registry", "Redis online store (2 TB)", "S3 offline store (100 TB)", "Materialization pipelines"], "trigger": "Point-in-time correctness bugs or feature freshness SLA breaches" },
+      { "phase": "Phase 3: Enterprise feature platform", "description": "Streaming features (100K events/sec), point-in-time join engine, governance, feature monitoring.", "components": ["Flink streaming ingestion", "Point-in-time join engine", "Feature monitoring (PSI, drift)", "Access control + lineage"], "trigger": "Cross-team feature conflicts or regulatory audit of feature lineage" }
     ],
-    "outOfScope": [
-      "GPU cluster training and hyperparameter tuning",
-      "Content moderation of recommended items",
-      "Ad auction / sponsored placement ranking"
-    ],
-    "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for ml feature store in the first 5 minutes",
-      "Standard reliability target 99.9% to 99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
-    ]
-  },
-  "probes": [
-    { "question": "How would you design Online vs offline store?", "answer": "Invariant: training and serving read identical feature values. Online: Redis cluster (2 TB, < 5ms p99) for 1M retrievals/sec. Offline: S3/Parquet (100 TB) for batch training. Same feature definitions in registry; materialization jobs sync offline → online. Key: entity_id + feature_name → value. Alternative (single store) can't serve both 1M/sec reads and 100 TB batch scans.", "level": "senior" },
-    { "question": "How would you design feature freshness?", "answer": "Invariant: online features reflect reality within SLA. Streaming features: Kafka → Flink → Redis (lag < 1 min). Batch features: daily Spark job → S3 → materialize to Redis (lag < 24h). Per-feature freshness SLA in registry. Alert when feature age exceeds SLA. 100K streaming events/sec update real-time features.", "level": "senior" },
-    { "question": "How would you design point-in-time correctness?", "answer": "Invariant: training data has no future leakage. Offline store stores feature values with timestamps. Training join: for each label at time T, fetch feature value at T (not T+1). Implemented via ASOF JOIN in Spark or dedicated point-in-time join engine. Wrong join inflates offline AUC by 5-10% but model fails online.", "level": "senior" },
-    { "question": "How would you design feature serving latency?", "answer": "Invariant: feature retrieval doesn't bottleneck inference. Batch fetch: MGET 50 to 200 features per entity in single Redis call < 5ms. 1M retrievals/sec across Redis cluster. Feature server SDK with local cache (30s TTL). Precompute aggregate features (user_7d_click_count) vs on-demand (current_page_category).", "level": "staff" },
-    { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Online store memory: 2 TB Redis becomes 20 TB at 10× entities. Fix: feature TTL (expire unused features), tiered storage (hot features in Redis, warm in ScyllaDB), feature selection (serve only top 50 features per model). Alert on Redis memory > 80%.", "level": "senior" },
-    { "question": "How do you roll out a schema or API change without downtime?", "answer": "Feature registry versioning: add feature_v2 alongside feature_v1. Dual-materialize both versions. Models migrate to v2 individually. Deprecate v1 after all consumers migrated. Backfill offline store with v2 values. Rollback: point models back to v1 feature names.", "level": "staff" }
-  ],
-  "evolution": [
-    { "phase": "Phase 1: Shared Redis cache", "description": "Teams store features in shared Redis. No registry, no point-in-time joins. Ad-hoc feature definitions.", "components": ["Shared Redis", "Manual feature writes", "Per-team conventions"], "trigger": "Training/serving skew causes model performance regression" },
-    { "phase": "Phase 2: Feature store platform", "description": "Feature registry, online/offline stores, materialization pipelines. 10K definitions, 1M retrievals/sec.", "components": ["Feature registry", "Redis online store (2 TB)", "S3 offline store (100 TB)", "Materialization pipelines"], "trigger": "Point-in-time correctness bugs or feature freshness SLA breaches" },
-    { "phase": "Phase 3: Enterprise feature platform", "description": "Streaming features (100K events/sec), point-in-time join engine, governance, feature monitoring.", "components": ["Flink streaming ingestion", "Point-in-time join engine", "Feature monitoring (PSI, drift)", "Access control + lineage"], "trigger": "Cross-team feature conflicts or regulatory audit of feature lineage" }
-  ],
-  "operational": {
-    "slos": [
-      { "metric": "Online feature retrieval p99", "target": "< 5ms", "rationale": "1M retrievals/sec; part of model inference budget" },
-      { "metric": "Feature freshness (streaming)", "target": "< 1 minute lag", "rationale": "100K events/sec must reflect in online store quickly" },
-      { "metric": "Training/serving skew", "target": "0% feature value mismatch", "rationale": "Same definitions, same materialization logic for online and offline" },
-      { "metric": "Materialization job success", "target": "100% daily batch completion", "rationale": "Stale batch features degrade model accuracy" }
-    ],
-    "incidents": [
-      { "scenario": "Training/serving skew detected", "detection": "Offline AUC 0.85 but online AUC 0.75; feature value comparison fails", "mitigation": "Halt model deployment; compare feature distributions (PSI); fix materialization bug; retrain with corrected features" },
-      { "scenario": "Redis online store failover", "detection": "Feature retrieval errors; Redis cluster node failure", "mitigation": "Serve from replica; local SDK cache survives 30s; materialize critical features from offline store as emergency fallback" },
-      { "scenario": "Materialization pipeline fails", "detection": "Daily batch job failure; feature freshness exceeds 24h SLA", "mitigation": "Alert feature owners; serve stale features with age indicator; manual trigger of materialization job" }
-    ],
-    "costDrivers": ["Redis cluster memory (2 TB online store)", "S3 storage (100 TB offline)", "Flink streaming compute (100K events/sec)", "Daily Spark materialization jobs (2 TB/day)"],
-    "multiRegion": "Online store replicated per region for low-latency serving. Offline store centralized (S3 cross-region replication). Feature registry global. Materialization runs per region for regional features."
-  }
-} as any,
+    "operational": {
+      "slos": [
+        { "metric": "Online feature retrieval p99", "target": "< 5ms", "rationale": "1M retrievals/sec; part of model inference budget" },
+        { "metric": "Feature freshness (streaming)", "target": "< 1 minute lag", "rationale": "100K events/sec must reflect in online store quickly" },
+        { "metric": "Training/serving skew", "target": "0% feature value mismatch", "rationale": "Same definitions, same materialization logic for online and offline" },
+        { "metric": "Materialization job success", "target": "100% daily batch completion", "rationale": "Stale batch features degrade model accuracy" }
+      ],
+      "incidents": [
+        { "scenario": "Training/serving skew detected", "detection": "Offline AUC 0.85 but online AUC 0.75; feature value comparison fails", "mitigation": "Halt model deployment; compare feature distributions (PSI); fix materialization bug; retrain with corrected features" },
+        { "scenario": "Redis online store failover", "detection": "Feature retrieval errors; Redis cluster node failure", "mitigation": "Serve from replica; local SDK cache survives 30s; materialize critical features from offline store as emergency fallback" },
+        { "scenario": "Materialization pipeline fails", "detection": "Daily batch job failure; feature freshness exceeds 24h SLA", "mitigation": "Alert feature owners; serve stale features with age indicator; manual trigger of materialization job" }
+      ],
+      "costDrivers": ["Redis cluster memory (2 TB online store)", "S3 storage (100 TB offline)", "Flink streaming compute (100K events/sec)", "Daily Spark materialization jobs (2 TB/day)"],
+      "multiRegion": "Online store replicated per region for low-latency serving. Offline store centralized (S3 cross-region replication). Feature registry global. Materialization runs per region for regional features."
+    }
+  } as any,
   title: "Design an ML Feature Store",
   order: 99,
   sections: [
@@ -249,18 +249,18 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer whether teams share features across models and whether point-in-time correctness is required for training joins. A feature store is the contract between data scientists and production: clarify online versus offline serving paths before listing registry capabilities.</p>
+          <p>Start by asking your interviewer whether teams share features across models and whether point-in-time correctness is required for training joins. A feature store is the contract between data scientists and production: clarify online vs offline serving paths before listing registry capabilities.</p>
           <ul>
-          <li><strong>Register feature definitions</strong> (name, type, entity, description, owner, SLA)</li>
-          <li><strong>Ingest features</strong> from batch (Spark/Hive) and streaming (Flink/Kafka) sources</li>
-          <li><strong>Serve features</strong> at low latency for online inference (&lt; 5ms p99)</li>
-          <li><strong>Serve features in batch</strong> for model training (point-in-time correct joins)</li>
-          <li><strong>Feature versioning</strong>: track schema changes, backward compatibility</li>
-          <li><strong>Feature sharing</strong>: discover and reuse features across teams</li>
-          <li><strong>Point-in-time correctness</strong>: no data leakage</li>
-          <li><strong>Feature monitoring</strong>: drift detection, freshness alerts</li>
-          <li><strong>Feature lineage</strong>: trace from raw data source → transformation → feature</li>
-        </ul>
+            <li><strong>Register feature definitions</strong> (name, type, entity, description, owner, SLA)</li>
+            <li><strong>Ingest features</strong> from batch (Spark/Hive) and streaming (Flink/Kafka) sources</li>
+            <li><strong>Serve features</strong> at low latency for online inference (&lt; 5ms p99)</li>
+            <li><strong>Serve features in batch</strong> for model training (point-in-time correct joins)</li>
+            <li><strong>Feature versioning</strong>: track schema changes, backward compatibility</li>
+            <li><strong>Feature sharing</strong>: discover and reuse features across teams</li>
+            <li><strong>Point-in-time correctness</strong>: no data leakage</li>
+            <li><strong>Feature monitoring</strong>: drift detection, freshness alerts</li>
+            <li><strong>Feature lineage</strong>: trace from raw data source → transformation → feature</li>
+          </ul>
         </>
       ),
     },
@@ -272,13 +272,13 @@ export const content: ProblemContent = {
         <>
           <p>Your interviewer will stress-test the tension between online latency (&lt;5ms p99) and offline correctness, where point-in-time joins prevent data leakage while identical transformation logic in batch and stream pipelines prevents training-serving skew. They will also probe freshness SLAs per feature type.</p>
           <ul>
-          <li><strong>Ultra-Low Latency (Online)</strong>: &lt; 5ms p99 for feature retrieval during inference</li>
-          <li><strong>High Throughput (Online)</strong>: 1M+ feature lookups/sec</li>
-          <li><strong>Training Correctness</strong>: Point-in-time joins must be exact (no future data leakage)</li>
-          <li><strong>Freshness</strong>: Online features reflect latest state (&lt; 1 minute for streaming)</li>
-          <li><strong>Consistency</strong>: Online and offline features must compute identically (no training-serving skew)</li>
-          <li><strong>Scalability</strong>: 10K+ feature definitions, 1B+ entity rows</li>
-        </ul>
+            <li><strong>Ultra-Low Latency (Online)</strong>: &lt; 5ms p99 for feature retrieval during inference</li>
+            <li><strong>High Throughput (Online)</strong>: 1M+ feature lookups/sec</li>
+            <li><strong>Training Correctness</strong>: Point-in-time joins must be exact (no future data leakage)</li>
+            <li><strong>Freshness</strong>: Online features reflect latest state (&lt; 1 minute for streaming)</li>
+            <li><strong>Consistency</strong>: Online and offline features must compute identically (no training-serving skew)</li>
+            <li><strong>Scalability</strong>: 10K+ feature definitions, 1B+ entity rows</li>
+          </ul>
         </>
       ),
     },
@@ -455,18 +455,18 @@ online_features = store.get_online_features(
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>offline store and online store duality (5 min)</li>
-                <li>point-in-time correct joins (6 min)</li>
-                <li>feature versioning and lineage for reproducible training (5 min)</li>
-                <li>materialization pipeline from batch compute to online key-value serving (5 min)</li>
-                <li>training-serving skew detection and monitoring (4 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>offline store and online store duality (5 min)</li>
+                  <li>point-in-time correct joins (6 min)</li>
+                  <li>feature versioning and lineage for reproducible training (5 min)</li>
+                  <li>materialization pipeline from batch compute to online key-value serving (5 min)</li>
+                  <li>training-serving skew detection and monitoring (4 min)</li>
+                </ul>
+              </li>
               <li>Explain the duality between the offline store for batch training on historical snapshots and the online store for low-latency serving.</li>
               <li>Cover point-in-time correct joins, ensuring features reflect state at prediction time rather than the latest value.</li>
               <li>Discuss feature versioning and lineage for reproducible training runs and governance.</li>

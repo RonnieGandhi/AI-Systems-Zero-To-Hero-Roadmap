@@ -214,7 +214,7 @@ export const content: ProblemContent = {
     sheetGuidance: {
       arch25: "Redis Lua atomic decrement, per-sale user purchase limits, and a virtual queue admitting 10K requests per second.",
       arch50: "Edge CDN static sale pages, multi-layer bot mitigation, and a 10-minute reservation TTL preceding payment.",
-      arch75: "Staff: sustaining 500K purchase attempts per second at T=0, mitigating 30% to 50% bot traffic, and evaluating queue versus direct admission trade-offs."
+      arch75: "Staff: sustaining 500K purchase attempts per second at T=0, mitigating 30% to 50% bot traffic, and evaluating queue vs direct admission trade-offs."
     },
     preamble: {
       prompt: "Design a flash sale system where 1M users compete for 1,000 items in seconds, ensuring strict FIFO ordering, zero inventory oversell, bot protection, and post-reservation payment authorization.",
@@ -468,7 +468,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Throughput versus Fairness in Flash Sales</h3>
+            <h3>Throughput vs Fairness in Flash Sales</h3>
             <p>Flash sales balance fairness against throughput, introducing virtual waiting rooms to absorb traffic spikes while preventing origin saturation and inventory oversell.</p>
           </section>
 
@@ -483,7 +483,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Virtual Queue versus Direct Connection</h3>
+            <h3>Virtual Queue vs Direct Connection</h3>
             <CodeBlock language="text" code={queueVsNoQueue} />
           </section>
 

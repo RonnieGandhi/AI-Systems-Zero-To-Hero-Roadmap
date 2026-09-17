@@ -224,7 +224,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Watch time, rather than click-through rate alone, is the north-star metric interviewers expect you to prioritize. Introduce the exploration versus exploitation tradeoff early: pure personalization risks filter bubbles, whereas catalog diversity and new-creator fairness serve as product constraints that shape ranking features.</p>
+          <p>Watch time, rather than click-through rate alone, is the north-star metric interviewers expect you to prioritize. Introduce the exploration vs exploitation tradeoff early: pure personalization risks filter bubbles, whereas catalog diversity and new-creator fairness serve as product constraints that shape ranking features.</p>
           <ul>
             <li><strong>Low Latency</strong>: Recommendations served in &lt; 200 ms</li>
             <li><strong>Scalability</strong>: 1B+ users, 500M+ videos, 5B+ watches/day</li>
@@ -452,7 +452,7 @@ New Video:
             <p>
               Redis serves double duty as a real-time feature store and a recommendation cache. User and video
               embeddings, watch history, pre-computed similar-video lists, and per-context recommendation caches
-              all live here with TTLs tuned to freshness versus memory cost. Kafka topics feed the
+              all live here with TTLs tuned to freshness vs memory cost. Kafka topics feed the
               training loop and CTR measurement without touching the synchronous read path.
             </p>
             <CodeBlock language="text" code={redisRecs} />

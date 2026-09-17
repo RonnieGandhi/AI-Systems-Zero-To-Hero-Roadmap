@@ -287,7 +287,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>SAML 2.0 vs OIDC: When to Use Each</h3>
-            <p>Next we walk through each component on the diagram. Evaluating SAML versus OIDC is the primary architectural fork when designing modern single sign-on systems.</p>
+            <p>Next we walk through each component on the diagram. Evaluating SAML vs OIDC is the primary architectural fork when designing modern single sign-on systems.</p>
             <p>OIDC is the modern default for SaaS and mobile; SAML persists for enterprise IdP integrations; state which you would pick for this use case.</p>
             <CodeBlock language="text" code={`OIDC (OpenID Connect) (Recommended) - Modern default:
   - JSON/JWT tokens, REST-friendly, mobile-native

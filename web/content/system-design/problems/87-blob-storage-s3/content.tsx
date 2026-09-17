@@ -389,7 +389,7 @@ POST   /api/presign
               <li>Split metadata store (bucket, key, version, replica locations) from blob data (append-only volumes on data nodes), establishing the defining architectural boundary.</li>
               <li>Write path order matters: stream data to 3 replicas and verify checksums first, then write metadata last. This is how strong read-after-write consistency is achieved.</li>
               <li>Multipart upload for objects &gt; 5 GB: upload parts independently, then complete assembly by updating metadata only with no data copy.</li>
-              <li>Erasure coding (RS 10+4) for cold and archive tiers yields 1.4× storage overhead versus 3× for hot replication.</li>
+              <li>Erasure coding (RS 10+4) for cold and archive tiers yields 1.4× storage overhead vs 3× for hot replication.</li>
               <li>Background scrubbing compares replica checksums weekly; bit-rot detected on read triggers re-replication from a healthy copy.</li>
               <li>Lifecycle policies automate tier transitions (Standard to IA to Glacier) to optimize cost without manual intervention.</li>
               <li>Strong consistency applies to GET, PUT, DELETE, and LIST alike (since Dec 2020); a new object appears in listObjects immediately. Only bucket-level config changes remain eventually consistent.</li>

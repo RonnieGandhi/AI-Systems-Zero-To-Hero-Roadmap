@@ -54,7 +54,7 @@ export const content: ProblemContent = {
     sheetGuidance: {
       arch25: "Draw dual Cassandra tables (following and followers). Explain why 1-hop lookups are O(1) while 2-hop traversals require offline Spark processing. Quantify 500B edges and 16 TB storage.",
       arch50: "Introduce the TAO cache layer (>99.8% hit rate), celebrity bucket sharding, mutual friend lookups via ZINTERSTORE, and asynchronous count reconciliation.",
-      arch75: "Staff: analyze edge-cut versus vertex-cut partitioning, contrast Neo4j versus TAO at 500B edges, and evaluate cross-region graph consistency."
+      arch75: "Staff: analyze edge-cut vs vertex-cut partitioning, contrast Neo4j vs TAO at 500B edges, and evaluate cross-region graph consistency."
     },
     preamble: {
       prompt: "Design a distributed social graph store that supports follow and unfollow mutations, follower listings, mutual friend queries, and two-hop friend-of-friend lookups across 2B users and 500B edges.",
@@ -113,12 +113,12 @@ export const content: ProblemContent = {
         level: "senior"
       },
       {
-        question: "Edge-cut versus vertex-cut partitioning: which suits 500B edges?",
+        question: "Edge-cut vs vertex-cut partitioning: which suits 500B edges?",
         answer: "Edge-cut partitions the graph by source vertex, placing all outgoing edges for a user on one node. However, celebrity accounts with 100M followers create hot partition bottlenecks. Vertex-cut splits high-degree vertices across multiple machines, storing each edge once on the lowest-loaded node. Facebook TAO applies edge-cut with compound bucket sharding for celebrities: PRIMARY KEY ((followee_id, bucket), follower_id) where bucket equals hash(follower_id) % 100.",
         level: "staff"
       },
       {
-        question: "Neo4j versus TAO: when does each approach win?",
+        question: "Neo4j vs TAO: when does each approach win?",
         answer: "Neo4j provides native pointer-hopping graph traversals, evaluating 2 to 3 hop queries in under 50 ms via Cypher. However, it encounters severe scaling bottlenecks beyond 10B edges under high concurrent write loads. The TAO pattern (Cassandra or MySQL paired with a cache tier) handles 500B+ edges and high write throughput, but delegates multi-hop traversals to offline batch Spark jobs. A hybrid design leverages TAO for real-time 1-hop checks and offline Spark for friend suggestions.",
         level: "staff"
       },
@@ -221,7 +221,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            Clarify directed versus undirected edge semantics and query patterns with your interviewer. The design must accommodate follow and unfollow actions, follower and following listings, and mutual friend lookups, while confirming the scope of multi-hop graph traversals. Storage model decisions directly dictate whether queries can complete within sub-50ms latency targets.
+            Clarify directed vs undirected edge semantics and query patterns with your interviewer. The design must accommodate follow and unfollow actions, follower and following listings, and mutual friend lookups, while confirming the scope of multi-hop graph traversals. Storage model decisions directly dictate whether queries can complete within sub-50ms latency targets.
           </p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">In the room: two-hop &quot;friends of friends&quot; traversals are not viable as real-time online queries across billions of edges, so state clearly that you precompute traversals with Spark and cache hot results.</p>
@@ -263,7 +263,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Billion-edge graphs require sharding, so run this math before picking Cassandra versus a graph database. Edge count multiplied by bytes per edge tells you partition count, while celebrity fan-out drives hot-key mitigation rather than just raw storage capacity.</p>
+          <p>Billion-edge graphs require sharding, so run this math before picking Cassandra vs a graph database. Edge count multiplied by bytes per edge tells you partition count, while celebrity fan-out drives hot-key mitigation rather than just raw storage capacity.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -457,7 +457,7 @@ Solution: Include timestamp, use LWW (Last-Writer-Wins).
                   <li>Draw dual Cassandra tables (following and followers) and explain why both directions are hot paths (5 min)</li>
                   <li>Explain single-hop follow queries are O(1) while two-hop traversals need offline Spark precomputation (6 min)</li>
                   <li>Quantify 500B edges and ~16 TB storage: shard by user_id with celebrity bucket fan-out (5 min)</li>
-                  <li>Cover graph databases versus adjacency lists: evaluate when Neo4j operational cost is justified (5 min)</li>
+                  <li>Cover graph databases vs adjacency lists: evaluate when Neo4j operational cost is justified (5 min)</li>
                   <li>Staff depth: blocking edges, influence scoring, and cache warming for celebrity follower lists (4 min)</li>
                 </ul>
               </li>
@@ -482,7 +482,7 @@ Solution: Include timestamp, use LWW (Last-Writer-Wins).
         <div className="stack-md">
           <section>
             <h3>Architectural Trade-offs</h3>
-            <p>Social graph architectures balance adjacency list partitioning against edge stores, pull versus push fan-out mechanics, and cache invalidation consistency.</p>
+            <p>Social graph architectures balance adjacency list partitioning against edge stores, pull vs push fan-out mechanics, and cache invalidation consistency.</p>
           </section>
           <section>
             <h3>Graph DB vs Relational + Cache</h3>

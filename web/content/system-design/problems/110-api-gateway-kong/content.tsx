@@ -190,7 +190,7 @@ export const content: ProblemContent = {
     "sheetGuidance": {
       "arch25": "Separate the control plane from the data plane. Store canonical route configuration durably and distribute validated snapshots for hot reload without restarting the proxy.",
       "arch50": "Focus on reverse proxying, routing, authentication, rate limiting, and circuit breaking.",
-      "arch75": "Staff angles: control plane versus data plane separation, plugin execution isolation, configuration propagation, global rate limiting, and zero downtime reloads."
+      "arch75": "Staff angles: control plane vs data plane separation, plugin execution isolation, configuration propagation, global rate limiting, and zero downtime reloads."
     },
     "preamble": {
       "prompt": "Design an API Gateway (Kong/Envoy) handling 5M RPS globally across 2,000 data plane nodes, with dynamic routing, JWT auth, distributed rate limiting, mTLS to upstreams, and WAF at the edge.",
@@ -363,7 +363,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test added latency on every request and the chosen fail open versus fail closed behavior when Redis rate limiting is unavailable. They will also probe control plane versus data plane separation and zero downtime configuration reload through xDS or etcd watches.</p>
+          <p>Your interviewer will stress-test added latency on every request and the chosen fail open vs fail closed behavior when Redis rate limiting is unavailable. They will also probe control plane vs data plane separation and zero downtime configuration reload through xDS or etcd watches.</p>
           <ul>
             <li><strong>Ultra Low Latency</strong>: The gateway sits in the critical path of <em>every</em> request, so total added overhead should remain in the single digit milliseconds, with a p99 target below 5 ms.</li>
             <li><strong>High Throughput</strong>: Must support 50M concurrent connections globally, distributed across the gateway fleet.</li>

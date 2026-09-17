@@ -249,7 +249,7 @@ export const content: ProblemContent = {
     sheetGuidance: {
       arch25: "Draw heartbeat to Redis TTL to friend fan out as the core flow. Quantify 6.7M heartbeats/sec and naive 1B pushes/sec fan out. Show coalescing that cuts to ~15 pushes per change.",
       arch50: "Add WebSocket connection registry, multi device presence, last seen Cassandra persistence, and privacy controls.",
-      arch75: "Staff depth: celebrity with 10M followers going online, cross region WebSocket routing, and gossip versus centralized presence trade-offs.",
+      arch75: "Staff depth: celebrity with 10M followers going online, cross region WebSocket routing, and gossip vs centralized presence trade-offs.",
     },
     preamble: {
       prompt: "Design a user presence system like WhatsApp or Slack. Show online and offline status, last seen timestamps, typing indicators, and propagate detected status changes to friends within 5 seconds. Treat abrupt disconnect detection as a separate latency budget.",
@@ -783,7 +783,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Presence Architecture Paradigms: Centralized In Memory versus Decentralized Gossip</h3>
+            <h3>Presence Architecture Paradigms: Centralized In Memory vs Decentralized Gossip</h3>
             <p>
               Selecting the underlying presence synchronization architecture balances query latency, operational complexity, and infrastructure cost across different user scales.
             </p>
@@ -815,7 +815,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Timestamp Formatting: Server Side versus Client Side Localization</h3>
+            <h3>Timestamp Formatting: Server Side vs Client Side Localization</h3>
             <p>
               Formatting presence and last seen timestamps requires deciding where relative string representations are constructed.
             </p>

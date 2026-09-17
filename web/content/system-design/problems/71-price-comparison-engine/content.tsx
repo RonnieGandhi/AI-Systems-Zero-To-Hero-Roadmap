@@ -276,7 +276,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Interviewers focus heavily on price freshness and search latency. Call out the ingestion versus serving split early, as crawls are inherently slow and bursty, and the user-facing comparison API must never block on web scrape latency.</p>
+          <p>Interviewers focus heavily on price freshness and search latency. Call out the ingestion vs serving split early, as crawls are inherently slow and bursty, and the user-facing comparison API must never block on web scrape latency.</p>
           <ul>
             <li><strong>Freshness</strong>: Prices updated at least every 6 hours; popular products every 1 hour</li>
             <li><strong>Scale</strong>: 100M+ products, 50+ retailers, 1B+ price data points</li>

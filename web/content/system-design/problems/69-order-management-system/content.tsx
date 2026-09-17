@@ -208,7 +208,7 @@ export const content: ProblemContent = {
       prompt: "Design an order management system supporting order placement, lifecycle tracking through multi-warehouse fulfillment, cancellations, returns, and distributed saga coordination across payment and inventory.",
       clarifyingQuestions: [
         { question: "Peak order placement throughput?", why: "Average 115 orders per second scaling to 10K during promotional flash sales determines database write capacity." },
-        { question: "Synchronous versus asynchronous payment handling?", why: "A distributed saga model uses payment event publishing to advance states and triggers compensating steps on failure." },
+        { question: "Synchronous vs asynchronous payment handling?", why: "A distributed saga model uses payment event publishing to advance states and triggers compensating steps on failure." },
         { question: "Support for split shipments?", why: "Orders containing items across multiple warehouses require dynamic splitting into independent shipment records." },
         { question: "Returns and refund scope?", why: "A reverse saga orchestrates return label generation, warehouse receipt confirmation, and payment refund processing." }
       ],
@@ -340,7 +340,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Distributed Saga Orchestration</h3>
-            <p>The saga pattern is the central architecture topic for distributed order workflows. Walk through each sequential forward step and its corresponding compensating transaction before detailing service boundaries. For a detailed breakdown of 2PC versus Saga, review <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link> and <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Microservices Patterns: Saga and Outbox</Link>.</p>
+            <p>The saga pattern is the central architecture topic for distributed order workflows. Walk through each sequential forward step and its corresponding compensating transaction before detailing service boundaries. For a detailed breakdown of 2PC vs Saga, review <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link> and <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Microservices Patterns: Saga and Outbox</Link>.</p>
             <p>Step 1 records the initial order entity, Step 2 reserves inventory in the <Link prefetch={false} href="/system-design/problems/66-inventory-management-system" className="content-internal-link">Inventory Management System</Link>, Step 3 captures payment, and Step 4 confirms the order. If any step fails, compensating transactions execute in reverse order to release holds and restore consistency.</p>
             <CodeBlock language="text" code={`Placing an order involves multiple services. Use SAGA pattern (not 2PC):
 
@@ -532,7 +532,7 @@ Solution:
       content: (
         <div className="stack-md">
           <section>
-            <h3>Consistency versus Availability in Order Orchestration</h3>
+            <h3>Consistency vs Availability in Order Orchestration</h3>
             <p>Distributed order systems balance strong consistency against overall availability, using saga compensating actions rather than rigid two-phase commit protocols.</p>
           </section>
           <section>

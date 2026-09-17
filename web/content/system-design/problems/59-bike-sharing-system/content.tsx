@@ -289,7 +289,7 @@ export const content: ProblemContent = {
         "MQTT infrastructure for 5K dock controllers + 25K e-bike heartbeats",
         "Rebalancing truck operations, often larger than software cost",
         "ClickHouse trip analytics for demand forecasting",
-        "Redis cluster hosting 5K station counters versus PostgreSQL trip storage"
+        "Redis cluster hosting 5K station counters vs PostgreSQL trip storage"
       ],
       "multiRegion": "Bike sharing is city-scoped with one region per deployment, as riders do not take cross-city bike trips. Multi-city expansion relies on separate regional stacks paired with shared user accounts via a global authentication service, ensuring station inventory data never crosses regions."
     }

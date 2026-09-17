@@ -244,9 +244,9 @@ export const content: ProblemContent = {
     slug: "12-search-engine",
     targetLevel: "senior",
     sheetGuidance: {
-      arch25: "The indexing and retrieval core. Draw the inverted index structure, explain BM25 scoring with intuition rather than raw formula recitation, explain document versus term sharding, and walk through the query pipeline from parsing and candidate retrieval to ranking (top 1,000 candidates) and snippet generation.",
+      arch25: "The indexing and retrieval core. Draw the inverted index structure, explain BM25 scoring with intuition rather than raw formula recitation, explain document vs term sharding, and walk through the query pipeline from parsing and candidate retrieval to ranking (top 1,000 candidates) and snippet generation.",
       arch50: "Add query parsing with boolean, phrase, and operator support, spell correction, and a two-stage ranking architecture combining cheap initial retrieval with machine learning reranking on the top 1,000 candidates.",
-      arch75: "Staff: index freshness versus rebuild cadences, tail query mitigation, adversarial SEO spam defense, and infrastructure cost models for serving ~86M queries per day across tiered indexes.",
+      arch75: "Staff: index freshness vs rebuild cadences, tail query mitigation, adversarial SEO spam defense, and infrastructure cost models for serving ~86M queries per day across tiered indexes.",
     },
     preamble: {
       prompt: "Design a web search engine like Google. Crawl and index billions of web pages. Given a search query, return the top 10 most relevant results with snippets in under 200ms.",
@@ -296,7 +296,7 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "TF-IDF versus BM25: which approach is preferred and why?",
+        question: "TF-IDF vs BM25: which approach is preferred and why?",
         answer: "BM25 represents industry best practice over classical TF-IDF. In standard TF-IDF, score equals tf × log(N/df). The primary flaw is that term frequency grows linearly, meaning a document repeating 'apple' 100 times scores 10 times higher than one mentioning it 10 times. BM25 solves this by saturating term frequency, causing score contributions to plateau after roughly 3 to 5 occurrences, which prevents keyword stuffing. For formula intuition, the inverse document frequency IDF(term) = log((N - df + 0.5)/(df + 0.5)) ensures rare terms carry significantly higher weight. The overall BM25 document score is computed as Σ IDF(term) × (tf × (k1 + 1)) / (tf + k1 × (1 - b + b × docLen/avgDocLen)), using empirically tuned parameters k1 = 1.2 and b = 0.75. The document length normalization factor penalizes excessively long documents that mention query terms only incidentally. In an interview, focus on explaining the saturation intuition rather than deriving the formula. In production systems, BM25 executes stage-1 candidate retrieval to select the top 1,000 documents, while an ML ranker such as LambdaMART performs stage-2 reranking (with optional deep neural cross-encoders refining the top 100 to 200) to produce the final top 10 results.",
         level: "senior",
       },
@@ -809,7 +809,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Your interviewer will push on the major architectural forks here. Walk through document versus term sharding, then state why document sharding is the industry standard for a Google-scale corpus.
+            Your interviewer will push on the major architectural forks here. Walk through document vs term sharding, then state why document sharding is the industry standard for a Google-scale corpus.
           </p>
           <section>
             <h3>End-to-End Query Execution Flow with Timing Budget</h3>

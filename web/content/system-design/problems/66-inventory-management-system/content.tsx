@@ -177,7 +177,7 @@ export const content: ProblemContent = {
     "preamble": {
       "prompt": "Design inventory management for e-commerce: track stock per SKU per warehouse, support reservations during checkout, prevent overselling, and handle flash-sale spikes.",
       "clarifyingQuestions": [
-        { "question": "Read vs write QPS?", "why": "Handling 200K stock checks/sec versus 10K reservations/sec requires aggressive caching on the read path." },
+        { "question": "Read vs write QPS?", "why": "Handling 200K stock checks/sec vs 10K reservations/sec requires aggressive caching on the read path." },
         { "question": "Flash sale peak?", "why": "Handling 500K ops/sec on hot SKUs requires a Redis atomic execution path rather than PostgreSQL row locks." },
         { "question": "Reservation TTL?", "why": "A 10-minute checkout hold with automated expiry releases uncommitted stock safely." },
         { "question": "Oversell tolerance?", "why": "Zero tolerance for overselling, enforced via database CHECK constraints and atomic DECR operations." }
@@ -279,7 +279,7 @@ export const content: ProblemContent = {
             <p className="text-sm text-muted">In the room: lead with the two-phase reserve-then-confirm checkout flow, because overselling is the critical failure mode interviewers probe deepest.</p>
           </div>
 
-          <p>Walk through the read versus write split first. Product browse pages query a cached sellable count, whereas checkout transitions stock through explicit reserve and confirm phases in PostgreSQL. High-velocity flash events bypass database row locks entirely by using Redis atomic counters. Structuring this as two distinct lanes ensures browse traffic never contends with checkout locks.</p>
+          <p>Walk through the read vs write split first. Product browse pages query a cached sellable count, whereas checkout transitions stock through explicit reserve and confirm phases in PostgreSQL. High-velocity flash events bypass database row locks entirely by using Redis atomic counters. Structuring this as two distinct lanes ensures browse traffic never contends with checkout locks.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),

@@ -326,7 +326,7 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "How does the system execute message fan-out for private groups versus large public channels?",
+        question: "How does the system execute message fan-out for private groups vs large public channels?",
         answer:
           "For private small groups (up to 256 members), the Message Service persists the payload once in Cassandra under the group conversation ID, and the Gateway performs write fan-out by querying active device sessions in Redis and publishing messages directly to member chat servers via Redis Pub/Sub. For large public channels (1,000+ members in enterprise chats), the system avoids quadratic write amplification by writing the message once to the channel timeline and having clients subscribe to room channels or fetch recent messages on demand via fan-out on read.",
         level: "senior",
@@ -899,7 +899,7 @@ Type:   String "1710320001200"`} />
                 <strong>25-Minute Interview Strategy</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on the stateful connection lifecycle and cross-pod routing before discussing Cassandra time-series models and E2EE key exchanges.</p>
                 <ul className="minute-cut-list">
-                  <li>Requirements and Scope: 1:1 versus Group Chat (3 min)</li>
+                  <li>Requirements and Scope: 1:1 vs Group Chat (3 min)</li>
                   <li>WebSocket Gateway Fleet and Redis Session Registry (6 min)</li>
                   <li>Cross-Pod Routing via Redis Pub/Sub and Push Dispatch (6 min)</li>
                   <li>Cassandra Bounded Storage Model and Sequence Ordering (5 min)</li>
@@ -928,7 +928,7 @@ Type:   String "1710320001200"`} />
           </p>
 
           <section>
-            <h3>Transport Protocol: WebSocket versus Long Polling versus Server-Sent Events</h3>
+            <h3>Transport Protocol: WebSocket vs Long Polling vs Server-Sent Events</h3>
             <p>
               Evaluating client-server transport protocols for real-time bidirectional messaging latency and connection efficiency.
             </p>
@@ -964,7 +964,7 @@ Type:   String "1710320001200"`} />
           </section>
 
           <section>
-            <h3>Message Storage Engine: Cassandra versus Relational SQL versus Document Stores</h3>
+            <h3>Message Storage Engine: Cassandra vs Relational SQL vs Document Stores</h3>
             <p>
               Analyzing database engines against append-only time-series message patterns.
             </p>
@@ -991,7 +991,7 @@ Type:   String "1710320001200"`} />
           </section>
 
           <section>
-            <h3>End-to-End Encryption: Signal Protocol versus Transport-Only TLS</h3>
+            <h3>End-to-End Encryption: Signal Protocol vs Transport-Only TLS</h3>
             <p>
               Balancing user privacy and security guarantees against server-side feature capabilities.
             </p>
@@ -1013,7 +1013,7 @@ Type:   String "1710320001200"`} />
           </section>
 
           <section>
-            <h3>Cross-Server Message Routing: Redis Pub/Sub versus Distributed Kafka Queue</h3>
+            <h3>Cross-Server Message Routing: Redis Pub/Sub vs Distributed Kafka Queue</h3>
             <p>
               Comparing low-latency memory brokers with durable partitioned event streams.
             </p>
@@ -1035,7 +1035,7 @@ Type:   String "1710320001200"`} />
           </section>
 
           <section>
-            <h3>Group Chat Delivery: Push Fan-Out versus Pull on Read</h3>
+            <h3>Group Chat Delivery: Push Fan-Out vs Pull on Read</h3>
             <p>
               Managing delivery overhead between small private chats and massive public channels.
             </p>

@@ -114,9 +114,9 @@ export const content: ProblemContent = {
     "slug": "27-distributed-cache",
     "targetLevel": "senior",
     "sheetGuidance": {
-      "arch25": "Master consistent hashing with virtual nodes, eviction policies (LRU versus LFU), cache stampede mitigation, and write strategies such as write through, write behind, and write around.",
-      "arch50": "Incorporate hot key detection, cluster rebalancing during node topology shifts, and TTL versus explicit invalidation trade offs.",
-      "arch75": "At the staff level, evaluate cache coherence across multi datacenter environments, near cache versus remote cache hierarchies, and critical scenarios where caching should be avoided, such as financial ledgers."
+      "arch25": "Master consistent hashing with virtual nodes, eviction policies (LRU vs LFU), cache stampede mitigation, and write strategies such as write through, write behind, and write around.",
+      "arch50": "Incorporate hot key detection, cluster rebalancing during node topology shifts, and TTL vs explicit invalidation trade offs.",
+      "arch75": "At the staff level, evaluate cache coherence across multi datacenter environments, near cache vs remote cache hierarchies, and critical scenarios where caching should be avoided, such as financial ledgers."
     },
     "preamble": {
       "prompt": "Design a distributed in memory cache system (like Redis Cluster or Memcached) that supports get/set/delete with TTL, horizontal scaling across nodes, and high availability. Clients should see a single logical cache with automatic key distribution.",
@@ -165,7 +165,7 @@ export const content: ProblemContent = {
         "level": "senior"
       },
       {
-        "question": "LRU versus LFU: when should you choose each?",
+        "question": "LRU vs LFU: when should you choose each?",
         "answer": "Least Recently Used (LRU) evicts the item that has not been accessed for the longest duration, making it effective for temporal locality such as session data and recently viewed pages. It executes in O(1) time using a doubly linked list paired with a hash map, though a one-time sequential scan of a large dataset can cause cache pollution by flushing hot data. Least Frequently Used (LFU) evicts keys with the lowest access count, which protects hot items from being evicted by cold one-hit wonders in skewed access patterns. Window TinyLFU (W-TinyLFU) combines an admission filter with an LRU eviction segment to balance both recency and frequency. Choose LRU for general-purpose caching workloads, and pick LFU or W-TinyLFU when access follows a power-law distribution where 20% of keys serve 80% of reads. Track the eviction rate closely. A sustained increase in eviction rate can indicate that the active working set is approaching or exceeding available cache capacity.",
         "level": "senior"
       },
@@ -814,7 +814,7 @@ Tier 4 (Primary Persistent Store: Database):  ~10-100 ms latency`} />
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50 and arch75 depth unless interviewing for a staff-level role.</p>
                 <ul className="minute-cut-list">
                   <li>Functional and non-functional requirements and cache-aside baseline (3 min)</li>
-                  <li>Cache-aside versus write-through trade offs (5 min)</li>
+                  <li>Cache-aside vs write-through trade offs (5 min)</li>
                   <li>Consistent hashing for shard placement (6 min)</li>
                   <li>LRU eviction and TTL expiration policies (5 min)</li>
                   <li>Multi-level cache hierarchy with L1 in-process plus Redis (6 min)</li>

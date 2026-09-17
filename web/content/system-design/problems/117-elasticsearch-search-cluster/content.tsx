@@ -215,11 +215,11 @@ export const content: ProblemContent = {
         },
         {
           question: "What document types and query patterns?",
-          why: "Mixed workloads include structured logs with timestamp and keyword filters plus aggregations, full text product search with BM25 scoring, and tenant scoped queries. This drives mapping design (text versus keyword), routing strategy, and cache invalidation patterns.",
+          why: "Mixed workloads include structured logs with timestamp and keyword filters plus aggregations, full text product search with BM25 scoring, and tenant scoped queries. This drives mapping design (text vs keyword), routing strategy, and cache invalidation patterns.",
         },
         {
           question: "Consistency vs near real time visibility?",
-          why: "Elasticsearch search is near real time rather than transactionally consistent. In Elastic Stack deployments the refresh interval defaults to 1s for active indices, while backfills can use a longer interval. A staff level probe is search_after with point in time versus scroll for deep pagination.",
+          why: "Elasticsearch search is near real time rather than transactionally consistent. In Elastic Stack deployments the refresh interval defaults to 1s for active indices, while backfills can use a longer interval. A staff level probe is search_after with point in time vs scroll for deep pagination.",
         },
         {
           question: "Single cluster or multi tenant SaaS?",
@@ -343,7 +343,7 @@ export const content: ProblemContent = {
       {
         phase: "Phase 3: Global managed search platform",
         description:
-          "Hot, warm, cold, and frozen ILM with searchable snapshots. Cross cluster replication for disaster recovery, per tenant routing with quota enforcement, application or gateway query caching, and integration as the sparse leg for vector hybrid search. Separate clusters isolate compliance boundaries such as PCI versus general workloads.",
+          "Hot, warm, cold, and frozen ILM with searchable snapshots. Cross cluster replication for disaster recovery, per tenant routing with quota enforcement, application or gateway query caching, and integration as the sparse leg for vector hybrid search. Separate clusters isolate compliance boundaries such as PCI vs general workloads.",
         components: [
           "Frozen tier (searchable snapshots)",
           "Cross cluster replication",

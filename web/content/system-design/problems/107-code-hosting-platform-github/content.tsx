@@ -611,7 +611,7 @@ export const content: ProblemContent = {
                 <strong>25-minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip deep architectural variants unless targeting staff level.</p>
                 <ul className="minute-cut-list">
-                  <li>Git RPC architecture versus network file systems (8 min)</li>
+                  <li>Git RPC architecture vs network file systems (8 min)</li>
                   <li>Git router routing and repository sharding (9 min)</li>
                   <li>Relational metadata in PostgreSQL and object storage on NVMe (8 min)</li>
                 </ul>

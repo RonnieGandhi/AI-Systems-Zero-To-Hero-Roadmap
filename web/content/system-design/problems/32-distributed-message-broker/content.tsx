@@ -1148,7 +1148,7 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
           <section>
             <h3>Interview Time Budgets (25 / 50 / 75 min)</h3>
             <p>
-              <strong>25 min</strong>: log, partitions, consumer groups, and at least once versus exactly once semantics.
+              <strong>25 min</strong>: log, partitions, consumer groups, and at least once vs exactly once semantics.
               <strong>50 min</strong>: add ISR, min.insync.replicas, rebalancing, compaction, and tiered storage.
               <strong>75 min</strong>: EOS transactions, controller failover, rebalance storms, and multi region mirroring.
             </p>

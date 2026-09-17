@@ -1363,7 +1363,7 @@ l4_database:
                 </p>
                 <ul className="minute-cut-list">
                   <li>Requirements and Scope Definition (5 min)</li>
-                  <li>Comment Tree Modeling: Materialized Path versus Adjacency List (6 min)</li>
+                  <li>Comment Tree Modeling: Materialized Path vs Adjacency List (6 min)</li>
                   <li>Asynchronous Vote Pipeline and Redis Counter Ingestion (5 min)</li>
                   <li>Ranking Algorithms and Redis Sorted Set Feed Generation (5 min)</li>
                   <li>Multi-Tier Caching, Edge CDN, and Fault Tolerance (4 min)</li>

@@ -50,72 +50,72 @@ export const content: ProblemContent = {
   slug: "98-ad-click-prediction",
   category: "machine-learning",
   difficulty: "hard",
-  companies: ["Google","Meta","TradeDesk","ByteDance"],
-  relatedConcepts: ["20-stream-processing-basics","01-back-of-the-envelope-estimation","18-kafka-architecture-and-guarantees","31-system-design-interview-patterns"],
+  companies: ["Google", "Meta", "TradeDesk", "ByteDance"],
+  relatedConcepts: ["20-stream-processing-basics", "01-back-of-the-envelope-estimation", "18-kafka-architecture-and-guarantees", "31-system-design-interview-patterns"],
   seniorDepth: {
-  "slug": "98-ad-click-prediction",
-  "targetLevel": "staff",
-  "sheetGuidance": {
-    "arch25": "Feature lookup < 2ms + inference < 5ms = 7ms budget. LightGBM for speed.",
-    "arch50": "50M predictions/sec, 100-200 features each. Redis feature store ~2 TB.",
-    "arch75": "Calibration (ECE < 0.01), position bias correction, daily retrain on 10 TB data."
-  },
-  "preamble": {
-    "prompt": "Design an ad click prediction system serving 50M CTR predictions/sec with < 7ms total latency (2ms feature lookup + 5ms inference), using 100-200 features per prediction from a 2 TB online feature store.",
-    "clarifyingQuestions": [
-      { "question": "GBDT (LightGBM) or deep model (DCN) for serving?", "why": "LightGBM < 1ms inference; DCN ~5ms but learns feature crosses. Two-stage common." },
-      { "question": "Feature store: precomputed or computed at serving time?", "why": "50M predictions/sec × 200 features = 10B feature lookups/sec; must be precomputed in Redis." },
-      { "question": "Model retraining frequency: daily batch or online learning?", "why": "10 TB training data/day; daily retrain captures trends; online learning for hour-level adaptation." },
-      { "question": "Calibration required for bid optimization?", "why": "Uncalibrated CTR → overbid/underbid; ECE < 0.01 required for RTB integration." }
+    "slug": "98-ad-click-prediction",
+    "targetLevel": "staff",
+    "sheetGuidance": {
+      "arch25": "Feature lookup < 2ms + inference < 5ms = 7ms budget. LightGBM for speed.",
+      "arch50": "50M predictions/sec, 100-200 features each. Redis feature store ~2 TB.",
+      "arch75": "Calibration (ECE < 0.01), position bias correction, daily retrain on 10 TB data."
+    },
+    "preamble": {
+      "prompt": "Design an ad click prediction system serving 50M CTR predictions/sec with < 7ms total latency (2ms feature lookup + 5ms inference), using 100-200 features per prediction from a 2 TB online feature store.",
+      "clarifyingQuestions": [
+        { "question": "GBDT (LightGBM) or deep model (DCN) for serving?", "why": "LightGBM < 1ms inference; DCN ~5ms but learns feature crosses. Two-stage common." },
+        { "question": "Feature store: precomputed or computed at serving time?", "why": "50M predictions/sec × 200 features = 10B feature lookups/sec; must be precomputed in Redis." },
+        { "question": "Model retraining frequency: daily batch or online learning?", "why": "10 TB training data/day; daily retrain captures trends; online learning for hour-level adaptation." },
+        { "question": "Calibration required for bid optimization?", "why": "Uncalibrated CTR → overbid/underbid; ECE < 0.01 required for RTB integration." }
+      ],
+      "inScope": [
+        "Feature engineering at serving time",
+        "Model serving latency",
+        "Click-through rate prediction",
+        "Bid optimization",
+        "Feedback loop",
+        "Online learning"
+      ],
+      "outOfScope": [
+        "GPU cluster training and hyperparameter tuning",
+        "Content moderation of recommended items",
+        "Ad auction / sponsored placement ranking"
+      ],
+      "assumptions": [
+        "Clarify scale (DAU, QPS, data volume) for ad click prediction in the first 5 minutes",
+        "Standard reliability target 99.9% to 99.99% unless problem implies higher (payments, booking)",
+        "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
+      ]
+    },
+    "probes": [
+      { "question": "How would you design Feature engineering at serving time?", "answer": "Invariant: training and serving use identical feature values. 100-200 features per prediction precomputed in Redis feature store (2 TB). Serving: batch-fetch features for (user_id, ad_id, context) in < 2ms. Real-time features (time_of_day, device) computed inline. Feature definitions versioned in registry. Alternative (compute all at serving) exceeds 7ms budget at 50M predictions/sec.", "level": "senior" },
+      { "question": "How would you design model serving latency?", "answer": "Invariant: prediction completes within RTB auction deadline. LightGBM: < 1ms for 200 features. Two-stage: LightGBM scores all candidates (fast), DCN re-ranks top 50 (< 5ms). Model loaded in memory on GPU/CPU inference servers. 50M predictions/sec = ~500 servers at 100K each. Batch predictions (32 per call) for GPU efficiency.", "level": "senior" },
+      { "question": "How would you design click-through rate prediction?", "answer": "Invariant: predicted CTR is calibrated probability. LightGBM trained on 10 TB daily click data. Features: user history, ad creative, page context, device. Calibrate with isotonic regression (ECE < 0.01). Position bias correction: train with position feature, serve without. AUC monitoring; alert on drop > 0.01.", "level": "senior" },
+      { "question": "How would you design bid optimization?", "answer": "Invariant: bid maximizes expected value. bid = predicted_CTR × conversion_value × target_ROAS. Calibrated CTR is critical because predicting 0.05 vs an actual 0.03 leads to a 67% overbid. Budget pacing integration. Explore/exploit: 5% traffic to new model version for A/B test.", "level": "staff" },
+      { "question": "How would you design feedback loop?", "answer": "Invariant: model reflects clicks from last 24 hours. Click events → Kafka → feature store update + training pipeline. Daily batch retrain on 10 TB data. Online learning: hourly weight update for trending features. Feedback delay: clicks appear in model within 24h (batch) or 1h (online). Monitor prediction drift via PSI (Population Stability Index).", "level": "staff" },
+      { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Feature store read latency: 50M predictions/sec × 200 features equals 10B Redis reads/sec at 10× scale. Mitigation: local feature cache (60s TTL) on inference servers, batch feature fetching via MGET, and feature compression. Alert on feature lookup p99 > 2ms.", "level": "senior" }
     ],
-    "inScope": [
-      "Feature engineering at serving time",
-      "Model serving latency",
-      "Click-through rate prediction",
-      "Bid optimization",
-      "Feedback loop",
-      "Online learning"
+    "evolution": [
+      { "phase": "Phase 1: Logistic regression", "description": "Simple logistic model, batch features from PostgreSQL. Daily retrain.", "components": ["Logistic regression", "PostgreSQL features", "Daily batch training"], "trigger": "AUC plateaus; need feature interactions" },
+      { "phase": "Phase 2: GBDT and feature store", "description": "LightGBM, Redis feature store, 50M predictions/sec. Calibrated CTR.", "components": ["LightGBM serving", "Redis feature store (2 TB)", "Calibration pipeline", "Kafka click feedback"], "trigger": "Feature lookup exceeds 2ms or model staleness > 24h" },
+      { "phase": "Phase 3: Two-stage ranking", "description": "LightGBM recall + DCN precision. Online learning. Position bias correction.", "components": ["Two-stage model serving", "Online learning pipeline", "Position bias correction", "A/B testing framework"], "trigger": "0.1% CTR improvement worth millions in revenue" }
     ],
-    "outOfScope": [
-      "GPU cluster training and hyperparameter tuning",
-      "Content moderation of recommended items",
-      "Ad auction / sponsored placement ranking"
-    ],
-    "assumptions": [
-      "Clarify scale (DAU, QPS, data volume) for ad click prediction in the first 5 minutes",
-      "Standard reliability target 99.9% to 99.99% unless problem implies higher (payments, booking)",
-      "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
-    ]
-  },
-  "probes": [
-    { "question": "How would you design Feature engineering at serving time?", "answer": "Invariant: training and serving use identical feature values. 100-200 features per prediction precomputed in Redis feature store (2 TB). Serving: batch-fetch features for (user_id, ad_id, context) in < 2ms. Real-time features (time_of_day, device) computed inline. Feature definitions versioned in registry. Alternative (compute all at serving) exceeds 7ms budget at 50M predictions/sec.", "level": "senior" },
-    { "question": "How would you design model serving latency?", "answer": "Invariant: prediction completes within RTB auction deadline. LightGBM: < 1ms for 200 features. Two-stage: LightGBM scores all candidates (fast), DCN re-ranks top 50 (< 5ms). Model loaded in memory on GPU/CPU inference servers. 50M predictions/sec = ~500 servers at 100K each. Batch predictions (32 per call) for GPU efficiency.", "level": "senior" },
-    { "question": "How would you design click-through rate prediction?", "answer": "Invariant: predicted CTR is calibrated probability. LightGBM trained on 10 TB daily click data. Features: user history, ad creative, page context, device. Calibrate with isotonic regression (ECE < 0.01). Position bias correction: train with position feature, serve without. AUC monitoring; alert on drop > 0.01.", "level": "senior" },
-    { "question": "How would you design bid optimization?", "answer": "Invariant: bid maximizes expected value. bid = predicted_CTR × conversion_value × target_ROAS. Calibrated CTR is critical because predicting 0.05 versus an actual 0.03 leads to a 67% overbid. Budget pacing integration. Explore/exploit: 5% traffic to new model version for A/B test.", "level": "staff" },
-    { "question": "How would you design feedback loop?", "answer": "Invariant: model reflects clicks from last 24 hours. Click events → Kafka → feature store update + training pipeline. Daily batch retrain on 10 TB data. Online learning: hourly weight update for trending features. Feedback delay: clicks appear in model within 24h (batch) or 1h (online). Monitor prediction drift via PSI (Population Stability Index).", "level": "staff" },
-    { "question": "What is the first thing that breaks as traffic grows 10×?", "answer": "Feature store read latency: 50M predictions/sec × 200 features equals 10B Redis reads/sec at 10× scale. Mitigation: local feature cache (60s TTL) on inference servers, batch feature fetching via MGET, and feature compression. Alert on feature lookup p99 > 2ms.", "level": "senior" }
-  ],
-  "evolution": [
-    { "phase": "Phase 1: Logistic regression", "description": "Simple logistic model, batch features from PostgreSQL. Daily retrain.", "components": ["Logistic regression", "PostgreSQL features", "Daily batch training"], "trigger": "AUC plateaus; need feature interactions" },
-    { "phase": "Phase 2: GBDT and feature store", "description": "LightGBM, Redis feature store, 50M predictions/sec. Calibrated CTR.", "components": ["LightGBM serving", "Redis feature store (2 TB)", "Calibration pipeline", "Kafka click feedback"], "trigger": "Feature lookup exceeds 2ms or model staleness > 24h" },
-    { "phase": "Phase 3: Two-stage ranking", "description": "LightGBM recall + DCN precision. Online learning. Position bias correction.", "components": ["Two-stage model serving", "Online learning pipeline", "Position bias correction", "A/B testing framework"], "trigger": "0.1% CTR improvement worth millions in revenue" }
-  ],
-  "operational": {
-    "slos": [
-      { "metric": "Prediction latency p99", "target": "< 7ms (2ms features + 5ms inference)", "rationale": "50M predictions/sec within RTB auction budget" },
-      { "metric": "Calibration error (ECE)", "target": "< 0.01", "rationale": "Bid optimization requires accurate probability estimates" },
-      { "metric": "Model freshness", "target": "< 24 hours", "rationale": "Daily retrain on 10 TB click data" },
-      { "metric": "Feature store availability", "target": "99.99%", "rationale": "Missing features → default values → degraded predictions" }
-    ],
-    "incidents": [
-      { "scenario": "Model AUC drops after retrain", "detection": "Offline AUC evaluation fails threshold; online CTR prediction drift (PSI > 0.2)", "mitigation": "Auto-rollback to previous model version; investigate training data quality; shadow mode for new models" },
-      { "scenario": "Feature store outage", "detection": "Redis cluster failover; feature lookup errors spike", "mitigation": "Serve with default feature values (degraded mode); local cache on inference servers survives 60s; alert but don't halt predictions" },
-      { "scenario": "Calibration drift after traffic shift", "detection": "ECE exceeds 0.01; predicted CTR systematically over/under actual", "mitigation": "Recalibrate with recent click data; investigate new traffic source; temporary bid adjustment factor" }
-    ],
-    "costDrivers": ["Redis feature store cluster (2 TB in-memory)", "Inference server fleet (500+ servers at 50M pred/sec)", "Daily training compute (10 TB data)", "Kafka click event pipeline"],
-    "multiRegion": "Feature store replicated per region. Model served from regional inference fleet. Training centralized; model artifacts pushed to all regions. Click feedback aggregated globally for training."
-  }
-} as any,
+    "operational": {
+      "slos": [
+        { "metric": "Prediction latency p99", "target": "< 7ms (2ms features + 5ms inference)", "rationale": "50M predictions/sec within RTB auction budget" },
+        { "metric": "Calibration error (ECE)", "target": "< 0.01", "rationale": "Bid optimization requires accurate probability estimates" },
+        { "metric": "Model freshness", "target": "< 24 hours", "rationale": "Daily retrain on 10 TB click data" },
+        { "metric": "Feature store availability", "target": "99.99%", "rationale": "Missing features → default values → degraded predictions" }
+      ],
+      "incidents": [
+        { "scenario": "Model AUC drops after retrain", "detection": "Offline AUC evaluation fails threshold; online CTR prediction drift (PSI > 0.2)", "mitigation": "Auto-rollback to previous model version; investigate training data quality; shadow mode for new models" },
+        { "scenario": "Feature store outage", "detection": "Redis cluster failover; feature lookup errors spike", "mitigation": "Serve with default feature values (degraded mode); local cache on inference servers survives 60s; alert but don't halt predictions" },
+        { "scenario": "Calibration drift after traffic shift", "detection": "ECE exceeds 0.01; predicted CTR systematically over/under actual", "mitigation": "Recalibrate with recent click data; investigate new traffic source; temporary bid adjustment factor" }
+      ],
+      "costDrivers": ["Redis feature store cluster (2 TB in-memory)", "Inference server fleet (500+ servers at 50M pred/sec)", "Daily training compute (10 TB data)", "Kafka click event pipeline"],
+      "multiRegion": "Feature store replicated per region. Model served from regional inference fleet. Training centralized; model artifacts pushed to all regions. Click feedback aggregated globally for training."
+    }
+  } as any,
   title: "Design an Ad Click Prediction System",
   order: 98,
   sections: [
@@ -127,14 +127,14 @@ export const content: ProblemContent = {
         <>
           <p>Start by asking your interviewer for the latency budget inside the RTB auction (typically under 10ms total) and the prediction QPS at peak. Clarify whether calibrated probabilities are required for bid optimization and whether you own the feature store or consume an existing one.</p>
           <ul>
-          <li>Predict probability a user will click an ad (CTR prediction) in &lt; 10ms</li>
-          <li>Feature engineering from user profile, ad creative, context (page, time, device)</li>
-          <li>Model training pipeline: daily retraining on latest click data</li>
-          <li>Online learning: model adapts to recent patterns within hours</li>
-          <li>A/B testing: compare model versions on live traffic</li>
-          <li>Feature store: consistent features between training and serving</li>
-          <li>Calibration: predicted probabilities must match actual click rates</li>
-        </ul>
+            <li>Predict probability a user will click an ad (CTR prediction) in &lt; 10ms</li>
+            <li>Feature engineering from user profile, ad creative, context (page, time, device)</li>
+            <li>Model training pipeline: daily retraining on latest click data</li>
+            <li>Online learning: model adapts to recent patterns within hours</li>
+            <li>A/B testing: compare model versions on live traffic</li>
+            <li>Feature store: consistent features between training and serving</li>
+            <li>Calibration: predicted probabilities must match actual click rates</li>
+          </ul>
         </>
       ),
     },
@@ -146,11 +146,11 @@ export const content: ProblemContent = {
         <>
           <p>Your interviewer will stress-test the latency budget split (~2ms feature lookup, ~5ms inference, ~3ms overhead) and whether miscalibrated probabilities cause overbidding. They will also probe training-serving skew and how click feedback closes the loop within 24 hours.</p>
           <ul>
-          <li><strong>Ultra-Low Latency</strong>: &lt; 10ms p99 for prediction</li>
-          <li><strong>High Throughput</strong>: 1M+ predictions/sec</li>
-          <li><strong>Freshness</strong>: Model reflects behavior from last 24h</li>
-          <li><strong>Accuracy</strong>: 0.1% CTR improvement = millions in revenue</li>
-        </ul>
+            <li><strong>Ultra-Low Latency</strong>: &lt; 10ms p99 for prediction</li>
+            <li><strong>High Throughput</strong>: 1M+ predictions/sec</li>
+            <li><strong>Freshness</strong>: Model reflects behavior from last 24h</li>
+            <li><strong>Accuracy</strong>: 0.1% CTR improvement = millions in revenue</li>
+          </ul>
         </>
       ),
     },
@@ -368,18 +368,18 @@ Race 2: Two Flink workers updating same user
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              
+
               <li>
-              <strong>25-minute cut</strong>
-              <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
-              <ul className="minute-cut-list">
-                <li>Separate online inference (p(click) in &lt;10ms) from… (5 min)</li>
-                <li>feature store for consistent online/offline features (6 min)</li>
-                <li>logistic regression or GBDT as baseline before jumping… (5 min)</li>
-                <li>exploration vs exploitation (multi-armed bandit) for… (5 min)</li>
-                <li>model versioning and shadow deployment before… (4 min)</li>
-              </ul>
-            </li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Separate online inference (p(click) in &lt;10ms) from… (5 min)</li>
+                  <li>feature store for consistent online/offline features (6 min)</li>
+                  <li>logistic regression or GBDT as baseline before jumping… (5 min)</li>
+                  <li>exploration vs exploitation (multi-armed bandit) for… (5 min)</li>
+                  <li>model versioning and shadow deployment before… (4 min)</li>
+                </ul>
+              </li>
               <li>Separate online inference (p(click) in &lt;10ms) from offline training (batch on historical logs).</li>
               <li>Explain feature store for consistent online/offline features, because training-serving skew degrades model quality.</li>
               <li>Cover logistic regression or GBDT as baseline before jumping to deep learning, demonstrating pragmatic engineering choices.</li>

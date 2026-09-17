@@ -670,7 +670,7 @@ export const content: ProblemContent = {
             <p className="text-sm text-muted">In the room: ask whether rankings must be exact or approximate, because that single requirement dictates the entire aggregation layer architecture.</p>
           </div>
           <p>
-            Walk your interviewer through the diagram by write versus read paths. Events enter through Kafka and get aggregated in Flink using min-heaps and optional Count-Min Sketches.
+            Walk your interviewer through the diagram by write vs read paths. Events enter through Kafka and get aggregated in Flink using min-heaps and optional Count-Min Sketches.
             We flush precomputed top-K boards to Redis sorted sets so reads never sort at query time. An hourly Spark job reconciles approximate counts against raw events and writes historical snapshots to Cassandra.
           </p>
           <AsciiDiagram diagram={architectureAscii} />

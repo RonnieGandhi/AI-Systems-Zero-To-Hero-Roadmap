@@ -108,7 +108,7 @@ export const content: ProblemContent = {
       arch25:
         "Storage engine selection comparing LSM-trees against B-trees with write amplification mathematics. Partitioning via consistent hashing with virtual nodes, replication quorum sizing (N, R, W), and CAP trade-off alignment for the chosen consistency model.",
       arch50:
-        "Compaction strategies contrasting leveled versus size-tiered compaction, read repair workflows, hinted handoff, anti-entropy repair with Merkle trees, and failure detection using phi accrual metrics.",
+        "Compaction strategies contrasting leveled vs size-tiered compaction, read repair workflows, hinted handoff, anti-entropy repair with Merkle trees, and failure detection using phi accrual metrics.",
       arch75:
         "Staff-level depth: per-request tunable consistency levels, conflict resolution comparing Last-Write-Wins with vector clocks and Hybrid Logical Clocks, and operating LSM engines under sustained write bursts without read p99 latency degradation.",
     },
@@ -153,7 +153,7 @@ export const content: ProblemContent = {
     },
     probes: [
       {
-        question: "LSM-tree versus B-tree: which storage engine should be chosen and why?",
+        question: "LSM-tree vs B-tree: which storage engine should be chosen and why?",
         answer:
           "LSM trees (such as LevelDB, RocksDB, and Cassandra) write mutations sequentially to an in-memory MemTable and a Write-Ahead Log before flushing immutable SSTables to disk. This sequential write pattern yields high ingestion throughput. However, background compaction introduces CPU and I/O overhead with write amplification between 10x and 50x, and reads may need to check multiple SSTable levels. B-trees (such as InnoDB in MySQL) perform in-place page updates, offering predictable read latency for point lookups at the expense of random disk I/O on writes. Choose LSM trees for write-heavy key-value storage at scale, and choose B-trees for read-heavy workloads with moderate write volume. In an interview, highlight how compaction backlogs can cause read latency spikes.",
         level: "senior",
@@ -748,7 +748,7 @@ export const content: ProblemContent = {
           </p>
 
           <section>
-            <h3>Storage Engine: LSM-Tree versus B-Tree</h3>
+            <h3>Storage Engine: LSM-Tree vs B-Tree</h3>
             <p>
               Selecting the on-disk storage engine represents a fundamental trade-off between write amplification and point lookup latency. The complexity labels in the table below provide simplified intuition for interview comparison rather than exact production costs. Real-world behavior depends on indexing depth, Bloom filter efficiency, caching, level structures, compaction schedules, and storage engine implementations.
             </p>
@@ -772,7 +772,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>CAP Theorem: AP versus CP Architecture</h3>
+            <h3>CAP Theorem: AP vs CP Architecture</h3>
             <p>
               Choosing between availability and consistency defines system behavior during network partitions.
             </p>
@@ -791,7 +791,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Conflict Resolution: Vector Clocks versus Last-Write-Wins</h3>
+            <h3>Conflict Resolution: Vector Clocks vs Last-Write-Wins</h3>
             <p>
               Resolving divergent concurrent writes requires balancing data safety against client implementation complexity.
             </p>
@@ -818,7 +818,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Virtual Nodes: Uniformity versus Management Overhead</h3>
+            <h3>Virtual Nodes: Uniformity vs Management Overhead</h3>
             <p>
               Virtual nodes solve ring token imbalance and simplify cluster rebalancing operations.
             </p>
@@ -842,7 +842,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Compaction Strategy: Size-Tiered versus Leveled</h3>
+            <h3>Compaction Strategy: Size-Tiered vs Leveled</h3>
             <p>
               Compaction manages disk space and read performance as SSTables accumulate on disk.
             </p>
@@ -871,7 +871,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Quorum Execution: Strict versus Sloppy Quorum</h3>
+            <h3>Quorum Execution: Strict vs Sloppy Quorum</h3>
             <p>
               Sloppy quorums provide high availability during temporary node failures at the cost of short-term read consistency.
             </p>

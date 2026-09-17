@@ -205,7 +205,7 @@ export const content: ProblemContent = {
       arch50:
         "Temporal durable execution, checkpointing every N steps, per-node token and latency budgets, HitL gates with signals, and idempotent tool dispatch guarantees.",
       arch75:
-        "Staff: shared state versus message passing trade-offs, horizontal sharding for 10K concurrent runs, the contrast between a single-agent ReAct loop and a multi-agent graph, tool integration with RAG and sandboxes, and message queue backpressure.",
+        "Staff: shared state vs message passing trade-offs, horizontal sharding for 10K concurrent runs, the contrast between a single-agent ReAct loop and a multi-agent graph, tool integration with RAG and sandboxes, and message queue backpressure.",
     },
     preamble: {
       prompt:
@@ -389,7 +389,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            Start by distinguishing this design from an <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link>. Clarify supervisor routing, human-in-the-loop gates, shared state versus message passing, and per-run token budgets before detailing worker agent roles.
+            Start by distinguishing this design from an <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link>. Clarify supervisor routing, human-in-the-loop gates, shared state vs message passing, and per-run token budgets before detailing worker agent roles.
           </p>
           <ul>
             <li>
@@ -481,7 +481,7 @@ export const content: ProblemContent = {
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
             <p className="text-sm mt-1">
-              Contrast with <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link> early: multi-agent architectures introduce supervisor routing overhead but enable composable domain expertise and selective approval gates. If asked about shared state versus messaging, advocate for authoritative JSON state complemented by append-only event logs as detailed in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>.
+              Contrast with <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link> early: multi-agent architectures introduce supervisor routing overhead but enable composable domain expertise and selective approval gates. If asked about shared state vs messaging, advocate for authoritative JSON state complemented by append-only event logs as detailed in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>.
             </p>
           </div>
         </div>
@@ -718,7 +718,7 @@ Response: 200 OK
                 <strong>25-minute interview pacing:</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip internal scheduler algorithms unless targeting staff-level evaluation.</p>
                 <ul className="minute-cut-list">
-                  <li>5 minutes: Contrast with <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link>, highlighting multi-agent supervisor coordination versus single-sandbox ReAct loops.</li>
+                  <li>5 minutes: Contrast with <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link>, highlighting multi-agent supervisor coordination vs single-sandbox ReAct loops.</li>
                   <li>6 minutes: State graph architecture covering supervisor routing, specialized agents (researcher, coder, reviewer), and human-in-the-loop gates.</li>
                   <li>5 minutes: Shared state store paired with event logging (<Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing</Link>), contrasting against chat transcript histories.</li>
                   <li>5 minutes: Durable execution using <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration (Temporal)</Link> and checkpointing intervals.</li>
@@ -726,7 +726,7 @@ Response: 200 OK
                 </ul>
               </li>
               <li>
-                Frame architectural trade-offs versus an <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link>: multi-agent graphs introduce supervisor routing overhead but enable composable specialist models and selective governance.
+                Frame architectural trade-offs vs an <Link prefetch={false} href="/system-design/problems/114-autonomous-cloud-coding-agent" className="content-internal-link">Autonomous Cloud Coding Agent</Link>: multi-agent graphs introduce supervisor routing overhead but enable composable specialist models and selective governance.
               </li>
               <li>
                 Illustrate the state graph: supervisor evaluates shared state, delegates to researcher, coder, or reviewer, and loops until completion, with approval gates acting as blocking nodes.

@@ -111,7 +111,7 @@ export const content: ProblemContent = {
     "targetLevel": "senior",
     "sheetGuidance": {
       "arch25": "Postgres for check-ins, ES for geo search, Kafka for async side effects. Draw check-in write path and mayorship Redis ZINCRBY. Anti-fraud: 200m radius plus velocity checks.",
-      "arch50": "Kafka consumer idempotency, mayorship tie-breaking, ES versus PostGIS trade-off, CDC sync lag. Capacity: 115 writes/sec is trivial, so focus on read path (10K search QPS).",
+      "arch50": "Kafka consumer idempotency, mayorship tie-breaking, ES vs PostGIS trade-off, CDC sync lag. Capacity: 115 writes/sec is trivial, so focus on read path (10K search QPS).",
       "arch75": "Staff: venue dedup ML pipeline, privacy-preserving location history, recommendation embedding freshness, and multi-city trending hot keys."
     },
     "preamble": {
@@ -156,7 +156,7 @@ export const content: ProblemContent = {
         "level": "senior"
       },
       {
-        "question": "Elasticsearch versus PostGIS for nearby venue search at 10K QPS?",
+        "question": "Elasticsearch vs PostGIS for nearby venue search at 10K QPS?",
         "answer": "PostGIS provides precise ST_DWithin spatial queries but typically caps at 100 to 500 QPS per shard without specialized tuning. Elasticsearch geo_distance utilizes inverted indexes and geohash grids to easily support 10K or more QPS while simultaneously filtering by category, price, and user ratings. The primary trade-off is a 1-second CDC replication staleness from Postgres via Debezium, which is completely acceptable for venue discovery. PostGIS remains the durable source of truth while Elasticsearch serves as a read-optimized projection, with the application falling back to PostGIS if Elasticsearch nodes experience downtime.",
         "level": "senior"
       },
@@ -260,7 +260,7 @@ export const content: ProblemContent = {
         <>
           <p>Focus on check-in validation and nearby venue discovery. The system requires location-verified check-ins, friend feeds, and personalized venue recommendations, while clarifying whether tips and reviews fall within scope.</p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: clarify the check-in radius, because a 50m threshold versus 500m substantially alters fraud detection and indoor user experience.</p>
+            <p className="text-sm text-muted">In the room: clarify the check-in radius, because a 50m threshold vs 500m substantially alters fraud detection and indoor user experience.</p>
           </div>
           <ul>
             <li><strong>Check-in</strong>: Users check in at venues with optional text/photo</li>

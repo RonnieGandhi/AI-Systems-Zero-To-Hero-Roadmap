@@ -611,7 +611,7 @@ export const content: ProblemContent = {
       prompt: "Design a trending topics system like Twitter's Trends. Detect hashtags and keywords with abnormal growth, rank by velocity, update every 1 to 5 minutes, and show top 20 per region.",
       clarifyingQuestions: [
         {
-          question: "Velocity versus raw count: which metric drives ranking?",
+          question: "Velocity vs raw count: which metric drives ranking?",
           why: "Taylor Swift consistently generates 500,000 mentions per hour but is not trending. Velocity surfaces genuine statistical spikes rather than baseline popular topics.",
         },
         {
@@ -653,7 +653,7 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "Tumbling versus sliding windows: why window selection matters",
+        question: "Tumbling vs sliding windows: why window selection matters",
         answer: "Fixed tumbling windows evaluate distinct, non-overlapping intervals such as 10:00 to 10:05 and 10:05 to 10:10. If an intense spike occurs between 10:04 and 10:06, the volume splits evenly between two separate windows, causing neither interval to register a surge that crosses the trending threshold. A sliding window measuring 5 minutes wide with a 1-minute slide interval fully captures the spike within the 10:01 to 10:06 window. Although overlapping sliding windows require approximately five times more state storage inside Flink, the accuracy improvement is essential for timely spike detection. State is efficiently tracked inside a 12-slot circular buffer of 5-minute counts per topic and region key.",
         level: "senior",
       },
@@ -1109,7 +1109,7 @@ export const content: ProblemContent = {
               <li>
                 <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">
                   Stream Processing Basics
-                </Link>: Sliding versus tumbling windows, event time versus processing time, watermarks, and stateful stream joins.
+                </Link>: Sliding vs tumbling windows, event time vs processing time, watermarks, and stateful stream joins.
               </li>
               <li>
                 <Link prefetch={false} href="/system-design/core-concepts/13-redis-patterns-for-interview-systems" className="content-internal-link">
@@ -1158,7 +1158,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Exact Counting versus Count-Min Sketch</h3>
+            <h3>Exact Counting vs Count-Min Sketch</h3>
             <p>
               Evaluating trade-offs between memory efficiency and ranking precision, streaming engine architectures, personalization layers, and cross language deduplication determines the operational scalability of the trending platform.
             </p>
@@ -1169,7 +1169,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Flink versus Spark Structured Streaming versus Kafka Streams</h3>
+            <h3>Flink vs Spark Structured Streaming vs Kafka Streams</h3>
             <p>
               Selecting the appropriate stream processing engine requires balancing latency requirements, windowing capabilities, and state management complexity across the pipeline.
             </p>

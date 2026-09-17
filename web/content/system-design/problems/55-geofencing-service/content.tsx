@@ -354,7 +354,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Two-Phase Spatial Evaluation Flow</h3>
             <p>
-              GPS updates flow from ingestion through spatial candidate queries, state transition evaluations (inside versus outside), and downstream event delivery. Hysteresis buffers prevent boundary flutter caused by noisy GPS readings.
+              GPS updates flow from ingestion through spatial candidate queries, state transition evaluations (inside vs outside), and downstream event delivery. Hysteresis buffers prevent boundary flutter caused by noisy GPS readings.
             </p>
             <p>
               The expensive part is not the polygon geometry math, because ray casting across 6 vertices completes in microseconds. The primary scalability challenge is narrowing 100M global geofences down to a handful of local candidates per location update, followed by tracking per-device state so enter and exit events fire exactly once. For the underlying stream processing architecture, see <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link>.
@@ -513,14 +513,14 @@ Inside fence (dwell): update every 30 sec → ~2%/hr`} />
                   <li>Point-in-polygon and radius checks against geofence definitions (5 min)</li>
                   <li>Geohash grid indexing to narrow candidate fences before evaluation (6 min)</li>
                   <li>Event-driven triggers: location ingestion, candidate matching, and queue delivery (5 min)</li>
-                  <li>Synchronous inline evaluation versus asynchronous stream processing trade-offs (5 min)</li>
+                  <li>Synchronous inline evaluation vs asynchronous stream processing trade-offs (5 min)</li>
                   <li>Fence versioning when businesses update geographical boundaries (4 min)</li>
                 </ul>
               </li>
               <li>Frame the core evaluation as a point-in-polygon or radius check against geofence definitions, using a batch spatial pre-filter before executing exact geometry algorithms.</li>
               <li>Explain geohash grid indexing to narrow candidate fences before running precise intersection tests.</li>
               <li>Cover event-driven triggers where incoming location updates match candidate fences and publish enter or exit events directly to a streaming queue.</li>
-              <li>Discuss synchronous inline evaluation with low latency for limited fences versus asynchronous evaluation for millions of fences with seconds of delay.</li>
+              <li>Discuss synchronous inline evaluation with low latency for limited fences vs asynchronous evaluation for millions of fences with seconds of delay.</li>
               <li>Mention fence versioning when businesses update boundaries because in-flight trips and active evaluations require a consistent fence snapshot.</li>
               <li>Common pitfall: brute-force checking every fence globally fails at scale; using a hierarchical spatial index is non-negotiable.</li>
             </ul>

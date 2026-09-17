@@ -189,15 +189,15 @@ export const content: ProblemContent = {
     slug: "67-shopping-cart-system",
     targetLevel: "senior",
     sheetGuidance: {
-      arch25: "Redis Hash per user cart, sub-millisecond reads, 30-day TTL, and clear guest versus logged-in separation.",
-      arch50: "Atomic Lua script merge on login, price-at-add versus checkout catalog validation, and asynchronous PostgreSQL snapshots.",
+      arch25: "Redis Hash per user cart, sub-millisecond reads, 30-day TTL, and clear guest vs logged-in separation.",
+      arch50: "Atomic Lua script merge on login, price-at-add vs checkout catalog validation, and asynchronous PostgreSQL snapshots.",
       arch75: "Staff: sizing for 50M carts across 100 GB Redis RAM, 50K peak operations per second, and Kafka-driven abandonment funnels."
     },
     preamble: {
       prompt: "Design an e-commerce shopping cart system supporting add, update, and remove actions, guest and logged-in carts, login cart merging, and price validation at checkout.",
       clarifyingQuestions: [
-        { question: "Guest versus logged-in storage strategy?", why: "20M guest carts per day using client localStorage and Redis compared to 50M persistent user carts in Redis." },
-        { question: "Price capture at add time versus checkout?", why: "Price at add time is recorded in the cart line item, whereas checkout revalidates against the catalog service." },
+        { question: "Guest vs logged-in storage strategy?", why: "20M guest carts per day using client localStorage and Redis compared to 50M persistent user carts in Redis." },
+        { question: "Price capture at add time vs checkout?", why: "Price at add time is recorded in the cart line item, whereas checkout revalidates against the catalog service." },
         { question: "Cart durability requirements?", why: "Redis serves as primary fast store with asynchronous PostgreSQL backups every 5 minutes for disaster recovery." },
         { question: "Peak cart operations per second?", why: "Average 6K operations per second scaling to 50K during promotional sales determines Redis cluster shard sizing." }
       ],
@@ -241,7 +241,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by aligning with your interviewer on the system scope. For an e-commerce shopping cart, confirm guest versus logged-in behaviors, cart merge semantics on login, and whether price revalidation or checkout inventory reservation belongs in-band.</p>
+          <p>Start by aligning with your interviewer on the system scope. For an e-commerce shopping cart, confirm guest vs logged-in behaviors, cart merge semantics on login, and whether price revalidation or checkout inventory reservation belongs in-band.</p>
           <ul>
             <li><strong>Add and remove items</strong>: Add products with specified quantities, update quantities dynamically, and remove items.</li>
             <li><strong>Persist cart across sessions</strong>: Ensure a logged-in user cart survives application termination and synchronizes across multiple devices.</li>
@@ -297,7 +297,7 @@ export const content: ProblemContent = {
             <p className="text-sm text-muted">In the room: mention the guest-to-authenticated cart merge early, because atomic Lua scripts on login represent a classic follow-up topic.</p>
           </div>
 
-          <p>Guide the interviewer through the guest versus logged-in architectural split. Authenticated carts reside directly in Redis for fast reads, whereas anonymous guests retain state on-device until login triggers an atomic merge. Final checkout rechecks prices and item stock against catalog and inventory clusters, separated into a dedicated validation hop.</p>
+          <p>Guide the interviewer through the guest vs logged-in architectural split. Authenticated carts reside directly in Redis for fast reads, whereas anonymous guests retain state on-device until login triggers an atomic merge. Final checkout rechecks prices and item stock against catalog and inventory clusters, separated into a dedicated validation hop.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),

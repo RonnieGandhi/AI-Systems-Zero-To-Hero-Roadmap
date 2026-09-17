@@ -299,7 +299,7 @@ export const content: ProblemContent = {
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Clarify single node engine versus distributed database architecture such as Citus or CockroachDB in the first two minutes. Then walk through WAL append and fsync on COMMIT before the corresponding dirty page reaches durable storage. That durability story separates a real database from a key value store with SQL on top.</p>
+            <p className="text-sm mt-1">Clarify single node engine vs distributed database architecture such as Citus or CockroachDB in the first two minutes. Then walk through WAL append and fsync on COMMIT before the corresponding dirty page reaches durable storage. That durability story separates a real database from a key value store with SQL on top.</p>
           </div>
         </div>
       ),
@@ -490,14 +490,14 @@ export const content: ProblemContent = {
                 <strong>25 minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip deep architectural variants unless targeting staff level.</p>
                 <ul className="minute-cut-list">
-                  <li>Single node engine versus distributed database architecture (5 min)</li>
+                  <li>Single node engine vs distributed database architecture (5 min)</li>
                   <li>Slotted page layout and buffer pool hit or miss mechanics (6 min)</li>
                   <li>Durability lifecycle: WAL append and fsync on commit (5 min)</li>
                   <li>MVCC snapshot isolation and VACUUM tuple reclamation (5 min)</li>
                   <li>B tree indexing with depth 3 to 4 at billion row scale (4 min)</li>
                 </ul>
               </li>
-              <li>Clarify single node engine versus distributed database architectures such as Citus or CockroachDB, confirming this problem focuses on the single node engine.</li>
+              <li>Clarify single node engine vs distributed database architectures such as Citus or CockroachDB, confirming this problem focuses on the single node engine.</li>
               <li>Walk 8 KB page layout: line pointers forward, tuples backward, free space in the middle.</li>
               <li>Durability story: append WAL records, flush the required WAL on COMMIT before the corresponding dirty page reaches durable storage, then replay WAL from the checkpoint redo point after a crash.</li>
               <li>MVCC: UPDATE creates a new tuple version, readers evaluate visibility against a snapshot, and VACUUM reclaims dead versions once no active transaction can see them.</li>

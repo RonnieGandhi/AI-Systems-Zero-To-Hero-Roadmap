@@ -117,7 +117,7 @@ export const content: ProblemContent = {
       arch25:
         "Four stage funnel: hybrid BM25 and ANN retrieval from 100B documents to 10K candidates, LambdaMART or coarse ranking from 10K to 500, cross encoder fine ranking from 500 to 50, and business reranking from 50 to 10. NDCG@10 is the primary quality metric.",
       arch75:
-        "Machine learning systems design: expect a multistage ranking pipeline, offline versus online metrics, position debiasing, feature serving, and model deployment safety through shadow, interleaving, and canary validation.",
+        "Machine learning systems design: expect a multistage ranking pipeline, offline vs online metrics, position debiasing, feature serving, and model deployment safety through shadow, interleaving, and canary validation.",
       arch50:
         "Understand hybrid retrieval, coarse ranking, fine ranking, and business reranking, and why an expensive cross encoder cannot score the full 100B document corpus.",
     },

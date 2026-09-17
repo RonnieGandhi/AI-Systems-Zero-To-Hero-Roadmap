@@ -200,7 +200,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: clarify pre-generation on upload versus on-demand processing, because queue depth multiplied by processing time drives worker count rather than peak read QPS.</p>
+            <p className="text-sm text-muted">In the room: clarify pre-generation on upload vs on-demand processing, because queue depth multiplied by processing time drives worker count rather than peak read QPS.</p>
           </div>
 
           <p>Walk through the trigger, queue, worker, and CDN publish loop. Upload completion events are the only entry point, while clients poll or receive webhooks as workers scale horizontally based on queue depth.</p>

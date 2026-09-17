@@ -278,11 +278,11 @@ export const content: ProblemContent = {
     targetLevel: "senior",
     sheetGuidance: {
       arch25:
-        "Select one algorithm and justify it with mathematical rigor. Demonstrate atomic state management using Redis Lua scripts, define multi-dimension key schemas across API keys, IPs, and endpoints, and analyze the architectural trade-offs of gateway versus application-layer enforcement. HTTP 429 semantics and burst allowances are essential.",
+        "Select one algorithm and justify it with mathematical rigor. Demonstrate atomic state management using Redis Lua scripts, define multi-dimension key schemas across API keys, IPs, and endpoints, and analyze the architectural trade-offs of gateway vs application-layer enforcement. HTTP 429 semantics and burst allowances are essential.",
       arch50:
         "Address distributed counter sharding with hash-slot constraints, clock skew mitigation across gateway nodes, dynamic rule hot-reloading without dropping counters, and operational telemetry including near-limit utilization and fallback activation metrics.",
       arch75:
-        "For staff level, analyze preallocated regional quota budgets versus asynchronous delta synchronization, adversarial clients employing IP rotation or connection churn, centrally reserved local token lease trade-offs, and coordinating synchronous gateway limits with asynchronous worker job quotas without double-counting.",
+        "For staff level, analyze preallocated regional quota budgets vs asynchronous delta synchronization, adversarial clients employing IP rotation or connection churn, centrally reserved local token lease trade-offs, and coordinating synchronous gateway limits with asynchronous worker job quotas without double-counting.",
     },
     preamble: {
       prompt:
@@ -293,7 +293,7 @@ export const content: ProblemContent = {
           why: "A token bucket allows short traffic bursts up to capacity while bounding the long-term average rate, whereas a fixed window counter is simpler but produces boundary traffic spikes at window rollovers.",
         },
         {
-          question: "Accuracy versus memory overhead: do we require exact rolling counts or an approximate counter?",
+          question: "Accuracy vs memory overhead: do we require exact rolling counts or an approximate counter?",
           why: "A sliding window log provides exact rolling-window counts against the authoritative store with O(N) memory proportional to active requests, whereas a sliding window counter provides an O(1) memory approximation using time-weighted interpolation.",
         },
         {
@@ -325,7 +325,7 @@ export const content: ProblemContent = {
     },
     probes: [
       {
-        question: "Token bucket versus sliding window counter: which do you choose and why?",
+        question: "Token bucket vs sliding window counter: which do you choose and why?",
         answer:
           "The token bucket algorithm uses capacity B and refill rate R, allowing bursts up to B while maintaining a smooth average throughput of R. It is ideal for public developer APIs where product contracts allow short bursts, such as 1,000 requests per minute with bursts up to 50. The sliding window counter uses two fixed windows (current and previous) weighted by the elapsed time fraction, providing an O(1) memory approximation of a rolling window without storing individual timestamps. It avoids the 2x boundary spike of pure fixed windows. If the product requirement strictly demands that no more than N requests be admitted in any rolling 60-second interval, choose an exact sliding window log with a Redis sorted set (ZSET) and accept higher O(N) memory overhead. The recommended default is token bucket for burst-friendly developer APIs, and sliding window counter when smooth rolling limits with minimal memory overhead are preferred.",
         level: "senior",
@@ -487,7 +487,7 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>
-            Rate limiting sits directly on every synchronous request path, so latency overhead and fail-open versus fail-closed behaviors are the primary design priorities.
+            Rate limiting sits directly on every synchronous request path, so latency overhead and fail-open vs fail-closed behaviors are the primary design priorities.
           </p>
           <ul>
             <li><strong>Ultra-Low Latency</strong>: The rate limit check must add less than 1 millisecond of latency overhead to each incoming request.</li>
@@ -525,7 +525,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
             <p className="text-sm text-muted">
-              During an interview, clarify fail-open versus fail-closed expectations before finalizing your Redis design because payment and authentication endpoints typically require fail-closed handling.
+              During an interview, clarify fail-open vs fail-closed expectations before finalizing your Redis design because payment and authentication endpoints typically require fail-closed handling.
             </p>
           </div>
           <p>
@@ -950,7 +950,7 @@ Level 4: Infrastructure Layer   -> Circuit breakers, thread pool bulkheads, and 
               <li>Define the client response contract explicitly, specifying HTTP 429 status codes, <code>Retry-After</code> intervals, and standard rate limit response headers.</li>
               <li>Quantify operational overhead using <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">Back-of-the-Envelope Estimation</Link> to prove that p99 latency overhead remains under 1 millisecond at 1 million requests per second.</li>
               <li>Highlight the common pitfall of relying on in-process counters across horizontally scaled fleets, which inadvertently multiplies total granted quota by the instance count.</li>
-              <li>State the fail-open versus fail-closed policy clearly, noting that general APIs default to fail-open with local logging to preserve availability while financial endpoints fail closed.</li>
+              <li>State the fail-open vs fail-closed policy clearly, noting that general APIs default to fail-open with local logging to preserve availability while financial endpoints fail closed.</li>
             </ul>
           </section>
         </div>
@@ -996,7 +996,7 @@ Level 4: Infrastructure Layer   -> Circuit breakers, thread pool bulkheads, and 
           </section>
 
           <section>
-            <h3>Fail-Open versus Fail-Closed: The Critical Availability Decision</h3>
+            <h3>Fail-Open vs Fail-Closed: The Critical Availability Decision</h3>
             <CodeBlock
               language="text"
               code={`Fail-Open (allow requests when rate limiter is unavailable):
@@ -1041,7 +1041,7 @@ Q: Do you need to strictly smooth egress traffic draining to backend services?
           </section>
 
           <section>
-            <h3>Distributed Rate Limiting: Exactness versus Latency Spectrum</h3>
+            <h3>Distributed Rate Limiting: Exactness vs Latency Spectrum</h3>
             <CodeBlock
               language="text"
               code={`Scenario: 100 requests per minute limit across 10 API servers

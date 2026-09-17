@@ -197,7 +197,7 @@ export const content: ProblemContent = {
     targetLevel: "senior",
     sheetGuidance: {
       arch25:
-        "Fan-out on write versus fan-out on read versus hybrid architectures with adaptive celebrity thresholds. Structure Redis sorted set timelines, design feed ranking as an isolated read pipeline, and apply pull-based models for low-activity accounts.",
+        "Fan-out on write vs fan-out on read vs hybrid architectures with adaptive celebrity thresholds. Structure Redis sorted set timelines, design feed ranking as an isolated read pipeline, and apply pull-based models for low-activity accounts.",
       arch50:
         "Transactional outbox reliable event publication, lazy invalidation across moderation and privacy changes, ranking feature store freshness, cold-start timeline reconstruction, and cursor pagination across both reverse-chronological and ranked feeds.",
       arch75:
@@ -760,7 +760,7 @@ Max Cap: 500 entries per user (trimmed via ZREMRANGEBYRANK)`} />
           </p>
 
           <section>
-            <h3>Pagination Mechanics for Chronological versus Ranked Feeds</h3>
+            <h3>Pagination Mechanics for Chronological vs Ranked Feeds</h3>
             <p>
               Pagination requirements differ fundamentally depending on whether the feed is ordered deterministically by timestamp or dynamically by a machine learning model.
             </p>
@@ -806,13 +806,13 @@ Max Cap: 500 entries per user (trimmed via ZREMRANGEBYRANK)`} />
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on the fan-out trade-offs and adaptive hybrid threshold before detailing transactional outbox reliability, Redis timeline data models, and the two-stage ranking pipeline.</p>
                 <ul className="minute-cut-list">
                   <li>Requirements and Read/Write Scope Definition (5 min)</li>
-                  <li>Fan-Out Strategy: Push versus Pull versus Adaptive Hybrid (6 min)</li>
+                  <li>Fan-Out Strategy: Push vs Pull vs Adaptive Hybrid (6 min)</li>
                   <li>High-Level Architecture and Transactional Outbox Flow (5 min)</li>
                   <li>Redis Sorted Set Timeline Model and Opaque Cursor Pagination (5 min)</li>
                   <li>Ranking Pipeline, Cold Start, and Fault Tolerance (4 min)</li>
                 </ul>
               </li>
-              <li>Lead with the fan-out decision (push on write versus pull on read) as it forms the foundational architectural fork for all downstream components.</li>
+              <li>Lead with the fan-out decision (push on write vs pull on read) as it forms the foundational architectural fork for all downstream components.</li>
               <li>Introduce the hybrid architecture early, explaining how an adaptive threshold prevents celebrity posting storms from overwhelming worker queues while keeping normal user feed retrieval fast.</li>
               <li>Highlight the transactional outbox pattern to prove that post persistence and event publication cannot experience silent event loss during service crashes.</li>
               <li>Detail how Redis sorted sets store lightweight 64-bit post pointers scored by timestamp, explaining member uniqueness for idempotent fan-out retries.</li>
@@ -865,7 +865,7 @@ Max Cap: 500 entries per user (trimmed via ZREMRANGEBYRANK)`} />
           </section>
 
           <section>
-            <h3>Redis Sorted Sets versus Redis Lists for Feed Caches</h3>
+            <h3>Redis Sorted Sets vs Redis Lists for Feed Caches</h3>
             <p>
               Evaluating in-memory data structures for timeline storage, duplicate prevention, and pagination efficiency.
             </p>
@@ -923,7 +923,7 @@ Max Cap: 500 entries per user (trimmed via ZREMRANGEBYRANK)`} />
           </section>
 
           <section>
-            <h3>Feed Ordering: Reverse-Chronological versus Machine Learning Ranked</h3>
+            <h3>Feed Ordering: Reverse-Chronological vs Machine Learning Ranked</h3>
             <p>
               Balancing computational complexity and user experience between deterministic ordering and engagement-driven ranking.
             </p>
@@ -945,7 +945,7 @@ Max Cap: 500 entries per user (trimmed via ZREMRANGEBYRANK)`} />
           </section>
 
           <section>
-            <h3>Post Invalidation and Deletion: Eager Purge versus Lazy Filtering</h3>
+            <h3>Post Invalidation and Deletion: Eager Purge vs Lazy Filtering</h3>
             <p>
               Managing cache consistency when posts are deleted, moderated, or have privacy rules changed across millions of follower timelines.
             </p>

@@ -222,7 +222,7 @@ export const content: ProblemContent = {
     "sheetGuidance": {
       "arch25": "Local IDE extension with cloud LLM. The hot path combines hybrid codebase search using BM25 and vectors, context assembly, and streaming diff application.",
       "arch50": "Shadow workspace linting, Fast Apply fuzzy merging, types injected by LSP, and token budget pruning.",
-      "arch75": "Contrast local IDE agents with cloud sandbox agents. Compare environment access, sandbox isolation, data residency, and local index privacy versus cloud retrieval."
+      "arch75": "Contrast local IDE agents with cloud sandbox agents. Compare environment access, sandbox isolation, data residency, and local index privacy vs cloud retrieval."
     },
     "preamble": {
       "prompt": "Design an AI coding assistant integrated into the IDE (like Cursor or Claude Code). The user stays in the loop. The agent reads local context, streams candidate edits, and validates changes in a shadow workspace before presenting a diff for review.",
@@ -240,7 +240,7 @@ export const content: ProblemContent = {
           "why": "SEARCH/REPLACE blocks and unified diff hunks reduce token usage and TTFT, but they require strong matching and stale file protection. Full file output is more tolerant of matching failures but is more expensive."
         },
         {
-          "question": "What runs locally versus in the cloud?",
+          "question": "What runs locally vs in the cloud?",
           "why": "Indexing, retrieval, edit application, and validation run locally in this design, while the reasoning model runs in the cloud. This directly affects privacy, offline behavior, and network policy."
         },
         {
@@ -681,7 +681,7 @@ export const content: ProblemContent = {
                 <strong>25 minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip deep architectural variants unless targeting staff level.</p>
                 <ul className="minute-cut-list">
-                  <li>Local IDE extension versus cloud sandbox agent architecture (5 min)</li>
+                  <li>Local IDE extension vs cloud sandbox agent architecture (5 min)</li>
                   <li>Context indexing with hybrid BM25 and vector search (6 min)</li>
                   <li>Fast Apply with fuzzy matching in under 100ms (5 min)</li>
                   <li>Shadow workspace speculative compilation and linting (5 min)</li>

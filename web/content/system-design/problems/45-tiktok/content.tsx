@@ -771,7 +771,7 @@ export const content: ProblemContent = {
         },
         {
           question: "How quickly must newly uploaded videos become available for playback?",
-          why: "Determines transcoding pipeline latency versus publishing before all bitrates finish encoding, because users expect the automated pass path to make short clips available in under 60 seconds, while borderline content can remain in processing during human review.",
+          why: "Determines transcoding pipeline latency vs publishing before all bitrates finish encoding, because users expect the automated pass path to make short clips available in under 60 seconds, while borderline content can remain in processing during human review.",
         },
         {
           question: "What engagement signals should drive video ranking among watch time, likes, shares, and completion rate?",
@@ -783,7 +783,7 @@ export const content: ProblemContent = {
         },
       ],
       inScope: [
-        "Interest graph versus social graph architecture",
+        "Interest graph vs social graph architecture",
         "Engagement loop optimization and feature store",
         "Cold-start exploration for new videos and users",
         "Short-video ingestion and distributed transcoding pipeline",
@@ -1019,7 +1019,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Precomputed Candidate Buffering versus On-Demand Generation</h3>
+            <h3>Precomputed Candidate Buffering vs On-Demand Generation</h3>
             <p>
               TikTok balances recommendation freshness against serving latency by precomputing candidate pools for active users in background workers. The system caches the top 200 video identifiers in Redis to provide predictable sub-50ms serving latency for the feed buffer.
             </p>
@@ -1333,7 +1333,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <section>
-            <h3>Candidate Retrieval: Two Tower Dual Encoder versus Deep Neural Ranking</h3>
+            <h3>Candidate Retrieval: Two Tower Dual Encoder vs Deep Neural Ranking</h3>
             <p>
               This section evaluates architectural trade offs across retrieval algorithms, feed caching topologies, CDN edge delivery mechanics, and trust and safety gates.
             </p>
@@ -1344,7 +1344,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Feed Generation: Precomputed Redis Buffers versus On-Demand Synthesis</h3>
+            <h3>Feed Generation: Precomputed Redis Buffers vs On-Demand Synthesis</h3>
             <p>
               This section balances recommendation freshness against serving latency and infrastructure compute costs at 500M DAU scale.
             </p>
@@ -1361,7 +1361,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>Content Moderation Gates: Blocking Upload Gate versus Asynchronous Pipeline</h3>
+            <h3>Content Moderation Gates: Blocking Upload Gate vs Asynchronous Pipeline</h3>
             <p>
               This section weighs immediate creator upload confirmation against the risk of policy violating media escaping into live recommendation pools.
             </p>

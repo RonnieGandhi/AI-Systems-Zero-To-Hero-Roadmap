@@ -236,7 +236,7 @@ export const content: ProblemContent = {
     "slug": "103-workflow-orchestration-temporal",
     "targetLevel": "staff",
     "sheetGuidance": {
-      "arch75": "In this platform infrastructure question, staff interviewers expect durable execution via event replay, saga compensation, workflow versioning, and build versus buy tradeoffs between Temporal and Step Functions.",
+      "arch75": "In this platform infrastructure question, staff interviewers expect durable execution via event replay, saga compensation, workflow versioning, and build vs buy tradeoffs between Temporal and Step Functions.",
       "arch50": "Understand orchestration vs choreography and when sagas beat event chains."
     },
     "preamble": {

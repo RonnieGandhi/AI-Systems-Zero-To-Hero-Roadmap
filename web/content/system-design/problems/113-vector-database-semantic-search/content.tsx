@@ -476,7 +476,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by asking your interviewer whether you are designing the application layer such as a <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">Document QA Platform (RAG)</Link> or the vector infrastructure beneath it. Clarify ANN versus hybrid search, namespace isolation, and recall@K targets before discussing HNSW tuning.</p>
+          <p>Start by asking your interviewer whether you are designing the application layer such as a <Link prefetch={false} href="/system-design/problems/111-document-qa-platform-rag" className="content-internal-link">Document QA Platform (RAG)</Link> or the vector infrastructure beneath it. Clarify ANN vs hybrid search, namespace isolation, and recall@K targets before discussing HNSW tuning.</p>
           <ul>
             <li>
               <strong>Vector upsert</strong>: Insert or update dense vectors (and optional sparse vectors) with
@@ -515,7 +515,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress test p99 query latency under 50ms and recall@10 above 98%. They will also probe pre filtering versus post filtering, because post filtering after ANN can return zero results for valid queries when the global top K belongs to another tenant.</p>
+          <p>Your interviewer will stress test p99 query latency under 50ms and recall@10 above 98%. They will also probe pre filtering vs post filtering, because post filtering after ANN can return zero results for valid queries when the global top K belongs to another tenant.</p>
           <ul>
             <li>
               <strong>Low query latency</strong>: p99 &lt; 50ms for ANN search (excluding client network)

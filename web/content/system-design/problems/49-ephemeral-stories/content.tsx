@@ -937,14 +937,14 @@ CREATE TABLE close_friends (
       content: (
         <div className="stack-md">
           <section>
-            <h3>Cassandra Native TTL versus Application Level Sweepers</h3>
+            <h3>Cassandra Native TTL vs Application Level Sweepers</h3>
             <p>
               Relying on scheduled application cron sweepers to decide whether stories are still visible requires scanning large indexes and can create sustained read spikes. In contrast, <strong>Cassandra Native TTL</strong> attaches expiration metadata inside the storage layer. Time-Window Compaction Strategy (TWCS) can make TTL-heavy workloads easier to reclaim when write times align with configured windows. Expired data is physically reclaimed during compaction rather than precisely at the TTL boundary, so the application must still enforce expires_at on reads. This makes TTL plus serving-path expiry a better fit for ephemeral content than relying on a batch sweep as the primary mechanism.
             </p>
           </section>
 
           <section>
-            <h3>Pull versus Push Fan Out for Story Trays</h3>
+            <h3>Pull vs Push Fan Out for Story Trays</h3>
             <p>
               A pure <strong>Push Model</strong> delivers instant story tray rendering because follower timelines are precomputed in Redis at write time. However, when high profile accounts with tens of millions of followers publish content, push fan out produces catastrophic write amplification that saturates message queues and storage backends. Conversely, a pure <strong>Pull Model</strong> incurs zero write amplification on publish by querying every followed user upon tray load, but this shifts substantial read latency and Redis round-trips to the client rendering path.
             </p>

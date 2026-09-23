@@ -4,7 +4,10 @@ export const architectureAscii = `
                          └──────┬───────┘
                                 │
                          ┌──────▼───────┐
-                         │     DNS      │  ← Returns VIP (Virtual IP)
+                         │     DNS      │
+                         │  (GeoDNS /   │
+                         │   regional   │
+                         │    VIP)      │
                          └──────┬───────┘
                                 │
                   ┌─────────────┼─────────────┐
@@ -22,16 +25,22 @@ export const architectureAscii = `
 `;
 
 export const gslbDiagram = `
-                    ┌──────────┐
-                    │   DNS    │  ← GeoDNS: routes to closest DC
-                    └────┬─────┘
-                         │
-            ┌────────────┼─────────────┐
-            │            │             │
-     ┌──────▼──────┐ ┌───▼────┐ ┌──────▼─────┐
-     │  DC: US-East│ │DC: EU  │ │DC: AP-South│
-     │  (LB → BEs) │ │(LB→BEs)│ │(LB → BEs)  │
-     └─────────────┘ └────────┘ └────────────┘
+                       ┌──────────────┐
+                       │    Global    │
+                       │    Routing   │
+                       │ GeoDNS /     │
+                       │ Anycast BGP  │
+                       └──────┬───────┘
+                              │
+              ┌───────────────┼───────────────┐
+              │               │               │
+       ┌──────▼───────┐ ┌─────▼───────┐ ┌──────▼──────┐
+       │  US-East DC  │ │    EU DC    │ │  AP-South DC│
+       │              │ │             │ │             │
+       │ LB Cluster   │ │ LB Cluster  │ │ LB Cluster  │
+       │  ↓           │ │  ↓          │ │  ↓          │
+       │ Backends     │ │ Backends    │ │ Backends    │
+       └──────────────┘ └─────────────┘ └─────────────┘
 `;
 
 export const connTable = `

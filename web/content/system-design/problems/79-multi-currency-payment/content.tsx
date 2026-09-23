@@ -1,8 +1,9 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
+import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Supported currencies", calculation: "Given", value: "150+" },
@@ -135,7 +136,7 @@ const rateStaleness = `Multi-provider strategy:
   Staleness rules:
     Rate < 1 min old: "live" (green)
     Rate 1-5 min old: "recent" (yellow)
-    Rate 5-30 min old: "stale" (orange) — show warning
+    Rate 5-30 min old: "stale" (orange): show warning
     Rate > 30 min old: "expired" (red)`;
 
 const fxRiskMgmt = `Problem: Platform locks EUR/USD at 1.0850 for 15 min for buyer.
@@ -161,9 +162,194 @@ Benefits: higher approval rates, lower fees, fewer chargebacks`;
 
 
 
-const commonApiErrors = buildApiErrorsForProblem("79-multi-currency-payment");
+const commonApiErrors = buildApiErrors(["payment"], []);
+
+const kafkaEventDesign = `Topic: payment-events
+  Partitions: 64
+  Partition key: payment_id
+  Retention: 7 years (FX audit trail)
+
+Producer: Payment Service after multi-currency charge + ledger posting
+  Event: { payment_id, buyer_currency, seller_currency, fx_rate, fx_lock_id, amount_local, amount_settlement }
+
+Consumer groups:
+  1. notification: receipt with FX breakdown
+  2. fx-risk-engine: monitor net exposure per currency; auto-hedge if > $1M
+  3. settlement: daily batch payouts in local currencies
+
+Sync path: FX quote + lock in Redis; charge via PSP < 500ms
+Async path: settlement and hedging never block payment authorization
+DLQ: payment-events-dlq`;
 export const content: ProblemContent = {
   slug: "79-multi-currency-payment",
+  category: "fintech-payments",
+  difficulty: "medium",
+  companies: ["Stripe", "PayPal", "Wise", "Airbnb"],
+  apiErrorDomains: ["payment"],
+  relatedConcepts: ["11-distributed-transactions-2pc-vs-saga", "07-cap-theorem-and-consistency-models", "08-replication-failover-and-leader-election", "31-system-design-interview-patterns"],
+  seniorDepth: {
+    "slug": "79-multi-currency-payment",
+    "targetLevel": "staff",
+    "sheetGuidance": {
+      "arch25": "FX quote → lock → charge → settle. Minor units (integer cents). Rate lock at authorize protects buyer and merchant.",
+      "arch50": "Multi-provider FX ingestion every 30s, Redis hot rates, PostgreSQL ledger per currency. PSP routing by currency/country.",
+      "arch75": "Treasury hedging for net FX exposure, triangulation for exotic pairs, 5M active rate locks, 50K FX lookups/sec."
+    },
+    "preamble": {
+      "prompt": "Design a multi-currency payment system that accepts payments in 150+ currencies, locks FX rates during checkout, and settles to merchants in their preferred currency at 10M cross-currency transactions/day.",
+      "clarifyingQuestions": [
+        {
+          "question": "Does the platform hold FX risk between charge and settlement, or pass it to the merchant?",
+          "why": "Determines rate-lock TTL, treasury hedging, and markup strategy, which is core to the business model."
+        },
+        {
+          "question": "Authorize-only vs capture later? Refunds and chargebacks in scope?",
+          "why": "Sets idempotency, ledger, and reconciliation boundaries; lock may expire between auth and capture."
+        },
+        {
+          "question": "Who sets rounding rules across buyer display, charge amount, and merchant settlement?",
+          "why": "JPY has 0 decimals while BHD has 3; mismatched rounding causes penny drift across 10M txns/day."
+        },
+        {
+          "question": "Single PSP or multi-PSP routing by currency and region?",
+          "why": "Stripe excels at USD/EUR; Razorpay for INR; routing affects approval rates and fees."
+        }
+      ],
+      "inScope": [
+        "FX rate service",
+        "Settlement currency",
+        "Rounding rules",
+        "Multi-PSP routing",
+        "Cross-border compliance",
+        "Capacity estimation with shown math"
+      ],
+      "outOfScope": [
+        "Fraud ML model training (covered in Fraud Detection System): a rules engine is sufficient unless explicitly requested",
+        "Merchant onboarding and KYC workflows",
+        "Building a PSP or bank from scratch"
+      ],
+      "assumptions": [
+        "Strong consistency required on money/inventory paths; clarify idempotency early",
+        "External PSP or bank APIs exist; design integration boundaries only",
+        "99.99% availability target for the commit/authorize path"
+      ]
+    },
+    "probes": [
+      {
+        "question": "How would you design FX rate service?",
+        "answer": "Invariant: buyer sees a fair, fresh conversion rate. FX Service polls Reuters → Bloomberg → ECB every 30s, stores rates in Redis (fx_rate:{base}:{quote}, 60s TTL). 50K lookups/sec served from cache; triangulate exotic pairs (NGN→BRL via USD). Alert on rate staleness > 5 min. An alternative live API call per quote breaks at 50K/sec because it adds 200ms of latency and exhausts provider rate limits.",
+        "level": "senior"
+      },
+      {
+        "question": "How would you design settlement currency?",
+        "answer": "Invariant: merchant receives exact agreed amount in their currency. Charge buyer in EUR, credit merchant in USD via locked rate in fx_conversions table. Per-currency ledger (SUM debits = SUM credits per currency). Daily treasury batch nets positions and executes wholesale FX trades. At 10M cross-currency txns/day, T+1 settlement with forward hedging when net exposure exceeds $1M per pair.",
+        "level": "senior"
+      },
+      {
+        "question": "How would you design rounding rules?",
+        "answer": "Invariant: no fractional minor units (no 0.5 yen). Store all amounts as integers in smallest unit ($100.00 = 10000 cents, ¥100 = 100). Banker's rounding on conversion; round buyer charge up, merchant credit down (platform keeps dust). FX rates in DECIMAL(12,6). Alert on ledger imbalance > $0.01 across 5M active rate locks.",
+        "level": "senior"
+      },
+      {
+        "question": "How would you design multi-PSP routing?",
+        "answer": "Invariant: highest approval rate per currency. Adapter interface behind Payment Router: Stripe (USD/EUR/GBP), Adyen (EU/Asia, 150+ currencies), Razorpay (INR). Circuit breaker per PSP; on open, route to secondary. Webhook HMAC verification; HTTP timeout = UNKNOWN, reconcile via polling. At 10M txns/day, a 1% approval-rate gain on INR alone is material revenue.",
+        "level": "staff"
+      },
+      {
+        "question": "How would you design cross-border compliance?",
+        "answer": "Invariant: no payments to sanctioned currencies or blocked countries. Currency/country blocklist at API gateway (OFAC lists, capital controls). Validate merchant KYC tier before enabling exotic currencies. Audit trail on every fx_conversion. Fail closed on compliance check timeout for new merchants; trusted merchants get cached clearance.",
+        "level": "staff"
+      },
+      {
+        "question": "What is the first thing that breaks as traffic grows 10x?",
+        "answer": "FX rate lock table: 5M active locks at steady state becomes 50M at 10x, and expired-lock cleanup lags cause table bloat and index scan slowdowns. Fix: partition rate_locks by expires_at, employ a TTL-based purge job, and extend lock only on active payment rather than idle carts. Alert on lock table row count > 10M.",
+        "level": "senior"
+      }
+    ],
+    "evolution": [
+      {
+        "phase": "Phase 1: Single-currency MVP",
+        "description": "One PSP, one settlement currency (USD). PostgreSQL ledger, Redis for rate cache. Proves charge → settle flow.",
+        "components": [
+          "Single PSP adapter",
+          "PostgreSQL ledger",
+          "Redis FX cache",
+          "Basic rate lock (15 min TTL)"
+        ],
+        "trigger": "Merchants request local-currency settlement"
+      },
+      {
+        "phase": "Phase 2: Multi-currency with FX locks",
+        "description": "150+ currencies, multi-provider FX ingestion, rate locks at checkout. Multi-PSP routing by currency. Per-currency ledger accounts.",
+        "components": [
+          "FX rate service (30s refresh)",
+          "Rate lock service (5M active)",
+          "Multi-PSP router",
+          "Treasury daily netting"
+        ],
+        "trigger": "FX conversion p99 exceeds 50ms at 50K lookups/sec"
+      },
+      {
+        "phase": "Phase 3: Global treasury and hedging",
+        "description": "Automated FX hedging, forward contracts, regional PSP endpoints. Shard ledger by currency. Real-time exposure dashboard.",
+        "components": [
+          "Treasury hedging engine",
+          "Regional payment endpoints",
+          "Ledger sharding by currency",
+          "Compliance blocklist service"
+        ],
+        "trigger": "Platform FX exposure exceeds hedging threshold or regulatory audit"
+      }
+    ],
+    "operational": {
+      "slos": [
+        {
+          "metric": "FX quote latency p99",
+          "target": "< 50ms",
+          "rationale": "50K FX lookups/sec; conversion decision must not block checkout"
+        },
+        {
+          "metric": "Rate lock honor rate",
+          "target": "100%",
+          "rationale": "Locked rate must be honored if payment completes within the 15-minute window as a contractual invariant"
+        },
+        {
+          "metric": "Payment availability",
+          "target": "99.99%",
+          "rationale": "Money path; degraded mode serves last-known rates with staleness warning"
+        },
+        {
+          "metric": "Ledger balance accuracy",
+          "target": "Zero drift per currency per day",
+          "rationale": "SUM(debits) = SUM(credits) per currency; reconcile nightly"
+        }
+      ],
+      "incidents": [
+        {
+          "scenario": "Primary FX provider down, all rates stale",
+          "detection": "Rate age > 5 min for major pairs; provider health check failures",
+          "mitigation": "Failover Reuters → Bloomberg → ECB; serve last-known-good with orange staleness badge; widen markup 0.5% on stale rates"
+        },
+        {
+          "scenario": "Rate lock expired mid-payment",
+          "detection": "Payment attempts with expired lock_id spike",
+          "mitigation": "Extend lock 5 min on active payment session; re-quote with current rate if extension fails; absorb FX delta if < 0.1%"
+        },
+        {
+          "scenario": "PSP circuit breaker open for major currency",
+          "detection": "Circuit state OPEN for Stripe/Adyen; approval rate drops > 20%",
+          "mitigation": "Route to secondary PSP; queue payments for retry; alert treasury on settlement delay"
+        }
+      ],
+      "costDrivers": [
+        "FX provider API fees for Reuters and Bloomberg institutional feeds",
+        "PSP processing fees varying from 1.5% to 3.5% by currency and region",
+        "Platform FX exposure hedging via forward contract premiums",
+        "Rate lock storage and cleanup for 5M active locks in PostgreSQL"
+      ],
+      "multiRegion": "FX rates authoritative in one region near primary provider; replicate read-only to edge for quote API. PSP routing respects data residency; for example, EU payments route through Adyen EU endpoint. Treasury netting runs in settlement timezone (T+1 London/NY)."
+    }
+  } as any,
   title: "Design a Multi-Currency Payment System",
   order: 79,
   sections: [
@@ -172,16 +358,19 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
-          <li><strong>Accept payments in any currency</strong>: Buyer pays in their local currency (EUR, GBP, JPY, INR...)</li>
-          <li><strong>Settle in merchant's currency</strong>: Convert and settle to merchant's preferred currency</li>
-          <li><strong>Real-time exchange rates</strong>: Use live FX rates for conversion at payment time</li>
-          <li><strong>FX rate locking</strong>: Lock exchange rate for a window (15-30 min) during checkout</li>
-          <li><strong>Multi-currency wallets</strong>: Users/merchants hold balances in multiple currencies</li>
-          <li><strong>Cross-border transfers</strong>: Send money internationally with transparent FX fees</li>
-          <li><strong>FX markup/fee</strong>: Configurable spread on exchange rates for revenue</li>
-          <li><strong>Currency display</strong>: Show prices in buyer's local currency across the platform</li>
-        </ul>
+        <>
+          <p>Start by confirming buyer vs merchant currency flows with your interviewer. Ask whether FX rate locking during checkout and multi-currency ledger balances are in scope for this round.</p>
+          <ul>
+            <li><strong>Accept payments in any currency</strong>: Buyer pays in their local currency (EUR, GBP, JPY, INR...)</li>
+            <li><strong>Settle in merchant's currency</strong>: Convert and settle to merchant's preferred currency</li>
+            <li><strong>Real-time exchange rates</strong>: Use live FX rates for conversion at payment time</li>
+            <li><strong>FX rate locking</strong>: Lock exchange rate for a window (15-30 min) during checkout</li>
+            <li><strong>Multi-currency wallets</strong>: Users and merchants hold balances in multiple currencies, coordinating with our <Link prefetch={false} href="/system-design/problems/74-digital-wallet-system" className="content-internal-link">Digital Wallet System</Link> architecture.</li>
+            <li><strong>Cross-border transfers</strong>: Send money internationally with transparent FX fees</li>
+            <li><strong>FX markup/fee</strong>: Configurable spread on exchange rates for revenue</li>
+            <li><strong>Currency display</strong>: Show prices in buyer's local currency across the platform</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -189,14 +378,17 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
-          <li><strong>Accuracy</strong>: FX rates accurate to 6 decimal places; no rounding errors</li>
-          <li><strong>Low Latency</strong>: Currency conversion decision in &lt; 50 ms</li>
-          <li><strong>Consistency</strong>: Locked FX rate honored even if market moves during checkout</li>
-          <li><strong>Compliance</strong>: Adhere to currency regulations per country (capital controls, sanctioned currencies)</li>
-          <li><strong>Scale</strong>: 10M+ cross-currency transactions/day</li>
-          <li><strong>Availability</strong>: 99.99%</li>
-        </ul>
+        <>
+          <p>Your interviewer will care most about FX accuracy and rate-lock consistency. A locked rate must hold through checkout even if the market moves, so explicitly clarify who absorbs FX risk during the lock window.</p>
+          <ul>
+            <li><strong>Accuracy</strong>: FX rates accurate to 6 decimal places; no rounding errors</li>
+            <li><strong>Low Latency</strong>: Currency conversion decision in &lt; 50 ms</li>
+            <li><strong>Consistency</strong>: Locked FX rate honored even if market moves during checkout</li>
+            <li><strong>Compliance</strong>: Adhere to currency regulations per country (capital controls, sanctioned currencies)</li>
+            <li><strong>Scale</strong>: 10M+ cross-currency transactions/day</li>
+            <li><strong>Availability</strong>: 99.99%</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -204,15 +396,25 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Run this math before you size the FX rate cache. Cross-currency transactions per day and supported currency pairs tell you rate-ingestion frequency; lock TTL drives Redis key volume at checkout.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
       type: "high-level-design",
-      title: "High-Level Design (HLD)",
+      title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
+            <p className="text-sm text-muted">In the room: FX rate lock at checkout means the platform holds exposure between charge and settlement; treasury hedging serves as a staff-level follow-up.</p>
+          </div>
+
+          <p>Walk your interviewer through the checkout FX path first. FX Rate Service ingests live rates from multiple providers, Payment Router selects PSP by currency, and a per-currency ledger records every debit/credit with rate locks bridging buyer and merchant currencies at checkout. Frame rate ingestion, locking, and settlement as three distinct architectural hops.</p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -221,19 +423,23 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>Next we examine each component in the architecture, starting with FX rate management because every downstream conversion decision depends on fresh, multi-source rates.</p>
           <section>
             <h3>FX Rate Management</h3>
+            <p>Multi-provider rate ingestion with staleness detection is worth stating before your interviewer asks what happens when an upstream rate feed goes stale.</p>
             <CodeBlock language="text" code={rateMgmt} />
           </section>
 
           <section>
             <h3>FX Rate Locking</h3>
-            <p>Without locking: user sees €92.17, takes 5 min to fill payment form, rate changes. With locking: platform absorbs FX risk for 15 min. At scale (10M txns/day), average FX movement in 15 min is &lt; 0.05%.</p>
+            <p>Rate locking establishes the checkout user experience contract. Explain who absorbs FX risk during the 15-minute window before diving into the lock token flow.</p>
+            <p>Without locking, the user sees €92.17, takes 5 minutes to fill payment details, and the rate changes before completion. With locking, the platform absorbs FX risk for 15 minutes. At scale (10M transactions/day), average FX movement in 15 minutes remains &lt; 0.05%.</p>
             <CodeBlock language="text" code={rateLock} />
           </section>
 
           <section>
             <h3>Multi-Currency Ledger</h3>
+            <p>Per-currency ledger accounts keep FX conversions auditable, aligning with the double-entry bookkeeping detailed in our <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link>, ensuring that every cross-border payment creates balanced entries in both currencies.</p>
             <CodeBlock language="text" code={multiCurrencyLedger} />
           </section>
 
@@ -275,6 +481,10 @@ TTL: 60 (stale after 1 min without update)`} />
             <h3>PostgreSQL: Locks & Ledger</h3>
             <CodeBlock language="sql" code={pgSchema} />
           </section>
+          <section>
+            <h3>Event Bus Design (Kafka)</h3>
+            <CodeBlock language="text" code={kafkaEventDesign} />
+          </section>
         </div>
       ),
     },
@@ -301,13 +511,23 @@ TTL: 60 (stale after 1 min without update)`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              <li>Frame the problem as FX risk management, not just currency conversion — the platform holds exposure between charge and settlement.</li>
+              <li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>FX quote → lock → charge → settle flow (8 min)</li>
+                  <li>Minor units as integer cents rather than floating point numbers (9 min)</li>
+                  <li>Rate lock at authorize protects buyer and merchant (8 min)</li>
+                </ul>
+              </li>
+              <li>Frame the problem as FX risk management rather than basic currency conversion, because the platform holds exposure between charge and settlement.</li>
               <li>Walk through checkout: lock FX rate at payment initiation (15-min window), charge in buyer currency, settle to merchant in their currency.</li>
               <li>Explain rate sourcing hierarchy: primary provider → secondary fallback → last-known-good with staleness flag and wider spread.</li>
               <li>Cover treasury hedging: net daily FX exposure per currency pair and execute forward contracts to limit platform P&amp;L swings.</li>
               <li>Mention payment routing: route USD through Stripe US, EUR through Adyen EU, local methods (UPI, PIX) through regional acquirers.</li>
-              <li>Discuss multi-currency ledger with separate balance accounts per currency and cross-currency transfers via FX conversion entries.</li>
-              <li>Common pitfall: using live mid-market rates without locking at checkout — a 2% currency move between cart and capture creates merchant disputes.</li>
+              <li>Discuss multi-currency ledger with separate balance accounts per currency and cross-currency transfers via FX conversion entries, coordinating with the <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link> and <Link prefetch={false} href="/system-design/problems/74-digital-wallet-system" className="content-internal-link">Digital Wallet System</Link>.</li>
+              <li>Orchestrate multi-step cross-currency payments and merchant payouts using the saga pattern detailed in <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>.</li>
+              <li>Common pitfall: using live mid-market rates without locking at checkout, because a 2% currency move between cart and capture creates merchant disputes.</li>
             </ul>
           </section>
           <section>
@@ -329,6 +549,7 @@ TTL: 60 (stale after 1 min without update)`} />
         <div className="stack-md">
           <section>
             <h3>FX Risk Management: Platform Exposure</h3>
+            <p>Multi-currency checkout balances FX spread revenue against buyer trust, governed by rate-lock windows and platform hedging policy.</p>
             <CodeBlock language="text" code={fxRiskMgmt} />
           </section>
         </div>

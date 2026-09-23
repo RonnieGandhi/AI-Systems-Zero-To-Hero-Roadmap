@@ -96,7 +96,7 @@ function buildSeniorDepth(
       level: (i >= 3 ? "staff" : "senior") as "senior" | "staff",
     })),
     {
-      question: "What is the first thing that breaks as traffic grows 10×?",
+      question: "What is the first thing that breaks as traffic grows 10x?",
       answer: buildProbeAnswer("scale bottleneck", slug),
       level: "senior" as const,
     },
@@ -107,7 +107,7 @@ function buildSeniorDepth(
     },
     {
       question: "What would you monitor, and what page would you at 2am?",
-      answer: `Golden signals tied to user impact for ${topic}: p99 latency on core API, 5xx rate, queue consumer lag, cache hit ratio, error budget burn. Page when: p99 > 2× SLO for 5min OR error rate > 0.5% OR lag > 120s. First action: rollback/canary halt before deep debugging. Runbook links from alert annotation.`,
+      answer: `Golden signals tied to user impact for ${topic}: p99 latency on core API, 5xx rate, queue consumer lag, cache hit ratio, error budget burn. Page when: p99 > 2x SLO for 5min OR error rate > 0.5% OR lag > 120s. First action: rollback/canary halt before deep debugging. Runbook links from alert annotation.`,
       level: "staff" as const,
     },
   ];
@@ -115,8 +115,8 @@ function buildSeniorDepth(
   // Ensure minimum 4 probes even when tripsPeopleUp is missing or sparse
   while (probes.length < 4) {
     probes.push({
-      question: "What would you do differently if you had 10× the budget? 1/10th?",
-      answer: "10×: managed services, multi-region, dedicated ML/features, higher replication factor. 1/10th: monolith, single region, async where possible, accept eventual consistency on non-critical paths.",
+      question: "What would you do differently if you had 10x the budget? 1/10th?",
+      answer: "10x: managed services, multi-region, dedicated ML/features, higher replication factor. 1/10th: monolith, single region, async where possible, accept eventual consistency on non-critical paths.",
       level: "staff",
     });
   }
@@ -200,7 +200,7 @@ ${probesTs}
         mitigation: "Failover to replica / promote standby; enable read-only degraded mode if writes impossible; queue writes if async path exists",
       },
       {
-        scenario: "Traffic spike (10× normal)",
+        scenario: "Traffic spike (10x normal)",
         detection: "RPS anomaly alert, autoscaling lag, latency SLO burn rate",
         mitigation: "Rate limit non-critical endpoints; scale read path horizontally; pre-warm caches; shed load on expensive operations",
       },

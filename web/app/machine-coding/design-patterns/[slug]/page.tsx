@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CodeTabsRenderer } from "@/components/code-tabs-renderer";
 import { SiteShell } from "@/components/site-shell";
-import { FloatingContentNavigator } from "@/components/floating-content-navigator";
+import { ProblemSidebar } from "@/components/problem-sidebar";
 import { TSXProblemContent } from "@/components/tsx-problem-content";
 import { ContentMetaHeader } from "@/components/content-meta-header";
+import { ArticleNotesButton } from "@/components/article-notes-button";
 import { getPattern } from "@/content/machine-coding/design-patterns/registry";
 import {
   getAllMachineCodingDesignPatterns,
@@ -29,7 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const pageDesc = item.summary || `${item.title} design pattern walkthrough — detailed creational, structural, or behavioral application, clean Java code structure, UML description, and software engineering trade-offs.`;
   const pageUrl = `https://thedesignround.com/machine-coding/design-patterns/${slug}`;
   const keywords = generateSEOKeywords(item.title, "lld", [slug, "design pattern", "java"]);
-  
+
   return {
     title: pageTitle,
     description: pageDesc,
@@ -71,17 +72,22 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
   const nextPattern = currentIndex < allPatterns.length - 1 ? allPatterns[currentIndex + 1] : null;
 
   return (
-    <SiteShell>
-      <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
+    <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="machine-coding" activeSlug={slug} />}>
+      <section className="stack-lg" >
         <div className="stack-sm">
           <p className="eyebrow">Design Pattern</p>
-          <h1>{item.title}</h1>
+          <h1 className="!mb-0">{item.title}</h1>
           <p className="muted">Clean Java-only production-ready implementation.</p>
-          <ContentMetaHeader
-            author={item.author}
-            creationDate={item.creationDate}
-            readTime={item.readTime}
-          />
+          <div className="flex flex-wrap items-center gap-4 mt-3">
+            <ContentMetaHeader
+              author={item.author}
+              creationDate={item.creationDate}
+              readTime={item.readTime}
+              slug={slug}
+              domain="design-patterns"
+            />
+            <ArticleNotesButton id={item.id} round="machine-coding" contentType="design-pattern" />
+          </div>
         </div>
         <hr />
 
@@ -94,13 +100,6 @@ export default async function MachineCodingDesignPatternDetailPage({ params }: P
             </div>
           )}
         </article>
-
-        <FloatingContentNavigator
-          prevHref={prevPattern ? `/machine-coding/design-patterns/${prevPattern.slug}` : null}
-          prevTitle={prevPattern ? prevPattern.title : null}
-          nextHref={nextPattern ? `/machine-coding/design-patterns/${nextPattern.slug}` : null}
-          nextTitle={nextPattern ? nextPattern.title : null}
-        />
       </section>
     </SiteShell>
   );

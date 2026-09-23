@@ -19,6 +19,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
   const [items, setItems] = useState<SearchItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [activeTab, setActiveTab] = useState<"All" | "Problems" | "Concepts" | "Sheets">("All");
 
   const inputRef = useRef<HTMLInputElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
@@ -58,16 +59,28 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
   // 2. Filter items based on query
   const filteredItems = useMemo(() => {
     const q = query.trim();
-    if (!q) {
-      const suggestedHld = items.filter((item) => item.type === "hld-problem").slice(0, 3);
-      const suggestedConcepts = items.filter((item) => item.type === "core-concept").slice(0, 2);
-      const suggestedLld = items.filter((item) => item.type === "lld-problem").slice(0, 2);
-      const suggestedPatterns = items.filter((item) => item.type === "design-pattern").slice(0, 1);
-      return [...suggestedHld, ...suggestedConcepts, ...suggestedLld, ...suggestedPatterns];
+    if (!q) return [];
+
+    let results = rankSearchResults(items, q, 25);
+
+    if (activeTab === "Problems") {
+      results = results.filter((i) => i.type === "hld-problem" || i.type === "lld-problem");
+    } else if (activeTab === "Concepts") {
+      results = results.filter((i) => i.type === "core-concept" || i.type === "design-pattern");
+    } else if (activeTab === "Sheets") {
+      results = results.filter((i) => i.type === "sheet");
     }
 
-    return rankSearchResults(items, q, 25);
-  }, [items, query]);
+    return results;
+  }, [items, query, activeTab]);
+
+  const suggestedSheets = useMemo(() => {
+    return items.filter((item) => item.type === "sheet").slice(0, 3);
+  }, [items]);
+
+  const suggestedContent = useMemo(() => {
+    return items.filter((item) => item.type !== "sheet").slice(0, 3);
+  }, [items]);
 
   // 3. Reset active index when query changes
   useEffect(() => {
@@ -175,6 +188,16 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
           <span className="search-close-hint">ESC</span>
         </div>
 
+        {/* Tabs (only show when there's a query to match the design) */}
+        {query.trim().length > 0 && (
+          <div className="search-tabs-container">
+            <div className={`search-tab ${activeTab === "All" ? "active" : ""}`} onClick={() => setActiveTab("All")}>All</div>
+            <div className={`search-tab ${activeTab === "Problems" ? "active" : ""}`} onClick={() => setActiveTab("Problems")}>Problems</div>
+            <div className={`search-tab ${activeTab === "Concepts" ? "active" : ""}`} onClick={() => setActiveTab("Concepts")}>Concepts</div>
+            <div className={`search-tab ${activeTab === "Sheets" ? "active" : ""}`} onClick={() => setActiveTab("Sheets")}>Sheets</div>
+          </div>
+        )}
+
         {/* Results Container */}
         <div className="search-results-container" ref={scrollContainerRef}>
           {isLoading ? (
@@ -192,6 +215,56 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
               </svg>
               <span>Indexing pages...</span>
             </div>
+          ) : !query.trim() ? (
+            <div className="search-empty-state">
+              {suggestedSheets.length > 0 && (
+                <>
+                  <div className="search-category-title">Top Sheets</div>
+                  <div className="search-category-list">
+                    {suggestedSheets.map((item) => (
+                      <div
+                        key={item.id}
+                        className="search-category-item"
+                        onClick={() => {
+                          router.push(item.url);
+                          onClose();
+                        }}
+                      >
+                        <span>{item.title}</span>
+                        <svg className="search-category-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M5 12h14" />
+                          <path d="m12 5 7 7-7 7" />
+                        </svg>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {suggestedContent.length > 0 && (
+                <>
+                  <div className="search-category-title">Top Content</div>
+                  <div className="search-category-list">
+                    {suggestedContent.map((item) => (
+                      <div
+                        key={item.id}
+                        className="search-category-item"
+                        onClick={() => {
+                          router.push(item.url);
+                          onClose();
+                        }}
+                      >
+                        <span>{item.title}</span>
+                        <svg className="search-category-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M5 12h14" />
+                          <path d="m12 5 7 7-7 7" />
+                        </svg>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           ) : filteredItems.length === 0 ? (
             <div className="search-no-results">
               <span>No results found for &ldquo;{query}&rdquo;</span>
@@ -203,7 +276,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
             <div>
               {/* Group Title: dynamic based on query */}
               <div className="search-group-title">
-                {!query ? "Suggested Topics" : `Search Results (${filteredItems.length})`}
+                {`Search Results (${filteredItems.length})`}
               </div>
 
               {filteredItems.map((item, idx) => {
@@ -231,6 +304,8 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
                               ? "search-badge-concept"
                               : item.type === "lld-problem"
                               ? "search-badge-lld"
+                              : item.type === "sheet"
+                              ? "search-badge-pattern"
                               : "search-badge-pattern"
                           }`}
                         >
@@ -240,6 +315,8 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
                             ? "Concept"
                             : item.type === "lld-problem"
                             ? "LLD"
+                            : item.type === "sheet"
+                            ? "Sheet"
                             : "Pattern"}
                         </span>
                         <span className="search-result-title">{item.title}</span>

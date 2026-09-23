@@ -56,7 +56,7 @@ export const architectureAscii = `
 │  │ - permissions    │     ┌───────▼────────┐     │   travel (geo)   │  │
 │  │   cache          │     │ Audit Log      │     │ - brute force    │  │
 │  └──────────────────┘     │ Service        │     │   detection      │  │
-│                           │ (ClickHouse —  │     │ - compromised    │  │
+│                           │ (ClickHouse:   │     │ - compromised    │  │
 │                           │  login history,│     │   credential     │  │
 │                           │  geo analysis, │     │   check (HIBP)   │  │
 │                           │  anomalies)    │     └──────────────────┘  │

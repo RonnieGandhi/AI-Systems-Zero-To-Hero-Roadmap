@@ -1,48 +1,51 @@
 export const diagram1 = `
                Two-Phase Commit (2PC) Operational Flow
-                  
-     Phase 1: Prepare                         Phase 2: Commit / Abort
+
+     Phase 1: PREPARE (lock rows)              Phase 2: COMMIT or ABORT
   ┌─────────────────────┐                  ┌─────────────────────┐
   │     Coordinator     │                  │     Coordinator     │
   └─────┬─────────┬─────┘                  └─────┬─────────┬─────┘
-        │         │                              │         │
-        │ Prepare │                              │ Commit  │
-        ▼         ▼                              ▼         ▼
+        │ Prepare │ Prepare                        │ Commit  │ Commit
+        ▼         ▼                                ▼         ▼
   ┌──────────┐┌──────────┐                 ┌──────────┐┌──────────┐
   │ Worker A ││ Worker B │                 │ Worker A ││ Worker B │
-  │ (Locked) ││ (Locked) │                 │ (Unlock) ││ (Unlock) │
-  └──────────┘└──────────┘                 └──────────┘└──────────┘`;
+  │ vote YES ││ vote YES │                 │ unlock   ││ unlock   │
+  └──────────┘└──────────┘                 └──────────┘└──────────┘
+        │         │
+        └─ any NO / timeout ──► ABORT all (release locks)
+
+  Risk: coordinator crash after PREPARE leaves workers blocked until timeout/recovery.`;
 
 export const diagram2 = `
                  Saga Execution & Compensation Flow
-                       
-   Success Path:
-   ┌──────────────┐    OrderCreated     ┌──────────────┐    PaymentProcessed
-   │  Order Svc   │────────────────────►│ Payment Svc  │───────────────────► Done
-   └──────────────┘                     └──────┬───────┘
-                                               │ (Payment Fails!)
-                                               ▼
-   Compensation Path:
-   ┌──────────────┐     CancelOrder     ┌──────────────┐
-   │  Order Svc   │◄────────────────────│ Payment Svc  │
-   │ (Cancelled)  │  (Refund Trigger)   │   (Failed)   │
-   └──────────────┘                     └──────────────┘`;
+
+   Success path (orchestrated):
+   ┌──────────────┐  OrderCreated   ┌──────────────┐  PaymentOK   ┌──────────────┐
+   │  Order Svc   │──────────────►│ Payment Svc  │─────────────►│ Inventory Svc│
+   └──────────────┘               └──────────────┘              └──────────────┘
+
+   Failure path (reverse compensations):
+   ┌──────────────┐  CancelOrder   ┌──────────────┐
+   │  Order Svc   │◄───────────────│ Payment Svc  │  PaymentFailed
+   │ (Cancelled)  │                │   (Failed)   │
+   └──────────────┘                └──────────────┘
+
+  Each step commits locally; compensations must be idempotent (safe to retry).`;
 
 export const diagram3 = `
                Transactional Outbox Pattern
-                      
+
   ┌────────────────────────────────────────────────────────┐
-  │ 1. Atomic Database Transaction (Local SQL)             │
+  │ 1. Single local DB transaction                         │
   │    BEGIN;                                              │
-  │      INSERT INTO orders (id, status) VALUES (123...);  │
-  │      INSERT INTO outbox (id, event_data) VALUES (...); │
-  │    COMMIT;                                             │
+  │      INSERT INTO orders (id, status) VALUES (...);     │
+  │      INSERT INTO outbox (id, payload) VALUES (...);     │
+  │    COMMIT;   ← business row + event row atomic         │
   └──────────────────────────┬─────────────────────────────┘
                              │
-                             ▼ (Poll Outbox / Tail WAL)
+                             ▼ (relay: poll outbox or Debezium CDC)
   ┌────────────────────────────────────────────────────────┐
-  │ 2. Async Message Relay (Polling / Debezium CDC)        │
-  │    SELECT * FROM outbox WHERE published = false;       │
-  │    - Publish records to Kafka event stream topics      │
-  │    - UPDATE outbox SET published = true;               │
+  │ 2. Message broker publish                              │
+  │    relay reads unpublished rows → Kafka/SQS            │
+  │    marks outbox.published = true                       │
   └────────────────────────────────────────────────────────┘`;

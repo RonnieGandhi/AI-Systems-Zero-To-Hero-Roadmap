@@ -18,9 +18,12 @@ This document contains the permanent SQL database blueprint and step-by-step set
 CREATE TABLE IF NOT EXISTS public.users (
     id TEXT PRIMARY KEY,                       -- Google OAuth User ID (sub)
     email TEXT NOT NULL UNIQUE,                -- Verified Google Email Address
+    username TEXT UNIQUE,                      -- Public Profile Username (Crawlable)
     name TEXT,                                 -- Display Name (from Google Profile)
     image_url TEXT,                            -- Avatar/Profile Image URL
     progress JSONB DEFAULT '{}'::jsonb,        -- Unified Offline-First Sync progress map (JSONB format)
+    xp_score INT DEFAULT 0,                    -- Experience Points (All-Time Leaderboard)
+    weekly_xp_score INT DEFAULT 0,             -- Experience Points (Weekly Leaderboard)
     last_login_at TIMESTAMPTZ DEFAULT NOW(),   -- Last login timestamp
     created_at TIMESTAMPTZ DEFAULT NOW()       -- Initial account creation timestamp
 );
@@ -50,6 +53,7 @@ CREATE TABLE IF NOT EXISTS public.feedbacks (
     email TEXT,
     url TEXT NOT NULL,
     feedback TEXT NOT NULL,
+    rating NUMERIC(2,1),
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -64,6 +68,43 @@ CREATE POLICY "Allow service_role full access" ON public.feedbacks
     TO service_role
     USING (true)
     WITH CHECK (true);
+
+-- Allow public users (logged in or not) to insert feedback
+CREATE POLICY "Allow public insert" ON public.feedbacks
+    FOR INSERT
+    TO public
+    WITH CHECK (true);
+
+-- ==========================================
+-- 6. Create the Comments Table
+-- ==========================================
+CREATE TABLE IF NOT EXISTS public.comments (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    article_url TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    parent_id UUID REFERENCES public.comments(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    upvotes INTEGER DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ==========================================
+-- 7. Enable Row Level Security (RLS) & Policies
+-- ==========================================
+ALTER TABLE public.comments ENABLE ROW LEVEL SECURITY;
+
+-- Allow service_role full access (for Next.js server-side API routes)
+CREATE POLICY "Allow service_role full access" ON public.comments
+    FOR ALL
+    TO service_role
+    USING (true)
+    WITH CHECK (true);
+
+-- Allow public read access to fetch comments
+CREATE POLICY "Allow public read" ON public.comments
+    FOR SELECT
+    TO public
+    USING (true);
 ```
 
 ---
@@ -80,3 +121,18 @@ SUPABASE_SERVICE_ROLE_KEY="sb_secret_YOUR_SUPABASE_SERVICE_ROLE_KEY"
 ```
 
 > ⚠️ **Security Warning:** The `SUPABASE_SERVICE_ROLE_KEY` bypasses Row-Level Security policies to allow admin user profiles upserts. **NEVER** expose this key in client-side code or public GitHub repositories. Keep it safe in `.env` or Vercel Environment Settings.
+
+---
+
+## 🤖 Step 3: Leaderboard Bots & Weekly Progression
+
+For full architecture details, seed commands, and Sunday automation, refer to **[`BOT_SYSTEM_DOCUMENTATION.md`](./BOT_SYSTEM_DOCUMENTATION.md)**.
+
+### Quick Commands:
+```bash
+# Seed initial 250 deterministic bots & grounded comments
+npm run generate:bots && npm run seed:supabase
+
+# Advance week progress on Sunday (0-3 problems/day per active bot)
+npm run advance:week
+```

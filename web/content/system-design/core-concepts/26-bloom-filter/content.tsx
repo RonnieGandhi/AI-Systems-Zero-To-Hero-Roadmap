@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "Probabilistic Data Structures";
-export const summary = "Space-efficient probabilistic structures — Bloom filters for membership tests, Count-Min Sketches for frequency estimation, and HyperLogLog for approximate cardinality — trade exactness for RAM and latency wins at scale.";
+export const summary = "Bloom filters answer \"maybe in set\" or \"definitely not\" in fixed memory — useful for skipping disk I/O on negative lookups. Related structures estimate frequency (Count-Min Sketch) and cardinality (HyperLogLog).";
 
 const tableOperations = [
   {
@@ -55,6 +55,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">When you need to ask "have we seen this before?" millions of times per second and can tolerate false positives, a Bloom filter saves RAM. We never use it when false positives are unacceptable.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -78,7 +79,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">This article covers three related structures — <strong>Bloom filters</strong> (membership), <strong>Count-Min Sketch</strong> (frequency), and <strong>HyperLogLog</strong> (cardinality) — united by fixed memory and acceptable error. The slug says &quot;bloom-filter&quot; but the scope is broader; name the right structure for the question.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🎯 Absolute Definite No</p>
@@ -93,6 +94,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">Because multiple elements share overlapping bits, you cannot 'delete' an item by setting its bits back to 0.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Say false positives are possible but false negatives are not — that's the contract. Classic use: Cassandra checks Bloom filters before disk seeks; CDN checks if a URL was cached. Size it with expected insertions and desired false-positive rate.</p>
+          </div>
         </div>
       )
     },
@@ -102,6 +107,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Bloom filters answer "maybe yes or definitely no" in constant space — perfect for pre-filtering before expensive lookups. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -125,8 +131,13 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Bloom filters map keys to bit indices. If a check spots a 0 bit, it short-circuits the query immediately, avoiding disk scans:</p>
+          <p className="text-sm">Walk Bloom filter usage as interview steps. <strong>Step 1 — Insert:</strong> hash item k times, set bits in bit array. <strong>Step 2 — Query:</strong> if any bit is 0, item definitely not present. <strong>Step 3 — Maybe present:</strong> all bits 1 — could be false positive. <strong>Step 4 — Placement:</strong> gateway or cache front rejects unknown keys before DB. <strong>Step 5 — Tune:</strong> size m and hash count k trade memory vs false-positive rate.</p>
           <AsciiDiagram diagram={diagram1} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Clarify false positives are OK for "maybe in cache" but not for "user exists in auth." Say where in the path you place the filter and what happens on positive.</p>
+          </div>
         </div>
       )
     },
@@ -136,10 +147,15 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Space efficiency, no deletion (standard), and tunable false-positive rate — we compare:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Bit Lookup Evaluation Matrix</strong>: Mapping element state queries:</li>
+            <li><strong>Lookup outcomes</strong> — what the bit array tells you:</li>
           </ul>
           <ContentTable headers={["Query Operation", "Bit Array Checked Mechanic", "Evaluation Outcome"]} rows={tableOperations} />
+          <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
+            <li><strong>Count-Min Sketch (CMS)</strong> — answers &quot;how many times have we seen this key?&quot; via a 2D counter array; return the <em>minimum</em> across probed counters (collisions only overcount). Use for trending velocity and rate-limit thresholds when exact counts are unnecessary. See problem <strong>#14 Top-K Rankings</strong> and <strong>#43 Trending Topics</strong>.</li>
+            <li><strong>HyperLogLog (HLL)</strong> — estimates distinct count (UV, unique IPs) in ~12 KB with ~2% error. Redis <code>PFADD</code>/<code>PFCOUNT</code> is the interview-friendly example. Pair with Bloom: membership vs cardinality.</li>
+          </ul>
         </div>
       )
     },
@@ -149,6 +165,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">O(1) membership tests trade exactness for memory — we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -159,16 +176,17 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">False positives, no delete in basic form, and rebuild on saturation — we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ The False Positive Rate Degradation (Memory Saturation)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> As you insert more elements into a Bloom filter of fixed size *m*, the ratio of 1 bits in the array rises. Eventually, almost all bits are set to 1. The false positive rate degrades to 100%, causing the filter to approve all lookups, rendering it useless.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Dynamically monitor the bit saturation density. Periodically re-allocate and rebuild a larger Bloom filter array when the load factor exceeds 50% of capacity.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Monitor fill ratio and rebuild into a larger bit array when saturation pushes the false-positive rate too high (often above ~50% occupancy).</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐢 The Cryptographic Hash Computation Penalty</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Utilizing slow cryptographic hash functions (e.g. SHA-256) inside Bloom filters chokes the CPU, adding unnecessary execution latency to every memory seek.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Banish slow hashes. Use high-speed, non-cryptographic hash functions like **MurmurHash3** or **xxHash** to perform sub-nanosecond calculations.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Use fast non-cryptographic hashes (MurmurHash3, xxHash) — cryptographic hashes add CPU cost with no benefit here.</p>
           </div>
         </div>
       )
@@ -179,6 +197,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Cache penetration defense, URL dedup, and distributed DB SSTable checks use Bloom filters:</p>
           <ContentTable headers={["Production System", "Bloom Filter Application", "Architectural Rationale"]} rows={tableUsage} />
         </div>
       )
@@ -189,12 +208,13 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Reach for Bloom filter when negative lookups are common and memory is tight:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Bloom Filter When:</span>
+            <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think probabilistic structures when:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>You are designing storage engines where checking non-existent keys triggers heavy disk-read bottlenecks.</li>
-              <li>You need to protect API endpoints against heavy random-key scraper attacks (DDoS protection).</li>
-              <li>You want to maintain massive deduplication lists in RAM (e.g., checking if a user has already viewed a specific news post).</li>
+              <li><strong>Bloom</strong> — skip disk I/O on definite negatives (SSTable checks, crawler URL dedup, DDoS key shields).</li>
+              <li><strong>Count-Min Sketch</strong> — approximate per-key frequency at fixed memory (trending, heavy-hitter detection).</li>
+              <li><strong>HyperLogLog</strong> — unique visitor / distinct ID counts without storing every ID.</li>
             </ul>
           </div>
         </div>
@@ -206,10 +226,13 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Bloom filters connect to caching penetration defense and Cassandra SSTable architecture:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Database Indexing & Query Optimization</strong>: Using bloom filters to complement index lookups.</li>
-            <li><strong>Consistent Hashing</strong>: Hash rings steering queries across distributed node fleets.</li>
-            <li><strong>Caching Patterns & Invalidation</strong>: Short-circuiting cache misses at the memory edge.</li>
+            <li><strong>#10 Indexing &amp; Query Optimization</strong> — Bloom filters complement B-tree indexes in LSM engines.</li>
+            <li><strong>#33 Time-Series &amp; Metrics Storage</strong> — HLL for approximate cardinality when TSDB labels explode.</li>
+            <li><strong>#13 Web Crawler</strong> (problem) — Bloom filter for billion-URL deduplication.</li>
+            <li><strong>#14 Top-K Rankings</strong> (problem) — Count-Min Sketch for approximate frequency.</li>
+            <li><strong>#03 Key-Value Store</strong> (problem) — per-SSTable Bloom filters skip disk seeks.</li>
           </ul>
         </div>
       )
@@ -222,7 +245,7 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <h3>The Kirsch-Mitzenmacher Optimization Trick</h3>
           <p className="text-sm">To calculate $K$ independent hashes per element, a naive Bloom filter implementation requires executing $K$ independent hash function loops. If $K = 8$, computing 8 distinct hashes per key consumes valuable CPU cycles.</p>
-          <p className="text-sm font-semibold mb-2">**Solution: The Two-Hash Generation Formula**</p>
+          <p className="text-sm font-semibold mb-2">The two-hash trick</p>
           <p className="text-xs text-muted mb-2">Kirsch and Mitzenmacher mathematically proved that you can simulate $K$ independent hash functions using only **two** hash calculations (e.g., $h_1(x)$ and $h_2(x)$) via the following formula:</p>
           <CodeBlock language="text" code="g_i(x) = (h_1(x) + i * h_2(x)) mod m" />
           <p className="text-xs mt-2">By running a fast loop where $i$ ranges from $0$ to $K-1$, the system generates $K$ highly uniform, collision-resistant index mappings with only two hash invocations, slashing CPU overhead by 70% in high-concurrency production networks.</p>

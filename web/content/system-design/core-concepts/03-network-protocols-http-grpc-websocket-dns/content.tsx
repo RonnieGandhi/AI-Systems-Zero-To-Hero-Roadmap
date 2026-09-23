@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1, diagram2 } from "./ascii";
 
 export const title = "Network Protocols: HTTP, gRPC, WebSocket, DNS";
-export const summary = "Protocol choice encodes constraints around latency budget, data consistency, browser compatibility, and network bandwidth.";
+export const summary = "Your protocol choice locks in latency, connection model, and client compatibility — HTTP for public APIs, gRPC inside the VPC, WebSocket or SSE when the server must push.";
 
 const tableSseVsWebsocket = [
   {
@@ -31,16 +31,24 @@ const tableSseVsWebsocket = [
 
 const tableDnsUse = [
   {
-    "use": "**Geo-routing**",
+    "use": "**Public REST API**",
+    "problem": "HTTP/JSON at the edge for browser and third-party clients; cache GETs at CDN"
+  },
+  {
+    "use": "**Internal gRPC mesh**",
+    "problem": "Binary Protobuf RPC between services inside the VPC for low-latency typed contracts"
+  },
+  {
+    "use": "**Live push (WebSocket / SSE)**",
+    "problem": "Persistent channels for chat, live scores, or streaming AI tokens without polling overhead"
+  },
+  {
+    "use": "**Geo-routing (DNS)**",
     "problem": "Return different IPs based on the client's physical DNS resolver location"
   },
   {
-    "use": "**Disaster Failover**",
+    "use": "**Disaster Failover (DNS)**",
     "problem": "Reroute user traffic to a backup region (restricted by client TTL caching delays)"
-  },
-  {
-    "use": "**Service Discovery**",
-    "problem": "Internal endpoint routing (e.g. `auth.internal.service`) dynamically resolving to pod IPs"
   }
 ];
 
@@ -67,14 +75,15 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">Every design interview eventually asks which protocol sits on the wire. We pick HTTP, gRPC, WebSocket, or SSE based on who the client is, how long the connection lives, and whether the browser has to speak it natively.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">Application protocols (HTTP, gRPC, WebSocket) and naming backbones (DNS) that coordinate network data serialization and client-server routing.</p>
+              <p className="text-sm mt-1">Application-layer protocols (HTTP, gRPC, WebSocket) plus DNS for naming and routing — each encodes different latency, connection, and client constraints.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Selecting the optimal communication contract based on payload budgets, connection latencies, and state dynamics.</p>
+              <p className="text-sm mt-1">Match the transport to payload size, connection lifetime, and who needs to speak the protocol (browser vs internal service).</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
@@ -90,7 +99,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">We pick the wire protocol from who talks to whom and how long the connection stays open:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🌐 Public HTTP Edge Gateway</p>
@@ -105,6 +114,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">Avoid heavy client HTTP polling loop overhead by establishing durable, stateful TCP WebSocket channels for instant push events.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Candidates often say &quot;we&apos;ll use WebSockets&quot; for any real-time feature. Ask yourself first: is the traffic bidirectional? Do you need browser support without extra libraries? SSE plus HTTP polling covers a surprising amount — reserve WebSockets for chat, gaming, or collaborative editing.</p>
+          </div>
         </div>
       )
     },
@@ -114,6 +127,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Wire protocol choice shapes latency, caching, and operational complexity before we pick databases. We frame the decision around three constraints:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -137,12 +151,17 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">In production systems, clients resolve geo-routed edge endpoints via DNS, hitting public REST/WebSocket proxies that translate queries to gRPC internals:</p>
+          <p className="text-sm">Walk the diagram as a request lifecycle you narrate step by step. <strong>Step 1 — DNS:</strong> client resolves a geo-routed or Anycast name to the nearest edge PoP. <strong>Step 2 — Edge entry:</strong> HTTP/REST or WebSocket hits the API gateway; static assets may short-circuit at CDN. <strong>Step 3 — Internal hop:</strong> gateway translates to gRPC over HTTP/2 inside the VPC for typed, multiplexed service calls. <strong>Step 4 — Push path:</strong> if the product needs live updates, show where the persistent WebSocket or SSE channel branches off. Use the decision tree below when the interviewer asks why not polling.</p>
           <AsciiDiagram diagram={diagram2} />
           
           <h3>Protocol Decision Tree</h3>
           <p className="text-sm">Systematically analyze connection dynamics to pick the correct application protocol:</p>
           <AsciiDiagram diagram={diagram1} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Draw HTTP at the public edge and gRPC inside the mesh — that single sentence signals senior judgment. Reserve WebSockets for bidirectional workloads; SSE plus polling covers more than candidates expect.</p>
+          </div>
         </div>
       )
     },
@@ -152,10 +171,11 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">After the boxes are drawn, we anchor the discussion in protocol characteristics — each row is a talking point:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>HTTP/REST</strong>: Stateless text format (JSON), native browser integration, robust CDN edge caching compatibility.</li>
             <li><strong>gRPC (HTTP/2)</strong>: Strongly-typed binary Protobuf contracts, full unary/bi-directional streaming support, and connection multiplexing.</li>
-            <li><strong>WebSocket vs Server-Sent Events (SSE) Matrix</strong>: Choosing real-time push backbones:</li>
+            <li>WebSocket and SSE both push from server to client — choose based on direction and browser constraints:</li>
           </ul>
           <ContentTable headers={["Dimension", "WebSocket", "SSE"]} rows={tableSseVsWebsocket} />
         </div>
@@ -167,6 +187,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Every protocol trades simplicity for performance. We articulate the price before committing:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -177,6 +198,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Connection-heavy designs fail in predictable ways — we name these before the interviewer probes WebSocket scale:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🔌 WebSocket TCP Connection Leak (RAM Exhaustion)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Each open WebSocket connection locks server RAM (~10-20KB). Failing to implement dead connection cleanup lets stale inactive sockets consume gigabytes of heap memory.</p>
@@ -197,7 +219,10 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">These production patterns show how wire protocol and routing combine in real systems:</p>
+          <p className="text-sm">These production patterns show how wire protocol and routing choices combine — public HTTP at the edge, gRPC inside the mesh, WebSocket for push, and DNS only where geo-steering or failover is needed:</p>
           <ContentTable headers={["Use Case", "Problem Solved"]} rows={tableDnsUse} />
+          <p className="text-sm text-muted">For error envelopes, idempotency keys, webhook HMAC, and versioning policy at the API surface — not the transport layer — see <strong>API Contract &amp; Integration Design</strong> (#32).</p>
         </div>
       )
     },
@@ -207,6 +232,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Match the prompt to a protocol axis before defaulting to REST or WebSockets:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Network Protocols When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -225,10 +251,12 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Transport choice is half the story — these concepts cover the gateway, steering, and edge layers that sit around it:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Proxy & Reverse Proxy Patterns</strong>: SSL termination and API routing gateways.</li>
-            <li><strong>Load Balancing Algorithms</strong>: Traffic steering at L4 (TCP) vs L7 (HTTP).</li>
-            <li><strong>CDN & Edge Delivery</strong>: Caching static assets at network edge gateways.</li>
+            <li><strong>API Contract &amp; Integration Design</strong> (#32) — error envelopes, idempotency, pagination, and webhook contracts at the API layer (complements wire-protocol choices here).</li>
+            <li><strong>Proxy & Reverse Proxy Patterns</strong> — TLS termination and path routing at the gateway.</li>
+            <li><strong>Load Balancing Algorithms</strong> — steering at L4 (TCP) vs L7 (HTTP).</li>
+            <li><strong>CDN & Edge Delivery</strong> — caching static assets at the network edge.</li>
           </ul>
         </div>
       )
@@ -239,6 +267,9 @@ export const content: ConceptContent = {
       icon: "🤿",
       content: (
         <div className="stack-md">
+          <h3>Geography and RTT</h3>
+          <p className="text-sm">Light in fiber sets a floor on latency — NYC to London is ~80 ms before your code runs. If users are global and you need low latency, you need regional deployments or edge caching (CDN), not just a faster algorithm on one server.</p>
+
           <h3>HTTP/2 Multiplexing Mechanics</h3>
           <p className="text-sm">Under standard HTTP/1.1, browsers are limited to a maximum of 6 concurrent TCP connections per domain. To download additional assets, requests must block in a queue (Head-of-Line Blocking at the connection level). gRPC leverages **HTTP/2** to establish a single persistent TCP connection per server, breaking data down into interleaved binary frames over multiple independent logical streams. This eliminates connection reuse latency entirely.</p>
           

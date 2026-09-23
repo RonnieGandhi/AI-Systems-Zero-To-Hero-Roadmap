@@ -1,19 +1,14 @@
 export const diagram1 = `
-                              Distributed Storage Paradigm Classes
-                              
-       Block Storage                   File Storage                 Object Storage
-   ┌──────────────────┐            ┌──────────────────┐          ┌──────────────────┐
-   │ Database / VM    │            │ Multi-Server App │          │ Public API Client│
-   └────────┬─────────┘            └────────┬─────────┘          └────────┬─────────┘
-            │                               │                             │
-     (FC / iSCSI Bus)                  (NFS / SMB)                   (HTTP / REST)
-            ▼                               ▼                             ▼
-   ┌──────────────────┐            ┌──────────────────┐          ┌──────────────────┐
-   │ [Sector Blocks]  │            │  [Shared File]   │          │  [Flat Metadata] │
-   │ Data / Log Files │            │  Config / Assets │          │ Photos / Videos  │
-   └──────────────────┘            └──────────────────┘          └──────────────────┘`;
+              Storage Paradigm — access model & typical workload
 
-export const diagram2 = ``;
-export const diagram3 = ``;
-export const diagram4 = ``;
-export const diagram5 = ``;
+       Block Storage                 File Storage               Object Storage
+   ┌──────────────────┐         ┌──────────────────┐         ┌──────────────────┐
+   │ DB / VM / SAN      │         │ Shared app tier  │         │ Mobile / CDN edge│
+   └────────┬─────────┘         └────────┬─────────┘         └────────┬─────────┘
+            │ FC / iSCSI                  │ NFS / SMB / EFS             │ HTTP REST
+            ▼                             ▼                             ▼
+   ┌──────────────────┐         ┌──────────────────┐         ┌──────────────────┐
+   │ Raw sector blocks│         │ Hierarchical dirs│         │ Flat bucket keys │
+   │ random R/W IOPS  │         │ shared read/write│         │ immutable blobs  │
+   │ EBS, local SSD   │         │ config, assets   │         │ S3, GCS, videos  │
+   └──────────────────┘         └──────────────────┘         └──────────────────┘`;

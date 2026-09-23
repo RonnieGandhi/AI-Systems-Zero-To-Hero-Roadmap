@@ -1,12 +1,17 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
 import { CodeTabsBlock } from "./code-tabs";
 import { DiagramImage } from "./diagram-image";
 import { CodeBlock } from "@/content/components/code-block";
+import { TableOfContents } from "./table-of-contents";
+import { ContentSection } from "@/content/components/content-section";
+import { PageFeedback } from "./page-feedback";
+import { CommentsSection } from "./comments-section";
 
 interface Tab {
   java: string;
@@ -194,62 +199,62 @@ function InnerTabsRenderer({ content }: { content: string }) {
   );
 }
 
-function PatternSectionAccordion({ heading, body, index }: { heading: string; body: string; index: number }) {
-  const [open, setOpen] = useState(() => isDefaultOpen(heading));
-  const displayHeading = heading.replace(/^\d+\.\s*/, "");
-  const icon = sectionIcon(heading);
-  const id = `pattern-section-${index}`;
-
-  return (
-    <section className={`prose-section-card${open ? " prose-section-open" : ""}`}>
-      <button
-        type="button"
-        className="prose-section-heading"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-controls={id}
-      >
-        <span className="prose-section-icon" aria-hidden="true">{icon}</span>
-        <span className="prose-section-title">{displayHeading}</span>
-        <span className="prose-section-caret" aria-hidden="true">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </span>
-      </button>
-      {open ? (
-        <div id={id} className="prose-section-body">
-          <InnerTabsRenderer content={body} />
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
 export function CodeTabsRenderer({ markdown }: { markdown: string }) {
   const sections = useMemo(() => splitIntoSections(markdown), [markdown]);
+  const pathname = usePathname();
 
   return (
-    <div className="prose-layout">
-      {sections.map((section, i) => {
-        if (!section.heading) {
-          const cleaned = stripH1(section.body);
-          if (!cleaned.trim()) return null;
+    <div className="flex flex-col lg:flex-row gap-12 items-start relative w-full">
+      <div className="prose-layout problem-content-layout flex-1 min-w-0">
+        {sections.map((section, i) => {
+          if (!section.heading) {
+            const cleaned = stripH1(section.body);
+            if (!cleaned.trim()) return null;
+            return (
+              <div key={i} className="prose-preamble">
+                <InnerTabsRenderer content={cleaned} />
+              </div>
+            );
+          }
+          const displayHeading = section.heading.replace(/^\d+\.\s*/, "");
+          const icon = sectionIcon(section.heading);
+
           return (
-            <div key={i} className="prose-preamble">
-              <InnerTabsRenderer content={cleaned} />
-            </div>
+            <ContentSection
+              key={i}
+              title={displayHeading}
+              icon={icon}
+              className="problem-section-wrapper problem-section-default"
+            >
+              <InnerTabsRenderer content={section.body} />
+            </ContentSection>
           );
-        }
-        return (
-          <PatternSectionAccordion
-            key={i}
-            heading={section.heading}
-            body={section.body}
-            index={i}
-          />
-        );
-      })}
+        })}
+        <div className="mt-4 pt-4 border-t border-[var(--line)]">
+          <h2 id="feedback" className="sr-only">
+            <span className="prose-section-icon">💬</span>
+            <span className="prose-section-title">Review</span>
+          </h2>
+          <PageFeedback />
+          <div className="mt-8">
+            <CommentsSection />
+          </div>
+        </div>
+      </div>
+      <TableOfContents
+        key={pathname}
+        initialItems={sections
+          .filter((sec) => sec.heading)
+          .map((sec, i) => {
+            const displayHeading = sec.heading!.replace(/^\d+\.\s*/, "");
+            return {
+              id: `toc-${displayHeading.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${i}`,
+              title: displayHeading,
+              level: 2,
+              icon: sectionIcon(sec.heading!) || null,
+            };
+          })}
+      />
     </div>
   );
 }

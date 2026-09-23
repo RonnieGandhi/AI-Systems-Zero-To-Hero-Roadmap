@@ -20,45 +20,48 @@ export const architectureAscii = `
 │   content   │                         │  2. Fetch celebrity   │
 │   mod)      │                         │     tweets on-the-fly │
 │ • Store in  │                         │     (fan-out-on-read) │
-│   MySQL     │                         │  3. Merge + Rank via  │
-│ • Media →   │                         │     ML scoring        │
-│   S3 + CDN  │                         │  4. Hydrate tweet IDs │
-│ • Publish   │                         │     with full objects │
-│   event     │                         └──────┬────────┬───────┘
-└──────┬──────┘                                │        │
-       │                                 ┌─────▼───┐    │
-┌──────▼──────┐                          │  Redis  │    │
-│    Kafka    │                          │(Timeline│    │
-│(tweet-events│                          │ Cache   │    │
-│ topic)      │                          │ ZSET per│    │
-└──────┬──────┘                          │ user)   │    │
-       │                                 └─────────┘    │
-       ├──────────────────────────┐                     │
-       │                          │               ┌─────▼──────┐
-┌──────▼───────┐            ┌──────▼──────┐       │ ML Ranking │
-│ Fan-Out      │            │ Social Graph│       │ Service    │
-│ Service      │            │ Service     │       │            │
-│              │            │             │       │ Score =    │
-│ For each     │◄──────────►│ Redis:      │       │ recency +  │
-│ tweet:       │ get        │ followers:  │       │ engagement+│
-│              │ followers  │ {uid} → SET │       │ affinity + │
-│ If < 10K:    │            │             │       │ content    │
-│  → ZADD to   │            │ MySQL:      │       │ relevance  │
-│    each      │            │ durable     │       └────────────┘
-│    follower's│            │ follow      │
-│    Redis feed│            │ graph       │
-│              │            └─────────────┘
-│ If ≥ 10K:    │
-│  → skip      │
-│  (celebrity, │
-│   pull on    │
-│   read)      │
-└──────┬───────┘
-       │
-       │     ┌─────────────────────────────────────────────────┐
-       │     │           ASYNC CONSUMERS (Kafka)               │
+│   Cassandra │                         │  3. Deduplicate +     │
+│ • CDC →     │                         │     ML rank candidates│
+│   Kafka     │                         │  4. Hydrate top-20 IDs│
+│   (async)   │                         │     with full objects │
+│ • Media → S3│                         │                       │
+└──────┬──────┘                         └──────┬────────┬───────┘
+       │                                       │        │
+┌──────▼──────┐                          ┌─────▼───┐    │
+│    Kafka    │                          │  Redis  │    │
+│(tweet-events│                          │(Timeline│    │
+│ topic)      │                          │ Cache   │    │
+└──────┬──────┘                          │ ZSET per│    │
+       │                                 │ user)   │    │
+       │ (Shared Event Backbone)         └─────────┘    │
+       ├─────────────────────────────────────────┐      │
+       │ (Consumer Group 1: Fan-Out)             │      │
+┌──────▼───────┐            ┌─────────────┐      │┌─────▼──────┐
+│ Fan-Out      │            │Social Graph │      ││ ML Ranking │
+│ Service      │            │Service      │      ││ Service    │
+│              │            │             │      ││            │
+│ For each     │◄──────────►│ Redis:      │      ││ Score =    │
+│ tweet:       │ get        │ followers:  │      ││ recency +  │
+│              │ followers  │ {uid} → SET │      ││ engagement+│
+│ If < 10K:    │            │             │      ││ affinity + │
+│  → ZADD to   │            │ MySQL:      │      ││ content    │
+│    each      │            │ durable     │      ││ relevance  │
+│    follower's│            │ follow      │      │└────────────┘
+│    Redis feed│            │ graph       │      │
+│              │            └─────────────┘      │
+│ If ≥ 10K:    │                                 │
+│  → skip      │                                 │
+│  (celebrity, │                                 │
+│   pull on    │                                 │
+│   read)      │                                 │
+└──────┬───────┘                                 │
+       │                                         │
+       │ (writes ZSETs to Redis)                 │
+       │                                         │
+       │     ┌───────────────────────────────────▼─────────────┐
+       │     │     INDEPENDENT ASYNC CONSUMERS (Kafka)         │
        │     │                                                 │
-       ├────►│  ┌──────────────┐  ┌──────────────┐             │
+       │     │  ┌──────────────┐  ┌──────────────┐             │
        │     │  │ Search       │  │ Trending     │             │
        │     │  │ Indexer      │  │ Service      │             │
        │     │  │              │  │              │             │
@@ -85,22 +88,28 @@ export const architectureAscii = `
        │     │  │ • APNs/FCM     │  │ metrics,     │           │
        │     │  │                │  │ creator dash │           │
        │     │  └────────────────┘  └──────────────┘           │
-       │     └─────────────────────────────────────────────────┘
-       │
-┌──────▼──────────────────────────────────────────────────────────┐
+       │     └─────────────────────┬───────────────────────────┘
+       │                           │
+┌──────▼───────────────────────────▼──────────────────────────────┐
 │                       DATA LAYER                                │
 │                                                                 │
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────────────┐   │
-│  │ MySQL /      │  │    Redis     │  │   Cassandra          │   │
-│  │ PostgreSQL   │  │              │  │   (User Timelines)   │   │
-│  │              │  │ • Home       │  │                      │   │
-│  │ • Tweets     │  │   timeline   │  │ PK: user_id          │   │
-│  │ • Users      │  │   per user   │  │ CK: tweet_id (desc)  │   │
-│  │ • Follows    │  │   (ZSET)     │  │                      │   │
-│  │              │  │ • Follower   │  │ For user profile     │   │
-│  │ Sharded by   │  │   SETs       │  │ "show me my tweets"  │   │
-│  │ user_id      │  │ • Trending   │  │                      │   │
-│  │              │  │   (ZSET)     │  │                      │   │
+│  │ MySQL DB     │  │    Redis     │  │   Cassandra          │   │
+│  │              │  │              │  │   (Durable Store)    │   │
+│  │ • Users      │  │ • Home & List│  │                      │   │
+│  │ • Follows    │  │   timelines  │  │ PK: user_id          │   │
+│  │ • Lists      │  │   (ZSET)     │  │ CK: tweet_id (desc)  │   │
+│  │              │  │ • Follower   │  │                      │   │
+│  │ Relational   │  │   SETs       │  │ Durable store &      │   │
+│  │ metadata     │  │ • Celebrity  │  │ User profile timeline│   │
+│  │ storage      │  │   tweet cache│  │                      │   │
+│  │              │  │ • Trends ZSET│  │ CommitLog CDC → Kafka│   │
 │  └──────────────┘  └──────────────┘  └──────────────────────┘   │
+│  ┌──────────────┐  ┌──────────────┐                             │
+│  │ S3 + CDN     │  │ Elasticsearch│                             │
+│  │ (tweet media)│  │ (tweet search│                             │
+│  │              │  │  index)      │                             │
+│  │              │  │              │                             │
+│  └──────────────┘  └──────────────┘                             │
 └─────────────────────────────────────────────────────────────────┘
 `;

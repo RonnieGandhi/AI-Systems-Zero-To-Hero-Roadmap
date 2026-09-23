@@ -4,23 +4,23 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "Observability & Distributed Tracing";
-export const summary = "Observability isolates execution bugs across complex microservices meshes by correlating the 'Three Pillars': structured Logs, aggregated Metrics, and distributed request Traces.";
+export const summary = "Observability combines logs (what happened), metrics (whether something is wrong), and traces (where latency or errors occur across service boundaries).";
 
 const tablePillars = [
   {
     "pillar": "Logs (Event Records)",
     "mechanic": "Structured, timestamped text lines (JSON) recording discrete local events.",
-    "role": "Rich context detail; answers **exactly what went wrong** inside a specific thread."
+    "role": "Rich context detail; answers what went wrong inside a specific thread."
   },
   {
     "pillar": "Metrics (Numeric Counters)",
     "mechanic": "Pre-aggregated time-series numeric values (CPU%, QPS, memory profiles).",
-    "role": "Low-overhead monitors; answers **whether there is a problem** and its blast magnitude."
+    "role": "Low-overhead monitors; answers whether there is a problem and how large it is."
   },
   {
     "pillar": "Traces (Request Pathways)",
     "mechanic": "Correlated spans tracking a single request flow across multiple microservices nodes.",
-    "role": "End-to-end trace maps; answers **where latency bottlenecks or crashes occur**."
+    "role": "End-to-end request paths; answers where latency or errors occur across services."
   }
 ];
 
@@ -39,8 +39,8 @@ const tableUsage = [
 
 const tableTradeoffs = [
   {
-    "benefit": "**Rapid Incident Root-Cause** (correlating traces to logs reduces MTTR from hours of team debugging to seconds)",
-    "cost": "**Massive Storage Costs** (storing 100% of logs and traces at high QPS scales consumes massive Elasticsearch budget)"
+    "benefit": "**Faster incident diagnosis** (correlating traces with logs shortens mean time to resolution)",
+    "cost": "**Storage cost** (retaining all logs and traces at high QPS is expensive without sampling)"
   },
   {
     "benefit": "**Precise Tail Latency Maps** (distributed tracing exposes hidden down-stream queuing latencies (P99) immediately)",
@@ -60,6 +60,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">You can't debug a distributed system from logs alone. We instrument metrics (what), logs (why), and traces (where in the call graph) — and tie them together with a shared trace ID.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -83,7 +84,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">Metrics tell you <em>something is wrong</em>; logs tell you <em>what happened locally</em>; traces tell you <em>where in the call chain</em>. You need all three, but at different cost — concept <strong>#33 Time-Series Storage</strong> covers metrics backends; problem <strong>#33 Distributed Tracing</strong> is the tracing HLD.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🪵 The Log Microscope</p>
@@ -98,6 +99,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">Trace request flows across servers. Gateways generate a `trace_id` header propagated to all downstream RPC calls to group child `spans` together.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Candidates say "we'll add monitoring" without the three pillars. Mention sampling for high-QPS traces, RED/USE metrics for services, and structured logging with trace_id propagation. OpenTelemetry is the safe name-drop.</p>
+          </div>
         </div>
       )
     },
@@ -107,6 +112,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">You cannot fix what you cannot see — metrics, logs, and traces are the production debugging stack. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -130,8 +136,13 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">In distributed request tracing, an entry gateway creates a trace context injected into downstream metadata headers, mapping transaction timelines:</p>
+          <p className="text-sm">Walk a traced request as interview steps. <strong>Step 1 — Ingress:</strong> gateway generates trace-id, spans root span. <strong>Step 2 — Propagate:</strong> inject trace context headers on every RPC hop. <strong>Step 3 — Span per service:</strong> each microservice records start/end, tags, errors. <strong>Step 4 — Export:</strong> spans batch to collector (Jaeger, Tempo). <strong>Step 5 — Correlate:</strong> link metrics (RED) and logs via trace-id for incident drill-down.</p>
           <AsciiDiagram diagram={diagram1} />
+
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Mention RED (rate, errors, duration) for each service and trace-id propagation across gRPC — that shows ops maturity beyond drawing boxes.</p>
+          </div>
         </div>
       )
     },
@@ -141,10 +152,15 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Metrics vs logs vs traces — three pillars with different cardinality and cost — we compare:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>The Three Pillars of Observability Matrix</strong>: Structuring instrumentation types:</li>
+            <li><strong>The three pillars</strong> — complementary views of system behavior:</li>
           </ul>
           <ContentTable headers={["Observability Pillar", "Data Model & Mechanic", "Architectural Role"]} rows={tablePillars} />
+          <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
+            <li><strong>SLI / SLO / error budget</strong> — an SLI is a measured signal (e.g., p99 latency &lt; 300ms); an SLO is the target (99.9% of requests meet it over 30 days); the error budget is how much failure you can afford before feature freeze. Burn-rate alerts fire when budget consumption accelerates.</li>
+            <li><strong>Cost order of magnitude</strong> — metrics: ~2 bytes/sample compressed, cheap at millions/sec. Logs: ~500 bytes–2 KB per line, 100–1000x more expensive than metrics at same QPS. Traces: ~1–5 KB per span, most expensive — sample aggressively on success paths, retain all errors.</li>
+          </ul>
         </div>
       )
     },
@@ -154,6 +170,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Full visibility trades storage cost and instrumentation overhead — we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -164,16 +181,17 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Cardinality explosion, missing context propagation, and sampling bias — we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🌩️ The Trace Storage Storage Bill Meltdown</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> At high traffic scales (e.g. 50,000 API requests/sec), exporting and saving 100% of distributed trace spans and debug logs consumes massive CPU, network bandwidth, and terabytes of expensive Elasticsearch storage, often exceeding primary server costs.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Enforce strict **Head-based or Tail-based Sampling**. For example, store only 1% of successful (HTTP 200) traces, but guarantee saving 100% of failed (HTTP 5xx) or slow (latency &gt; 500ms) traces.</p>
+            <span className="text-sm font-bold text-accent">Trace storage cost at scale</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> At 50k requests/sec, storing every span and debug log fills Elasticsearch quickly and can cost more than the services being monitored.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Sample traces (e.g., 1% of success paths) but always retain failures and slow requests (5xx, latency above SLO). Use tail-based sampling where the collector decides after the request completes.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐢 The Context Propagation Leak</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> When transitioning from HTTP API calls to asynchronous message queues (e.g., publishing to Kafka), developers forget to serialize and pass trace context headers. The trace breaks, appearing as two isolated request fragments, blinding root-cause analyses.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Utilize **W3C Trace Context** specifications, explicitly serializing tracing headers into Kafka record metadata headers during event dispatches.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Propagate <strong>W3C Trace Context</strong> headers into Kafka record metadata (and other async handoffs) so spans stay linked across sync and async boundaries.</p>
           </div>
         </div>
       )
@@ -184,6 +202,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Microservice latency debugging and SLO dashboards rely on observability stacks:</p>
           <ContentTable headers={["Instrumented System", "Observability Engine", "Architectural Rationale"]} rows={tableUsage} />
         </div>
       )
@@ -194,6 +213,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Add tracing when requests cross more than three services or tail latency is an SLA:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Observability When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -211,10 +231,14 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Observability connects to circuit breakers, Kafka consumer lag metrics, and microservices patterns:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Network Protocols: HTTP, gRPC, WebSocket, DNS</strong>: Utilizing HTTP/gRPC metadata headers to propagate trace contexts.</li>
-            <li><strong>Message Queues Fundamentals</strong>: Forwarding trace contexts asynchronously inside event message headers.</li>
-            <li><strong>Circuit Breakers, Retries, & Bulkheads</strong>: Monitoring short-circuit events via aggregated metrics.</li>
+            <li><strong>#33 Time-Series &amp; Metrics Storage</strong> — Prometheus/TSDB backends for metrics.</li>
+            <li><strong>#25 Circuit Breaker, Retries &amp; Bulkheads</strong> — instrument breaker state and retry counts.</li>
+            <li><strong>#20 Stream Processing Basics</strong> — real-time metric aggregation pipelines.</li>
+            <li><strong>#33 Distributed Tracing</strong> (problem) — span propagation and sampling HLD.</li>
+            <li><strong>#40 Real-Time Dashboard</strong> (problem) — metrics visualization and alerting.</li>
+            <li><strong>#41 Log Aggregation</strong> (problem) — structured log search at scale.</li>
           </ul>
         </div>
       )
@@ -226,8 +250,8 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>OpenTelemetry Context Propagation under the Hood</h3>
-          <p className="text-sm">To trace a request end-to-end across multiple independent microservices, OpenTelemetry propagates a runtime **Context** across network bounds using explicit Inject/Extract protocols:</p>
-          
+          <p className="text-sm">To trace a request end-to-end, OpenTelemetry propagates a runtime context across network boundaries using inject/extract on each hop:</p>
+
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li><strong>Context Object</strong>: An in-memory key-value map holding metadata, primarily:
               <CodeBlock language="text" code="trace_id: a7e39f88b022e11a\nparent_span_id: c08f921b332d\nspan_id: e39b2b8c2d1c\ntrace_flags: 01 (Sampled)" />

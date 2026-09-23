@@ -1,177 +1,195 @@
 export const architectureAscii = `
-┌───────────────────────────────────────────────────────────────────────┐
-│                            CLIENTS                                    │
-│                                                                       │
-│  ┌──────────────┐     ┌──────────────┐     ┌──────────────┐           │
-│  │ Customer App │     │ Restaurant   │     │  Dasher App  │           │
-│  │              │     │ Tablet       │     │              │           │
-│  │ • Browse /   │     │              │     │ • GPS stream │           │
-│  │   search     │     │ • Accept /   │     │   (every 4s) │           │
-│  │ • Place order│     │   reject     │     │ • Accept     │           │
-│  │ • Track      │     │ • Update     │     │   dispatch   │           │
-│  │   dasher     │     │   prep time  │     │ • Navigate   │           │
-│  │ • Rate + tip │     │ • Mark ready │     │ • Confirm    │           │
-│  └──────┬───────┘     └──────┬───────┘     └──────┬───────┘           │
-│         │ REST + WS          │ REST               │ WS (location)     │
-└─────────│────────────────────│────────────────────│───────────────────┘
-          │                    │                    │
-┌─────────▼────────────────────▼────────────────────▼───────────────────┐
-│                         API Gateway                                   │
-│  Auth (JWT), rate limiting, geo-routing to nearest DC                 │
-└─────────┬────────────────────┬─────────────────────┬──────────────────┘
-          │                    │                     │
-┌─────────▼───────┐    ┌───────▼───────┐    ┌────────▼────────┐
-│ Restaurant &    │    │ Order Service │    │ Dasher Service  │
-│ Menu Service    │    │ (Saga Orch.)  │    │                 │
-│                 │    │               │    │ • Ingest GPS    │
-│ • Menu CRUD     │    │ States:       │    │ • Update geo    │
-│ • Dynamic       │    │ PLACED →      │    │   index         │
-│   availability  │    │ CONFIRMED →   │    │ • Publish to    │
-│ • Search via    │    │ PREPARING →   │    │   Kafka for     │
-│   Elasticsearch │    │ READY →       │    │   tracking      │
-│ • Restaurant    │    │ PICKED_UP →   │    │                 │
-│   rating cache  │    │ DELIVERED     │    │ Geospatial      │
-│                 │    │               │    │ Index:          │
-│                 │    │ Each step →   │    │ Redis GEOADD    │
-│                 │    │ Kafka event   │    │ or QuadTree     │
-└────────┬────────┘    │ + compensate  │    │ (in-memory)     │
-         │             │ on failure    │    └────────┬────────┘
-    ┌────▼────┐        └───────┬───────┘             │
-    │Elastic  │                │                     │
-    │Search   │                │                     │
-    │(menus,  │       ┌────────▼─────────────────────▼─────────────┐
-    │cuisine, │       │            Kafka (Event Bus)               │
-    │location)│       │  order-events, dasher-location, dispatch-  │
-    └─────────┘       │  events, tracking-events, payment-events   │
-                      └────────────┬──────────┬──────────┬─────────┘
-                                   │          │          │
-                         ┌─────────▼───┐ ┌────▼───────┐  │
-                         │ Dispatch /  │ │ Real-Time  │  │
-                         │ Assignment  │ │ Tracking   │  │
-                         │ Service     │ │ Service    │  │
-                         │             │ │            │  │
-                         │ • Find      │ │ • Consume  │  │
-                         │   nearby    │ │   dasher   │  │
-                         │   dashers   │ │   location │  │
-                         │ • Score:    │ │   from     │  │
-                         │   ETA +     │ │   Kafka    │  │
-                         │   load +    │ │ • Push to  │  │
-                         │   rating    │ │   customer │  │
-                         │ • Batch:    │ │   via      │  │
-                         │   same-     │ │   WebSocket│  │
-                         │   restaurant│ │ • Store    │  │
-                         │   orders →  │ │   trail    │  │
-                         │   1 dasher  │ │   in       │  │
-                         │ • Proactive:│ │   Cassandra│  │
-                         │   dispatch  │ │            │  │
-                         │   when      │ └────────────┘  │
-                         │   prep_time │                 │
-                         │   ≈ travel  │                 │
-                         └─────────────┘                 │
-                                                         │
-                    ┌────────────────────────────────────▼─────┐
-                    │         DOWNSTREAM CONSUMERS             │
-                    │                                          │
-                    │  ┌──────────┐ ┌─────────┐ ┌───────────┐  │
-                    │  │ Payment  │ │ ETA     │ │ Notif     │  │
-                    │  │ Service  │ │ Service │ │ Service   │  │
-                    │  │          │ │         │ │           │  │
-                    │  │ Auth on  │ │ ML prep │ │ Push:     │  │
-                    │  │ place →  │ │ time +  │ │ "Order    │  │
-                    │  │ capture  │ │ route   │ │  confirmed│  │
-                    │  │ on       │ │ time +  │ │ ", "Dasher│  │
-                    │  │ delivery │ │ traffic │ │  arriving"│  │
-                    │  │          │ │ buffer  │ │ , receipt │  │
-                    │  │ Split:   │ │         │ │           │  │
-                    │  │ platform │ │         │ │ APNs/FCM  │  │
-                    │  │ + rest.  │ │         │ │ + SMS     │  │
-                    │  │ + dasher │ │         │ │           │  │
-                    │  └──────────┘ └─────────┘ └───────────┘  │
-                    └──────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────────────┐
+│                                      CLIENTS                                        │
+│                                                                                     │
+│  ┌────────────────┐    ┌────────────────┐    ┌────────────────┐                     │
+│  │ Customer App   │    │ Restaurant     │    │ Dasher App     │                     │
+│  │                │    │ Tablet         │    │                │                     │
+│  │ • Browse/menu  │    │ • Accept/reject│    │ • GPS updates  │                     │
+│  │ • Place order  │    │ • Prep updates │    │   every 4s     │                     │
+│  │ • Track order  │    │ • Mark READY   │    │ • Accept offer │                     │
+│  │ • Rate + tip   │    │                │    │ • Navigate     │                     │
+│  └───────┬────────┘    └───────┬────────┘    └──────┬─────────┘                     │
+│          │ REST + WS           │ REST               │ WebSocket (GPS)               │
+└──────────┼─────────────────────┼────────────────────┼───────────────────────────────┘
+           │                     │                    │
+┌──────────▼─────────────────────▼────────────────────▼──────────────────────────────┐
+│                                    API GATEWAY                                     │
+│                 Auth (JWT), rate limiting, geo-routing to nearest region           │
+└──────────┬─────────────────────┬────────────────────┬──────────────────────────────┘
+           │                     │                    │
+┌──────────▼─────────┐  ┌────────▼─────────┐  ┌───────▼──────────┐
+│ Restaurant & Menu  │  │  Order Service   │  │  Dasher Service  │
+│ Service            │  │  (Saga Orchestr.)│  │                  │
+│                    │  │                  │  │ • Ingest GPS     │
+│ • Menu CRUD        │  │ • Order state    │  │ • Redis GEOADD   │
+│ • Availability     │  │ • PostgreSQL     │  │ • Publish GPS to │
+│ • Search indexing  │  │   + outbox       │  │   Kafka          │
+│ • Catalog events   │  │ • Payment auth   │  │ • Online/offline │
+│   via outbox       │  │   in sync saga   │  │ • Assignment     │
+└─────────┬──────────┘  └────────┬─────────┘  └─────────┬────────┘
+          │                      │                      │
+          │                      │                      │
+     ┌────▼─────┐        ┌───────▼─────────┐            │
+     │  MySQL   │        │ Outbox Publisher│            │
+     │ Catalog  │        │ (committed      │            │
+     └──────────┘        │ events only)    │            │
+                         └───────┬─────────┘            │
+                                 │                      │
+                                 └──────────┬───────────┘
+                                            │
+┌───────────────────────────────────────────▼─────────────────────────────────────────┐
+│                                  KAFKA EVENT BUS                                    │
+│                                                                                     │
+│  order-events       → Notifications, Payment capture on DELIVERED, Dispatch         │
+│  catalog-events     → Search Indexer, recommendation, cache refresh                 │
+│  dasher-locations   → Real-Time Tracking, dispatch geo-index updater, analytics     │
+│  dispatch-requests  → Zone Dispatch Workers (partitioned by H3 zone_id)             │
+│  dispatch-events    → Dasher push workers, Order Service assignment updates         │
+│  payment-events     → Order Service payment status, Finance ledger                  │
+│  tracking-events    → Customer WebSocket fan-out, Cassandra trail writer            │
+│                                                                                     │
+│  Replication factor: 3    min.insync.replicas: 2                                    │
+└──────────────┬───────────────────┬──────────────────┬───────────────────────────────┘
+               │                   │                  │
+       ┌───────▼────────┐  ┌───────▼─────────────┐  ┌─▼────────────────────┐
+       │ Zone Dispatch  │  │ Real-Time Tracking  │  │  Search Indexer      │
+       │ / Assignment   │  │ Service             │  │                      │
+       │ Service        │  │                     │  │ • catalog-events     │
+       │                │  │ • dasher-locations  │  │ • Elasticsearch      │
+       │ • H3 single    │  │ • filter active     │  │ • cache refresh      │
+       │   writer/zone  │  │   deliveries        │  └──────────────────────┘
+       │ • Redis GEO    │  │ • map-snap + Kalman │
+       │ • 30s batches  │  │ • tracking-events   │
+       │ • proactive    │  │ • Cassandra trail   │
+       │   dispatch     │  └─────────────────────┘
+       │ • SETNX + DB   │
+       │   version guard│
+       └───────┬────────┘
+               │
+       ┌───────▼────────┐
+       │   ETA Service  │
+       │                │
+       │ • ML prep time │
+       │ • route time   │
+       │ • live traffic │
+       │ • 5m buffer    │
+       │                │
+       │ Dispatch calls │
+       │ ETA directly   │
+       └────────────────┘
 
-┌───────────────────────────────────────────────────────────────────┐
-│                         DATA LAYER                                │
-│                                                                   │
-│  ┌──────────────┐  ┌──────────┐  ┌───────────┐  ┌──────────┐      │
-│  │ PostgreSQL   │  │  Redis   │  │Cassandra  │  │  S3      │      │
-│  │              │  │          │  │           │  │          │      │
-│  │ • Orders     │  │ • Dasher │  │ • Delivery│  │ • Menu   │      │
-│  │ • Payments   │  │   geo    │  │   location│  │   images │      │
-│  │ • Restaurants│  │   (GEOADD│  │   trail   │  │ • Receipt│      │
-│  │ • Users      │  │   )      │  │   (per    │  │   PDFs   │      │
-│  │ • Addresses  │  │ • Cart   │  │   order,  │  │          │      │
-│  │              │  │ • Session│  │   TTL 30d)│  │          │      │
-│  │ ACID for     │  │ • ETA    │  │           │  │          │      │
-│  │ order state  │  │   cache  │  │ Write-    │  │          │      │
-│  │ transitions  │  │ • Surge  │  │ optimized │  │          │      │
-│  │              │  │   zones  │  │ time-     │  │          │      │
-│  │              │  │          │  │ series    │  │          │      │
-│  └──────────────┘  └──────────┘  └───────────┘  └──────────┘      │
-└───────────────────────────────────────────────────────────────────┘
+              ┌──────────────────────── INDEPENDENT KAFKA CONSUMERS ───────────────────┐
+              │                                                                        │
+              │  ┌────────────────┐     ┌────────────────┐     ┌────────────────────┐  │
+              │  │ Notification   │     │ Payment Service│     │ Dasher Push /      │  │
+              │  │ Service        │     │                │     │ Order Updates      │  │
+              │  │                │     │ • Authorize    │     │                    │  │
+              │  │ • order-events │     │   synchronously│     │ • dispatch-events  │  │
+              │  │ • dispatch-    │     │   via Order    │     │ • Offer delivery   │  │
+              │  │   events       │     │   Saga         │     │ • Update order     │  │
+              │  │ • APNs / FCM   │     │ • Capture on   │     └────────────────────┘  │
+              │  │ • SMS / WS     │     │   DELIVERED    │                             │
+              │  └────────────────┘     │ • Refunds /    │                             │
+              │                         │   payouts      │                             │
+              │                         └────────────────┘                             │
+              │                                                                        │
+              │  Each consumer group subscribes only to the Kafka topics it needs.     │
+              └────────────────────────────────────────────────────────────────────────┘
+
+┌──────────────────────────────────────────────────────────────────────────────────────┐
+│                                    DATA LAYER                                        │
+│                                                                                      │
+│  ┌──────────────┐  ┌──────────────┐  ┌────────────────┐  ┌───────────────────────┐   │
+│  │ PostgreSQL   │  │    MySQL     │  │     Redis      │  │      Cassandra        │   │
+│  │              │  │   Catalog    │  │                │  │                       │   │
+│  │ • Orders     │  │ • Restaurants│  │ • Menu cache   │  │ • delivery_trail      │   │
+│  │ • Payments   │  │ • Menu items │  │   (60s TTL)    │  │ • per-order partition │   │
+│  │ • Users      │  │ • Availablity│  │ • Cart         │  │ • timestamp clustering│   │
+│  │ • Addresses  │  │              │  │ • Dasher GEO   │  │ • 30d TTL             │   │
+│  │ • Outbox     │  │              │  │ • ETA cache    │  │ • write optimized     │   │
+│  │              │  │              │  │ • Active orders│  │   time-series         │   │
+│  │ ACID order   │  │ Read-heavy   │  │ • Sessions     │  │                       │   │
+│  │ state + saga │  │ catalog      │  │ • Surge zones  │  │                       │   │
+│  └──────────────┘  └──────────────┘  └────────────────┘  └───────────────────────┘   │
+│                                                                                      │
+│  ┌──────────────────────────────────────────────────────────────────────────────┐    │
+│  │ Elasticsearch: restaurant + menu search, filters, geo, async catalog indexing│    │
+│  └──────────────────────────────────────────────────────────────────────────────┘    │
+│                                                                                      │
+│  ┌──────────────────────────────────────────────────────────────────────────────┐    │
+│  │ S3: menu/media images and receipt PDFs                                       │    │
+│  └──────────────────────────────────────────────────────────────────────────────┘    │
+└──────────────────────────────────────────────────────────────────────────────────────┘
 `;
+
 export const orderStateMachine = `
-                ┌──────────┐
-                │  PLACED  │ ← Customer clicks "Place Order"
-                └────┬─────┘
-                     │ notify restaurant
-                ┌────▼─────┐
-           ┌────│ CONFIRMED│ ← Restaurant accepts
-           │    └────┬─────┘
-           │         │
-           │    ┌────▼─────┐
-           │    │PREPARING │ ← Restaurant starts cooking
-           │    └────┬─────┘
-           │         │
-           │    ┌────▼─────┐
-           │    │  READY   │ ← Food ready for pickup
-           │    └────┬─────┘
-           │         │ dasher dispatched (may be earlier)
-           │    ┌────▼─────┐
-           │    │PICKED UP │ ← Dasher collected food
-           │    └────┬─────┘
-           │         │
-           │    ┌────▼──────┐
-           │    │ DELIVERED │ ← Dasher arrived at customer
-           │    └───────────┘
-           │
-           │    ┌───────────┐
-           └───►│ CANCELLED │ ← Restaurant rejects or customer cancels
-                └───────────┘
+                         ┌──────────┐
+                         │  PLACED  │ ← Customer places order
+                         └────┬─────┘
+                              │ restaurant notified
+                         ┌────▼───────┐
+                         │ CONFIRMED  │ ← Restaurant accepts
+                         └────┬───────┘
+                              │
+                         ┌────▼───────┐
+                         │ PREPARING  │ ← Restaurant starts cooking
+                         └────┬───────┘
+                              │
+                         ┌────▼───────┐
+                         │   READY    │ ← Food is ready, dispatch may happen earlier
+                         └────┬───────┘
+                              │
+                         ┌────▼───────┐
+                         │ PICKED_UP  │ ← Dasher collects food
+                         └────┬───────┘
+                              │
+                         ┌────▼───────┐
+                         │ DELIVERED  │ ← Customer receives order
+                         └────────────┘
+
+      Restaurant rejects or customer cancels in an allowed state
+                              │
+                              ▼
+                         ┌───────────┐
+                         │ CANCELLED │ ← Preserve order for audit/reconciliation
+                         └───────────┘
 `;
 
 export const realtimeTrackingDataFlow = `
-  Dasher App                                              Customer App
-      │                                                        │
-      │ GPS every 4 seconds (adaptive)                         │
-      │                                                        │
-      ├───► API Gateway                                        │
-      │       │                                                │
-      │    ┌──▼────────────┐                                   │
-      │    │ Kafka topic:  │ partitioned by dasher_id          │
-      │    │ dasher-       │ (ensures ordering per dasher)     │
-      │    │ locations     │                                   │
-      │    └──┬────────────┘                                   │
-      │       │                                                │
-      │    ┌──▼─────────────────────────────────────────────┐  │
-      │    │ Flink consumer                                 │  │
-      │    │ (or Go worker)                                 │  │
-      │    │                                                │  │
-      │    │ 1. Update Redis GEOADD (for dispatch matching) │  │
-      │    │ 2. Map-snap GPS to nearest road segment        │  │
-      │    │ 3. Kalman filter: smooth GPS jitter            │  │
-      │    │ 4. Write to Cassandra (trip location trail)    │  │
-      │    │ 5. Publish to Redis Pub/Sub channel:           │  │
-      │    │    "tracking:{order_id}"                       │  │
-      │    └──┬─────────────────────────────────────────────┘  │
-      │       │                                                │
-      │    ┌──▼────────────┐                                   │
-      │    │ Tracking      │ ◄── Customer's WebSocket connects │
-      │    │ Service       │     here when viewing order status│
-      │    │               │                                   │
-      │    │ Subscribes to │                                   │
-      │    │ Redis Pub/Sub │──── WebSocket push ──────────────►│
-      │    │ "tracking:    │    { lat, lng, heading, eta }     │
-      │    │  {order_id}"  │                                   │
-      │    └───────────────┘                                   │
+  Dasher App                                                    Customer App
+      │                                                              │
+      │ GPS updates: 4s normal active, adaptive by courier state     │
+      │                                                              │
+      ├───► API Gateway                                              │
+      │       │                                                      │
+      │    ┌──▼─────────────┐                                        │
+      │    │ Dasher Service │                                        │
+      │    │ • Update Redis │                                        │
+      │    │   GEOADD       │                                        │
+      │    │ • Publish GPS  │                                        │
+      │    │   to Kafka     │                                        │
+      │    └────┬───────────┘                                        │
+      │         │                                                    │
+      │    ┌────▼────────────────────────────────────────────────┐   │
+      │    │ Kafka: dasher-locations                             │   │
+      │    │ partitioned by dasher_id                            │   │
+      │    └────┬────────────────────────────────────────────────┘   │
+      │         │                                                    │
+      │    ┌────▼────────────────────────────────────────────────┐   │
+      │    │ Real-Time Tracking Service                          │   │
+      │    │                                                     │   │
+      │    │ 1. Filter telemetry to active deliveries            │   │
+      │    │ 2. Map-snap GPS to nearest road segment             │   │
+      │    │ 3. Kalman-filter GPS jitter                         │   │
+      │    │ 4. Write delivery trail to Cassandra                │   │
+      │    │ 5. Publish tracking-events for live fan-out         │   │
+      │    └───────────────┬───────────────────────┬─────────────┘   │
+      │                    │                       │                 │
+      │                    │ tracking-events       │ delivery trail  │
+      │                    ▼                       ▼                 │
+      │          Customer WebSocket        Cassandra delivery_trail  │
+      │          fan-out: {lat, lng,       (order_id + timestamp,    │
+      │          heading, eta}             TTL 30d)                  │
+      └──────────────────────────────────────────────────────────────┘
 `;
-

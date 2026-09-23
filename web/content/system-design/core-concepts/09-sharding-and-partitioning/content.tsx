@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "Database Sharding and Partitioning";
-export const summary = "Sharding breaks massive single-node persistent volumes into a cluster of independent nodes, scaling write throughput horizontally at the cost of distributed query complexity.";
+export const summary = "Sharding splits data across nodes to scale writes and storage, but your shard key determines which queries stay fast and which become expensive scatter-gather scans.";
 
 const tablePartitionStrategies = [
   {
@@ -18,6 +18,12 @@ const tablePartitionStrategies = [
     "how": "Apply hash function to partition key modulo node count: `hash(key) % N`.",
     "pros": "Ensures uniform data distribution across nodes.",
     "cons": "Adding/removing nodes remaps almost 100% of keys (requires Consistent Hashing)."
+  },
+  {
+    "strategy": "Directory (Lookup)",
+    "how": "Maintain a routing table mapping keys or ranges to shard IDs.",
+    "pros": "Flexible rebalancing and hot-key relocation without changing hash function.",
+    "cons": "Directory service becomes a coordination bottleneck; must stay highly available."
   },
   {
     "strategy": "Geo-Located",
@@ -37,13 +43,18 @@ const tableUsage = [
     "system": "E-Commerce Ledger",
     "key": "tenant_id (Lookup-sharded)",
     "rationale": "Multi-tenant B2B platforms isolate customers completely, routing all tenant requests to dedicated databases."
+  },
+  {
+    "system": "URL Shortener",
+    "key": "short_code (Directory lookup)",
+    "rationale": "A directory table maps vanity codes to shard IDs so hot codes can be relocated without re-hashing the key space."
   }
 ];
 
 const tableTradeoffs = [
   {
     "benefit": "**Horizontal Scalability** (bypasses the physical scale limit of a single server, scaling database QPS linearly)",
-    "cost": "**No Distributed Joins** (joining tables across distinct shards is extremely slow; forces application-layer joints)"
+    "cost": "**No Distributed Joins** (joining tables across distinct shards is extremely slow; forces application-layer joins)"
   },
   {
     "benefit": "**Small Blast Radius** (if shard node A crashes, only 10% of users are degraded, keeping the remaining pool alive)",
@@ -63,6 +74,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">You reach for sharding when a single primary can't keep up with write QPS or disk growth — but it's expensive to undo, so we only shard after caches and read replicas are exhausted.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -70,7 +82,7 @@ export const content: ConceptContent = {
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Scaling write throughput and storage capacity beyond the physical hardware limits of a single master server.</p>
+              <p className="text-sm mt-1">Scale write throughput and storage capacity beyond the physical hardware limits of a single master server.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
@@ -86,7 +98,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">The shard key is the most important decision you'll make — it determines which queries hit one node and which fan out to every shard:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🔑 The Sharding Key Rule</p>
@@ -101,6 +113,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">Move routing logic either into an application middleware library (e.g., Vitess) or deploy a dedicated proxy tier (e.g., Citus).</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Interviewers love asking "how would you query across shards?" If your shard key is user_id but the product needs a global leaderboard, you have a problem. Name the shard key early and explain which queries stay single-shard vs which need a secondary index or denormalized table.</p>
+          </div>
         </div>
       )
     },
@@ -110,6 +126,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Sharding is the last resort after vertical scaling, caching, and read replicas — but when we need it, the shard key is everything. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -133,8 +150,13 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Evaluating the four core horizontal sharding strategies inside distributed databases:</p>
+          <p className="text-sm">Walk partition strategies as interview steps. <strong>Step 1 — Range:</strong> contiguous key ranges per shard — great for time-series, risky for hot ranges. <strong>Step 2 — Hash:</strong> hash(key) mod N or consistent hash ring — even spread, cross-range queries expensive. <strong>Step 3 — Directory:</strong> lookup service maps keys to shards — flexible moves, extra hop. <strong>Step 4 — Geo:</strong> pin data to regions for GDPR or latency. <strong>Step 5 — Name the hot query:</strong> pick the strategy that keeps 90%+ of queries single-shard.</p>
           <AsciiDiagram diagram={diagram1} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Name your shard key in the first five minutes. If it is user_id but the product needs a global leaderboard, say how you would denormalize or scatter-gather — do not wait for the interviewer to catch the mismatch.</p>
+          </div>
         </div>
       )
     },
@@ -144,8 +166,9 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Each strategy determines whether queries hit one shard or fan out to all of them — we compare before committing:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Sharding Strategies Matrix</strong>: Categorizing partitioning models:</li>
+            <li>Partition strategy determines whether queries hit one shard or fan out to all of them:</li>
           </ul>
           <ContentTable headers={["Strategy", "Routing Model", "Primary Benefit", "Severe Cost"]} rows={tablePartitionStrategies} />
         </div>
@@ -157,6 +180,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Horizontal partition buys write scale at the cost of cross-shard complexity — we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -167,8 +191,9 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Hot shards and scatter-gather are the classic sharding interview traps — we volunteer fixes:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🔥 The Celebrity Hot Shard Collapse</span>
+            <span className="text-sm font-bold text-accent">🔥 Celebrity Hot Shard</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Sharding by `user_id` works uniformly until a celebrity account (e.g. 100M followers) executes massive read/write activities. The destination shard node hosting that celebrity collapses under the QPS load, while other shards remain idle.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Implement a hybrid key model: append random salt suffixes to hot user keys (e.g. `celebrity_123:salt_0` to `celebrity_123:salt_9`) to spread their data across multiple shards.</p>
           </div>
@@ -187,6 +212,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">These production shard keys show how real teams co-locate data with access patterns:</p>
           <ContentTable headers={["Production System", "Sharding Key Selection", "Architectural Rationale"]} rows={tableUsage} />
         </div>
       )
@@ -197,6 +223,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Shard only when measured write QPS or disk size exceeds single-node limits — not because DAU sounds big:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Sharding When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -214,6 +241,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Sharding connects to consistent hashing, SQL vs NoSQL modeling, and local index tuning:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Consistent Hashing</strong>: Virtual node hash ring routing inside sharded databases.</li>
             <li><strong>SQL vs NoSQL Databases</strong>: Sharding comparison inside SQL vs masterless wide-column engines.</li>

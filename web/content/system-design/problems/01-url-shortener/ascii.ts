@@ -21,23 +21,23 @@ export const architectureAscii = `
               │                      │                     │
        ┌──────▼──────┐       ┌───────▼──────┐       ┌──────▼──────┐
        │ URL Write   │       │ URL Read     │       │ Analytics   │
-       │ Service     │       │ Service      │       │ Service     │
+       │ Service     │       │ Service      │       │ API Service │
        └──────┬──────┘       └──────┬───────┘       └──────┬──────┘
               │                     │                      │
-       ┌──────▼──────┐              │               ┌──────▼──────┐
-       │   Key Gen   │              │               │   Kafka     │
-       │   Service   │              │               │ (click-     │
-       │   (KGS)     │              │               │  events)    │
-       └──────┬──────┘       ┌──────▼──────┐        └──────┬──────┘
-              │              │    Redis    │               │
-              │              │   Cluster   │        ┌──────▼──────┐
-              │              │   (Cache)   │        │ Apache Flink│
-              │              └──────┬──────┘        │ (Stream     │
-              │                     │               │ Processing) │
-              └─────────┬───────────┘               └──────┬──────┘
-                        │                                  │
+       ┌──────▼──────┐              │ async click events   │ queries
+       │   Key Gen   │              │               ┌──────▼──────┐
+       │   Service   │              ├──────────────►│   Kafka     │
+       │   (KGS)     │              │               │ (click-     │
+       └──────┬──────┘       ┌──────▼──────┐        │  events)    │
+              │              │    Redis    │        └──────┬──────┘
+              │              │   Cluster   │               │
+              │              │   (Cache)   │        ┌──────▼──────┐
+              │              └──────┬──────┘        │ Apache Flink│
+              │                     │               │ (Stream     │
+              └─────────┬───────────┘               │ Processing) │
+                        │                           └──────┬──────┘
                  ┌──────▼──────┐                    ┌──────▼──────┐
-                 │  Cassandra  │                    │ ClickHouse  │
-                 │  (URL Store)│                    │ (Analytics) │
-                 └─────────────┘                    └─────────────┘
+                 │  Cassandra  │◄───────────────────│ ClickHouse  │
+                 │  (URL Store)│   analytics API    │ (Analytics) │
+                 └─────────────┘   reads aggregates └─────────────┘
 `;

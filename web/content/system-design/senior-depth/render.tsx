@@ -1,6 +1,6 @@
 import type { Section } from "@/content/content-types";
 import { HLD_SECTION_META } from "@/content/system-design/hld-section-meta";
-import type { SeniorDepth } from "./types";
+import type { SeniorDepth } from "@/content/content-types";
 import {
   EvolutionContent,
   OperationalContent,
@@ -20,11 +20,10 @@ export function seniorDepthToSections(depth: SeniorDepth): Section[] {
     sectionFromMeta(
       "preamble",
       <>
-        {depth.sheetGuidance ? <SheetGuidanceBlock guidance={depth.sheetGuidance} /> : null}
         <PreambleContent {...depth.preamble} />
       </>,
     ),
-    // sectionFromMeta("senior-probes", <SeniorProbesContent probes={depth.probes} />),
+    sectionFromMeta("senior-probes", <SeniorProbesContent probes={depth.probes} />),
     sectionFromMeta("design-evolution", <EvolutionContent phases={depth.evolution} />),
     sectionFromMeta(
       "operational-reality",

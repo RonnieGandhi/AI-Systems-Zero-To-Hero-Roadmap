@@ -1,117 +1,158 @@
 export const architectureAscii = `
-┌─────────────────────────────────────────────────────────────────────┐
-│               Log Sources (Thousands of Hosts/Containers)           │
-│                                                                     │
-│  ┌──────────────┐  ┌───────────────┐  ┌──────────────┐              │
-│  │ Application  │  │ Infrastructure│  │ Cloud Native │              │
-│  │ (stdout/file)│  │ (syslog,      │  │ (K8s pods,   │              │
-│  │              │  │  kernel,      │  │  Lambda,     │              │
-│  │ JSON / plain │  │  systemd)     │  │  CloudWatch) │              │
-│  └──────┬───────┘  └───────┬───────┘  └───────┬──────┘              │
-│         │                  │                  │                     │
-│  ┌──────▼──────────────────▼──────────────────▼──────────────────┐  │
-│  │              Log Agent (per-host sidecar)                     │  │
-│  │              Vector / Filebeat / Fluentd                      │  │
-│  │                                                               │  │
-│  │  Pipeline:                                                    │  │
-│  │  1. Tail log files / capture stdout                           │  │
-│  │  2. Multiline aggregation (stack traces → 1 entry)            │  │
-│  │  3. Parse: JSON auto-detect, grok regex, custom parsers       │  │
-│  │  4. Enrich: add hostname, service_name, env, cluster          │  │
-│  │  5. Rate limit: max 1000 lines/sec per source                 │  │
-│  │  6. Buffer: in-memory (1000 events) + disk spillover (1 GB)   │  │
-│  │  7. Compress: snappy/lz4 before sending                       │  │
-│  │  8. Send to Kafka with retry + backoff                        │  │
-│  └──────────────────────────┬────────────────────────────────────┘  │
-└─────────────────────────────┼───────────────────────────────────────┘
-                              │ gRPC / HTTP (compressed batches)
-                              ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                         Kafka Cluster                               │
-│                                                                     │
-│  ┌───────────────────────────────────────────────────────────────┐  │
-│  │ Topic: logs-raw  (RF=3, partitioned by service_name hash)     │  │
-│  │ Retention: 48 hours (buffer for reprocessing)                 │  │
-│  └────────────────────────────┬──────────────────────────────────┘  │
-└───────────────────────────────┼─────────────────────────────────────┘
-                                │
-              ┌─────────────────┼─────────────────┐
-              │                 │                 │
-     ┌────────▼────────┐ ┌──────▼─────────┐ ┌─────▼──────────┐
-     │ Log Processor   │ │ Alert          │ │ Live Tail      │
-     │ (Vector /       │ │ Evaluator      │ │ Service        │
-     │  Logstash)      │ │                │ │                │
-     │                 │ │ Pattern match: │ │ Kafka consumer │
-     │ 1. Deep parse   │ │ • "OOM killed" │ │ per active     │
-     │ 2. GeoIP lookup │ │ • "disk full"  │ │ tail session   │
-     │ 3. PII redact   │ │ • error rate   │ │                │
-     │    (mask emails,│ │   > threshold  │ │ Filter + push  │
-     │     SSN, etc.)  │ │                │ │ via WebSocket  │
-     │ 4. Route by     │ │ → PagerDuty /  │ │ to client      │
-     │    severity     │ │   Slack alert  │ │                │
-     └────────┬────────┘ └────────────────┘ └────────────────┘
-              │
-              │ Bulk index (batch 5000 docs or 5 seconds)
-              ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│                     Storage Layer (Tiered)                           │
-│                                                                      │
-│  ┌─────────────────────────────────────┐                             │
-│  │  HOT TIER (0-48 hours)              │                             │
-│  │  Elasticsearch / OpenSearch         │                             │
-│  │                                     │                             │
-│  │  • Full inverted index on all fields│                             │
-│  │  • SSD-backed for fast queries      │                             │
-│  │  • 5 shards x 1 replica per index   │                             │
-│  │  • Index per day: logs-2026.03.14   │                             │
-│  │  • Rolling index with ILM           │                             │
-│  └────────────────┬────────────────────┘                             │
-│                   │ ILM rollover after 48h                           │
-│  ┌────────────────▼────────────────────┐                             │
-│  │  WARM TIER (2-30 days)              │                             │
-│  │  Elasticsearch (HDD) or S3 Parquet  │                             │
-│  │                                     │                             │
-│  │  • Force merge: 5 shards → 1 shard  │                             │
-│  │  • Read-only, compressed            │                             │
-│  │  • Slower queries but still indexed │                             │
-│  └────────────────┬────────────────────┘                             │
-│                   │ ILM after 30 days                                │
-│  ┌────────────────▼────────────────────┐                             │
-│  │  COLD TIER (30-365 days)            │                             │
-│  │  S3 / GCS (object store)            │                             │
-│  │                                     │                             │
-│  │  • Compressed Parquet files         │                             │
-│  │  • Query via Athena / Presto        │                             │
-│  │  • Cost: $0.023/GB/month            │                             │
-│  │  • Access time: 2-10 seconds        │                             │
-│  └────────────────┬────────────────────┘                             │
-│                   │ Lifecycle after 365 days                         │
-│  ┌────────────────▼────────────────────┐                             │
-│  │  ARCHIVE (365+ days / compliance)   │                             │
-│  │  S3 Glacier Deep Archive            │                             │
-│  │  Cost: $0.00099/GB/month            │                             │
-│  │  Retrieval: 12-48 hours             │                             │
-│  └─────────────────────────────────────┘                             │
-└──────────────────────────────────────────────────────────────────────┘
-              │
-     ┌────────▼───────────────────────────────────────┐
-     │           Query Federation Layer               │
-     │                                                │
-     │  Query: "errors from payment-service last 7d"  │
-     │                                                │
-     │  1. Last 48h → query Elasticsearch (fast)      │
-     │  2. 2-7 days → query warm ES / S3 Parquet      │
-     │  3. Merge results, sort by timestamp           │
-     │  4. Return to UI                               │
-     └────────┬───────────────────────────────────────┘
-              │
-     ┌────────▼────────┐
-     │   Kibana /      │
-     │   Grafana UI    │
-     │                 │
-     │  • Search bar   │
-     │  • Log stream   │
-     │  • Dashboards   │
-     │  • Live tail    │
-     └─────────────────┘
+┌───────────────────────────────────────────────────────────────────────────────┐
+│                               LOG SOURCES                                     │
+│                                                                               │
+│  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────────────────┐ │
+│  │ Applications     │  │ Infrastructure   │  │ Cloud Platform Sources       │ │
+│  │ stdout / files   │  │ syslog, kernel,  │  │ K8s, Lambda, CloudWatch      │ │
+│  │ JSON / plain     │  │ systemd          │  │ and managed services         │ │
+│  └────────┬─────────┘  └────────┬─────────┘  └─────────────┬────────────────┘ │
+│           │                     │                          │                  │
+└───────────┼─────────────────────┼──────────────────────────┼──────────────────┘
+            │                     │                          │
+┌───────────▼─────────────────────▼──────────────────────────▼──────────────────┐
+│                          COLLECTION LAYER                                     │
+│                                                                               │
+│  ┌─────────────────────────────────────────────────────────────────────────┐  │
+│  │ Log Agent / Collector                                                   │  │
+│  │ Vector / Filebeat / Fluentd for host and container sources, plus        │  │
+│  │ cloud collectors or exports for managed cloud sources                   │  │
+│  │                                                                         │  │
+│  │ 1. Tail files / capture stdout                                          │  │
+│  │ 2. Assemble multiline stack traces                                      │  │
+│  │ 3. Parse JSON, Grok regex, or custom formats                            │  │
+│  │ 4. Enrich hostname, service_name, env, cluster                          │  │
+│  │ 5. Redact PII at the edge                                               │  │
+│  │ 6. Rate limit: 1,000 lines/sec per container/source                     │  │
+│  │ 7. Buffer: memory + persistent local disk, up to 1 GB per agent         │  │
+│  │ 8. Batch: 1,000 lines or 5 seconds, compressed with ZSTD                │  │
+│  │ 9. Send to Kafka with retry + backoff                                   │  │
+│  │                                                                         │  │
+│  │ Collection SLO: acknowledge only after durable local write. Host loss   │  │
+│  │ needs replicated remote buffering for the same durability guarantee.    │  │
+│  └──────────────────────────────────────┬──────────────────────────────────┘  │
+└─────────────────────────────────────────┼─────────────────────────────────────┘
+                                          │ Kafka producer protocol
+                                          │ compressed batches
+                                          ▼
+┌───────────────────────────────────────────────────────────────────────────────┐
+│                                KAFKA CLUSTER                                  │
+│                                                                               │
+│  ┌────────────────────────────────────────────────────────────────────────┐   │
+│  │ Topic: logs-raw                                                        │   │
+│  │ 1M lines/sec baseline • 500 MB/s sustained • 43 TB/day raw             │   │
+│  │ 1,024 partitions • key = hash(service_name, source_id)                 │   │
+│  │ 48 hour retention for reprocessing and live tail                       │   │
+│  │ RF=3 • min.insync.replicas=2 • acks=all • idempotent producer          │   │
+│  │ Unclean leader election disabled to avoid acknowledged data loss       │   │
+│  │                                                                        │   │
+│  │ Event: timestamp, event_id, service_name, source_id, host, level,      │   │
+│  │        message, trace_id, labels                                       │   │
+│  │ event_id remains stable across retries and replays.                    │   │
+│  └──────────────────────────────────────┬─────────────────────────────────┘   │
+└─────────────────────────────────────────┼─────────────────────────────────────┘
+                                          │
+                         INDEPENDENT KAFKA CONSUMER GROUPS
+                  ┌───────────────────────┼─────────────────────────┐
+                  │                       │                         │
+        ┌─────────▼──────────┐  ┌─────────▼─────────┐     ┌─────────▼──────────┐
+        │ Log Processor /    │  │ Alert Evaluator   │     │ Live Tail Filter / │
+        │ Indexer Workers    │  │                   │     │ Router             │
+        │                    │  │ Match OOM, disk   │     │ Shared processors  │
+        │ • Parse + validate │  │ full, error rate  │     │ route common       │
+        │ • PII validation   │  │ and critical      │     │ filters to bounded │
+        │ • Bulk index       │  │ patterns          │     │ filtered Kafka     │
+        │ • 500 docs/bulk    │  │                   │     │ topics             │
+        │ • 5,000 docs/5 sec │  │ → PagerDuty /     │     └─────────┬──────────┘
+        │   worker equivalent│  │   Slack           │               │
+        │ • ES doc ID=       │  └───────────────────┘               ▼
+        │   event_id         │                          ┌─────────────────────┐
+        │ • Retry failed     │                          │ Filtered Kafka      │
+        │   bulk items       │                          │ topics              │
+        │   before offset    │                          │ bounded set for     │
+        │   acknowledgement  │                          │ live tail consumers │
+        └─────────┬──────────┘                          └──────────┬──────────┘
+                  │                                                │
+          ┌───────┴───────────────┐                                ▼
+          │                       │                   ┌──────────────────────┐
+          │ success               │ permanently       │ Live Tail Service    │
+          │                       │ failed            │ shared consumer pool │
+          ▼                       ▼ after retries     │ + subscription       │
+┌──────────────────────┐   ┌─────────────────────┐    │   registry           │
+│ TIERED STORAGE       │   │ logs-raw-dlq        │    │ + event_id dedup     │
+│                      │   │ alert on DLQ growth │    │ + WebSocket push     │
+│ HOT: 0–2 days        │   └─────────────────────┘    │ to clients           │
+│ Elasticsearch / SSD  │                              │ Cap: 50 concurrent   │
+│ • 5 primary + 1 rep  │                              │ sessions/cluster     │
+│ • Full text fields   │                              │ Beyond cap: 5s       │
+│ • Keyword filters    │                              │ polling fallback     │
+│ • message_wildcard   │                              └──────────────────────┘
+│ • event_id document  │
+│   ID for idempotency │
+│                      │
+│        │ ILM rollover│
+│        ▼             │
+│ WARM: 2–30 days      │
+│ Elasticsearch / HDD  │
+│ • Read only          │
+│ • Shrink 5 → 1       │
+│ • Force merge after  │
+│   rollover           │
+│                      │
+│        │ after 30d   │
+│        ▼             │
+│ COLD: 30–90 days     │
+│ Searchable snapshots │
+│ in regional S3       │
+│ • No dedicated       │
+│   snapshot replicas  │
+│ • Optional Parquet   │
+│   export             │
+│                      │
+│        │ after 90d   │
+│        ▼             │
+│ ARCHIVE: 90d–1 year  │
+│ Glacier              │
+│ • Long term storage  │
+│ • Outside normal     │
+│   recent search path │
+│                      │
+│ Recovery: restore    │
+│ Elasticsearch snaps  │
+│ from regional S3 and │
+│ replay recent Kafka  │
+│ data after snapshot. │
+└──────────┬───────────┘
+           │
+           │ search federation
+           ▼
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                           QUERY / ACCESS LAYER                                  │
+│                                                                                 │
+│  Search API / Query Federation                                                  │
+│                                                                                 │
+│  1. Last 48h    → Elasticsearch hot tier                                        │
+│  2. 2–30 days   → Elasticsearch warm tier                                       │
+│  3. 30–90 days  → searchable cold snapshots when requested                      │
+│  4. Merge matching results and sort by timestamp                                │
+│  5. Last-24-hour bounded queries target <5s latency                             │
+│                                                                                 │
+│  Pagination: search_after + deterministic event_id tie-breaker, with optional   │
+│  PIT for stable pagination with bounded cursor lifetime.                        │
+│                                                                                 │
+│  Live Tail API → filtered Kafka topics → shared consumer pool → WebSockets      │
+└──────────────────────────────────────┬──────────────────────────────────────────┘
+                                       │
+                              ┌────────▼─────────┐
+                              │ Kibana / Grafana │
+                              │                  │
+                              │ • Search         │
+                              │ • Dashboards     │
+                              │ • Log stream     │
+                              │ • Live tail      │
+                              └──────────────────┘
+
+                           REGIONAL DEPLOYMENT
+      Each region runs independent Kafka + Elasticsearch clusters.
+      Cross-region searches are federated and may have higher latency.
 `;

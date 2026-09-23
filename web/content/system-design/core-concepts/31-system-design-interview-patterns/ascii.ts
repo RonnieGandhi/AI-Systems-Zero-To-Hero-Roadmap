@@ -1,35 +1,30 @@
 export const diagram1 = `
-           Reusable Interview Pattern Map
+  Reusable interview architecture — compose only what the problem needs
+
   ┌─────────────────────────────────────────────────────────┐
-  │                    Client / Mobile App                  │
+  │                 Client / Mobile App                     │
   └────────────┬───────────────────────────────┬────────────┘
-               │ REST / gRPC                   │ WebSocket / SSE
+               │ REST / gRPC (sync)            │ WebSocket / SSE (push)
                ▼                               ▼
         ┌─────────────┐                 ┌──────────────┐
         │  API Layer  │                 │ Real-time    │
-        │  (sync)     │                 │ Fan-out Hub  │
+        │  + auth     │                 │ Fan-out Hub  │
         └──────┬──────┘                 └──────┬───────┘
                │                               │
                ▼                               ▼
         ┌─────────────┐    enqueue      ┌──────────────┐
         │ Write Path  │ ──────────────► │ Worker Queue │
-        │ + Sharding  │                 │ + Workers    │
+        │ + sharding  │                 │ + workers    │
         └──────┬──────┘                 └──────┬───────┘
                │                               │
                ▼                               ▼
         ┌─────────────┐                 ┌──────────────┐
-        │ Read Replicas│◄── cache ──────│ Object Store │
-        │ + CDN Edge  │                 │ (multipart)  │
-        └─────────────┘                 └──────────────┘
+        │ Read replicas│◄── cache ──────│ Object store  │
+        │ + CDN edge  │                 │ (multipart)   │
+        └──────┬──────┘                 └──────────────┘
                │
                ▼
         ┌─────────────┐
-        │ Saga /      │
-        │ Workflow    │
+        │ Saga /      │  multi-step workflows with compensations
+        │ workflow    │
         └─────────────┘`;
-
-export const diagram2 = ``;
-export const diagram3 = ``;
-export const diagram4 = ``;
-export const diagram5 = ``;
-export const diagram6 = ``;

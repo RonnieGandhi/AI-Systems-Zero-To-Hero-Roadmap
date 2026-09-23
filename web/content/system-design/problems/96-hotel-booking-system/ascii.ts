@@ -9,8 +9,8 @@ export const architectureAscii = `
 │  Rate limiting, JWT auth, partner API key validation                   │
 └───────────────────────────┬────────────────────────────────────────────┘
                             │
-         ┌──────────────────┼──────────────────┬─────────────────┐
-         │                  │                  │                 │
+         ┌──────────────────┼──────────────────┬────────────────┐
+         │                  │                  │                │
 ┌────────▼──────┐  ┌────────▼──────┐  ┌────────▼──────┐ ┌───────▼──────┐
 │ Search        │  │ Booking       │  │ Pricing       │ │ Notification │
 │ Service       │  │ Service       │  │ Service       │ │ Service      │
@@ -26,22 +26,22 @@ export const architectureAscii = `
 ┌───────▼──────┐  ┌────────▼──────────────────▼──────────────────────┐
 │Elasticsearch │  │  PostgreSQL (Primary DB)                         │
 │              │  │                                                  │
-│ - Hotel      │  │  - room_inventory (calendar-based, per room-night│
-│   profiles   │  │  - reservations (booking records)                │
-│ - Geo index  │  │  - hotels, room_types (master data)              │
-│ - Amenities  │  │  - cancellation_policies                         │
-│ - Reviews    │  │                                                  │
-│ - Facets     │  │  SELECT ... FOR UPDATE for race condition prevent│
+│ - Hotel      │  │  - room_inventory (calendar-based per night)     │
+│ - Geo index  │  │  - reservations (booking records)                │
+│ - Amenities  │  │  - hotels, room_types (master data)              │
+│ - Reviews    │  │  - cancellation_policies                         │
+│              │  │                                                  │
+│ - Facets     │  │  SELECT ... FOR UPDATE prevents race conditions  │
 └──────────────┘  └──────────────────────────────────────────────────┘
 
 ┌──────────────┐  ┌──────────────┐  ┌──────────────┐
 │ Redis        │  │ Kafka        │  │ Payment Svc  │
 │              │  │              │  │ (Stripe/PSP) │
-│ - Inventory  │  │ - Booking    │  │              │
+│ - Inventory  │  │ - booking-   │  │              │
 │   cache      │  │   events     │  │ - Charge     │
-│ - Price      │  │ - Search     │  │ - Refund     │
-│   cache      │  │   analytics  │  │ - Webhook    │
-│ - Session    │  │ - Pricing    │  │              │
-│              │  │   updates    │  │              │
+│ - Price      │  │ - inventory- │  │ - Refund     │
+│   cache      │  │   updates    │  │ - Webhook    │
+│ - Hold locks │  │ - search-    │  │              │
+│   (TTL 15m)  │  │   analytics  │  │              │
 └──────────────┘  └──────────────┘  └──────────────┘
 `;

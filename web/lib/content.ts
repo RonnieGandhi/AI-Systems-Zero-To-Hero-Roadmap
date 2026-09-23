@@ -1,11 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { cache } from "react";
-import type { CategoryKey, Problem, Sheet, SheetKey } from "@/lib/types";
+import type { CategoryKey, Problem, Sheet, SheetKey, HldSheetKey } from "@/lib/types";
 import { getAllSlugs, getContent } from "@/content/registry";
-import { PROBLEM_MAPPING } from "./problem-mapping";
 import { getAllConcepts, getConcept } from "@/content/system-design/core-concepts/registry";
 import { enrichContentItems } from "./content-meta";
+import {
+  ARCH25_IDS,
+  ARCH50_ADDITIONAL_IDS,
+  ARCH75_ADDITIONAL_IDS,
+  ARCH50_IDS,
+  ARCH75_IDS,
+} from "./sheet-ids";
 
 
 export type CoreConcept = {
@@ -40,24 +46,24 @@ const CATEGORY_LABELS: Record<CategoryKey, string> = {
   "security-trust": "Security Trust",
 };
 
-const SHEET_META: Record<SheetKey, Omit<Sheet, "problemIds">> = {
+const SHEET_META: Record<HldSheetKey, Omit<Sheet, "problemIds">> = {
   arch25: {
     key: "arch25",
     name: "Arch 25",
     description:
-      "Crash sheet for broad HLD readiness: the highest-frequency systems and reusable patterns to cover first.",
+      "Crash sheet for broad HLD readiness. Complete core concepts #01, #04, #05, #12, and #31 first — then tackle these 25 highest-frequency problems.",
   },
   arch50: {
     key: "arch50",
     name: "Arch 50",
     description:
-      "Serious SDE2/Senior prep: Arch25 plus deeper infra, data, reliability, and advanced product systems.",
+      "Serious SDE2/Senior prep: Arch 25 plus deeper infra, data, reliability, and advanced product systems.",
   },
   arch75: {
     key: "arch75",
     name: "Arch 75",
     description:
-      "Overprepared track: Arch50 plus high-signal variants, niche domains, and company-style specialization.",
+      "Overprepared track: Arch 50 plus AI stack (#108–#115), platform infra (#117–#119), fintech (#112), and specialization.",
   },
   archAll: {
     key: "archAll",
@@ -66,92 +72,7 @@ const SHEET_META: Record<SheetKey, Omit<Sheet, "problemIds">> = {
   },
 };
 
-const ARCH25_IDS = [
-  "1",
-  "2",
-  "4",
-  "30",
-  "17",
-  "3",
-  "27",
-  "31",
-  "32",
-  "5",
-  "6",
-  "7",
-  "12",
-  "11",
-  "19",
-  "24",
-  "23",
-  "22",
-  "15",
-  "28",
-  "33",
-  "48",
-  "84",
-  "110",
-  "102",
-] as const;
-
-const ARCH50_ADDITIONAL_IDS = [
-  "25",
-  "34",
-  "29",
-  "16",
-  "14",
-  "21",
-  "68",
-  "87",
-  "86",
-  "82",
-  "83",
-  "75",
-  "76",
-  "78",
-  "77",
-  "80",
-  "81",
-  "89",
-  "88",
-  "85",
-  "103",
-  "8",
-  "13",
-  "108",
-  "105",
-] as const;
-
-const ARCH75_ADDITIONAL_IDS = [
-  "45",
-  "10",
-  "51",
-  "36",
-  "59",
-  "18",
-  "61",
-  "60",
-  "62",
-  "66",
-  "69",
-  "74",
-  "79",
-  "90",
-  "98",
-  "92",
-  "99",
-  "101",
-  "43",
-  "54",
-  "57",
-  "111",
-  "106",
-  "104",
-  "109",
-] as const;
-
-const ARCH50_IDS = [...ARCH25_IDS, ...ARCH50_ADDITIONAL_IDS] as const;
-const ARCH75_IDS = [...ARCH50_IDS, ...ARCH75_ADDITIONAL_IDS] as const;
+// Sheet membership: see lib/sheet-ids.ts (single source of truth)
 
 const RAW_CATEGORY_TO_CANONICAL: Record<string, CategoryKey> = {
   "web services": "web-services",
@@ -505,7 +426,7 @@ function scoreProblem(problem: Omit<Problem, "score" | "sheets">): number {
   return score;
 }
 
-function assertKnownSheetIds(problems: Problem[], ids: readonly string[], sheetKey: SheetKey): void {
+function assertKnownSheetIds(problems: Problem[], ids: readonly string[], sheetKey: HldSheetKey): void {
   const knownIds = new Set(problems.map((problem) => problem.id));
   const missing = ids.filter((id) => !knownIds.has(id));
 
@@ -524,7 +445,7 @@ function appendRemainingProblems(problems: Problem[], selectedIds: readonly stri
   return [...selectedIds, ...remaining];
 }
 
-function computeSheets(problems: Problem[]): Record<SheetKey, string[]> {
+function computeSheets(problems: Problem[]): Record<HldSheetKey, string[]> {
   assertKnownSheetIds(problems, ARCH25_IDS, "arch25");
   assertKnownSheetIds(problems, ARCH50_IDS, "arch50");
   assertKnownSheetIds(problems, ARCH75_IDS, "arch75");
@@ -548,33 +469,12 @@ const loadProblemData = cache(() => {
 
     const id = content.order.toString();
     const title = content.title;
-    // Remove "Design a", "Design an", "Design the" and parentheses
-    const cleanTitle = title.replace(/^(Design|Build)\s+(an?|the)?\s*/i, "").replace(/\s*\(.*\)$/, "").replace(/&/g, "and").trim();
-
-    // Find mapping by title
-    let mapped = PROBLEM_MAPPING[title];
-    if (!mapped) {
-      // Try to find a match by clean title
-      const key = Object.keys(PROBLEM_MAPPING).find(k => {
-        const cleanKey = k.replace(/\s*\(.*\)$/, "").replace(/&/g, "and").trim();
-        const ct = cleanTitle.toLowerCase();
-        const ck = cleanKey.toLowerCase();
-        // Check if they are equal or if one contains the other
-        return ct === ck || ct.includes(ck) || ck.includes(ct);
-      });
-      if (key) {
-        mapped = PROBLEM_MAPPING[key];
-      } else {
-        console.warn(`[Mapping Failed] No match found for: "${title}" (Clean: "${cleanTitle}")`);
-      }
-    }
-
-    const category = mapped ? normalizeReadmeCategory(mapped.category.toLowerCase()) : "infrastructure";
-    const difficulty: "easy" | "medium" | "hard" = mapped ? mapped.difficulty : "hard";
-    const stars = difficulty === "easy" ? 2 : difficulty === "medium" ? 3 : 4;
+    const category = (content.category as CategoryKey) || "infrastructure";
+    const difficulty: "easy" | "medium" | "hard" = content.difficulty ?? "hard";
+    const stars = content.stars ?? (difficulty === "easy" ? 2 : difficulty === "medium" ? 3 : 4);
     const tags = inferTags(slug, title, "", "");
     const keyConcepts = "";
-    const companies = mapped?.companies ?? [];
+    const companies = content.companies ?? [];
 
     const batch: 1 | 2 | 3 = index < 31 ? 1 : index < 63 ? 2 : 3;
 
@@ -593,6 +493,7 @@ const loadProblemData = cache(() => {
       keyConcepts,
       tags,
       difficulty,
+      targetLevel: content.seniorDepth?.targetLevel,
       companies,
     };
   });
@@ -607,7 +508,7 @@ const loadProblemData = cache(() => {
 
   const baseEnrichedProblems = withScore
     .map((problem) => {
-      const sheets = (Object.keys(sheetMembership) as SheetKey[]).filter((sheet) =>
+      const sheets = (Object.keys(sheetMembership) as HldSheetKey[]).filter((sheet) =>
         sheetMembership[sheet].includes(problem.id)
       );
 
@@ -620,7 +521,7 @@ const loadProblemData = cache(() => {
 
   const problems = enrichContentItems(baseEnrichedProblems, "hld-problem");
 
-  const sheets: Sheet[] = (Object.keys(SHEET_META) as SheetKey[]).map((key) => ({
+  const sheets: Sheet[] = (Object.keys(SHEET_META) as HldSheetKey[]).map((key) => ({
     ...SHEET_META[key],
     problemIds: sheetMembership[key],
   }));

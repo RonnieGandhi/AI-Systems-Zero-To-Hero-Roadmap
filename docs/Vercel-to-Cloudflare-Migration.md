@@ -265,6 +265,7 @@ DNS is the single switch. If anything breaks at cutover, repoint DNS back to Ver
 - [x] **API routes → keep, ported to Pages Functions** (not removed, not Supabase Auth/RLS).
 - [x] **Interim security → done** (§0.1): public-read closed, IDOR closed, signed cookie, mock gated, fail-closed secret. Safe to launch on Vercel today.
 - [x] **Data portability** → tables keyed on Google sub (yours), Supabase is storage only → future RDS move is a clean `pg_dump`.
+- [x] **Weekly Bot Progression & Leaderboard Cron (Option B)** → run `npm run advance:week` manually during current phase; upon migration, attach a free Cloudflare Cron Trigger (`0 0 * * 0`) to a Pages Function / Worker to execute weekly progression without touching Postgres compute ($0 Free Tier safe).
 - [ ] Google verification: `jose` JWKS (lean — static-export Functions) vs keep `google-auth-library` via OpenNext (lean only if you choose the OpenNext path).
 - [ ] Cloudflare Web Analytics on/off (lean: off; GA already in place).
 - [ ] Keep Vercel idle as a warm rollback for N weeks, or decommission immediately (lean: keep 2 weeks).

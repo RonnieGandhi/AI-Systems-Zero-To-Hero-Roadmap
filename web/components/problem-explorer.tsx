@@ -8,6 +8,8 @@ import { ViewModeToggle } from "@/components/explorer/view-mode-toggle";
 import { ProgressPanel } from "@/components/explorer/progress-panel";
 import { useResetProgress } from "@/components/explorer/use-reset-progress";
 import type { CategoryKey, Problem } from "@/lib/types";
+import { isProgressCompleted, createProgressMetric, calculateReadingDepthTier, getProgressTimeSpent } from "@/lib/progress-utils";
+import { showReadingDepthToast } from "@/components/reading-depth-toast";
 
 type ExplorerProps = {
   problems: Problem[];
@@ -16,7 +18,7 @@ type ExplorerProps = {
   initialCompanyFilter?: string;
 };
 
-type ProgressMap = Record<string, boolean>;
+type ProgressMap = Record<string, any>;
 type StarredMap = Record<string, boolean>;
 type NotesMap = Record<string, string>;
 type StatusFilter = "all" | "unsolved" | "solved" | "starred";
@@ -136,7 +138,7 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
         return false;
       }
 
-      const solved = Boolean(progress[problem.id]);
+      const solved = isProgressCompleted(progress[problem.id]);
       const isStarred = Boolean(starred[problem.id]);
       if (statusFilter === "solved" && !solved) {
         return false;
@@ -171,14 +173,14 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
     return Array.from(groups.entries()).sort((a, b) => compareCategories(a[0], b[0]));
   }, [filtered]);
 
-  const solvedCount = problems.filter((problem) => progress[problem.id]).length;
+  const solvedCount = problems.filter((problem) => isProgressCompleted(progress[problem.id])).length;
   const completionPercent = problems.length === 0 ? 0 : Math.round((solvedCount / problems.length) * 100);
 
   const difficultyProgress = useMemo(() => {
     const levels: Problem["difficulty"][] = ["easy", "medium", "hard"];
     return levels.map((level) => {
       const total = problems.filter((problem) => problem.difficulty === level).length;
-      const solved = problems.filter((problem) => problem.difficulty === level && progress[problem.id]).length;
+      const solved = problems.filter((problem) => problem.difficulty === level && isProgressCompleted(progress[problem.id])).length;
       return { level, total, solved };
     });
   }, [problems, progress]);
@@ -207,7 +209,43 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
   }, [difficultyProgress, problems.length]);
 
   function toggleSolved(problemId: string): void {
-    const next = { ...progress, [problemId]: !progress[problemId] };
+    const next = { ...progress };
+    const prevVal = next[problemId];
+    const prevTime = getProgressTimeSpent(prevVal);
+
+    if (isProgressCompleted(prevVal)) {
+      // Uncheck: Keep accumulated time spent, set completedAt: 0
+      const prevMetric = typeof prevVal === "object" && prevVal !== null ? prevVal : {};
+      const weight = prevMetric.weightApplied || 1;
+      next[problemId] = {
+        ...prevMetric,
+        completedAt: 0,
+        timeSpentSeconds: prevTime,
+        weightedTimeSpentSeconds: Math.round(prevTime * weight),
+      };
+    } else {
+      const prob = problems.find((p) => p.id === problemId);
+      const estReadTime = prob?.readTime || 15;
+      const metric = createProgressMetric({
+        timeSpentSeconds: prevTime,
+        estimatedReadTimeMinutes: estReadTime,
+        difficulty: prob?.difficulty,
+        targetLevel: prob?.targetLevel,
+        isCompleted: true,
+      });
+      next[problemId] = metric;
+
+      const depthInfo = calculateReadingDepthTier(prevTime, estReadTime);
+      showReadingDepthToast({
+        badge: depthInfo.badge,
+        label: depthInfo.label,
+        description: depthInfo.description,
+        xp: depthInfo.xp,
+        timeSpentSeconds: prevTime,
+        variant: metric.variant,
+        weightApplied: metric.weightApplied,
+      });
+    }
     saveMap("hld-progress", next);
     emitLocalStorageUpdate();
   }
@@ -249,7 +287,7 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
 
   function renderTableRows(items: Problem[], showCategory: boolean): React.ReactNode {
     return items.map((problem) => {
-      const solved = Boolean(progress[problem.id]);
+      const solved = isProgressCompleted(progress[problem.id]);
       const noteValue = notes[problem.id] ?? "";
       const hasNote = noteValue.trim().length > 0;
 
@@ -278,9 +316,9 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
           </td>
           <td>
             <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-              <a href={`/system-design/problems/${problem.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
+              <Link prefetch={false} href={`/system-design/problems/${problem.slug}`} className="problem-link">
                 {problem.title}
-              </a>
+              </Link>
               {problem.companies && problem.companies.length > 0 ? (
                 <div className="companies-list">
                   <span className="companies-label">Asked by:</span>
@@ -343,6 +381,17 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
       </div>
     );
   }
+
+  const allGroupsCollapsed = grouped.length > 0 && grouped.every(([categoryKey]) => collapsedGroups[categoryKey] ?? false);
+
+  const toggleAllGroups = () => {
+    const newState = {} as Record<string, boolean>;
+    const shouldCollapse = !allGroupsCollapsed;
+    grouped.forEach(([categoryKey]) => {
+      newState[categoryKey] = shouldCollapse;
+    });
+    setCollapsedGroups(newState);
+  };
 
   return (
     <section className="stack-lg">
@@ -440,7 +489,7 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
               </svg>
             </div>
           </div>
-          <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} />
+          <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} onToggleCollapseAll={toggleAllGroups} allCollapsed={allGroupsCollapsed} />
         </div>
       </div>
 
@@ -449,9 +498,9 @@ export function ProblemExplorer({ problems, title, subtitle, initialCompanyFilte
       ) : (
         <div className="grouped-stack">
           {grouped.map(([categoryKey, items]) => {
-            const solvedInCategory = items.filter((problem) => progress[problem.id]).length;
+            const solvedInCategory = items.filter((problem) => isProgressCompleted(progress[problem.id])).length;
             const percent = items.length === 0 ? 0 : Math.round((solvedInCategory / items.length) * 100);
-            const isCollapsed = collapsedGroups[categoryKey] ?? true;
+            const isCollapsed = collapsedGroups[categoryKey] ?? false;
 
             return (
               <section

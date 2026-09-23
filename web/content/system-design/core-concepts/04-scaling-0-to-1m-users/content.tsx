@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1, diagram2 } from "./ascii";
 
 export const title = "Scaling 0 to 1M Users";
-export const summary = "Scaling is the systematic process of evolving application tiers, decoupling databases, caching bottlenecks, and sharding persistent layers to matches mounting traffic pressures.";
+export const summary = "Scaling is a staged roadmap: separate app from database, add caching and replicas, go stateless behind a load balancer, then shard only when measured write or storage limits force it.";
 
 const tableDataTiers = [
   {
@@ -56,14 +56,15 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">When an interviewer asks &quot;how would this scale to a million users?&quot; they want a staged roadmap — not a Kubernetes cluster on slide one. We add complexity only when a measured bottleneck forces our hand.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">The progressive architectural roadmap to expand a software system from a single server container to a distributed microservice network.</p>
+              <p className="text-sm mt-1">The path from a single server to a distributed setup: separate tiers, cache reads, scale stateless app servers, then partition writes when one node is not enough.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Preventing resource exhaustion, server downtime, and write/read chokepoints under scaling workloads.</p>
+              <p className="text-sm mt-1">Add capacity only when a measured bottleneck appears — not because the problem mentions millions of users.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
@@ -79,7 +80,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">We scale in stages — solve one bottleneck before adding the next layer of complexity:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📦 Separate App & DB</p>
@@ -94,6 +95,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">Caches and read replicas scale reads indefinitely, but scaling high-volume writes eventually requires sharding primary tables across nodes.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">The biggest trap is jumping straight to microservices and sharding because the prompt says &quot;1M users.&quot; Walk through levels 1→4, tie each step to a bottleneck (read load, session stickiness, write QPS), and mention you&apos;d validate with back-of-the-envelope math before splitting databases.</p>
+          </div>
         </div>
       )
     },
@@ -103,10 +108,11 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Scaling interviews test whether we add complexity on purpose or by reflex. We justify each layer with a measured bottleneck, using three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
-              <p className="text-xs mt-1">Evaluators evaluate your capability to design evolutionary systems, rather than jumping straight to complex, over-engineered architectures.</p>
+              <p className="text-xs mt-1">Interviewers want a staged roadmap, not a jump to microservices and sharding on day one.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent">
               <p className="text-xs font-bold mt-1">Avoids:</p>
@@ -126,7 +132,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">In a horizontally scaled system, stateless web servers leverage distributed caching and replicas to keep database utilization low:</p>
+          <p className="text-sm">Walk Level 3–4 as staged interview steps, not a final-state diagram. <strong>Step 1 — Separate tiers:</strong> pull the database off the app server so CPU and disk I/O do not fight. <strong>Step 2 — Cache hot reads:</strong> Redis shields the primary from repeat queries. <strong>Step 3 — Go stateless:</strong> sessions live in Redis or JWT so any app node can serve any user. <strong>Step 4 — Horizontal app pool:</strong> L7 load balancer distributes across identical stateless instances. <strong>Step 5 — CDN edge:</strong> static and cacheable API responses terminate close to users. <strong>Step 6 — Shard writes:</strong> only when back-of-envelope math proves single-primary limits are exceeded.</p>
           <AsciiDiagram diagram={diagram1} />
         </div>
       )
@@ -137,10 +143,16 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">We tie each growth stage to a user band and a bottleneck — the table is our interview roadmap, not a day-one blueprint:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Progressive Scaling Matrix</strong>: Match the system design stage to users metrics:</li>
+            <li>Each scaling stage adds one layer of complexity — match infrastructure to measured bottlenecks, not user-count labels alone:</li>
           </ul>
           <ContentTable headers={["Stage", "User Scale", "Core Focus", "Architecture Details"]} rows={tableDataTiers} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Say out loud: "I would validate with back-of-envelope math before sharding." That one line separates candidates who scale on user-count labels from those who scale on measured QPS.</p>
+          </div>
         </div>
       )
     },
@@ -150,6 +162,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Horizontal scaling is not free. We name what we buy and what we pay:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -160,6 +173,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">These are the walls candidates hit when they skip stages — we call them out before the interviewer does:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐌 The Statefulness Scaling Wall</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Storing user session data (or local caching files) directly inside application server disk/memory forces sticky routing rules. If a server dies, active users lose their state immediately.</p>
@@ -180,7 +194,8 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
-          <p className="text-sm">At enterprise scale, monolithic components split into isolated service meshes to segment operational blast radiuses:</p>
+          <p className="text-sm mb-2">Level 4 decomposition below is illustrative — we use it to show we know what microservices look like, not to propose them on day one:</p>
+          <p className="text-sm">The diagram below is an illustrative Level 4 decomposition — not a prescription to microservice everything on day one. User bands in the scaling matrix are order-of-magnitude guides; always reconcile against your back-of-the-envelope QPS math before splitting services:</p>
           <AsciiDiagram diagram={diagram2} />
         </div>
       )
@@ -191,6 +206,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Reach for progressive scaling when the interviewer wants a roadmap, not a single snapshot:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Progressive Scaling When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -208,10 +224,11 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Each scaling stage leans on caching, indexing, and partitioning — these concepts are the next deep dives:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Caching Patterns & Invalidation</strong>: Offloading active read queries.</li>
-            <li><strong>Database Indexing & Query Optimization</strong>: Maximizing database instance throughput boundaries.</li>
-            <li><strong>Sharding & Database Partitioning</strong>: Dynamic horizontal database expansion.</li>
+            <li><strong>Caching Patterns & Invalidation</strong> — offloading hot reads before you shard.</li>
+            <li><strong>Database Indexing & Query Optimization</strong> — raising single-node throughput ceilings.</li>
+            <li><strong>Sharding & Database Partitioning</strong> — horizontal split when writes or disk exceed one primary.</li>
           </ul>
         </div>
       )

@@ -1,24 +1,21 @@
 export const diagram1 = `
-    Synchronous Replication (CP-leaning)      Asynchronous Replication (AP-leaning)
-    
-     ┌───────────┐      1. Write WAL      ┌───────────┐      1. Write WAL
-     │  Primary  │───────────────────────►│  Primary  │───────────────────────►
-     └─────┬─────┘                        └─────┬─────┘
-           │                                    │
-           │ 2. Sync Replicate (Block)          │ 2. Async Replicate (Non-blocking)
-           ▼                                    ▼
-     ┌───────────┐                        ┌───────────┐
-     │ Secondary │                        │ Secondary │
-     └───────────┘                        └───────────┘
+    Synchronous Replication (CP-leaning)       Asynchronous Replication (AP-leaning)
 
-                    Consensus Quorum Leader Election (Raft)
-                    
-                     ┌───────────┐     Heartbeat     ┌───────────┐
-                     │ Candidate │──────────────────►│ Follower  │
-                     └─────┬─────┘                   └─────┬─────┘
-                           │                               │
-                           │ RequestVote                   │ GrantVote
-                           ▼ (Needs over N/2 votes)        ▼
-                     ┌───────────┐                   ┌───────────┐
-                     │ Follower  │◄──────────────────│  Leader   │
-                     └───────────┘                   └───────────┘`;
+     Client ──write──► ┌───────────┐            Client ──write──► ┌───────────┐
+                       │  Primary  │  ACK after sync               │  Primary  │  ACK immediately
+                       └─────┬─────┘                                └─────┬─────┘
+                             │ 1. WAL flush                               │ 1. WAL flush
+                             │ 2. replicate (blocks)                      │ 2. replicate (async)
+                             ▼                                            ▼
+                       ┌───────────┐                                ┌───────────┐
+                       │ Secondary │                                │ Secondary │  (may lag)
+                       └───────────┘                                └───────────┘
+
+                    Raft Leader Election (quorum = N/2 + 1)
+
+     Follower (no heartbeat) ──timeout──► Candidate ──RequestVote──► peers
+                                              │
+                              majority votes  ▼
+                                         ┌─────────┐
+                                         │ Leader  │── periodic AppendEntries heartbeats ──► Followers
+                                         └─────────┘`;

@@ -1,0 +1,136 @@
+import { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { unstable_noStore as noStore } from "next/cache";
+import { createClient } from "@supabase/supabase-js";
+import { getAllProblems } from "@/lib/content";
+import { getAllMachineCodingProblems } from "@/lib/machine-coding-content";
+import { ProfileHeader } from "./profile-header";
+import { ProfileHeatmap } from "./profile-heatmap";
+import { SiteShell } from "@/components/site-shell";
+import { computeUserStatsFromProgress, getEarliestProgressTimestamp } from "@/lib/progress-utils";
+
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
+const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+
+// Revalidate this page every 24 hours (86400 seconds) to cache at the Edge in Production
+export const revalidate = 86400;
+
+interface ProfileProps {
+  params: Promise<{ username: string }>;
+}
+
+export async function generateMetadata({ params }: ProfileProps): Promise<Metadata> {
+  const { username } = await params;
+  if (!supabase) return { title: "Profile not found" };
+
+  const { data: user } = await supabase
+    .from("users")
+    .select("name, username")
+    .eq("username", username)
+    .single();
+
+  if (!user) return { title: "Profile not found" };
+
+  return {
+    title: `${user.name}'s Profile | The Design Round`,
+    description: `Check out ${user.name}'s system design and machine coding progress on The Design Round.`,
+  };
+}
+
+export default async function ProfilePage({ params }: ProfileProps) {
+  // Opt out of caching entirely when running locally for instant updates
+  if (process.env.NODE_ENV === "development") {
+    noStore();
+  }
+
+  const { username } = await params;
+
+  if (!supabase) {
+    return (
+      <SiteShell showSectionSwitcher={false}>
+        <div className="max-w-4xl mx-auto px-6 py-20 text-center w-full">
+          <h1 className="text-2xl font-bold text-[var(--fg)]">Database not configured</h1>
+        </div>
+      </SiteShell>
+    );
+  }
+
+  // 1. Fetch user data
+  const { data: user } = await supabase
+    .from("users")
+    .select("id, name, username, image_url, progress, created_at")
+    .eq("username", username)
+    .single();
+
+  if (!user) {
+    notFound();
+  }
+
+  // 2. Parse progress and stats
+  const rawProgress = user.progress || {};
+  const stats = computeUserStatsFromProgress(rawProgress);
+
+  const flatProgress: Record<string, any> = {};
+  Object.entries(rawProgress).forEach(([key, subMap]) => {
+    if (key.endsWith("-progress") && typeof subMap === "object" && subMap !== null) {
+      Object.entries(subMap).forEach(([id, val]) => {
+        if (val) flatProgress[id] = val;
+      });
+    }
+  });
+
+  return (
+    <SiteShell showSectionSwitcher={false}>
+      <div className="w-full flex flex-col items-center">
+        <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-12 lg:py-20 flex flex-col gap-10">
+
+          {/* Header Section */}
+          <ProfileHeader
+            user={user}
+            tier={stats.badge}
+          />
+
+          {/* Stats Section */}
+          <div className="flex flex-col gap-5 w-full bg-[color-mix(in_srgb,var(--line),transparent_70%)] rounded-2xl p-6 sm:p-10 border border-[var(--line)]">
+            <h2 className="text-xl sm:text-2xl font-bold flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--primary)] text-white flex items-center justify-center shadow-sm">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+              </div>
+              Progress Stats
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
+              <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                <span className="text-[var(--muted)] text-sm font-medium tracking-wide uppercase mb-2">Total Solved</span>
+                <span className="text-4xl font-bold text-[var(--primary)]">{stats.totalSolved}</span>
+              </div>
+              <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                <span className="text-[var(--muted)] text-sm font-medium tracking-wide uppercase mb-2">System Design</span>
+                <span className="text-3xl font-bold text-[var(--fg)]">{stats.sysDesignSolved} <span className="text-lg text-[var(--muted)]">/ {getAllProblems().length}</span></span>
+              </div>
+              <div className="bg-[var(--bg-panel)] border border-[var(--line)] hover:border-[var(--primary)] rounded-xl p-6 flex flex-col items-center justify-center transition-all duration-300 hover:shadow-lg hover:shadow-[color-mix(in_srgb,var(--primary),transparent_85%)] hover:-translate-y-1">
+                <span className="text-[var(--muted)] text-sm font-medium tracking-wide uppercase mb-2">Machine Coding</span>
+                <span className="text-3xl font-bold text-[var(--fg)]">{stats.mcSolved} <span className="text-lg text-[var(--muted)]">/ {getAllMachineCodingProblems().length}</span></span>
+              </div>
+            </div>
+          </div>
+
+          {/* Heatmap Section */}
+          <div className="flex flex-col gap-5 w-full bg-[color-mix(in_srgb,var(--line),transparent_70%)] rounded-2xl p-6 sm:p-10 border border-[var(--line)] overflow-hidden">
+            <h2 className="text-xl sm:text-2xl font-bold flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--primary)] text-white flex items-center justify-center shadow-sm">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+              </div>
+              Activity Graph
+            </h2>
+            <div className="mt-2 bg-[var(--bg-panel)] border border-[var(--line)] rounded-xl p-6 overflow-x-auto w-full max-w-full">
+              <div className="min-w-max">
+                <ProfileHeatmap progressMap={flatProgress} />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </SiteShell>
+  );
+}

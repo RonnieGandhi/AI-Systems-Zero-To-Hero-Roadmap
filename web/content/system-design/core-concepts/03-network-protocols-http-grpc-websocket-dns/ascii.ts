@@ -1,21 +1,22 @@
 export const diagram1 = `                              Network Protocol Decision Flow
-                              
+
   ┌──────────────────────────┐     ┌────────────────────────────────────────────────────────┐
-  │ Communication Type?      │──►  │ ├─ Client ↔ Server: HTTP/REST (public, browser-native) │
-  └──────────────────────────┘     │ ├─ Service ↔ Service: gRPC (low latency, protobuf)     │
-                                   │ ├─ Bidirectional Push: WebSocket (TCP persistent)      │
-                                   │ ├─ Unidirectional Push: Server-Sent Events (SSE)       │
-                                   │ └─ Traffic Steering: DNS Geo-routing                   │
+  │ Communication need?      │──►  │ ├─ Public browser/API: HTTP/REST (JSON, cacheable GETs)│
+  └──────────────────────────┘     │ ├─ Internal service mesh: gRPC (Protobuf over HTTP/2)  │
+                                   │ ├─ Bidirectional push: WebSocket (persistent TCP)      │
+                                   │ ├─ Server-only push: SSE (long-lived HTTP stream)      │
+                                   │ └─ Entry routing: DNS geo-routing / Anycast            │
                                    └────────────────────────────────────────────────────────┘`;
 
 export const diagram2 = `
-           ┌───────────┐      HTTP/REST / JSON       ┌─────────────┐
-           │  Browser  │────────────────────────────►│ API Gateway │
-           └───────────┘                             └──────┬──────┘
-                                                            │
-                                            ┌───────────────┴───────────────┐
-                                      gRPC  │                         gRPC  │
-                                            ▼                               ▼
-                                   ┌─────────────────┐             ┌─────────────────┐
-                                   │ Service A (JVM) │             │ Service B (Go)  │
-                                   └─────────────────┘             └─────────────────┘`;
+      ┌──────────┐   DNS resolve (geo/Anycast)   ┌─────────────┐
+      │  Browser │──────────────────────────────►│ Edge / CDN  │
+      └────┬─────┘                               └──────┬──────┘
+           │ HTTP/REST or WebSocket (TLS)               │ cache miss
+           ▼                                            ▼
+      ┌─────────────┐         gRPC (internal)    ┌─────────────┐
+      │ API Gateway │───────────────────────────►│ Service A   │
+      │ TLS, auth,  │                            │ (JVM)       │
+      │ rate limits │───────────────────────────►│ Service B   │
+      └─────────────┘                            │ (Go)        │
+                                                 └─────────────┘`;

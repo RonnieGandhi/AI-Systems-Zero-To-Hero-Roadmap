@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "Storage Types: Block, File, & Object";
-export const summary = "Storage decisions set system limits: deploy Block Storage for low-latency database engines; use Shared File systems for legacy app mounts; select Object Storage for flat, infinite assets scales.";
+export const summary = "Block storage gives databases low-latency random I/O; file storage shares hierarchical paths across hosts; object storage scales cheaply for large, mostly immutable blobs via HTTP.";
 
 const tableDataComparison = [
   {
@@ -34,9 +34,14 @@ const tableUsage = [
     "rationale": "High-velocity random transaction updates require raw block sector access and stable, provisioned IOPS throughput."
   },
   {
+    "system": "Shared Config / Media Processing Staging",
+    "storage": "File Storage (NFS / AWS EFS)",
+    "rationale": "Multiple transcode workers mount the same directory tree to read source files and write intermediate chunks — hierarchical paths matter more than HTTP key semantics."
+  },
+  {
     "system": "YouTube User Video Uploads",
-    "storage": "Object Storage (AWS S3)",
-    "rationale": "Flat metadata models, infinite scalability targets, low hosting costs, and trivial CDN edge cache integration."
+    "storage": "Object Storage (AWS S3) + multipart upload",
+    "rationale": "Clients upload 5 GB files in parallel parts via presigned URLs; S3 assembles parts server-side. Flat key namespace scales infinitely; CDN pulls from object keys."
   }
 ];
 
@@ -63,6 +68,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">Picking storage isn't just "S3 or database" — block, file, and object stores solve different problems. We match the abstraction to access pattern: random I/O, shared filesystem, or immutable blobs.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -86,7 +92,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">Pick storage by <strong>access pattern</strong>, not brand names: random small writes → block; shared folder tree across pods → NFS/EFS; large immutable blobs at web scale → object. Problem <strong>#87 Blob Storage (S3)</strong> is the object-store HLD; concept <strong>#24 GFS/HDFS</strong> covers cluster file systems for analytics.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">💾 Raw Block Sectors</p>
@@ -101,6 +107,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">No nested folders. Objects represent key-value states accessed via HTTP APIs. Ideal for holding static media assets.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">For most web apps, object storage (S3) handles media and backups; block storage backs databases. File storage (NFS/EFS) appears when legacy apps need a shared POSIX filesystem. Don't put a database on object storage.</p>
+          </div>
         </div>
       )
     },
@@ -110,6 +120,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Storage tier choice follows access pattern — block for databases, file for shared POSIX, object for blobs. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -133,8 +144,13 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Storage types represent distinct data models, from raw sector block arrays to shared NFS files and flat key-value HTTP buckets:</p>
+          <p className="text-sm">Walk data placement as interview steps. <strong>Step 1 — Hot structured:</strong> block storage (EBS) attached to DB servers for low-latency random I/O. <strong>Step 2 — Shared files:</strong> NFS/EFS when multiple nodes need POSIX paths. <strong>Step 3 — Blobs:</strong> object store (S3) for images, video, backups — HTTP GET/PUT, 11-nines durability. <strong>Step 4 — Lifecycle:</strong> tier cold data to Glacier; state retrieval latency trade-off.</p>
           <AsciiDiagram diagram={diagram1} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Say S3 plus presigned multipart upload for large files — not "store video in PostgreSQL BLOB columns." That redirect shows storage maturity.</p>
+          </div>
         </div>
       )
     },
@@ -144,10 +160,15 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Block vs file vs object differ on interface, consistency, and cost — we compare:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Storage Paradigm Classifications Matrix</strong>: Comparing the structural dimensions:</li>
+            <li><strong>Storage type comparison</strong> — access model, latency, and scale limits:</li>
           </ul>
           <ContentTable headers={["Storage Dimension", "Access Interface", "Access Latency Bounds", "Capacity Scalability"]} rows={tableDataComparison} />
+          <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
+            <li><strong>File/NFS tier in practice</strong> — NFS (or cloud EFS/Azure Files) suits legacy apps expecting <code>/mnt/shared/config</code>, ML training sets read by many GPU nodes, and video transcode pipelines where workers need hierarchical paths. Trade-offs: metadata latency (every <code>open()</code> is a network round-trip), weak cross-region performance, and file-lock semantics that differ from local ext4. Prefer object storage for internet-scale uploads; NFS when POSIX directory semantics are required.</li>
+            <li><strong>Multipart object upload</strong> — for files &gt;100 MB, clients split into parts (e.g., 8 MB each), upload in parallel via presigned URLs, then call <code>CompleteMultipartUpload</code>. Failed parts retry individually without restarting the whole file. Mention this in any large-blob interview (#15 Video Streaming, #25 Dropbox, #87 S3).</li>
+          </ul>
         </div>
       )
     },
@@ -157,6 +178,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Durability and scale trade latency and semantic richness — we articulate both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -167,16 +189,17 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Wrong tier for the workload, small-file overhead in object stores — we name pitfalls:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🌩️ The Block Concurrent Write Corruption</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Attaching a single raw block storage volume (e.g. AWS EBS) to two concurrent server instances to write files directly. Since typical operating system filesystems assume sole ownership of block device locks, dual-writes corrupt the block headers, destroying the partition.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Banish concurrent raw block mounts. Use **Shared File Systems (NFS/AWS EFS)** which coordinate multi-node file-level locking, or interface via HTTP **Object Stores**.</p>
+            <span className="text-sm font-bold text-accent">Dual-mount block corruption</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Attaching one EBS volume to two active instances for concurrent writes. Most filesystems assume exclusive ownership; dual writers corrupt metadata and destroy the partition.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Do not share raw block volumes across writers. Use a shared file system (NFS, EFS) with coordinated locking, or route through object storage APIs.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🐢 Object Store Metadata Search Meltdown</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Object stores feature a flat layout with zero native directory hierarchies or SQL join queries. Executing `SELECT * FROM bucket WHERE uploaded_by = 'user_123'` requires sequentially scanning billions of objects, rendering lookup operations slow and costly.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Never query object stores directly. Maintain a secondary index catalog database (e.g., PostgreSQL or DynamoDB) that maps user IDs to specific Object S3 HTTP URLs.</p>
+            <span className="text-sm font-bold text-accent">Object store metadata gaps</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Object stores have a flat key namespace with no SQL or directory queries. Scanning billions of objects to find &quot;uploaded_by = user_123&quot; is slow and expensive.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Keep a secondary index in a database (PostgreSQL, DynamoDB) mapping business keys to object URLs; treat the bucket as blob storage only.</p>
           </div>
         </div>
       )
@@ -187,6 +210,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Video, backups, and user uploads map to object; databases map to block:</p>
           <ContentTable headers={["Production Workload", "Selected Storage Tier", "Architectural Rationale"]} rows={tableUsage} />
         </div>
       )
@@ -197,6 +221,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Pick object storage when payloads are large blobs with HTTP access; block when random I/O matters:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Storage Selection When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -214,10 +239,13 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Storage tiers connect to CDN origin, distributed file systems, and RAID durability:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Distributed File Systems: GFS & HDFS</strong>: High-scale cluster filesystems.</li>
-            <li><strong>RAID & Durability Basics</strong>: Low-level disk reliability designs.</li>
-            <li><strong>Write-Ahead Logging (WAL) & Data Durability</strong>: Streaming database updates directly onto block partitions.</li>
+            <li><strong>#22 RAID &amp; Durability Basics</strong> — physical disk redundancy beneath block volumes.</li>
+            <li><strong>#24 Distributed File Systems (GFS/HDFS)</strong> — cluster-scale file storage for analytics.</li>
+            <li><strong>#16 CDN &amp; Edge Delivery</strong> — object storage as origin behind edge caches.</li>
+            <li><strong>#87 Blob Storage (S3)</strong> (problem) — multipart upload, lifecycle tiers, presigned URLs.</li>
+            <li><strong>#25 Dropbox/Google Drive</strong> (problem) — chunking and delta sync atop object/block layers.</li>
           </ul>
         </div>
       )
@@ -230,7 +258,7 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <h3>S3 Object Lifecycle Policies (Cloud Budget Economy)</h3>
           <p className="text-sm">For massive, high-volume analytics systems, static assets and log files accumulate rapidly. Retaining all raw files inside primary High-Performance Object storage tiers forever wastes immense budget resources.</p>
-          <p className="text-sm font-semibold mb-2">**Solution: Dynamic Tiered Lifecycle Transitions**</p>
+          <p className="text-sm font-semibold mb-2">Solution: tiered lifecycle transitions</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li><strong>Active Tier (0 - 30 days)</strong>: Store new logs inside standard S3 buckets for instant sub-second retrieval.</li>
             <li><strong>Infrequent Access Tier (30 - 90 days)</strong>: Automatically transition logs to **S3-IA** (Infrequent Access) to cut hosting costs by 50% (introduces small retrieval fees).</li>

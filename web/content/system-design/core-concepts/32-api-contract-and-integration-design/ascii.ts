@@ -1,21 +1,16 @@
 export const diagram1 = `
-        API Contract Layers (Public ↔ Internal)
-  ┌──────────────┐     HTTPS      ┌─────────────────────┐
-  │ Mobile / Web │ ─────────────► │ API Gateway / Proxy │
-  │   Client     │   Idempotency  │  TLS, Auth, Limits  │
-  └──────────────┘   Key + Errors └──────────┬──────────┘
-                                             │ versioned REST
-                                             ▼
-                                    ┌─────────────────────┐
-                                    │  Service Mesh (gRPC) │
-                                    │  strict protobuf     │
-                                    └─────────────────────┘
-                                             │
-                    webhook callback ◄───────┘
-                    (signed POST + retry)`;
+  API contract layers — public surface vs internal mesh vs async callbacks
 
-export const diagram2 = ``;
-export const diagram3 = ``;
-export const diagram4 = ``;
-export const diagram5 = ``;
-export const diagram6 = ``;
+  ┌──────────────┐   HTTPS +        ┌─────────────────────┐
+  │ Mobile / Web │ ─ Idempotency ─► │ API Gateway         │
+  │   Client     │   Key, errors    │ TLS, auth, limits   │
+  └──────────────┘                  └──────────┬──────────┘
+                                               │ /v1 REST (versioned)
+                                               ▼
+                                      ┌─────────────────────┐
+                                      │ Service mesh (gRPC) │
+                                      │ strict protobuf     │
+                                      └──────────┬──────────┘
+                                               │
+                    signed webhook POST ◄──────┘ (async event delivery + retry)
+                    (HMAC + event_id dedupe)`;

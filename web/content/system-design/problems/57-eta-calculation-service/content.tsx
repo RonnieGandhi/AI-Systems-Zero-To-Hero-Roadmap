@@ -1,8 +1,9 @@
-﻿import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
+import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
+import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "ETA requests / sec", calculation: "From ETA requests / day ÷ 86400 (+ peak factor in value)", value: "500K peak" },
@@ -76,27 +77,196 @@ const clickhouseSchema = `CREATE TABLE completed_trips (
 PARTITION BY toYYYYMM(created_at)
 ORDER BY (origin_h3, dest_h3, departure_hour, day_of_week);`;
 
-
-
-const kafkaEventDesign = `Topic: eta_calculation_service-events
-  Partitions: 64 (scale consumers horizontally)
-  Partition key: entity_id (user_id / order_id — preserves per-entity ordering)
-  Retention: 7 days (compliance) or 24h (high-volume telemetry)
+const kafkaEventDesign = `Topic: gps-traces
+  Partitions: 256 (scale Flink map-matching parallelism)
+  Partition key: vehicle_id (preserves per-vehicle GPS ordering for HMM map-matching)
+  Retention: 24h (high-volume telemetry at 10M points/sec)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: idempotent producer enabled (enable.idempotence=true)
-Consumer: consumer group "eta_calculation_service-processors"
-  - At-least-once delivery + idempotent handlers (dedup by event_id)
-  - DLQ topic: eta_calculation_service-events-dlq (poison messages after 3 retries)
-  - Lag alert: consumer lag > 60s → scale workers
+Producer: fleet GPS ingest (MQTT bridge, idempotent producer)
+  Event: { event_id, vehicle_id, lat, lng, speed, heading, timestamp }
 
-Design an ETA Calculation Service: async side effects MUST NOT block the synchronous API response.
-  Sync path: validate → persist source of truth → publish event → return 201
-  Async path: consumers update caches, indexes, notifications, aggregates`;
+Consumer groups:
+  1. traffic-aggregation: Flink map-match → 60s tumbling window median speed per segment
+     → HSET traffic:{segment_id} {speed, confidence, updated_at} in Redis (TTL 120s)
+  2. trip-completion: completed trip actual_duration → ClickHouse for ML retrain
+  3. anomaly-detector: flag impossible speeds and GPS jumps for device health
 
-const commonApiErrors = buildApiErrorsForProblem("57-eta-calculation-service");
+Sync path (GET /eta): route engine + Redis traffic lookup + ML correction → return < 100ms
+Async path: GPS never blocks ETA reads; Flink lag > 60s → degrade to historical speeds
+DLQ: gps-traces-dlq after 3 retries; alert when consumer lag > 60s`;
+
+const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "57-eta-calculation-service",
+  category: "geo-location",
+  difficulty: "hard",
+  companies: ["Uber", "Lyft", "Google", "Grab"],
+  apiErrorDomains: ["realtime"],
+  relatedConcepts: ["12-caching-patterns-and-invalidation", "06-sql-vs-nosql", "01-back-of-the-envelope-estimation", "31-system-design-interview-patterns"],
+  seniorDepth: {
+    "slug": "57-eta-calculation-service",
+    "targetLevel": "senior",
+    "sheetGuidance": {
+      "arch25": "Start with three-layer ETA: route engine physics, traffic-adjusted speeds from Redis, and why batch reverse-Dijkstra beats N separate queries.",
+      "arch50": "Add ML correction model on 50M historical trips, H3 ETA matrix for matching, and 10M GPS traffic ingest pipeline.",
+      "arch75": "Staff: 500K ETA req/sec peak caching strategy, 30% cache hit math, graceful degradation hierarchy, and weekly model retrain A/B."
+    },
+    "preamble": {
+      "prompt": "Design an ETA calculation service for a ride-hailing or navigation app. Given origin, destination, and mode, return accurate travel time estimates that reflect live traffic. Support single ETAs, batch driver-to-pickup queries, and live updates during an active trip.",
+      "clarifyingQuestions": [
+        {
+          "question": "What is the latency budget for a single ETA vs a batch of 20?",
+          "why": "A 100ms single and 500ms batch SLO drives caching and compute trade-offs because the engine cannot afford to run full routing 20 separate times."
+        },
+        {
+          "question": "How accurate must ETAs be in terms of deviation from actual travel time?",
+          "why": "A requirement within ±10% accuracy justifies an ML correction layer on top of the physics-based route engine."
+        },
+        {
+          "question": "Is this for matching (many drivers to one pickup) or passenger display?",
+          "why": "Matching needs reverse Dijkstra and H3 ETA matrix at O(1); display needs full route + traffic."
+        },
+        {
+          "question": "How fresh must traffic data be?",
+          "why": "60-second freshness requires Flink aggregation on 10M GPS points/sec, not hourly historical averages."
+        }
+      ],
+      "inScope": [
+        "Point-to-point and batch ETA APIs",
+        "Live traffic ingestion and segment speed aggregation",
+        "Contraction hierarchies routing with traffic weights",
+        "ML correction from historical trip data",
+        "H3 ETA matrix for coarse matching",
+        "WebSocket ETA updates during active navigation"
+      ],
+      "outOfScope": [
+        "Map tile rendering and client display (covered in Map Rendering and Navigation)",
+        "Driver dispatch and ride-matching orchestration (covered in Ride-Sharing Service)",
+        "Turn-by-turn voice guidance"
+      ],
+      "assumptions": [
+        "500K ETA requests/sec peak, single ETA < 100ms, batch of 20 < 500ms",
+        "Traffic reflected within 60 seconds; ETA accuracy ±10%",
+        "50M active road segments globally, 300 GB in-memory graph per region"
+      ]
+    },
+    "probes": [
+      {
+        "question": "Walk through the three-layer ETA pipeline.",
+        "answer": "Layer 1: Contraction Hierarchies routing finds the path in under 1ms and sums segment length divided by the effective speed (the minimum of speed limit and current traffic speed). Layer 2: traffic speed is read from Redis key traffic:{segment_id} updated every 60s by Flink, falling back to historical averages hist_speed:{segment_id}:{dow}:{hour} if real-time data is absent. Layer 3: an XGBoost model evaluates approximately 50 features spanning route geometry, real-time traffic, weather, and temporal signals to output a correction factor, yielding final ETA equal to layer 1 multiplied by the correction factor. ML inference takes approximately 1ms, easily fitting within the 100ms latency budget with room for caching.",
+        "level": "senior"
+      },
+      {
+        "question": "How do you compute batch ETA for 20 drivers to one pickup in under 500ms?",
+        "answer": "Run reverse Dijkstra or reverse Contraction Hierarchies from the destination once, reading travel times backward to all 20 driver origins. A single graph traversal covers all candidate origins in approximately 5ms, compared to 20 separate 5ms queries totaling 100ms or more. For high-scale driver matching, the system pre-computes H3 hexagonal cell-to-cell ETAs within a 30km radius (about 500M pairs at 4 bytes, totaling 2 GB per metropolitan area). This matrix lookup runs in O(1) time with an accuracy within 2 to 3 minutes, sufficient for candidate ranking before refining the top 3 drivers with full routing and live traffic overlays.",
+        "level": "senior"
+      },
+      {
+        "question": "How does the traffic aggregation pipeline work at 10M GPS points/sec?",
+        "answer": "GPS streams ingest through Kafka into Flink for Hidden Markov Model map-matching snapping coordinates to road segments. Flink evaluates a 60-second tumbling window to compute the median speed per segment and writes to Redis key traffic:{segment_id} with speed, confidence score, and a 120-second TTL. Confidence equals the sample count divided by 10, capped at 1.0. The fallback hierarchy steps from real-time data to 5-minute rolling averages, historical day-and-hour statistics, and finally 70% of the posted speed limit. Monitoring Flink consumer lag prevents silent degradation to historical estimates.",
+        "level": "senior"
+      },
+      {
+        "question": "Why add ML if the route engine already has traffic weights?",
+        "answer": "Physics-based routing misses systematic human biases such as heavier braking near schools, protracted left turns, and non-linear delays caused by rain. The machine learning model trains on 50M completed trips in ClickHouse comparing predicted vs actual trip durations. Models retrain weekly and undergo online A/B testing prior to deployment. A typical correction adds around 10% on Friday evening urban corridors. Without ML correction, ETA errors exceed the ±10% SLO on nearly 30% of trips.",
+        "level": "staff"
+      },
+      {
+        "question": "What is your caching strategy at 500K requests/sec?",
+        "answer": "The service achieves an approximate 30% cache hit rate using eta_cache:{origin_geo6}:{dest_geo6}:{mode}:{hour} with a 300-second TTL. Geohash-6 cells span roughly 1.2km, which provides high cache reuse for recurring commute corridors. Cache misses execute the three-layer routing pipeline. With 500K requests/sec and a 70% miss rate, the architecture scales across stateless routing workers while pre-warming top commute routes during morning and evening rush hours. Batch dispatch matching queries bypass this cache entirely in favor of the in-memory H3 matrix.",
+        "level": "senior"
+      },
+      {
+        "question": "How do live ETA updates work during an active trip?",
+        "answer": "The active navigation session maintains route_id and remaining segments in Redis. Every 60 seconds the server re-evaluates remaining travel time against live traffic speeds and pushes a WebSocket payload containing the remaining seconds and whether a route change is recommended. The mobile client smoothly counts down seconds between updates. If an incident creates significant delay on the active route, the server sets route_changed to true to trigger an in-app reroute modal without re-querying from the original trip origin.",
+        "level": "staff"
+      }
+    ],
+    "evolution": [
+      {
+        "phase": "Phase 1: Static routing with historical speeds",
+        "description": "Contraction Hierarchies preprocessed graph with static edge weights from speed limits. Historical average speed per segment and hour from batch ETL, backed by a single ETA API with Redis caching.",
+        "components": [
+          "CH graph in memory",
+          "PostgreSQL hist_speed table",
+          "Redis eta_cache",
+          "Monolith ETA Service"
+        ],
+        "trigger": "ETA error > 20% during rush hour; 500K req/sec on matching overloads service"
+      },
+      {
+        "phase": "Phase 2: Live traffic and batch APIs",
+        "description": "Kafka GPS ingest, Flink segment aggregation, and Redis live speeds. Reverse Dijkstra batch endpoint and H3 ETA matrices for rapid driver matching.",
+        "components": [
+          "Flink traffic pipeline",
+          "Redis traffic:{segment_id}",
+          "Batch ETA API",
+          "H3 matrix precompute job"
+        ],
+        "trigger": "Matching latency SLO breach; traffic staleness > 2 min in incidents"
+      },
+      {
+        "phase": "Phase 3: Machine learning correction and global scale",
+        "description": "XGBoost correction model trained weekly on ClickHouse trip data. WebSocket live updates, regional graph shards, and an A/B testing framework for model versions.",
+        "components": [
+          "ML inference service (~50MB model)",
+          "ClickHouse completed_trips",
+          "WebSocket ETA push",
+          "Regional routing clusters"
+        ],
+        "trigger": "±10% accuracy SLO not met with physics-only; expansion to 50+ cities"
+      }
+    ],
+    "operational": {
+      "slos": [
+        {
+          "metric": "Single ETA p99 latency",
+          "target": "< 100 ms",
+          "rationale": "Matching and UI spinner budget; CH query is < 1ms, ML + cache lookup fill the rest"
+        },
+        {
+          "metric": "Batch ETA (20 pairs) p99",
+          "target": "< 500 ms",
+          "rationale": "Driver matching screen loads all nearby ETAs in one request"
+        },
+        {
+          "metric": "ETA accuracy",
+          "target": "Within ±10% of actual duration",
+          "rationale": "Riders cancel if ETA is wrong by 15+ minutes; drivers get penalized"
+        },
+        {
+          "metric": "Traffic data freshness",
+          "target": "< 60 s",
+          "rationale": "Stale traffic during incidents makes ETAs meaningless"
+        }
+      ],
+      "incidents": [
+        {
+          "scenario": "Flink lag during highway closure",
+          "detection": "Consumer lag > 120s; ETA error rate spikes on affected corridor",
+          "mitigation": "Manual edge closure injection; fall back to historical speeds; push route_changed to active sessions"
+        },
+        {
+          "scenario": "ML model regression after deploy",
+          "detection": "A/B test shows avg ETA error +3% on treatment; watch time on rides drops",
+          "mitigation": "Auto-rollback model version; serve physics-only ETA until fix ships"
+        },
+        {
+          "scenario": "CH graph load failure on regional cluster",
+          "detection": "Health check fails; 503 on all ETAs in one metro",
+          "mitigation": "Failover to standby graph snapshot; serve H3 matrix coarse ETAs until recovery"
+        }
+      ],
+      "costDrivers": [
+        "In-memory road graphs: ~300 GB RAM per major metro cluster",
+        "Flink: 10M GPS points/sec processing across map-matching + aggregation",
+        "Redis: 50M segment keys x ~100 bytes + ETA cache working set",
+        "ClickHouse: 50M trips/month for ML training features"
+      ],
+      "multiRegion": "Road graphs are region-local without cross-region routing in a single query. ETA requests are geo-routed to the nearest graph cluster, and traffic speeds remain local to each region. Machine learning models utilize consistent feature definitions but are trained per region to reflect local driving behaviors. Hexagonal H3 matrices are computed per city rather than globally."
+    }
+  } as any,
   title: "Design an ETA Calculation Service",
   order: 57,
   sections: [
@@ -105,15 +275,21 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
-          <li><strong>Point-to-point ETA</strong>: Estimate travel time with current traffic</li>
-          <li><strong>Multi-stop ETA</strong>: Routes with multiple waypoints</li>
-          <li><strong>ETA for pickup</strong>: How long until a driver reaches a pickup point</li>
-          <li><strong>Historical ETA</strong>: "How long does this trip usually take on Tuesday at 8 AM?"</li>
-          <li><strong>Batch ETA</strong>: Compute for N origin-destination pairs efficiently</li>
-          <li><strong>ETA updates</strong>: Continuously update as trip progresses</li>
-          <li><strong>Multi-modal</strong>: Driving, walking, cycling, transit</li>
-        </ul>
+        <>
+          <p>Confirm routing engine capabilities and traffic telemetry sources. The service requires point-to-point estimation, real-time traffic integration, batch queries for driver dispatch, and graceful fallback when telemetry lags.</p>
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
+            <p className="text-sm text-muted">In the room: when live traffic is stale, ETAs silently degrade, so explain how monitoring Flink consumer lag alerts the team to stale data.</p>
+          </div>
+          <ul>
+            <li><strong>Point-to-point ETA</strong>: Estimate travel time with current traffic</li>
+            <li><strong>Multi-stop ETA</strong>: Routes with multiple waypoints</li>
+            <li><strong>ETA for pickup</strong>: How long until a driver reaches a pickup point</li>
+            <li><strong>Historical ETA</strong>: "How long does this trip usually take on Tuesday at 8 AM?"</li>
+            <li><strong>Batch ETA</strong>: Compute for N origin-destination pairs efficiently</li>
+            <li><strong>ETA updates</strong>: Continuously update as trip progresses</li>
+            <li><strong>Multi-modal</strong>: Driving, walking, cycling, transit</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -121,15 +297,18 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
-          <li><strong>Accuracy</strong>: ETA within ±10% of actual travel time</li>
-          <li><strong>Low Latency</strong>: Single ETA in &lt; 100 ms; batch of 20 in &lt; 500 ms</li>
-          <li><strong>High Throughput</strong>: 500K ETA requests/sec peak</li>
-          <li><strong>Freshness</strong>: Traffic conditions reflected within 60 seconds</li>
-          <li><strong>Availability</strong>: 99.99%</li>
-          <li><strong>Graceful degradation</strong>: Fall back to historical patterns</li>
-          <li><strong>Global</strong>: Support all major cities</li>
-        </ul>
+        <>
+          <p>ETA returned in under 500ms; traffic freshness under 60 seconds for ride-hail use cases.</p>
+          <ul>
+            <li><strong>Accuracy</strong>: ETA within ±10% of actual travel time</li>
+            <li><strong>Low Latency</strong>: Single ETA in &lt; 100 ms; batch of 20 in &lt; 500 ms</li>
+            <li><strong>High Throughput</strong>: 500K ETA requests/sec peak</li>
+            <li><strong>Freshness</strong>: Traffic conditions reflected within 60 seconds</li>
+            <li><strong>Availability</strong>: 99.99%</li>
+            <li><strong>Graceful degradation</strong>: Fall back to historical patterns</li>
+            <li><strong>Global</strong>: Support all major cities</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -137,15 +316,26 @@ export const content: ProblemContent = {
       title: "Capacity Estimations",
       icon: "⊞",
       content: (
-        <CapacityTable rows={capacityRows} />
+        <>
+          <p>Routing requests per second and road segment count drive graph storage and traffic aggregation.</p>
+          <CapacityTable rows={capacityRows} />
+        </>
       ),
     },
     {
       type: "high-level-design",
-      title: "High-Level Design (HLD)",
+      title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <p>
+            We combine a static road graph using Contraction Hierarchies with real-time segment speeds from GPS probes in Redis, apply traffic overlays to chosen routes, and return travel time estimates with confidence intervals. Batch matrix APIs answer multi-candidate queries in a single graph search, closely integrating with driver location streams from <Link prefetch={false} href="/system-design/problems/58-realtime-vehicle-tracking" className="content-internal-link">Real-Time Vehicle Tracking</Link> and tile vector geometries from <Link prefetch={false} href="/system-design/problems/54-map-rendering-navigation" className="content-internal-link">Map Rendering & Navigation</Link>.
+          </p>
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
+            <p className="text-sm text-muted">In the room: when Flink lag exceeds 60 seconds, ETAs drift silently, so emphasize alerting on traffic freshness SLO budget burn.</p>
+          </div>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -154,6 +344,15 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <section>
+            <h3>Three-Layer ETA Architecture</h3>
+            <p>
+              Accuracy comes from stacking three layers: a fast graph router, real-time segment speeds aggregated from millions of GPS probes, and a machine learning correction model trained on historical trip outcomes. Each layer addresses a distinct source of estimation error.
+            </p>
+            <p>
+              Traffic telemetry streams from vehicle probes into streaming aggregations that continuously update Redis speed hashes. When stream workers lag, a multi-tier fallback hierarchy protects latency budgets without crashing dependent services.
+            </p>
+          </section>
           <section>
             <h3>ETA Calculation Pipeline: Three-Layer Architecture</h3>
             <CodeBlock language="text" code={`Layer 1: Route Engine ETA (physics-based)
@@ -169,7 +368,7 @@ Layer 3: ML Correction Model ⭐ (secret sauce)
   Gradient Boosted Trees (XGBoost/LightGBM)
   Features: route, traffic, temporal, weather, historical, spatial
   Output: correction_factor
-  Final ETA = route_engine_ETA × correction_factor`} />
+  Final ETA = route_engine_ETA x correction_factor`} />
           </section>
           <section>
             <h3>Traffic Aggregation Pipeline</h3>
@@ -179,7 +378,7 @@ Layer 3: ML Correction Model ⭐ (secret sauce)
    avg_speed = median(speeds), confidence = min(1.0, sample_count / 10)
 4. Store in Redis: HSET traffic:{segment_id} speed {s} confidence {c}
    TTL: 120 seconds
-5. Fallback hierarchy: real-time → recent → historical → speed_limit × 0.7`} />
+5. Fallback hierarchy: real-time → recent → historical → speed_limit x 0.7`} />
           </section>
           <section>
             <h3>Batch ETA: Matching System Integration</h3>
@@ -189,7 +388,7 @@ Layer 3: ML Correction Model ⭐ (secret sauce)
 
 ETA Matrix (pre-computed):
   H3 cells (resolution 9 ≈ 175m), pre-compute cell-to-cell ETAs within 30 km
-  ~500M pairs × 4 bytes = 2 GB per city → O(1) lookup
+  ~500M pairs x 4 bytes = 2 GB per city → O(1) lookup
   Accuracy ±2-3 min, good enough for initial matching
 
 Refinement: After narrowing to top 3, compute exact ETA with full route + traffic`} />
@@ -208,6 +407,10 @@ Refinement: After narrowing to top 3, compute exact ETA with full route + traffi
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <section>
+            <h3>ETA Estimation and Streaming APIs</h3>
+            <p>The service exposes endpoints for single point-to-point estimates, batch driver-to-pickup queries, coarse hexagonal matrix lookups, and WebSocket connections for active trip updates.</p>
+          </section>
           <section><h3>Single ETA</h3><CodeBlock language="http" code={singleEta} /></section>
           <section><h3>Batch ETA</h3><CodeBlock language="http" code={batchEta} /></section>
           <section><h3>ETA Matrix</h3><CodeBlock language="http" code={etaMatrix} /></section>
@@ -233,7 +436,7 @@ eta_matrix:{origin_h3}:{dest_h3} → INT (eta_seconds) (TTL: 300s)
 eta_cache:{origin_geo6}:{dest_geo6}:{mode}:{hour} → INT (TTL: 300s)
 hist_speed:{segment_id}:{dow}:{hour} → FLOAT (no TTL, updated weekly)`} />
           </section>
-          <section><h3>ClickHouse — Historical Trip Data</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
+          <section><h3>ClickHouse: Historical Trip Data</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
           <section>
             <h3>ML Model Store</h3>
             <CodeBlock language="text" code={`Model: gradient_boosted_trees_v23.pkl
@@ -271,18 +474,29 @@ hist_speed:{segment_id}:{dow}:{hour} → FLOAT (no TTL, updated weekly)`} />
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              <li>Open with the latency budget: sub-100 ms single ETA and sub-500 ms batch — every design choice must justify its place in that envelope.</li>
-              <li>Describe a three-tier pipeline: Haversine filter → Contraction Hierarchies road distance → full routing with live traffic and ML correction.</li>
-              <li>Explain the traffic ingestion path: GPS probes → Flink aggregation → Redis segment speeds with TTL-based staleness fallbacks.</li>
-              <li>Cover batch and matrix APIs for driver matching — pre-compute H3-cell ETA matrices for hot corridors to avoid redundant routing work.</li>
+              <li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50 and arch75 depth unless interviewing for a staff-level role.</p>
+                <ul className="minute-cut-list">
+                  <li>State latency budget: sub-100ms single ETA, sub-500ms batch matrix for driver matching (5 min)</li>
+                  <li>Three-tier pipeline: Haversine filter, Contraction Hierarchies query, and traffic overlay from Redis (6 min)</li>
+                  <li>Traffic ingestion: GPS probes into Flink aggregation with Redis traffic keys on 60 to 120s TTL (5 min)</li>
+                  <li>Expose batch ETA API for matching N drivers to one pickup without N separate graph searches (5 min)</li>
+                  <li>Staff only: live traffic staleness monitoring and client-side reroute on polyline deviation (4 min)</li>
+                </ul>
+              </li>
+              <li>Open with the latency budget: sub-100 ms single ETA and sub-500 ms batch, meaning every design choice must strictly justify its place in that latency envelope.</li>
+              <li>Describe a three-tier pipeline: Haversine filter, Contraction Hierarchies road distance, and full routing with live traffic plus ML correction.</li>
+              <li>Explain the traffic ingestion path: GPS probes, Flink streaming aggregation, and Redis segment speeds with TTL-based staleness fallbacks.</li>
+              <li>Cover batch and matrix APIs for driver matching, including pre-computing H3-cell ETA matrices for hot corridors to avoid redundant routing computations.</li>
               <li>Mention caching with singleflight to prevent thundering herd on identical origin-destination pairs during rush hour.</li>
               <li>Discuss display smoothing and percentile ETAs (P50 for riders, P90 for delivery promises) to manage user trust when raw estimates jitter.</li>
-              <li>Common pitfall: computing full routing for every candidate driver in a pool of 50 without the Haversine/CH pre-filter — latency blows past the SLA.</li>
+              <li>Common pitfall: computing full routing for every candidate driver in a pool of 50 without the Haversine or Contraction Hierarchies pre-filter causes latency to blow past the SLA.</li>
             </ul>
           </section>
           <section>
             <h3>Live ETA Updates: Smoothing</h3>
-            <CodeBlock language="text" code={`displayed_eta = 0.7 × previous + 0.3 × raw
+            <CodeBlock language="text" code={`displayed_eta = 0.7 x previous + 0.3 x raw
 Only show change when delta > 2 min or > 10%
 
 Why: GPS jitter → ETA fluctuates ±1 min
@@ -316,6 +530,12 @@ Quantile regression: p10, p50, p90 models
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <section>
+            <h3>Filtering Hierarchy and Model Selection Trade-Offs</h3>
+            <p>
+              Balancing fast spatial heuristics, graph shortest-path searches, and statistical machine learning models allows the system to satisfy strict latency budgets while preserving high accuracy. Review caching trade-offs in <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns & Invalidation</Link>.
+            </p>
+          </section>
           <section>
             <h3>Haversine vs Road Distance vs Routing ETA</h3>
             <ContentTable

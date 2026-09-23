@@ -1,22 +1,43 @@
 export const diagram1 = `
-                Microservices Patterns Topology
-                      
-   Strangler Fig Pattern                    Sidecar Proxy Mesh Pod
-  ┌──────────────────────┐                 ┌──────────────────────────────┐
-  │     API Gateway      │                 │          Kubernetes Pod      │
-  └──────────┬───────────┘                 │  ┌────────────────────────┐  │
-             │                             │  │   Application Container│  │
-      ┌──────┴──────┐                      │  └───────────┬────────────┘  │
-      ▼ (Old Paths) ▼ (New Paths)          │              │ (Localhost)   │
-  ┌───────┐     ┌───────────┐              │  ┌───────────▼────────────┐  │
-  │ Legacy│     │    New    │              │  │ Sidecar Proxy (Envoy)  │  │
-  │ Mono  │     │ Micro Svc │              │  └───────────┬────────────┘  │
-  └───────┘     └───────────┘              └──────────────┼───────────────┘
-                                                          ▼ (mTLS Outbound)
-                                                    Service Mesh Network`;
+  Strangler Fig — route traffic incrementally off the monolith
 
-export const diagram2 = ``;
-export const diagram3 = ``;
-export const diagram4 = ``;
-export const diagram5 = ``;
-export const diagram6 = ``;
+  ┌──────────────────────┐
+  │     API Gateway      │  /users/*  ──► Legacy Monolith
+  └──────────┬───────────┘  /orders/* ──► New Orders Microservice
+             │
+      ┌──────┴──────┐
+      ▼             ▼
+  ┌────────┐   ┌────────────┐
+  │ Legacy │   │ New Svc    │   (feature-by-feature cutover)
+  │ Mono   │   │ (isolated) │
+  └────────┘   └────────────┘
+
+  Saga — distributed checkout with compensating rollbacks:
+  Order Svc ──► Payment Svc ──► Inventory Svc ──► Ship Svc
+     OK            OK               FAIL
+                                    └──► compensate: refund payment, cancel order
+
+  Transactional Outbox — atomic local write + event publish:
+  ┌─────────────────────────────────────┐
+  │ BEGIN TX                            │
+  │   UPDATE orders SET status='paid'   │
+  │   INSERT INTO outbox_events (...)   │
+  │ COMMIT                              │
+  └──────────────────┬──────────────────┘
+                     │ relay (CDC or poller)
+                     ▼
+              Kafka / message bus ──► downstream consumers`;
+
+export const diagram2 = `
+  Service mesh sidecar (internal mTLS, observability):
+  ┌────────────────────────────────────────┐
+  │ Kubernetes Pod                         │
+  │  ┌────────────────┐  localhost         │
+  │  │ App Container  │◄──────────────┐   │
+  │  └────────────────┘               │   │
+  │  ┌────────────────┐               │   │
+  │  │ Envoy Sidecar  │──mTLS──────────┘   │
+  │  └────────┬───────┘                    │
+  └───────────┼────────────────────────────┘
+              ▼
+        Service mesh network`;

@@ -1,3 +1,4 @@
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import {
   architectureAscii,
@@ -9,67 +10,89 @@ import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
 
 const capacityRows = [
-  { "Metric": "Messages / sec (system-wide)", "Calculation": "", "Value": "10 Million" },
-  { "Metric": "Avg message size", "Calculation": "", "Value": "1 KB" },
-  { "Metric": "Throughput (write)", "Calculation": "10M × 1 KB", "Value": "10 GB/sec" },
-  { "Metric": "Throughput (read)", "Calculation": "3 consumer groups × 10 GB/s", "Value": "30 GB/sec" },
-  { "Metric": "Retention Period", "Calculation": "", "Value": "7 Days" },
-  { "Metric": "Storage per day (raw)", "Calculation": "10 GB/s × 86400", "Value": "~864 TB" },
-  { "Metric": "Storage for 7 days", "Calculation": "864 TB × 7", "Value": "~6 PB" },
-  { "Metric": "Replication factor 3", "Calculation": "6 PB × 3", "Value": "~18 PB total storage" },
-  { "Metric": "Brokers (12 TB usable each)", "Calculation": "18 PB / 12 TB", "Value": "~1500 brokers" },
-  { "Metric": "Topics count", "Calculation": "", "Value": "10,000" },
-  { "Metric": "Partitions (total)", "Calculation": "", "Value": "500,000" },
-  { "Metric": "Network per broker", "Calculation": "(write + replicate + read) ÷ 1500", "Value": "~40 MB/s" }
+  { "Metric": "Messages / sec (system-wide peak)", "Calculation": "Given", "Value": "1 Million" },
+  { "Metric": "Avg message size", "Calculation": "Given", "Value": "2 KB" },
+  { "Metric": "Throughput (write)", "Calculation": "1M x 2 KB", "Value": "2 GB/sec" },
+  { "Metric": "Throughput (read)", "Calculation": "3 consumer groups x 2 GB/s", "Value": "6 GB/sec" },
+  { "Metric": "Retention Period", "Calculation": "Given", "Value": "7 Days" },
+  { "Metric": "Storage per day (raw)", "Calculation": "2 GB/s x 86400", "Value": "~172.8 TB" },
+  { "Metric": "Storage for 7 days", "Calculation": "172.8 TB x 7", "Value": "~1.21 PB" },
+  { "Metric": "Replication factor 3", "Calculation": "1.21 PB x 3", "Value": "~3.63 PB total storage" },
+  { "Metric": "Brokers (12 TB usable each, storage minimum)", "Calculation": "3.63 PB / 12 TB", "Value": "~303 brokers" },
+  { "Metric": "Topics count", "Calculation": "Given", "Value": "10,000" },
+  { "Metric": "Partitions (total)", "Calculation": "Given", "Value": "500,000" },
+  { "Metric": "Replica assignments (RF=3)", "Calculation": "500,000 x 3", "Value": "1.5 Million" },
+  { "Metric": "Planning brokers for ~4K replica assignments each", "Calculation": "1.5M / 4,000", "Value": "~375 brokers" },
+  { "Metric": "Average network per broker at storage minimum", "Calculation": "(2 GB/s + 4 GB/s + 6 GB/s) ÷ 303", "Value": "~39.6 MB/s" },
+  { "Metric": "Average replica assignments / storage-minimum broker", "Calculation": "1.5M ÷ 303", "Value": "~4,950" },
+  { "Metric": "Average replica assignments / planning broker", "Calculation": "1.5M ÷ 375", "Value": "~4,000" },
+  { "Metric": "10x stress throughput", "Calculation": "10M x 2 KB", "Value": "20 GB/sec" }
 ];
 
-const capacityNotes = `Producer network: 10 GB/s ingress across cluster
-Replication network: 10 GB/s × 2 (RF=3 means 2 copies) = 20 GB/s intra-cluster
-Consumer network: 30 GB/s egress (multiple consumer groups)
-Total cluster I/O: ~60 GB/s → requires 25GbE or 100GbE NICs
+const capacityNotes = `Producer network: 2 GB/s ingress across cluster
+Replication network: 2 GB/s x 2 (RF=3 means 2 follower copies) = 4 GB/s intra-cluster
+Consumer network: 6 GB/s egress for 3 full-stream consumer groups
+Total cluster I/O: ~12 GB/s (~96 Gb/s aggregate). Size broker links and network fabric for peak traffic, using 25GbE or 100GbE NICs as standard starting points
 
-Per broker (1500 brokers):
-  Write: ~7 MB/s per broker (easily handled)
-  Replicate: ~14 MB/s
-  Serve reads: ~20 MB/s
-  Disk: sequential writes at ~200 MB/s per SSD → comfortable headroom`;
+Per broker at storage-minimum sizing (~303 brokers):
+  Write: ~6.6 MB/s per broker
+  Replicate: ~13.2 MB/s
+  Serve reads: ~19.8 MB/s
+  Disk: sequential writes at ~200 MB/s per SSD → comfortable headroom
+Capacity uses uncompressed payload size. Actual network and disk usage can be lower after compression, while production disk planning should also reserve space for indexes, metadata, recovery headroom, and operational slack.
+
+Planning note:
+  ~375 brokers brings average replica assignments to ~4,000 per broker
+  and leaves storage headroom above the theoretical ~303-broker minimum
+
+10x stress case:
+  20 GB/s write ingress
+  40 GB/s replication traffic
+  60 GB/s consumer egress
+  ~120 GB/s total cluster I/O
+  If sustained for the full 7-day retention window:
+    ~12.1 PB raw storage and ~36.3 PB at RF=3
+    The baseline ~303-broker cluster would therefore need roughly 10x storage capacity
+  Sustaining the full stress case at the same per-broker load would require roughly 3030 brokers`;
 
 const lookupWalkthrough = `Consumer requests offset 1,500,042:
-1. Binary search segment files by name → find segment starting at 1,000,000
+1. Binary search segment files by base offset → find segment starting at 1,000,000
 2. Open 00000000000001000000.index → binary search for ≤ 1,500,042
    → Index entry: offset 1,500,000 → file position 483,200
 3. Seek to position 483,200 in .log file
 4. Scan forward 42 messages → found offset 1,500,042
-Total: ~2 disk seeks + short scan → < 1ms from page cache`;
+Total: index lookup + positioned log read + short scan → typically < 1ms from page cache`;
 
-const metadataQuorum = `ZooKeeper (legacy, being removed):
-- Stores: broker registry, topic configs, partition-to-leader mapping, ACLs
-- Handles leader election for partitions
-- Bottleneck for large clusters (100K+ partitions) and separate operational burden
+const metadataQuorum = `ZooKeeper (legacy for pre Kafka 4.0 deployments):
+- Stores: broker registry, topic configs, partition to leader mapping, ACLs
+- Provides the older metadata coordination and controller model
+- Adds a separate operational dependency for the Kafka cluster
 
-KRaft (Kafka Raft — production-ready since Kafka 3.3):
-- Kafka's own Raft-based consensus layer for metadata
-- Metadata stored in internal topic: __cluster_metadata
-- Controller quorum: 3 or 5 brokers elected as controllers
-  Active controller = Raft leader → handles all metadata changes
+KRaft (Kafka Raft, required in Kafka 4.0+):
+- Kafka's own Raft based consensus layer for cluster metadata
+- Metadata is maintained in the internal __cluster_metadata log
+- Controller quorum: typically 3 or 5 controller nodes. Use dedicated controller roles in critical production deployments, reserving combined broker and controller mode for development or small noncritical environments
+  Active controller = Raft leader → handles metadata changes
   Standby controllers = Raft followers → take over on failure
-  
+
 Benefits over ZooKeeper:
   1. No external dependency → simpler operations
-  2. Metadata changes are faster (single round-trip vs ZK multi-step)
-  3. Scales to millions of partitions (ZK struggled at ~200K)
-  4. Metadata is a Kafka log → can snapshot + replay (familiar model)`;
+  2. Metadata is replicated through Kafka's own quorum mechanism
+  3. Designed for large partition counts without a separate ZooKeeper ensemble
+  4. Metadata is log based → supports snapshot and replay`;
 
 const isrOffsetExample = `Partition 0 (Topic: order-events):
-  Leader:    Broker 1 (Rack A)  offset: 5,000,150   ← Serves all clients
-  Follower:  Broker 4 (Rack B)  offset: 5,000,148   ← In ISR (2 behind, within threshold)
-  Follower:  Broker 7 (Rack C)  offset: 5,000,150   ← In ISR (fully caught up)
+  Leader:    Broker 1 (Rack A)  LEO: 5,000,151   ← Serves all clients
+  Follower:  Broker 4 (Rack B)  LEO: 5,000,149   ← In ISR
+  Follower:  Broker 7 (Rack C)  LEO: 5,000,151   ← In ISR
 
   ISR = {Broker 1, Broker 4, Broker 7}
 
-  High Watermark (HW) = min(ISR offsets) = 5,000,148
-  → Consumers can only read up to HW (5,000,148)
-  → Messages 5,000,149 and 5,000,150 are "uncommitted" (not yet replicated everywhere)`;
+  High Watermark (HW) = min(ISR LEOs) = 5,000,149
+  → Record offsets below 5,000,149 are committed and visible through offset 5,000,148
+  → Offset 5,000,149 and later are not yet committed by the replication watermark
+
+  Note: With read_committed consumers, the Last Stable Offset (LSO) can be lower than HW when open transactions exist.`;
 
 const rackPlacement = `broker.rack=us-east-1a  (Broker 1, 4)
 broker.rack=us-east-1b  (Broker 2, 5)
@@ -78,8 +101,8 @@ broker.rack=us-east-1c  (Broker 3, 6)
 Partition 0 replicas placed on: Broker 1 (1a), Broker 2 (1b), Broker 3 (1c)
 → Survives any single AZ failure
 
-Without rack-awareness: replicas might all land on Broker 1, 4 (same rack)
-→ Rack failure = ALL replicas lost → unrecoverable data loss`;
+Without rack-awareness: replicas might all land on the same rack
+→ Rack failure can make all replicas unavailable and may cause data loss if no other recovery copy exists`;
 
 const producerWriteLoop = `Producer.send(topic="orders", key="user_123", value=orderJson):
 
@@ -87,9 +110,10 @@ const producerWriteLoop = `Producer.send(topic="orders", key="user_123", value=o
   │                                                                │
   │  1. Serialize: key → bytes, value → bytes (Avro/JSON/Proto)  │
   │  2. Partition: hash(key) % numPartitions → partition 7        │
-  │  3. Batch: add to in-memory batch buffer for partition 7      │
-  │     (accumulate until batch.size=16KB or linger.ms=5ms)       │
-  │  4. Compress: compress batch with lz4 (3-5× reduction)       │
+  │  3. Batch: add to in memory batch buffer for partition 7      │
+  │     (illustrative tuning: batch.size=64KB or linger.ms=10ms)   │
+  │  4. Compress: compress batch with lz4                        │
+  │     (compression ratio depends on the payload)                │
   │  5. Send: TCP request to leader of partition 7 (Broker 2)    │
   │                                                                │
   └────────────────────────────┬───────────────────────────────────┘
@@ -101,7 +125,8 @@ const producerWriteLoop = `Producer.send(topic="orders", key="user_123", value=o
   │  7. Assign offsets: next sequential offsets for each message  │
   │  8. Append to active segment's .log file (sequential write)  │
   │  9. Update .index and .timeindex entries                      │
-  │  10. Wait for followers to replicate (if acks=all):           │
+  │  10. If acks=all, wait for every current ISR replica  │
+  │      to append the record                                │
   │      Follower on Broker 5 fetches → appends → ACKs           │
   │      Follower on Broker 3 fetches → appends → ACKs           │
   │  11. Advance High Watermark                                   │
@@ -109,17 +134,18 @@ const producerWriteLoop = `Producer.send(topic="orders", key="user_123", value=o
   │                                                                │
   └────────────────────────────────────────────────────────────────┘`;
 
-const partitionerStrategies = `1. Key-based (default): hash(key) % numPartitions
-   ✅ Same key → same partition → ordering guaranteed
+const partitionerStrategies = `1. Key-based routing when a key is present: conceptually hash(key) → partition
+   ✅ Same key → same partition while the partition mapping is stable → per-key ordering
    ❌ Hot key → hot partition (e.g. viral user's writes saturate one partition)
+   ⚠️ Increasing partition count can remap future records for an existing key
 
-2. Round-robin (no key): distribute events evenly across partitions
+2. Round-robin: distribute events evenly across partitions when entity ordering is unnecessary
    ✅ Even load distribution
    ❌ No ordering guarantees for any entity
 
-3. Sticky partitioner (Kafka 2.4+): batch to a random partition, stick until batch is full
+3. Sticky partitioning for records without keys: batch to one partition until the batch is ready to send
    ✅ Maximizes batch size → better compression, fewer network requests
-   ❌ No ordering guarantees
+   ❌ No entity-based ordering guarantee when records have no key
 
 4. Custom partitioner: application-specific routing logic
    - Example: route by tenant_id to dedicated isolated partitions to enforce SLA bounds.`;
@@ -131,96 +157,174 @@ const consumerReadLoop = `Consumer.poll(timeout=100ms):
   │  1. For each assigned partition, send FetchRequest to leader: │
   │     {partition: 7, offset: 5000100, max_bytes: 1MB}           │
   │  2. Leader reads from log:                                     │
-  │     - Recent data → page cache HIT (zero disk I/O)            │
-  │     - Old data → disk read (sequential, still fast)            │
-  │  3. Leader sends response via zero-copy (sendfile)            │
+  │     - Recent data → page cache HIT (minimal disk I/O)         │
+  │     - Older data → sequential disk read when not cached       │
+  │  3. Leader sends response through the broker network path     │
   │  4. Consumer deserializes messages                             │
   │  5. Consumer processes messages (application logic)            │
-  │  6. Consumer commits offset:                                   │
-  │     Option A: auto-commit (every 5s) — at-least-once          │
-  │     Option B: manual commit after processing — at-least-once  │
-  │     Option C: commit BEFORE processing — at-most-once         │
+  │  6. Consumer commits offsets:                                  │
+  │     Option A: auto-commit periodically → delivery semantics   │
+  │                depend on timing and processing. A crash after  │
+  │                an early commit can lose records, while a crash │
+  │                before commit can cause duplicates.             │
+  │     Option B: manual commit AFTER processing → at least once   │
+  │     Option C: commit BEFORE processing → at most once           │
   │                                                                │
   └────────────────────────────────────────────────────────────────┘`;
 
-const producerCode = `// Synchronous send (wait for ack)
-ProducerRecord<String, String> record = 
-    new ProducerRecord<>("order-events", orderId, orderJson);
-RecordMetadata meta = producer.send(record).get();  // blocks until ack
-log.info("Sent to partition {} at offset {}", meta.partition(), meta.offset());
-
-// Asynchronous send (non-blocking, callback on completion)
-producer.send(record, (metadata, exception) -> {
-    if (exception != null) {
-        log.error("Send failed: {}", exception.getMessage());
-        // Retry logic or dead-letter handling
-    }
-});
-
-// Transactional send (exactly-once across topics)
-producer.beginTransaction();
-producer.send(new ProducerRecord<>("orders", key, value));
-producer.send(new ProducerRecord<>("inventory", key, inventoryUpdate));
-producer.sendOffsetsToTransaction(offsets, consumerGroupId);  // atomic with consume
-producer.commitTransaction();`;
-
-const consumerCode = `consumer.subscribe(List.of("order-events"));  // subscribe by topic name
-// OR: consumer.assign(List.of(new TopicPartition("orders", 0)));  // manual partition
-
-while (true) {
-    ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(100));
-    for (ConsumerRecord<String, String> record : records) {
-        processOrder(record.key(), record.value(), record.offset());
-    }
-    consumer.commitSync();  // commit after successful processing
+const producerCode = `interface ProducerRecord<K = string, V = string> {
+  topic: string;
+  key: K;
+  value: V;
+  partition?: number;
+  timestamp?: number;
+  headers?: Record<string, string>;
 }
 
-// Seek to specific offset (replay from a point)
-consumer.seek(new TopicPartition("orders", 0), 5000000L);
+interface RecordMetadata {
+  topic: string;
+  partition: number;
+  offset: bigint;
+  timestamp: number;
+}
 
-// Seek to timestamp
-consumer.offsetsForTimes(Map.of(tp, targetTimestamp));`;
+interface TopicPartition {
+  topic: string;
+  partition: number;
+}
 
-const adminCode = `// Create topic with rack-aware placement
-admin.createTopics(List.of(
-    new NewTopic("order-events", 12, (short) 3)  // 12 partitions, RF=3
-        .configs(Map.of(
-            "retention.ms", "604800000",      // 7 days
-            "min.insync.replicas", "2",
-            "compression.type", "lz4"
-        ))
-));
+interface OffsetAndMetadata {
+  offset: bigint;
+  metadata?: string;
+}
 
-// Reassign partitions (for broker decommission / rebalancing)
-admin.alterPartitionReassignments(reassignments);
+interface Producer {
+  // Synchronous send that blocks until broker acknowledgment is confirmed
+  sendSync(record: ProducerRecord): Promise<RecordMetadata>;
 
-// Describe cluster
-admin.describeCluster();  // brokers, controller, cluster ID`;
+  // Asynchronous non-blocking send with result callback
+  send(
+    record: ProducerRecord,
+    callback: (meta: RecordMetadata | null, err: Error | null) => void
+  ): void;
+
+  // Transactional publish supporting atomic cross-topic writes and offset commits
+  beginTransaction(): Promise<void>;
+  sendOffsetsToTransaction(
+    offsets: Map<TopicPartition, OffsetAndMetadata>,
+    consumerGroupId: string
+  ): Promise<void>;
+  commitTransaction(): Promise<void>;
+  abortTransaction(): Promise<void>;
+}`;
+
+const consumerCode = `interface TopicPartition {
+  topic: string;
+  partition: number;
+}
+
+interface ConsumerRecord<K = string, V = string> {
+  topic: string;
+  partition: number;
+  offset: bigint;
+  key: K;
+  value: V;
+  timestamp: number;
+}
+
+interface OffsetAndTimestamp {
+  offset: bigint;
+  timestamp: number;
+}
+
+interface OffsetAndMetadata {
+  offset: bigint;
+  metadata?: string;
+}
+
+interface Consumer {
+  // Subscribe to topics dynamically with automatic group partition assignment
+  subscribe(topics: string[]): void;
+
+  // Manually assign specific static partitions to bypass rebalancing
+  assign(partitions: TopicPartition[]): void;
+
+  // Fetch batches of records with a bounded wait timeout
+  poll(timeoutMs: number): Promise<ConsumerRecord[]>;
+
+  // Commit offsets synchronously after message processing succeeds
+  commitSync(offsets?: Map<TopicPartition, OffsetAndMetadata>): Promise<void>;
+
+  // Seek to an absolute offset for historical replay or error recovery
+  seek(partition: TopicPartition, offset: bigint): void;
+
+  // Look up partition offsets corresponding to a specific target timestamp
+  offsetsForTimes(
+    timestamps: Map<TopicPartition, number>
+  ): Promise<Map<TopicPartition, OffsetAndTimestamp | null>>;
+}`;
+
+const adminCode = `interface NewTopicConfig {
+  name: string;
+  numPartitions: number;
+  replicationFactor: number;
+  configs?: {
+    "retention.ms"?: string; // e.g. "604800000" for 7 days
+    "min.insync.replicas"?: string; // e.g. "2"
+    "compression.type"?: string; // e.g. "lz4"
+  };
+}
+
+interface PartitionReassignment {
+  topic: string;
+  partition: number;
+  replicas: number[]; // Broker IDs for target replica placement
+}
+
+interface ClusterDescription {
+  clusterId: string;
+  controllerId: number;
+  nodes: Array<{ id: number; host: string; port: number; rack?: string }>;
+}
+
+interface AdminClient {
+  // Create topics with explicit rack-aware replica configurations
+  createTopics(topics: NewTopicConfig[]): Promise<void>;
+
+  // Reassign partitions during broker decommissioning or cluster rebalancing
+  alterPartitionReassignments(reassignments: PartitionReassignment[]): Promise<void>;
+
+  // Describe broker nodes, active KRaft controller, and cluster state
+  describeCluster(): Promise<ClusterDescription>;
+}`;
 
 const schemaRegistryComparison = `Avro vs Protobuf vs JSON Schema:
-- Avro: Compact binary, schema evolution built-in, Kafka's native industry choice.
-- Protobuf: Compact binary, strong typing, popular in gRPC microservices ecosystems.
-- JSON Schema: Human-readable, larger payload footprint, easiest for visual debugging.
+- Avro: Compact binary, schema evolution support, and widely used in Kafka ecosystems.
+- Protobuf: Compact binary, strong typing, and common in gRPC microservices ecosystems.
+- JSON Schema: Human-readable, larger payload footprint, and easy to inspect during debugging.
 
 Recommendation:
 Use Avro for general Kafka environments due to Confluent's extensive native tooling, or Protobuf if already using a gRPC microservices ecosystem.`;
 
 const wireFormat = `
-┌──────────┬──────────┬─────────────────────┐
-│ Magic (1)│Schema ID │ Avro-encoded data   │
-│  0x00    │ (4 bytes)│ (no schema overhead)│
-└──────────┴──────────┴─────────────────────┘
+Confluent Avro wire format:
 
-- Schema is stored ONCE in registry, referenced by ID in every message
-- Massive space savings vs embedding schema in every message (JSON overhead)`;
+┌──────────┬──────────────┬─────────────────────┐
+│ Magic (1)│ Schema ID    │ Avro-encoded data   │
+│  0x00    │ 4 bytes      │ payload             │
+└──────────┴──────────────┴─────────────────────┘
+
+- The full schema is stored in Schema Registry
+- Each record carries the schema identifier instead of the full schema
+- This avoids repeating the complete schema in every message`;
 
 const connectCluster = `
 ┌──────────────────────────────────────────────────────┐
-│  Kafka Connect Cluster (3+ worker nodes)             │
+│  Kafka Connect Cluster (3+ worker nodes, illustrative)│
 │                                                      │
-│  Worker 1: [Debezium-MySQL task 0] [S3-Sink task 0]  │
-│  Worker 2: [Debezium-MySQL task 1] [ES-Sink task 0]  │
-│  Worker 3: [Debezium-MySQL task 2] [ES-Sink task 1]  │
+│  Worker 1: [Debezium-MySQL task 0] [S3-Sink task 0]│
+│  Worker 2: [ES-Sink task 0]                         │
+│  Worker 3: [ES-Sink task 1]                         │
 │                                                      │
 │  Connector config stored in: connect-configs topic   │
 │  Connector offsets stored in: connect-offsets topic  │
@@ -228,117 +332,326 @@ const connectCluster = `
 └──────────────────────────────────────────────────────┘
 `;
 const connectClusterContent = ` 
-Supported Connectors catalog out-of-the-box:
-- Source Connectors:
-  * Debezium (MySQL/PostgreSQL CDC log tailing to Kafka) ⭐
-  * JDBC Source (poll-based databases query streaming)
-  * S3 Source, Kinesis Source, ActiveMQ/RabbitMQ Source
-- Sink Connectors:
-  * Elasticsearch/OpenSearch Sink (instant search indexing)
-  * S3 / GCS / Azure Blob Sinks (long-term data lake archival)
-  * Snowflake, BigQuery, and Redshift Data Warehouse Sinks
-  * JDBC Relational DB Sinks
+Common Kafka Connect connector plugins:
+- Source connectors:
+  * Debezium for MySQL/PostgreSQL CDC log tailing to Kafka ⭐
+  * JDBC Source for polling relational databases
+  * Other vendor and community plugins for S3, Kinesis, ActiveMQ, and RabbitMQ
+- Sink connectors:
+  * Elasticsearch/OpenSearch for search indexing
+  * S3 / GCS / Azure Blob for long-term data lake archival
+  * Snowflake, BigQuery, and Redshift for data warehouse sinks
+  * JDBC for relational database sinks
 
-Why not just write a custom consumer?
-- Connect handles: offset management, task parallelism, worker load balancing, fault tolerance, monitoring,
-  schema registry auto-integration, and transactional exactly-once flows.
-- Debezium (CDC) connector takes 10 minutes to configure; writing a bulletproof CDC from scratch takes months.`;
+Why use Kafka Connect instead of a custom connector runtime?
+- Connect handles offset management, task parallelism, worker load balancing, fault tolerance, monitoring,
+  and schema registry integration.
+- Kafka Connect can provide exactly once semantics for connector and framework paths that explicitly support them and are configured for them.
+- Debezium avoids the operational complexity of building and maintaining a full CDC pipeline from scratch.`;
 
-const streamsCode = `StreamsBuilder builder = new StreamsBuilder();
-builder.stream("orders")
-       .filter((k, v) -> v.amount > 100)
-       .groupByKey()
-       .windowedBy(TimeWindows.of(Duration.ofMinutes(5)))
-       .count()
-       .toStream()
-       .to("high-value-order-counts");
+const streamsCode = `interface KStream<K, V> {
+  filter(predicate: (key: K, value: V) => boolean): KStream<K, V>;
+  groupByKey(): KGroupedStream<K, V>;
+  to(topic: string): void;
+}
+
+interface KGroupedStream<K, V> {
+  windowedBy(windowSizeMs: number): TimeWindowedKStream<K, V>;
+}
+
+interface Windowed<K> {
+  key: K;
+  startMs: number;
+  endMs: number;
+}
+
+interface TimeWindowedKStream<K, V> {
+  count(): KTable<Windowed<K>, number>;
+}
+
+interface KTable<K, V> {
+  toStream(): KStream<K, V>;
+}
+
+interface StreamBuilder {
+  stream<K, V>(topic: string): KStream<K, V>;
+}
+
+// Processing pipeline: 5-minute windowed aggregation of high-value orders
+const builder: StreamBuilder = getStreamBuilder();
+builder
+  .stream<string, { amount: number }>("orders")
+  .filter((key, order) => order.amount > 100)
+  .groupByKey()
+  .windowedBy(5 * 60 * 1000)
+  .count()
+  .toStream()
+  .to("high-value-order-counts");
 
 // Key Benefits:
-// - No separate cluster needed — just a Java library in your app
-// - Exactly-once semantics (built on Kafka transactions)
-// - RocksDB-backed state stores with changelog topic recovery
-// - Simple deployment (just deploy your application jar)`;
+// - Embeds as a lightweight application library without requiring a separate cluster
+// - Supports exactly once processing when configured with an EOS processing guarantee such as exactly_once_v2
+// - Uses local RocksDB state stores backed by internal changelog topics for fault recovery`;
 
 const tuningCheatSheet = `Producer tuning:
   batch.size=65536 (64 KB)     → larger batches = higher throughput
-  linger.ms=10                  → wait 10ms to fill batch
-  compression.type=lz4          → best throughput/compression trade-off
+  linger.ms=10                  → wait up to 10ms to fill a batch
+  compression.type=lz4          → strong throughput/compression trade-off
   buffer.memory=67108864 (64MB) → buffer for async sends
-  acks=all                      → durability (always for important data)
+  acks=all                      → durability for important data
 
-Consumer tuning:
-  fetch.min.bytes=1048576 (1 MB)     → wait for 1 MB before returning
-  fetch.max.wait.ms=500              → max wait for min.bytes
+Consumer tuning for the classic protocol:
+  fetch.min.bytes=1048576 (1 MB)     → batch more data per fetch when available
+  fetch.max.wait.ms=50               → bound intentional long-poll wait for latency sensitive workloads
   max.poll.records=500               → messages per poll() call
-  max.poll.interval.ms=300000 (5min) → max time between polls before considered dead
+  max.poll.interval.ms=300000 (5min) → max processing interval between poll() calls before membership can be revoked
+  Kafka 4.x: group.protocol=consumer  → opt in to the broker-coordinated Consumer rebalance protocol, where classic heartbeat and session settings become broker-managed
 
 Broker tuning:
-  num.io.threads=16                  → disk I/O threads (match # of disks)
-  num.network.threads=8              → network threads (match # of NICs)
+  num.io.threads=16                  → disk I/O threads
+  num.network.threads=8              → network threads
   socket.send.buffer.bytes=1048576   → 1 MB socket buffer
   log.segment.bytes=1073741824 (1GB) → segment size
   log.retention.hours=168 (7 days)   → retention period
-  num.partitions=12                  → default partitions per topic
+  num.partitions=12                  → illustrative topic setting, not Kafka's broker default
 
-Golden rules:
-- Partitions per broker < 4000 (beyond = high metadata overhead)
-- Partition count = max(producer_throughput / single_partition_throughput, consumer_count)`;
-
-const rebalanceTimeline = `EAGER REBALANCING (legacy — "Stop the World"):
+Planning heuristics:
+- Keep replica assignments per broker within a tested operating range, with ~4000 as a planning heuristic unless the cluster is explicitly sized for higher metadata overhead
+- Partition count = max(
+    producer_throughput / single_partition_throughput,
+    maximum_consumer_count_per_group
+  )
+- Adding partitions can change hash(key) → partition mapping, so continuous per-key ordering across the resize is not automatic`;
+const rebalanceTimeline = `CLASSIC PROTOCOL: EAGER REBALANCING (legacy stop-the-world pattern):
   T=0:    Consumer B crashes
-  T=0.1s: Coordinator detects missed heartbeat (session.timeout.ms=10s default)
-  T=10s:  Coordinator marks B as dead → triggers rebalance
-  T=10s:  ALL consumers (A and C too!) STOP processing + revoke ALL partitions
-  T=10.5s: A and C re-join group, coordinator reassigns
-  T=11s:  A → {P0,P1,P2}, C → {P3,P4,P5}
+  T=10s:  Illustrative session timeout expires and coordinator marks B dead
+  T=10s:  ALL consumers in the group revoke their assignments
+  T=10.5s: Consumers rejoin and coordinator assigns partitions
   T=11s:  Consumers resume
-  ⚠️ TOTAL PAUSE: ~11 seconds. ALL partitions stopped. 5M messages delayed during rebalance!
+  ⚠️ TOTAL PAUSE: roughly 11 seconds in this illustrative configuration
 
-COOPERATIVE INCREMENTAL REBALANCING (modern — preferred):
+COOPERATIVE INCREMENTAL REBALANCING (modern and preferred approach):
   T=0:    Consumer B crashes
-  T=10s:  Coordinator detects B is dead
-  T=10s:  Coordinator sends: "revoke ONLY B's partitions (P2, P3)"
-  T=10s:  Consumer A keeps processing P0, P1 (NEVER STOPPED!)
-  T=10s:  Consumer C keeps processing P4, P5 (NEVER STOPPED!)
-  T=10.5s: B's partitions reassigned: A → {P0,P1,P2}, C → {P3,P4,P5}
-  ⚠️ Only B's 2 partitions paused for ~0.5 seconds. A and C NEVER stopped.
+  T=10s:  Illustrative session timeout expires
+  T=10s:  Only B's affected partitions are revoked
+  T=10s:  Consumers A and C continue processing their unaffected partitions
+  T=10.5s: B's partitions are reassigned to active consumers
+  ⚠️ Only affected partitions pause during reassignment
   Config: partition.assignment.strategy=CooperativeStickyAssignor
 
-STATIC GROUP MEMBERSHIP (group.instance.id) ⭐:
-  Consumer B restarts (rolling deploy) with same instance ID
-  → Coordinator recognizes it → assigns SAME partitions → NO rebalance at all
-  → Perfect for Kubernetes rolling deployments`;
+STATIC GROUP MEMBERSHIP under the classic protocol (group.instance.id) ⭐:
+  Consumer B restarts within the configured session timeout
+  → Coordinator can preserve its assignment instead of triggering a full rebalance
+  → Useful for Kubernetes rolling deployments`;
 
 const followerFetch = `while (true) {
   FetchRequest to leader: {partition: 0, fetch_offset: 5000148, max_bytes: 1MB}
   Leader responds: {messages from offset 5000148..5000200, leader_epoch: 5, HW: 5000145}
   Follower appends messages to local log
-  Follower advances local High Watermark to min(leader_HW, local_log_end)
-  Repeat immediately (no delay for real-time replication)
+  Follower advances its local High Watermark toward the leader watermark after replication
+  Repeat continuously to minimize replication lag
 }
 
 Why Pull over Push?
 1. Follower controls pace → natural backpressure
-2. Simpler: leader doesn't track each follower's state
-3. Follower crash → just stops fetching → leader doesn't care
-4. Follower recovery → starts fetching from last offset → catches up automatically
+2. Simpler: leader does not track per-follower push state
+3. Follower crash → it stops fetching while the leader continues serving
+4. Follower recovery → it resumes from its last offset and catches up
 
-Specs: typical same-DC replication lag is 1-5ms (sub-millisecond when colocated).`;
+Specs: same data-center replication is commonly low latency, but actual lag depends on hardware, load, network, and broker configuration.`;
 
 const partitionFormula = `partitions = max(
   target_throughput / throughput_per_partition,
-  max_consumer_count_per_group
+  maximum_consumer_count_per_group
 )
 
 Example:
   Target: 100 MB/s for topic. Single partition: ~10 MB/s throughput.
   → 10 partitions minimum for throughput.
   But we want 20 consumers for processing → need 20 partitions.
-  → Choose 20 partitions.`;
+  → Choose 20 partitions.
+
+Important:
+  Partitions can be increased, but Kafka cannot decrease them in place.
+  If routing uses hash(key) % partition_count, increasing the partition count can move future records for a key to a different partition, so continuous per-key ordering across the resize is not automatic.`;
 
 export const content: ProblemContent = {
   slug: "32-distributed-message-broker",
   category: "infrastructure",
+  difficulty: "medium",
+  companies: ["LinkedIn", "Confluent", "Uber", "Netflix"],
+  relatedConcepts: ["17-message-queues-fundamentals", "18-kafka-architecture-and-guarantees", "07-cap-theorem-and-consistency-models", "08-replication-failover-and-leader-election"],
+  seniorDepth: {
+    "slug": "32-distributed-message-broker",
+    "targetLevel": "staff",
+    "sheetGuidance": {
+      "arch25": "Kafka core concepts including append only log, partitions, offsets, consumer groups, pull vs push, replay, and log compaction. This constitutes the distributed log interview.",
+      "arch50": "Add replication, leader election, producer batching, and retention vs compaction policy selection.",
+      "arch75": "Staff: discuss controller failover, unclean leader election trade-offs, and when compaction beats retention."
+    },
+    "preamble": {
+      "prompt": "Design a distributed message broker (like Apache Kafka) that stores messages in an append only log, supports multiple consumer groups reading independently, allows replay from any offset, and provides both time-based retention and log compaction for keyed topics.",
+      "clarifyingQuestions": [
+        {
+          "question": "Pull or push consumption model?",
+          "why": "Pull architecture in Kafka gives consumer-controlled pace, whereas push delivery in RabbitMQ enforces broker-controlled delivery rates."
+        },
+        {
+          "question": "Retention policy: time-based, size-based, or compaction?",
+          "why": "An event log with 7-day retention requires different storage engine semantics than a compacted changelog that only preserves the latest value per key."
+        },
+        {
+          "question": "Ordering guarantees needed?",
+          "why": "Per-partition ordering is native to the log design, whereas global ordering requires a single partition bottleneck."
+        },
+        {
+          "question": "Expected throughput and retention period?",
+          "why": "1M msg/sec x 7 days drives disk sizing and partition count."
+        }
+      ],
+      "inScope": [
+        "Append-only commit log architecture",
+        "Partitions and offsets",
+        "Consumer groups with independent offset tracking",
+        "Pull-based consumption",
+        "Message replay from arbitrary offset",
+        "Log compaction for keyed topics"
+      ],
+      "outOfScope": [
+        "Deep Kafka Streams / ksqlDB application design",
+        "Deep ZooKeeper/KRaft controller implementation internals",
+        "Exactly-once distributed transactions across systems"
+      ],
+      "assumptions": [
+        "1M messages/sec peak, 7-day retention default",
+        "Per-partition ordering required",
+        "Average message size: 2 KB",
+        "Mixed event streams (retention) and config changelogs (compaction)"
+      ]
+    },
+    "probes": [
+      {
+        "question": "Why append only log instead of queue with message deletion?",
+        "answer": "In an append only architecture, messages are written sequentially to disk in immutable log segment files. Consumers track their own offsets to record their position in the log. Because messages are not deleted when consumed, multiple consumer groups can read independently at their own pace. This has several core advantages. Amortized constant time appends avoid random I/O. Consumers can replay history by resetting their offset. Multiple consumer groups can process the same log without duplicating message storage. Sequential writes can also saturate storage device bandwidth. The trade off is that retention policies are required to bound disk usage, whereas traditional queues delete items after acknowledgment. Kafka segments are commonly sized around 1 GB, and reads benefit heavily from the operating system page cache.",
+        "level": "senior"
+      },
+      {
+        "question": "How do offsets work and how does replay happen?",
+        "answer": "An offset is a sequential 64-bit position assigned within a partition by the broker. Normal records advance offsets monotonically, while uncommitted log tails can be truncated during leader changes and overwritten by later records. The consumer tracks its committed offset as the next offset it should process. After successfully processing record N, a commit normally stores N + 1 as the recovery point. During fetch operations, the consumer requests messages starting at a specific offset, and the broker streams data sequentially forward. Replay occurs when a consumer group rewinds its committed offset to an earlier position, such as the earliest available record, a target timestamp, or a specific offset number. Common use cases include reprocessing data after bug fixes, bootstrapping new consumer groups with historical logs, and auditing. Downstream processing must remain idempotent during replay because reprocessing records can generate duplicate external side effects. The internal __consumer_offsets topic records group to offset mappings durably using log compaction.",
+        "level": "senior"
+      },
+      {
+        "question": "Explain consumer groups and why they enable independent consumption.",
+        "answer": "A consumer group is a named pool of consumers cooperating to ingest a topic in parallel. Each partition is assigned to exactly one consumer within the group at any given time. Multiple consumer groups reading the same topic maintain completely independent offsets, allowing Group A to be at offset 5000 while Group B processes at offset 3200. This enables a single event stream to feed analytics, search indexing, and audit pipelines simultaneously with independent processing state. Scaling is achieved by adding consumers up to the partition count, with group rebalances triggered automatically when members join or leave. The consumer group identifier serves as the isolation boundary for offset tracking and processing state.",
+        "level": "senior"
+      },
+      {
+        "question": "Pull vs push: why does Kafka use a pull model?",
+        "answer": "In a pull model, consumers initiate fetch requests and control their own ingestion rate. When a consumer slows down, it simply polls less frequently, creating natural backpressure without requiring complex flow control coordination on the broker. Pulling also maximizes batching efficiency because consumers request up to fetch.min.bytes in a single network round trip. The trade off is that fetch.max.wait.ms adds an intentional wait when the broker does not yet have enough data to satisfy fetch.min.bytes. Its default value is 500 milliseconds, although latency sensitive consumers can configure a lower value. Conversely, push architectures can reduce idle polling but require the broker to track consumer capacity and apply flow control during load spikes. Kafka uses long polling to balance these concerns.",
+        "level": "senior"
+      },
+      {
+        "question": "What is log compaction and when do you use it?",
+        "answer": "Log compaction eventually retains the most recent value for each key within a partition, using tombstone records with null values to signal deletions. A background log-cleaner thread periodically scans dirty log segments and rewrites them into clean segments, preserving only the latest state per key. Compaction is ideal for configuration changelogs, change data capture streams, and user profile state caches where historic point-in-time intermediate states are obsolete. Conversely, it must not be used for append only event streams like clickstreams or financial ledgers where every historical event is significant. Operators configure cleanup.policy=compact, optionally combined as compact,delete to enforce both key deduplication and maximum time-based retention via retention.ms, while min.compaction.lag.ms delays compaction of recently appended records.",
+        "level": "staff"
+      },
+      {
+        "question": "How does replication work in the broker?",
+        "answer": "Every partition maintains one leader replica and N minus one followers, with a replication factor of 3 being common for production. Producers direct writes to the partition leader, while followers pull log entries asynchronously over internal replication connections. The In-Sync Replicas set contains replicas that remain sufficiently caught up according to the broker's replication policy. With acks=all, the leader acknowledges a record only after every current ISR replica has appended it. If the leader fails, the controller elects a replacement from ISR, or from Eligible Leader Replicas when ELR is enabled and applicable. Setting unclean.leader.election.enable=false prevents a replica outside the safe leader eligibility set from being elected merely because all ISR replicas are unavailable. With min.insync.replicas=2 and RF=3, the cluster can continue to accept writes after one replica falls out of ISR, but it rejects new acks=all writes once the ISR falls below the configured minimum.",
+        "level": "staff"
+      },
+      {
+        "question": "How do you choose partition count?",
+        "answer": "Higher partition counts unlock greater parallel throughput across producers and consumers, but they also increase metadata overhead, leader movement, file descriptor usage, and rebalance work. A common planning heuristic is to provision enough partitions to cover both throughput and the maximum consumer count in each group, while keeping partitions per broker within a tested operating range. Key based routing normally keeps a key on one partition as long as the partition mapping remains stable. However, skewed keys can create hot partitions, and increasing the partition count with hash based routing can remap future records for existing keys. Partition counts can be increased but cannot be decreased in place, so systems should provision reasonable headroom or use a stable custom partitioning strategy when long lived key ordering matters.",
+        "level": "senior"
+      }
+    ],
+    "evolution": [
+      {
+        "phase": "Phase 1: Single broker, basic log",
+        "description": "Single Kafka broker, topics with 3 partitions. Time-based retention (7 days). Single consumer group. No replication (dev/staging only).",
+        "components": [
+          "Single broker",
+          "Append-only log segments",
+          "Offset tracking",
+          "Time retention",
+          "Consumer groups"
+        ],
+        "trigger": "Production requires durability because broker failure causes unrecoverable data loss."
+      },
+      {
+        "phase": "Phase 2: Cluster with replication",
+        "description": "3+ broker cluster, RF=3, min.insync.replicas=2. Multiple consumer groups. Compacted topics for config/CDC. Schema registry for Avro/Protobuf evolution.",
+        "components": [
+          "3-broker cluster",
+          "RF=3 replication",
+          "ISR",
+          "Log compaction",
+          "Schema registry"
+        ],
+        "trigger": "Throughput exceeding 1M messages per second saturates a single broker, requiring partition scale-out and cross-zone replication."
+      },
+      {
+        "phase": "Phase 3: Hyperscale multi region",
+        "description": "100+ broker cluster, 10K+ partitions. Tiered storage (hot SSD + cold S3). MirrorMaker 2 for cross-region replication. KRaft mode (no ZooKeeper). Proactive rebalancing (Cruise Control).",
+        "components": [
+          "100+ brokers",
+          "Tiered storage",
+          "MirrorMaker 2",
+          "KRaft",
+          "Cruise Control"
+        ],
+        "trigger": "Storage costs dominate when retaining 7 days of logs at 1M messages per second, requiring tiered storage offload."
+      }
+    ],
+    "operational": {
+      "slos": [
+        {
+          "metric": "Producer ack latency (acks=all)",
+          "target": "< 10ms p99",
+          "rationale": "Downstream services block on produce"
+        },
+        {
+          "metric": "Broker availability",
+          "target": "99.95%",
+          "rationale": "Cluster survives single broker loss with RF=3"
+        },
+        {
+          "metric": "Under-replicated partitions",
+          "target": "0 sustained",
+          "rationale": "Under-replicated = data loss risk on next failure"
+        },
+        {
+          "metric": "Broker fetch service latency",
+          "target": "< 50ms p99 excluding intentional long poll wait",
+          "rationale": "Measures broker processing, network transfer, and log read time without treating intentional fetch waiting as a broker fault"
+        }
+      ],
+      "incidents": [
+        {
+          "scenario": "Broker disk full halts write acceptance",
+          "detection": "Log directory disk usage exceeds 95 percent, and produce requests fail with KafkaStorageException.",
+          "mitigation": "Temporarily reduce retention.ms, attach additional storage volumes, enable tiered storage offloading, delete unused topics, and configure alerting at an 80 percent disk threshold."
+        },
+        {
+          "scenario": "Hot partition where a single partition absorbs disproportionate traffic",
+          "detection": "Per-partition byte rate metrics spike, and the partition leader CPU utilization reaches 100 percent.",
+          "mitigation": "Correct an accidentally skewed partition key or shard an intentionally hot key across multiple routing keys when strict single key ordering is not required. Add partitions for broader workload capacity, but do not assume partition expansion alone will split one hot key because hash based routing still maps a given key to one partition. Move the hot leader when appropriate."
+        },
+        {
+          "scenario": "Consumer group stalls with non-advancing offsets",
+          "detection": "Consumer lag metrics remain flat at elevated values, and no rebalance events occur.",
+          "mitigation": "Verify processing duration against max.poll.interval.ms, restart the stalled consumer instance, route poison-pill records to a dead-letter queue, and verify broker responsiveness for commit requests."
+        }
+      ],
+      "costDrivers": [
+        "Disk storage: throughput multiplied by message size and retention window is the dominant factor, requiring approximately 1.2 PB for 1M messages per second with 2 KB payloads over 7 days.",
+        "Cross-AZ replication bandwidth: twice the write ingress traffic travels from the leader to follower replicas.",
+        "Broker compute: modest compared to storage costs because broker operations are network and disk I/O bound."
+      ],
+      "multiRegion": "MirrorMaker 2 facilitates active-passive cross-region replication. The primary region serves all producer and consumer workloads, while the disaster recovery region maintains asynchronous replica topics. During failover, producers and consumers are redirected to the recovery cluster. Active-active topologies are possible but require application-level conflict resolution for compacted topics. Offset mapping is not natively synchronized across regions, so consumers must translate checkpointed offsets or rely on timestamp-based seeking upon failover."
+    }
+  } as any,
   title: "Design a Distributed Message Broker (Kafka-style)",
   order: 32,
   sections: [
@@ -347,18 +660,30 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
-          <li><strong>Publish</strong>: Producers publish messages to named topics.</li>
-          <li><strong>Subscribe</strong>: Consumers subscribe to topics and receive messages in strict partition-level order.</li>
-          <li><strong>Persistence</strong>: Messages durably stored on disk for a configurable retention period (time or size-based).</li>
-          <li><strong>Consumer Groups</strong>: Multiple consumers in a group share processing load; each message goes to exactly one group member.</li>
-          <li><strong>Ordering</strong>: Messages within a partition are strictly ordered (FIFO) via monotonically increasing offsets.</li>
-          <li><strong>Delivery Semantics</strong>: Support at-least-once, at-most-once, and exactly-once delivery guarantees.</li>
-          <li><strong>Replay</strong>: Consumers can re-read historic messages by seeking to any offset or timestamp.</li>
-          <li><strong>Partitioning</strong>: Topics split into partitions for parallelism, load distribution, and horizontal scaling.</li>
-          <li><strong>Log Compaction</strong>: Retain only the latest value per key, essential for changelogs and CDC use cases.</li>
-          <li><strong>Schema Evolution</strong>: Support schema validation and evolutionary compatibility checks via an external Schema Registry.</li>
-        </ul>
+        <>
+          <p>
+            Start by framing this as a durable append only log, not a task queue such as the{" "}
+            <Link prefetch={false} href="/system-design/problems/31-distributed-worker-queue" className="content-internal-link">
+              Distributed Worker Queue
+            </Link>
+            . Confirm publish and subscribe capabilities with partitions, consumer groups, offset tracking, replay, delivery semantics, and the retention window with your interviewer.
+          </p>
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
+            <p className="text-sm text-muted">In the room: delivery semantics (at-most, at-least, or exactly once) and when you commit offsets are the first deep probes.</p>
+          </div>
+          <ul>
+            <li><strong>Publish</strong>: Producers publish messages to named topics.</li>
+            <li><strong>Subscribe</strong>: Consumers subscribe to topics and receive messages in strict partition-level order.</li>
+            <li><strong>Persistence</strong>: Messages durably stored on disk for a configurable retention period (time or size-based).</li>
+            <li><strong>Consumer Groups</strong>: Multiple consumers in a group share processing load, with each partition assigned to exactly one group member.</li>
+            <li><strong>Ordering</strong>: Messages within a partition are strictly ordered (FIFO) via monotonically increasing offsets.</li>
+            <li><strong>Delivery Semantics</strong>: Support at most once and at least once delivery, plus exactly once processing for supported Kafka transactional pipelines.</li>
+            <li><strong>Replay</strong>: Consumers can re-read historic messages by seeking to any offset or timestamp.</li>
+            <li><strong>Partitioning</strong>: Topics split into partitions for parallelism, load distribution, and horizontal scaling.</li>
+            <li><strong>Log Compaction</strong>: Retain only the latest value per key, essential for changelogs and CDC use cases.</li>
+            <li><strong>Schema Evolution</strong>: Support schema validation and evolutionary compatibility checks via an external Schema Registry.</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -366,15 +691,18 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
-          <li><strong>High Throughput</strong>: 1M+ messages/sec per broker (multiple GBs per second across the cluster).</li>
-          <li><strong>Low Latency</strong>: End-to-end latency &lt; 10 ms (producer to consumer write-to-read path).</li>
-          <li><strong>Durability</strong>: Zero message loss during leader or node broker failures (using <code>acks=all</code> and ISR consensus).</li>
-          <li><strong>Horizontal Scalability</strong>: Dynamically add brokers to scale partitions, storage, and throughput linearly.</li>
-          <li><strong>Fault Tolerance</strong>: Survive broker, rack, and even Availability Zone (AZ) failures with rack-aware replication.</li>
-          <li><strong>Backpressure</strong>: Bounded pull model naturally protects slow consumers from getting overwhelmed.</li>
-          <li><strong>Multi-Tenancy</strong>: Quotas (bandwidth, rate limits) per client-id to prevent noisy-neighbor congestion.</li>
-        </ul>
+        <>
+          <p>Your interviewer will push on throughput, durability with acks=all and ISR replication, and failover behavior during broker failure. Sampling and backpressure matter less here than on distributed tracing, so focus on the trade-offs between zero message loss and availability.</p>
+          <ul>
+            <li><strong>High Throughput</strong>: 1M messages/sec system-wide peak across the broker cluster, with multiple GB/sec of aggregate throughput.</li>
+            <li><strong>Low Latency</strong>: Target producer acknowledgement latency below 10 ms p99 and low broker fetch latency. End-to-end latency also depends on consumer processing and the configured fetch wait.</li>
+            <li><strong>Durability</strong>: Protect acknowledged messages against the stated single broker failure model using <code>acks=all</code>, <code>min.insync.replicas=2</code>, and <code>replication.factor=3</code>. Catastrophic loss of all replicas is outside this assumption.</li>
+            <li><strong>Horizontal Scalability</strong>: Add brokers and rebalance partitions to increase storage and throughput when partition distribution is sufficiently even. Capacity grows with additional balanced partitions, but not every workload scales linearly because hot keys, uneven leadership, network limits, and reassignment overhead can become limiting factors.</li>
+            <li><strong>Fault Tolerance</strong>: Survive broker, rack, and even Availability Zone (AZ) failures with rack-aware replication.</li>
+            <li><strong>Backpressure</strong>: Bounded pull model naturally protects slow consumers from getting overwhelmed.</li>
+            <li><strong>Multi-Tenancy</strong>: Quotas (bandwidth, rate limits) per client-id to prevent noisy-neighbor congestion.</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -383,6 +711,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <div className="stack-md">
+          <p>Partition count and retention drive storage, so calculate these numbers before committing to broker sizing. Peak write bandwidth and days of retention determine how many brokers and how much disk are required.</p>
           <CapacityTable rows={capacityRows} />
           <CodeBlock language="text" code={capacityNotes} />
         </div>
@@ -390,14 +719,23 @@ export const content: ProblemContent = {
     },
     {
       type: "high-level-design",
-      title: "High-Level Design (HLD)",
+      title: "Architecture Diagram",
       icon: "⬡",
       content: (
         <div className="stack-md">
           <p>
-            The Kafka HLD decouples producers, brokers, and consumers. Producers bypass API gateways and publish
-            directly to partition leaders. Metadata is managed via KRaft (Kafka Raft consensus) instead of ZooKeeper.
+            Walk the diagram as a log pipeline where producers append to partition leaders, followers replicate via ISR, and consumers pull at their own offset. We omit an edge gateway layer because producers talk directly to brokers once they receive metadata from KRaft.
           </p>
+          <p>
+            Unlike a{" "}
+            <Link prefetch={false} href="/system-design/problems/31-distributed-worker-queue" className="content-internal-link">
+              Distributed Worker Queue
+            </Link>
+            , messages are retained durably for days and can be replayed by resetting consumer offsets. Partition count sets the maximum parallelism per consumer group. The combination of acks=all and min.insync.replicas trades write availability for durability when brokers fail.
+          </p>
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
+            <p className="text-sm text-muted">In the room: when asked about exactly once processing, describe the combination of an idempotent producer and transactional consume-process-produce loops, and distinguish Kafka to Kafka processing from external side effects.</p>
+          </div>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
@@ -411,8 +749,7 @@ export const content: ProblemContent = {
           <section>
             <h3>1. Topics and Partitions ⭐</h3>
             <p>
-              Topics are divided into partitions for parallelism. Partitions enable horizontal scale-out as different
-              partitions are spread across different brokers.
+              Next we examine the architecture partition by partition. Start with how topics split for parallelism, then cover the append only storage engine, which forms Kafka&apos;s core interview story. Partitions serve as the fundamental unit of ordering, parallelism, and horizontal scale-out. Explain partition keys before diving into low-level storage mechanics. Topics are divided into partitions so that different partitions are spread across different brokers.
             </p>
             <CodeBlock language="text" code={`Topic: user-events (3 partitions)
 
@@ -428,13 +765,13 @@ Key insight: ordering is ONLY within a partition, NOT across partitions.
           <section>
             <h3>2. Broker Storage Engine: Why Append-Only is Fast ⭐</h3>
             <p>
-              Kafka's core innovation is treating log data as an append-only ring buffer of segment files.
+              The storage engine explains how Kafka reaches high throughput through sequential writes, batching, page cache reads, and zero copy transfer. Kafka stores each partition as an append only sequence of segment files. The following JVM and disk values are illustrative sizing assumptions, not universal broker defaults.
             </p>
             <ul>
               <li><strong>Sequential I/O</strong>: Sequential writes (600 MB/s on SSD) are 10-100x faster than random I/O.</li>
               <li><strong>OS Page Cache</strong>: The JVM heap is kept small (~6 GB). The rest of RAM acts as the OS Page Cache. Read paths hit memory instead of disk.</li>
-              <li><strong>Zero-Copy (sendfile)</strong>: Transfers data directly from kernel space to network cards, bypassing user-space copies (saves 2 copies and CPU cycles).</li>
-              <li><strong>Batched I/O</strong>: Groups multiple messages before flushing to amortize fsync overhead.</li>
+              <li><strong>Zero Copy</strong>: Transfers file data through the kernel to the network path with fewer user space copies, reducing CPU overhead for reads.</li>
+              <li><strong>Batched I/O</strong>: Groups multiple messages to amortize per request and storage scheduling overhead. Kafka does not require an fsync for every batch.</li>
             </ul>
             <CodeBlock language="text" code={`/data/user-events-0/
   00000000000000000000.log      (segment 1: offsets 0 – 999,999)
@@ -451,7 +788,7 @@ Key insight: ordering is ONLY within a partition, NOT across partitions.
           <section>
             <h3>3. ZooKeeper vs KRaft (Metadata Management) ⭐</h3>
             <p>
-              Metadata coordination has migrated from separate ZooKeeper ensembles to integrated Kafka Raft (KRaft) control nodes.
+              Kafka 4.0 and later use KRaft rather than ZooKeeper. The older ZooKeeper model remains relevant when explaining migrations from pre 4.0 clusters.
             </p>
             <CodeBlock language="text" code={metadataQuorum} />
           </section>
@@ -459,13 +796,14 @@ Key insight: ordering is ONLY within a partition, NOT across partitions.
           <section>
             <h3>4. Replication Consensus (In-Sync Replicas) ⭐</h3>
             <p>
-              Replication ensures high availability and zero data loss.
+              Replication provides high availability and protects acknowledged records under the configured replication and failure assumptions.
             </p>
             <ul>
               <li><strong>Leader</strong>: Serves all producer writes and consumer reads.</li>
-              <li><strong>Followers</strong>: Continuously pull (fetch) from leader to replicate logs.</li>
-              <li><strong>ISR (In-Sync Replicas)</strong>: Followers caught up within <code>replica.lag.time.max.ms</code> (default 30s).</li>
-              <li><strong>High Watermark (HW)</strong>: The offset up to which all ISR replicas have matched. Consumers only see committed data (up to HW).</li>
+              <li><strong>Followers</strong>: Continuously pull (fetch) from the leader to replicate logs.</li>
+              <li><strong>ISR (In-Sync Replicas)</strong>: Followers that remain sufficiently caught up within <code>replica.lag.time.max.ms</code> (default 30s).</li>
+              <li><strong>High Watermark (HW)</strong>: The replication watermark up to which data is committed for normal consumption. With <code>read_committed</code>, the Last Stable Offset can be lower when open transactions exist.</li>
+              <li><strong>Eligible Leader Replicas (Kafka 4.0+)</strong>: When ELR is enabled, Kafka can track replicas outside ISR that are still safe to become leader without data loss. When applicable, these replicas can participate in safe leader failover alongside ISR members.</li>
             </ul>
 
             <h4>ISR Commit Offset Example</h4>
@@ -486,7 +824,7 @@ Key insight: ordering is ONLY within a partition, NOT across partitions.
             <ul>
               <li><strong>acks=0</strong>: Fire-and-forget (fastest, high data-loss risk).</li>
               <li><strong>acks=1</strong>: Await leader confirmation (vulnerable if leader dies before replicating).</li>
-              <li><strong>acks=all</strong>: Await all ISR confirmations (safest, zero data loss with <code>min.insync.replicas=2</code>).</li>
+              <li><strong>acks=all</strong>: Await acknowledgements from every replica currently in ISR. With <code>min.insync.replicas=2</code> and RF=3, this protects acknowledged records against the stated single broker failure model.</li>
             </ul>
 
             <h4>Producer Partitioner Strategies</h4>
@@ -497,16 +835,17 @@ Key insight: ordering is ONLY within a partition, NOT across partitions.
             <h3>7. Consumer Read Path ⭐</h3>
             <AsciiDiagram diagram={consumerReadPathAscii} />
             <p>
-              Consumers poll brokers for data and maintain offsets in the internal <code>__consumer_offsets</code> topic.
+              Consumers poll brokers for data and maintain committed offsets in the internal <code>__consumer_offsets</code> topic. The committed offset records the recovery point, not proof that an external side effect was performed exactly once.
             </p>
           </section>
 
           <section>
             <h3>8. Consumer Group Rebalancing ⭐</h3>
             <ul>
-              <li><strong>Eager Rebalance (Legacy)</strong>: Pauses all consumers in the group, revokes all partitions, and assigns them from scratch ("Stop the World" pause).</li>
-              <li><strong>Cooperative Incremental (Modern)</strong>: Only revokes/assigns affected partitions. Unaffected consumers process uninterrupted.</li>
-              <li><strong>Static Membership (group.instance.id)</strong>: Tells coordinator pod is in Kubernetes; brief pod restarts do not trigger rebalance.</li>
+              <li><strong>Eager Rebalance (Legacy)</strong>: Pauses the group, revokes all partitions, and assigns them from scratch.</li>
+              <li><strong>Cooperative Incremental (Classic Protocol)</strong>: Revokes and reassigns affected partitions in stages so unaffected consumers can continue processing.</li>
+              <li><strong>Kafka 4.x Consumer Protocol</strong>: When <code>group.protocol=consumer</code> is enabled, assignment is coordinated by the broker and the rebalance protocol is incrementally designed without a global synchronization barrier. The consumer must opt in, while the server supports the protocol.</li>
+              <li><strong>Static Membership (group.instance.id)</strong>: Identifies a stable consumer instance so a brief restart within the configured session timeout can avoid unnecessary reassignment when using the classic protocol.</li>
             </ul>
           </section>
         </div>
@@ -518,19 +857,20 @@ Key insight: ordering is ONLY within a partition, NOT across partitions.
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>Sketch producer and consumer API contracts to show you understand offsets and commit timing, which makes delivery semantics concrete.</p>
           <section>
-            <h3>Producer API Example (Java)</h3>
-            <CodeBlock language="java" code={producerCode} />
+            <h3>Producer API Interface</h3>
+            <CodeBlock language="typescript" code={producerCode} />
           </section>
 
           <section>
-            <h3>Consumer API Example (Java)</h3>
-            <CodeBlock language="java" code={consumerCode} />
+            <h3>Consumer API Interface</h3>
+            <CodeBlock language="typescript" code={consumerCode} />
           </section>
 
           <section>
-            <h3>Admin API Example</h3>
-            <CodeBlock language="java" code={adminCode} />
+            <h3>Admin API Interface</h3>
+            <CodeBlock language="typescript" code={adminCode} />
           </section>
         </div>
       ),
@@ -570,7 +910,7 @@ Partition key: hash(group_id) % 50
 Key:   {group_id: "order-processor", topic: "orders", partition: 7}
 Value: {offset: 5000150, metadata: "", commit_timestamp: 1710403200000}
 
-Compacted: only latest offset per (group, topic, partition) is retained in database segments.`} />
+Compacted: compaction eventually retains the latest offset record for each (group, topic, partition) key in the log.`} />
           </section>
         </div>
       ),
@@ -584,28 +924,28 @@ Compacted: only latest offset per (group, topic, partition) is retained in datab
           <ContentTable
             headers={["Failure Case", "System Solution Design"]}
             rows={[
-              { "Failure Case": "Broker Leader Crash", "System Solution Design": "KRaft elects a new leader from the partition's ISR list; client metadata is refreshed." },
+              { "Failure Case": "Broker Leader Crash", "System Solution Design": "KRaft selects a safe replacement leader from eligible replicas, normally the ISR and, when ELR is enabled in Kafka 4.0+ where applicable, Eligible Leader Replicas. Clients refresh metadata automatically." },
               { "Failure Case": "Message Loss", "System Solution Design": "Enforce acks=all + min.insync.replicas=2 + replication.factor=3 for durability." },
               { "Failure Case": "Consumer Failure", "System Solution Design": "Group Coordinator triggers partition rebalancing to re-assign tasks to active consumers." },
               { "Failure Case": "AZ or Rack Failure", "System Solution Design": "Rack-aware partition replica allocation (broker.rack) distributes data copies across physical racks/AZs." },
-              { "Failure Case": "Split-Brain Controllers", "System Solution Design": "KRaft consensus maintains single leader metadata log with strict epoch fencing." },
+              { "Failure Case": "Split-Brain Controllers", "System Solution Design": "KRaft consensus maintains a single active metadata leader, and epochs fence stale controller or broker generations." },
               { "Failure Case": "Duplicate Retries", "System Solution Design": "Idempotent producer validates Producer ID (PID) + Sequence Number to filter duplicates." },
-              { "Failure Case": "Disk Failure", "System Solution Design": "Data replicated on 2 other brokers in different racks; replace disk and re-replicate from surviving replicas." },
-              { "Failure Case": "Network Partition", "System Solution Design": "ISR set automatically shrinks: followers removed if they can't catch up within time threshold. Prevents stale writes/reads." },
+              { "Failure Case": "Disk Failure", "System Solution Design": "With RF=3 and rack aware placement, data has two other replicas on distinct racks or AZs. Operators replace the failed disk, and the broker rebuilds missing segments from surviving replicas." },
+              { "Failure Case": "Network Partition", "System Solution Design": "Replicas that fall behind leave the ISR, while leader epochs fence stale leaders. With min.insync.replicas enforced, the cluster stops acknowledging new writes when the ISR falls below the safety threshold, while committed records remain readable when a healthy leader is available." },
               { "Failure Case": "Unclean Leader Election", "System Solution Design": "Set unclean.leader.election.enable=false to prevent out-of-sync replicas from becoming leader." },
-              { "Failure Case": "Slow Consumer", "System Solution Design": "Event lag grows but does not impact producers or brokers since consumer pulls at its own pace." }
+              { "Failure Case": "Slow Consumer", "System Solution Design": "Event lag grows without directly blocking producers, but sustained lag can increase retention pressure and disk usage if consumers remain behind." }
             ]}
           />
 
           <section>
             <h3>1. Exactly-Once Semantics (EOS) Framework ⭐</h3>
             <p>
-              Kafka supports three primary delivery guarantees: At-Most-Once, At-Least-Once, and Exactly-Once (EOS).
+              Kafka separates producer durability from consumer processing semantics. At most once and at least once describe common consume and commit patterns, while exactly once applies to supported Kafka processing topologies that use transactions and read committed consumption.
             </p>
             <ul>
-              <li><strong>At-Most-Once</strong>: <code>acks=0</code>, no producer retries, or consumer committing offset BEFORE processing. Crash results in lost messages.</li>
-              <li><strong>At-Least-Once</strong>: <code>acks=all</code>, infinite producer retries, and consumer committing offset AFTER processing. Crash results in potential duplicates.</li>
-              <li><strong>Exactly-Once</strong>: Combines an Idempotent Producer (sequence numbers and PID checks) with Transactional consume-transform-produce loops. Downstream consumers must configure <code>isolation.level=read_committed</code>.</li>
+              <li><strong>At Most Once</strong>: Commit the consumer offset BEFORE processing. A crash after the commit can lose the record because it will not be replayed. Producer publish durability is a separate concern.</li>
+              <li><strong>At Least Once</strong>: Process the record BEFORE committing its offset. A crash after processing but before the commit can cause the record to be processed again, so downstream effects must be idempotent. Producer acknowledgement settings are a separate publishing durability concern, and producers should normally use <code>acks=all</code> for important data.</li>
+              <li><strong>Exactly-Once</strong>: For Kafka to Kafka processing, combine an idempotent producer with a transaction that atomically publishes output records and commits consumed offsets. Consumers that should ignore aborted transactional records use <code>isolation.level=read_committed</code>. External side effects still require an idempotent or transactionally integrated destination.</li>
             </ul>
           </section>
 
@@ -615,23 +955,22 @@ Compacted: only latest offset per (group, topic, partition) is retained in datab
               If an isolated leader continues accepting writes after being replaced, divergence occurs.
               Kafka prevents this using <strong>Leader Epochs</strong>.
             </p>
-            <CodeBlock language="text" code={`T=0:   B1 is leader, epoch=5. All writes include epoch=5.
-T=10s: Network isolates B1. Controller elects B2 as leader, epoch=6.
-T=11s: B1's network recovers. 
-       - Producer attempts to send message to B1 with epoch=5.
-       - B1 checks request: my epoch < current → REJECT.
-       - B1 learns new epoch=6, truncates uncommitted log entries, and steps down to follower.`} />
+            <CodeBlock language="text" code={`T=0:   B1 is leader, leader_epoch=5.
+T=10s: Network isolates B1. Controller elects B2 as leader, leader_epoch=6.
+T=11s: B1's network recovers.
+       - Client metadata may still refer to the old leader epoch.
+       - Requests sent using stale leader metadata are rejected or fenced as applicable, and clients refresh metadata.
+       - B1 learns epoch=6, truncates any uncommitted tail that is no longer valid, and remains a follower.`} />
           </section>
 
           <section>
             <h3>3. Race Condition: Consumer Offset Commit Gap ⭐</h3>
             <p>
-              If a consumer crashes after processing but before committing offsets, it will reprocess on restart,
-              violating exactly-once guarantees.
+              If a consumer crashes after processing but before committing its offset, it can process the same record again after restart. Offset commits alone therefore do not provide exactly once side effects. An idempotent sink or Kafka transaction is required when the application needs stronger guarantees.
             </p>
             <p><strong>Solutions:</strong></p>
             <ul>
-              <li><strong>Idempotent Consumer</strong>: Make downstream actions idempotent (e.g. UPSERT with unique constraint: <code>INSERT INTO results (id, data) VALUES ('orders-7-50', ...) ON CONFLICT DO NOTHING</code>).</li>
+              <li><strong>Idempotent Consumer</strong>: Make downstream actions idempotent, such as using an UPSERT with a unique key constraint (e.g. <code>INSERT INTO results (id, data) VALUES (&apos;orders-7-50&apos;, ...) ON CONFLICT DO NOTHING</code>).</li>
               <li><strong>Kafka Transactions (consume-transform-produce)</strong>: Commit offsets and write output atomically in a single transaction.</li>
             </ul>
           </section>
@@ -664,14 +1003,14 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
             <p>
               Followers pull data from the partition leader using a continuous loop:
             </p>
-            <CodeBlock language="text" code={followerFetch} />
+            <CodeBlock language="typescript" code={followerFetch} />
           </section>
 
           <section>
             <h3>6. Controlled Shutdown vs Uncontrolled Shutdown</h3>
             <ul>
-              <li><strong>Controlled</strong>: Admin requests shutdown. Leader moves active partition leadership off the broker BEFORE stopping. <strong>Zero downtime</strong>.</li>
-              <li><strong>Uncontrolled</strong>: Broker crashes. Controller takes up to 10s to detect heartbeat timeout, causing temporary partition unavailability.</li>
+              <li><strong>Controlled</strong>: Admin requests shutdown. Leadership is moved off the broker before it stops, which can avoid client visible interruption when healthy replicas are available.</li>
+              <li><strong>Uncontrolled</strong>: Broker crashes. The cluster detects the failure and elects a new leader, which can cause temporary partition unavailability during detection and election.</li>
             </ul>
           </section>
 
@@ -707,18 +1046,18 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
               rows={[
                 {
                   "Compatibility Mode": "BACKWARD (Default)",
-                  "Evolution Rule": "New schema can read data written by old schemas. Can add optional fields, delete fields.",
+                  "Evolution Rule": "New schema can read data written by old schemas. Add optional fields with defaults or remove fields that the new reader no longer needs.",
                   "Deployment Order": "Upgrade Consumers first, then upgrade Producers."
                 },
                 {
                   "Compatibility Mode": "FORWARD",
-                  "Evolution Rule": "Old schema can read data written by new schemas. Can add fields, delete optional fields.",
+                  "Evolution Rule": "Old schema can read data written by new schemas. Add fields only when older readers can safely ignore them, and remove fields only when compatibility permits it.",
                   "Deployment Order": "Upgrade Producers first, then upgrade Consumers."
                 },
                 {
                   "Compatibility Mode": "FULL",
-                  "Evolution Rule": "Schemas are fully bi-directional compatible. Can only add/delete optional fields with defaults.",
-                  "Deployment Order": "Deploy independently in any order."
+                  "Evolution Rule": "Schemas remain compatible in both directions. Changes should use optional fields with defaults or other evolution patterns supported by the registry.",
+                  "Deployment Order": "Deploy independently after compatibility validation."
                 }
               ]}
             />
@@ -737,7 +1076,7 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
             </p>
             <ul>
               <li><strong>Hot Tier (Local Disk)</strong>: Holds last 4-24 hours for real-time consumers (reads hit page cache / SSDs).</li>
-              <li><strong>Cold Tier (S3 / Object Store)</strong>: Automatically uploads closed segment files to cheap cloud storage (S3/GCS) for long-term retention. Saves ~75% storage costs.</li>
+              <li><strong>Cold Tier (S3 / Object Store)</strong>: Moves closed segment data to a configured remote storage implementation such as S3 or GCS for long-term retention. Kafka provides the tiered storage framework, while the remote storage implementation must be configured separately. This can reduce local storage costs substantially. Current Kafka tiered storage does not support compacted topics, so use it with eligible retained event topics rather than compacted changelog topics.</li>
             </ul>
           </section>
 
@@ -755,15 +1094,29 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
             <p>
               For real-time transformations, aggregations, and streaming joins, choose the right processor engine.
             </p>
-            <CodeBlock language="java" code={streamsCode} />
+            <CodeBlock language="typescript" code={streamsCode} />
             <ul>
               <li><strong>Kafka Streams</strong>: Run as a lightweight Java library in your app. Excellent for pure Kafka-to-Kafka streaming and simple microservice transforms.</li>
-              <li><strong>Apache Flink</strong>: Separate dedicated compute cluster. Required for multi-source joins, out-of-order events (watermarks), and complex event processing at scale.</li>
+              <li><strong>Apache Flink</strong>: Separate dedicated compute cluster. Well suited for multi-source joins, out-of-order events with watermarks, and complex event processing at scale.</li>
             </ul>
           </section>
 
           <section>
-            <h3>5. Monitoring & Alerting</h3>
+            <h3>5. Security and Multi-Tenancy</h3>
+            <p>
+              A production broker must isolate tenants and protect client connections and topic data.
+            </p>
+            <ul>
+              <li><strong>Encryption in Transit</strong>: Require TLS for producer, consumer, and inter broker connections.</li>
+              <li><strong>Authentication</strong>: Use SASL mechanisms such as SCRAM or OAuth based on the identity platform.</li>
+              <li><strong>Authorization</strong>: Enforce topic and consumer group ACLs so clients can access only permitted resources.</li>
+              <li><strong>Quotas</strong>: Apply client and user quotas for request rate and bandwidth to prevent noisy neighbors from exhausting broker capacity.</li>
+              <li><strong>Encryption at Rest</strong>: Use encrypted broker volumes and protect credentials through the platform secret store.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>6. Monitoring & Alerting</h3>
             <p>
               Keep a close eye on the health of your message broker using these alerts:
             </p>
@@ -788,20 +1141,131 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
           </section>
 
           <section>
-            <h3>6. Performance Tuning Cheat Sheet (Staff Level)</h3>
+            <h3>7. Performance Tuning Cheat Sheet (Staff Level)</h3>
             <CodeBlock language="text" code={tuningCheatSheet} />
+          </section>
+
+          <section>
+            <h3>Interview Time Budgets (25 / 50 / 75 min)</h3>
+            <p>
+              <strong>25 min</strong>: log, partitions, consumer groups, and at least once vs exactly once semantics.
+              <strong>50 min</strong>: add ISR, min.insync.replicas, rebalancing, compaction, and tiered storage.
+              <strong>75 min</strong>: EOS transactions, controller failover, rebalance storms, and multi region mirroring.
+            </p>
           </section>
 
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              <li>Start with the log abstraction: an append-only, partitioned commit log — producers append, consumers read at their own offset.</li>
-              <li>Explain partitions: key-based routing preserves ordering per key; more partitions = higher parallelism but more consumer coordination.</li>
-              <li>Cover consumer groups: each partition assigned to exactly one consumer in the group — rebalance on consumer join/leave.</li>
-              <li>Compare delivery semantics: at-most-once (commit offset before process), at-least-once (default), exactly-once (idempotent producer + transactional consumer).</li>
-              <li>Discuss retention and replay: brokers retain messages for days — consumers can rewind offsets to reprocess historical events.</li>
-              <li>Address replication: leader-follower per partition, ISR (in-sync replicas), min.insync.replicas for durability vs availability trade-off.</li>
-              <li>Common pitfall: assuming global ordering across all messages — only per-partition ordering is guaranteed; cross-partition order requires a single partition or application-level sequencing.</li>
+              <li>
+                <strong>25-minute cut</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip KRaft/ZooKeeper migration unless staff.</p>
+                <ul className="minute-cut-list">
+                  <li>Log + partitions + key routing (5 min)</li>
+                  <li>consumer groups + rebalance (5 min)</li>
+                  <li>at least once vs exactly once (7 min)</li>
+                  <li>ISR + min.insync.replicas (5 min)</li>
+                  <li>retention/replay use case (3 min)</li>
+                </ul>
+              </li>
+              <li>Start with the log abstraction by presenting an append only, partitioned commit log where producers append records and consumers track independent offsets.</li>
+              <li>Explain partitions by highlighting that key based routing guarantees ordering per key, and that adding partitions increases parallelism at the expense of higher consumer group coordination.</li>
+              <li>Cover consumer groups by explaining that each partition maps to exactly one consumer within a group. Explain classic eager and cooperative rebalancing, then mention the Kafka 4.x consumer protocol when the interview reaches current large cluster behavior.</li>
+              <li>Compare delivery semantics by detailing at most once commits before processing, at least once commits after processing with possible duplicates, and exactly once Kafka processing using idempotent producers plus transactions and read committed consumers. Clarify that external side effects still require destination level idempotency or transactional integration.</li>
+              <li>Discuss retention and replay capabilities where brokers store messages for days, allowing consumers to rewind committed offsets to reprocess historical event streams.</li>
+              <li>Address partition replication with leader and follower roles, the In-Sync Replicas set, and min.insync.replicas thresholds balancing durability against availability.</li>
+              <li>Highlight the common pitfall of assuming global ordering across a topic, emphasizing that ordering is strictly guaranteed per partition. Global ordering requires a single partition or an application level sequencing and resequencing mechanism.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>Architectural Context and Related Systems</h3>
+            <p>
+              A distributed message broker functions as the central asynchronous backbone within event driven architectures. Understanding where it fits alongside adjacent distributed systems strengthens design interview discussions:
+            </p>
+            <ul>
+              <li>
+                <strong>Complementary Problems</strong>:
+                <ul>
+                  <li>
+                    <Link prefetch={false} href="/system-design/problems/31-distributed-worker-queue" className="content-internal-link">
+                      Distributed Worker Queue
+                    </Link>
+                    : Contrasts transient task dispatch and destructive message acknowledgments against Kafka&apos;s immutable, multi consumer append only log.
+                  </li>
+                  <li>
+                    <Link prefetch={false} href="/system-design/problems/16-distributed-stream-processing" className="content-internal-link">
+                      Distributed Stream Processing
+                    </Link>
+                    : Consumes partition streams to execute stateful sliding-window aggregations, joins, and real-time analytics.
+                  </li>
+                  <li>
+                    <Link prefetch={false} href="/system-design/problems/102-cdc-pipeline" className="content-internal-link">
+                      Change Data Capture Pipeline
+                    </Link>
+                    : Pairs Kafka Connect and Debezium with Kafka topics, often using compaction when the stream represents reconstructable state, to move database transaction changes into search indexes and analytical warehouses.
+                  </li>
+                  <li>
+                    <Link prefetch={false} href="/system-design/problems/05-notification-system" className="content-internal-link">
+                      Distributed Notification System
+                    </Link>
+                    : Employs message broker topic partitioning for high throughput buffering before delivering fan-out alerts to external push gateways.
+                  </li>
+                </ul>
+              </li>
+              <li>
+                <strong>Core Concept References</strong>:
+                <ul>
+                  <li>
+                    <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">
+                      Message Queues Fundamentals
+                    </Link>
+                    : Fundamental architectural differences between point to point queues and distributed append only publish-subscribe logs.
+                  </li>
+                  <li>
+                    <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">
+                      Kafka Architecture and Guarantees
+                    </Link>
+                    : Deep dive into partition topologies, log segments, efficient kernel assisted transfers, and consumer group mechanics.
+                  </li>
+                  <li>
+                    <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">
+                      Replication, Failover, and Leader Election
+                    </Link>
+                    : Consensus algorithms, controller quorum elections, and In-Sync Replica failover protocols.
+                  </li>
+                  <li>
+                    <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">
+                      Write-Ahead Log and Data Durability
+                    </Link>
+                    : Sequential storage mechanics, page cache persistence, and disk flushing trade-offs.
+                  </li>
+                  <li>
+                    <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">
+                      Idempotency and Exactly-Once Effects
+                    </Link>
+                    : Achieving exactly once delivery guarantees through deduplication keys, transactional coordinators, and idempotent sinks.
+                  </li>
+                  <li>
+                    <Link prefetch={false} href="/system-design/core-concepts/36-data-serialization-and-schema-evolution" className="content-internal-link">
+                      Data Serialization and Schema Evolution
+                    </Link>
+                    : Avro, Protobuf, and JSON Schema serialization rules with backward, forward, and full compatibility modes.
+                  </li>
+                  <li>
+                    <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">
+                      Back-of-the-Envelope Estimation
+                    </Link>
+                    : Sizing storage volumes, cluster network ingress and egress, and broker counts under massive scale.
+                  </li>
+                  <li>
+                    <Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">
+                      System Design Interview Patterns
+                    </Link>
+                    : Structuring pacing, time budgets, and defensible architectural trade-offs during senior and staff interviews.
+                  </li>
+                </ul>
+              </li>
             </ul>
           </section>
         </div>
@@ -813,20 +1277,21 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>Close with broker comparisons and partition-count trade-offs. Your interviewer may ask why not RabbitMQ for this workload.</p>
           <section>
             <h3>1. Broker Technology: Kafka vs RabbitMQ vs Pulsar</h3>
             <p>
-              Choose the broker model that matches your processing pipeline:
+              Choose the broker model that best matches the processing pipeline and its durability, replay, and latency requirements:
             </p>
             <ContentTable
               headers={["Dimension", "Kafka", "RabbitMQ", "Apache Pulsar"]}
               rows={[
-                { "Dimension": "Storage Model", "Kafka": "Immutable append-only log", "RabbitMQ": "Durable transient queue (delete on ACK)", "Apache Pulsar": "Tiered architecture (BookKeeper + S3)" },
+                { "Dimension": "Storage Model", "Kafka": "Immutable append only log", "RabbitMQ": "Durable transient queue (delete on ACK)", "Apache Pulsar": "Segment storage with object-store offload" },
                 { "Dimension": "Consumer Model", "Kafka": "Pull (consumer tracks offsets)", "RabbitMQ": "Push (broker tracks delivery state)", "Apache Pulsar": "Hybrid push/pull (cursor-per-consumer)" },
                 { "Dimension": "Message Replay", "Kafka": "✅ Yes (offset seek)", "RabbitMQ": "❌ No (deleted on ACK)", "Apache Pulsar": "✅ Yes (cursor reset)" },
                 { "Dimension": "Multi-tenancy", "Kafka": "Weak (quotas per client)", "RabbitMQ": "Fair (virtual hosts)", "Apache Pulsar": "Strong (native namespaces + quotas)" },
                 { "Dimension": "Geo-replication", "Kafka": "MirrorMaker2 (external tool)", "RabbitMQ": "Shovel/Federation plugins", "Apache Pulsar": "Built-in (native out of the box)" },
-                { "Dimension": "Latency p99", "Kafka": "Low (5-15ms)", "RabbitMQ": "Very low (1-3ms)", "Apache Pulsar": "Low (5-15ms)" }
+                { "Dimension": "Latency", "Kafka": "Low, workload and batching dependent", "RabbitMQ": "Very low for queue workloads", "Apache Pulsar": "Low, workload and batching dependent" }
               ]}
             />
           </section>
@@ -834,7 +1299,7 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
           <section>
             <h3>2. Consumer Group Rebalancing: The Throughput Killer</h3>
             <p>
-              Rebalancing triggers Stop-The-World pauses for consumer groups, creating major latency spikes.
+              Rebalancing can pause consumer processing and create latency spikes, especially under classic eager assignment. Kafka 4.x also provides the newer consumer rebalance protocol for incrementally coordinated groups.
             </p>
             <CodeBlock language="text" code={rebalanceTimeline} />
           </section>
@@ -842,11 +1307,11 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
           <section>
             <h3>3. Choosing the Right Partition Count ⭐</h3>
             <p>
-              Partition count is an <strong>irreversible decision</strong> (you can increase, but never decrease partitions without breaking partition-key hash ordering).
+              Partition count is an <strong>expansion sensitive decision</strong>. You can increase partitions, but Kafka cannot decrease them in place, and hash based partitioning can remap future records for existing keys after an expansion.
             </p>
-            <CodeBlock language="text" code={partitionFormula} />
+            <CodeBlock language="typescript" code={partitionFormula} />
             <ul>
-              <li><strong>Too Few</strong>: Limits consumer scaling and throughput; creates single broker hotspots.</li>
+              <li><strong>Too Few</strong>: Limits consumer scaling and throughput while creating single-broker hotspots.</li>
               <li><strong>Too Many</strong>: Exhausts file descriptors (each segment has .log, .index, .timeindex files), delays controller elections on crash, and slows down consumer rebalances.</li>
             </ul>
           </section>
@@ -854,21 +1319,21 @@ Set: acks=all + min.insync.replicas=2 + replication.factor=3`} />
           <section>
             <h3>4. Message Ordering Guarantees: Per-Partition vs Global</h3>
             <p>
-              Kafka guarantees ordering strictly within a partition.
+              Kafka guarantees ordering strictly within a partition. The broker's log order is authoritative for record order within that partition and does not imply wall clock ordering across producers.
             </p>
             <ul>
-              <li><strong>Global Ordering</strong>: Configure a topic with exactly 1 partition. Ensures total order but limits consumer scale and throughput to a single worker's capacity (~100 MB/s).</li>
+              <li><strong>Global Ordering</strong>: Configure a topic with exactly 1 partition. This provides total order but limits each consumer group to one active consumer for that topic and to the throughput of that single partition.</li>
               <li><strong>Per-Key Ordering (Default)</strong>: Partition by entity ID (e.g., <code>user_id</code>). All events for a specific user land in the same partition and are processed in order.</li>
               <li><strong>Common Pitfalls</strong>:
                 <ul>
                   <li><strong>1. Producer Retries without Idempotency</strong>:
-                    <p>If the producer sends a message but the network ACK is lost, retrying will write a duplicate record. E.g., message 1 fails network ACK → producer retries → message 2 already written. Result: [msg2, msg1] written out of order. Solution: Enforce <code>enable.idempotence=true</code> where the broker uses Producer ID (PID) + sequence numbers to automatically deduplicate.</p>
+                    <p>If a producer sends a message but the network acknowledgment is lost, a retry can create a duplicate record and, with multiple in flight requests, can also change append order. For example, if message 1 times out and message 2 is committed before the retry for message 1, message 1 may be appended after message 2. To resolve this, use <code>enable.idempotence=true</code> so producer IDs and sequence numbers let the broker detect retried duplicates.</p>
                   </li>
                   <li><strong>2. Multiple Producers writing to the same partition</strong>:
-                    <p>If Producer A writes an event at T=1, and Producer B writes an event at T=0 but it arrives late (at T=2) due to transit congestion, the log stores them out of chronological order. Solution: Designate a single-writer manager per partition key or implement event-timestamp recovery sorting at the consumer aggregation level.</p>
+                    <p>Independent producers can arrive at a partition in an order that differs from their event timestamps. Kafka preserves append order in the partition, not wall clock order across producers. If business logic requires event time ordering, include application sequence information or use a bounded consumer-side reordering strategy.</p>
                   </li>
                   <li><strong>3. Concurrent Consumer processing (multi-threading)</strong>:
-                    <p>If a single consumer thread pulls messages 1, 2, and 3, but delegates processing to a thread pool, thread 3 may finish before thread 1. This violates sequential ordering guarantees. Solution: Enforce strict single-threaded processing per partition within the consumer execution loop, or wrap downstream actions in highly idempotent databases.</p>
+                    <p>When a consumer delegates records from one partition to an asynchronous thread pool, later records can finish before earlier records. Idempotency prevents duplicate side effects but does not restore ordering. If processing order matters, enforce serial execution per partition or per key.</p>
                   </li>
                 </ul>
               </li>

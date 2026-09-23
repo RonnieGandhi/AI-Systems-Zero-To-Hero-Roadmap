@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SiteShell } from "@/components/site-shell";
+import { ProblemSidebar } from "@/components/problem-sidebar";
 import { CoreConceptRenderer } from "@/components/core-concept-renderer";
 import { TSXConceptContent } from "@/components/tsx-concept-content";
-import { FloatingContentNavigator } from "@/components/floating-content-navigator";
 import { ContentMetaHeader } from "@/components/content-meta-header";
+import { ArticleNotesButton } from "@/components/article-notes-button";
 import { getAllCoreConcepts, getCoreConceptBySlug, getCoreConceptMarkdown, getCoreConceptTSX } from "@/lib/content";
 import { generateSEOKeywords } from "@/lib/seo";
 
@@ -24,7 +25,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const pageDesc = concept.summary || `${concept.title} system design core concepts and fundamental architecture details.`;
   const pageUrl = `https://thedesignround.com/system-design/core-concepts/${slug}`;
   const keywords = generateSEOKeywords(concept.title, "concept", [slug]);
-  
+
   return {
     title: pageTitle,
     description: pageDesc,
@@ -65,17 +66,22 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
   const nextConcept = currentIndex < allConcepts.length - 1 ? allConcepts[currentIndex + 1] : null;
 
   return (
-    <SiteShell>
-      <section className="stack-lg" style={{ marginTop: "1.3rem" }}>
+    <SiteShell showSectionSwitcher={false} sidebar={<ProblemSidebar round="system-design" activeSlug={slug} />}>
+      <section className="stack-lg" >
         <div className="stack-sm">
           <p className="eyebrow">Core Concept</p>
-          <h1>{concept.title}</h1>
+          <h1 className="!mb-0">{concept.title}</h1>
           <p className="muted">{concept.summary}</p>
-          <ContentMetaHeader
-            author={concept.author}
-            creationDate={concept.creationDate}
-            readTime={concept.readTime}
-          />
+          <div className="flex flex-wrap items-center gap-4 mt-3">
+            <ContentMetaHeader
+              author={concept.author}
+              creationDate={concept.creationDate}
+              readTime={concept.readTime}
+              slug={slug}
+              domain="core-concepts"
+            />
+            <ArticleNotesButton id={concept.id} round="system-design" contentType="core-concept" />
+          </div>
         </div>
         <hr />
 
@@ -86,13 +92,6 @@ export default async function SystemDesignCoreConceptDetailPage({ params }: Prop
             <CoreConceptRenderer markdown={markdown} />
           )}
         </article>
-
-        <FloatingContentNavigator
-          prevHref={prevConcept ? `/system-design/core-concepts/${prevConcept.slug}` : null}
-          prevTitle={prevConcept ? prevConcept.title : null}
-          nextHref={nextConcept ? `/system-design/core-concepts/${nextConcept.slug}` : null}
-          nextTitle={nextConcept ? nextConcept.title : null}
-        />
       </section>
     </SiteShell>
   );

@@ -1,10 +1,10 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
-import { diagram1 } from "./ascii";
+import { diagram1, diagram2 } from "./ascii";
 
 export const title = "CAP Theorem & Consistency Models";
-export const summary = "During a network partition, you must trade off immediate data consistency (CP) for write availability (AP); it is a physical law of distributed networks.";
+export const summary = "During a network partition you trade consistency for availability (or the reverse); PACELC extends that tradeoff to latency vs consistency in normal operation.";
 
 const tableCapOptions = [
   {
@@ -60,14 +60,15 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">CAP comes up the moment you draw more than one database box. During a network partition you must choose consistency or availability — and PACELC reminds us that even without a partition, latency and consistency still trade off.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">The CAP Theorem states that in a distributed system, during a network partition, you can guarantee Consistency (CP) OR Availability (AP), but not both.</p>
+              <p className="text-sm mt-1">During a network partition in a distributed system, you can guarantee Consistency (CP) OR Availability (AP), but not both.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Guiding trade-offs around database scaling, distributed locking, and partition resilience during network splits.</p>
+              <p className="text-sm mt-1">Guide your trade-offs around database scaling, distributed locking, and partition resilience during network splits.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
@@ -83,7 +84,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">Partitions are inevitable — your design must state what happens to reads and writes when the network splits:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⚡ PACELC Extension</p>
@@ -98,6 +99,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">In eventual AP networks, use logical vector clocks to trace dependencies and resolve concurrent write conflicts.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Don't recite "pick two of three" and stop. Interviewers want to hear which operations are CP vs AP in your design — a shopping cart can be AP while the payment ledger stays CP. Mention PACELC if they push on normal-operation latency.</p>
+          </div>
         </div>
       )
     },
@@ -107,6 +112,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">CAP is not a trivia question — it forces us to state what happens to reads and writes during a partition. We use three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -130,8 +136,12 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">In a distributed cluster, quorum configuration ensures overlap between active write and read node sets, enforcing strong consistency:</p>
+          <p className="text-sm">Walk quorum overlap as interview steps. <strong>Step 1 — Normal path:</strong> client writes to W nodes, reads from R nodes; when R + W &gt; N, reads see the latest write. <strong>Step 2 — Partition hits:</strong> network splits replicas into minority and majority camps. <strong>Step 3 — CP choice:</strong> minority-side writes fail; clients get errors but no stale commits. <strong>Step 4 — AP choice:</strong> both sides accept writes; reconciliation happens after heal. <strong>Step 5 — Name per operation:</strong> cart is AP, payment ledger is CP — mixed models in one system.</p>
           <AsciiDiagram diagram={diagram1} />
+
+          <h3>CAP Under Network Partition</h3>
+          <p className="text-sm">When the network splits, replicas cannot talk — the system must choose whether minority-side writes fail (CP) or continue with later reconciliation (AP):</p>
+          <AsciiDiagram diagram={diagram2} />
         </div>
       )
     },
@@ -141,15 +151,21 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">We place the design on the CAP and consistency spectrum — weakest level that satisfies the product invariant:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>CAP Partition Behavioral Decisions</strong>: Reacting to network split events:</li>
+            <li>During a partition, CP systems reject minority writes; AP systems accept and reconcile later:</li>
           </ul>
           <ContentTable headers={["Option Profile", "Partition Behavior", "Primary Use Case"]} rows={tableCapOptions} />
           
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
-            <li><strong>Consistency Models Classifications</strong>: Defining read safety levels:</li>
+            <li>Consistency models sit on a spectrum from linearizable to eventual — name the weakest level that satisfies your invariant:</li>
           </ul>
           <ContentTable headers={["Consistency Model", "Behavioral Contract", "Performance Overhead"]} rows={tableConsistencyModels} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Do not recite "pick two of three" and stop. Say which operations are CP vs AP in your design — that single move separates memorization from engineering judgment.</p>
+          </div>
         </div>
       )
     },
@@ -159,6 +175,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Strong consistency and high availability pull apart during partitions. We state both sides:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -169,16 +186,24 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">CAP misunderstandings are common interview traps — we dispel them and name real failure modes:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">🌩️ The Split-Brain Disaster</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A network partition splits a cluster into two equal halves. If both halves continue accepting writes, they drift into conflicting states, corrupting the database.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Enforce strict **Quorum Consensus** (updates require over N/2 nodes agreement) so only the majority partition remains active, while the minority shuts down writes.</p>
+            <span className="text-sm font-bold text-accent">📚 Common CAP Misinterpretations</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Myth:</strong> &quot;Pick CP or AP once for the whole system.&quot; <strong>Reality:</strong> CAP applies per operation during a partition — a shopping cart can be AP while the payment ledger stays CP.</p>
+            <p className="text-xs text-muted mb-2"><strong>Myth:</strong> &quot;NoSQL is always AP; SQL is always CP.&quot; <strong>Reality:</strong> PostgreSQL with synchronous replicas is CP; Cassandra with QUORUM reads can be tuned toward stronger consistency.</p>
+            <p className="text-xs"><strong>Myth:</strong> &quot;CAP means you abandon consistency or availability forever.&quot; <strong>Reality:</strong> The tradeoff binds only while the partition persists — once the network heals, both can return.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
-            <span className="text-sm font-bold text-accent">☠️ Write Conflict Melt (Last-Write-Wins Pitfall)</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> In AP databases resolving conflicts using Last-Write-Wins (LWW) based on system wall clocks, network clock drift causes newer updates to be overwritten by older ones.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Deploy logical clocks (**Vector Clocks / Lamport Timestamps**) to trace causal relationships instead of raw system times.</p>
+            <span className="text-sm font-bold text-accent">🌩️ Split-Brain (Dual Leaders)</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A partition can leave two halves each believing they are the leader, both accepting writes and diverging state.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Require quorum (majority) for leadership and writes so only the larger partition stays writable.</p>
+          </div>
+
+          <div className="p-4 rounded-xl border border-line bg-panel">
+            <span className="text-sm font-bold text-accent">☠️ Last-Write-Wins Clock Skew</span>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Resolving conflicts by wall-clock timestamp can drop newer writes when clocks drift between nodes.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Use vector clocks or Lamport timestamps to preserve causal order instead of raw system time.</p>
           </div>
         </div>
       )
@@ -189,6 +214,8 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Production systems mix CP and AP by domain — we cite these patterns to show nuance:</p>
+          <p className="text-sm">Real designs mix consistency models by domain — coordination stores stay CP while user-facing writes may accept eventual convergence:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Distributed Locking (CP)</strong>: Systems like ZooKeeper or Raft consensus engines reject updates if quorum fails, protecting critical single-owner locks.</li>
             <li><strong>Dynamic Shopping Carts (AP)</strong>: Retail carts (e.g. Amazon Dynamo) accept all offline additions to prioritize sales, resolving item counts later at checkout via CRDT merging.</li>
@@ -202,6 +229,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Reach for CAP framing when multi-region sync or consensus backbones enter the design:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think CAP & Consistency When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -219,6 +247,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Consistency choices tie to WAL durability, gossip membership, and hash-ring sharding:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Write-Ahead Logging (WAL) & Data Durability</strong>: Ensuring local node persistence before replica consensus.</li>
             <li><strong>Gossip Membership Protocol</strong>: Managing membership inside eventual AP rings.</li>
@@ -233,6 +262,8 @@ export const content: ConceptContent = {
       icon: "🤿",
       content: (
         <div className="stack-md">
+          <p className="text-sm">In interviews, default to eventual consistency unless the problem involves money, inventory counts, or booking finite resources (seats, tickets). Many systems mix models: product copy can lag; stock and payments cannot.</p>
+
           <h3>Sloppy Quorums vs Strict Quorums</h3>
           <p className="text-sm">To maximize availability, AP wide-column databases (Cassandra, DynamoDB) deploy **Sloppy Quorums** combined with **Hinted Handoffs**:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">

@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, Source_Serif_4, Sora } from "next/font/google";
+import Script from "next/script";
 import { GoogleAnalytics } from "@/components/google-analytics";
 import { GoogleOneTap } from "@/components/google-one-tap";
 import { SyncNudgeModal } from "@/components/sync-nudge-modal";
+import { StudyOnboardingWizard } from "@/components/study-onboarding-wizard";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 
@@ -56,17 +58,41 @@ export const metadata: Metadata = {
   },
 };
 
+import { ReadingDepthToastContainer } from "@/components/reading-depth-toast";
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" data-theme="dark" className={`${sora.variable} ${sourceSerif.variable} ${plexMono.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col" suppressHydrationWarning>
+    <html lang="en" data-theme="dark" className={`${sora.variable} ${sourceSerif.variable} ${plexMono.variable} h-full antialiased`} suppressHydrationWarning>
+      <head>
+        <Script
+          id="theme-initializer"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{
+            __html: `
+              try {
+                let theme = window.localStorage.getItem('hld-theme') || 'dark';
+                document.documentElement.setAttribute('data-theme', theme);
+              } catch (e) {}
+              
+              window.addEventListener('pageshow', function (event) {
+                if (event.persisted) {
+                  window.location.reload();
+                }
+              });
+            `,
+          }}
+        />
+      </head>
+      <body className="min-h-full flex flex-col overflow-x-hidden" suppressHydrationWarning>
         <GoogleAnalytics />
         <GoogleOneTap />
         <SyncNudgeModal />
+        <StudyOnboardingWizard />
+        <ReadingDepthToastContainer />
         {children}
         <SpeedInsights />
       </body>

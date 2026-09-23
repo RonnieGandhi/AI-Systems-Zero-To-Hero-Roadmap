@@ -104,7 +104,7 @@ const TOPIC_TEMPLATES: ProbeTemplate[] = [
   {
     keywords: /index shard|index replic|shard.*replic/i,
     buildAnswer: (t) =>
-      `${t}: shard by term hash (each shard owns subset of vocabulary) or document ID range. Replicate hot shards 3×. Scatter-gather query fans out to all shards, merge top-K. Rebalance when shard size skew >2×.`,
+      `${t}: shard by term hash (each shard owns subset of vocabulary) or document ID range. Replicate hot shards 3x. Scatter-gather query fans out to all shards, merge top-K. Rebalance when shard size skew >2x.`,
   },
   {
     keywords: /tf-idf|\bbm25\b|scoring model/i,
@@ -179,7 +179,7 @@ const TOPIC_TEMPLATES: ProbeTemplate[] = [
   {
     keywords: /write-through|write-behind|write-around/i,
     buildAnswer: (t) =>
-      `${t}: write-through: update cache + DB sync — consistent but 2× write latency. Write-behind: cache first, async flush — fast but data loss risk on crash. Write-around: skip cache on write, invalidate on read miss — good for write-heavy cold data.`,
+      `${t}: write-through: update cache + DB sync — consistent but 2x write latency. Write-behind: cache first, async flush — fast but data loss risk on crash. Write-around: skip cache on write, invalidate on read miss — good for write-heavy cold data.`,
   },
   {
     keywords: /cache stampede|thundering herd/i,
@@ -209,7 +209,7 @@ const TOPIC_TEMPLATES: ProbeTemplate[] = [
   {
     keywords: /lease-based lock|\blease lock\b/i,
     buildAnswer: (t) =>
-      `${t}: lock has TTL; holder must heartbeat to extend. If holder dies, lock auto-releases after TTL. Risk: GC pause exceeds TTL → split brain. Keep TTL > 3× p99 pause; use fencing token on resource access.`,
+      `${t}: lock has TTL; holder must heartbeat to extend. If holder dies, lock auto-releases after TTL. Risk: GC pause exceeds TTL → split brain. Keep TTL > 3x p99 pause; use fencing token on resource access.`,
   },
   {
     keywords: /zookeeper vs etcd|\bzookeeper\b|\betcd\b/i,
@@ -234,7 +234,7 @@ const TOPIC_TEMPLATES: ProbeTemplate[] = [
   {
     keywords: /health check/i,
     buildAnswer: (t) =>
-      `${t}: TCP check = port open (weak). HTTP /health with dependency checks (DB ping). Consecutive failures (3×) before mark down; consecutive successes (2×) before mark up — avoids flapping. Passive checks from real traffic as supplement.`,
+      `${t}: TCP check = port open (weak). HTTP /health with dependency checks (DB ping). Consecutive failures (3x) before mark down; consecutive successes (2x) before mark up — avoids flapping. Passive checks from real traffic as supplement.`,
   },
   {
     keywords: /connection drain|draining/i,
@@ -410,7 +410,7 @@ const TOPIC_TEMPLATES: ProbeTemplate[] = [
   {
     keywords: /kgs|key generation|base62|base58|hash.*url|301 vs 302|redirect/i,
     buildAnswer: (t) =>
-      `${t}: KGS pre-generates unique keys offline — O(1) pop, zero collision retries at read time. Hashing dedups URLs but needs collision handling (re-hash or suffix). 301 = permanent (browsers/CDNs cache — bad for analytics rotation); 302/307 = temporary (count every click). Size keys for 10× headroom (7-char Base62 ≈ 3.5 trillion).`,
+      `${t}: KGS pre-generates unique keys offline — O(1) pop, zero collision retries at read time. Hashing dedups URLs but needs collision handling (re-hash or suffix). 301 = permanent (browsers/CDNs cache — bad for analytics rotation); 302/307 = temporary (count every click). Size keys for 10x headroom (7-char Base62 ≈ 3.5 trillion).`,
   },
   {
     keywords: /token bucket|sliding window|rate limit|429|throttl/i,
@@ -440,7 +440,7 @@ const TOPIC_TEMPLATES: ProbeTemplate[] = [
   {
     keywords: /websocket|read receipt|group chat|offline message|connection management/i,
     buildAnswer: (t) =>
-      `${t}: shard gateways by user_id hash; sticky sessions or shared pub/sub for cross-node delivery. Heartbeat 30s, offline TTL 2.5× interval. Per-conversation sequence numbers for ordering + gap fetch. Offline: persist to inbox queue, push on reconnect. Group fan-out: write once to Kafka, N delivery workers.`,
+      `${t}: shard gateways by user_id hash; sticky sessions or shared pub/sub for cross-node delivery. Heartbeat 30s, offline TTL 2.5x interval. Per-conversation sequence numbers for ordering + gap fetch. Offline: persist to inbox queue, push on reconnect. Group fan-out: write once to Kafka, N delivery workers.`,
   },
   {
     keywords: /inverted index|bm25|tf-idf|spell correct|snippet|ranking pipeline/i,
@@ -570,7 +570,7 @@ const TOPIC_TEMPLATES: ProbeTemplate[] = [
   {
     keywords: /presence|online.?offline|last seen|heartbeat/i,
     buildAnswer: (t) =>
-      `${t}: heartbeat 30s; offline after 2.5× TTL. Redis HSET + pub/sub for friend updates. Respect last-seen privacy setting.`,
+      `${t}: heartbeat 30s; offline after 2.5x TTL. Redis HSET + pub/sub for friend updates. Respect last-seen privacy setting.`,
   },
   {
     keywords: /map render|navigation|turn-by-turn|map tile/i,
@@ -640,7 +640,7 @@ const TOPIC_TEMPLATES: ProbeTemplate[] = [
   {
     keywords: /inventory management|stock level|warehouse/i,
     buildAnswer: (t) =>
-      `${t}: SKU × warehouse qty; reserve on order, deduct on ship. Optimistic concurrency or Redis DECR with floor at zero.`,
+      `${t}: SKU x warehouse qty; reserve on order, deduct on ship. Optimistic concurrency or Redis DECR with floor at zero.`,
   },
   {
     keywords: /proximity|nearby friends|yelp.*nearby/i,
@@ -825,12 +825,12 @@ const TOPIC_TEMPLATES: ProbeTemplate[] = [
   {
     keywords: /circuit breaker|bulkhead|retry|timeout|cascade fail/i,
     buildAnswer: (t) =>
-      `${t}: circuit opens after error rate threshold — fail fast, probe half-open. Bulkhead thread pools isolate dependencies. Retries with jitter on idempotent ops only. Timeout budget per hop (100ms × 3 hops = 300ms client budget). Shed load before retry storm collapses upstream.`,
+      `${t}: circuit opens after error rate threshold — fail fast, probe half-open. Bulkhead thread pools isolate dependencies. Retries with jitter on idempotent ops only. Timeout budget per hop (100ms x 3 hops = 300ms client budget). Shed load before retry storm collapses upstream.`,
   },
   {
     keywords: /slo|error budget|golden signal|burn rate|on-call|alert/i,
     buildAnswer: (t) =>
-      `${t}: define SLI (p99 latency, availability) → SLO (99.9%) → error budget. Alert on burn rate (14.4× = page in 1h). Golden signals: latency, traffic, errors, saturation. First response: rollback/canary halt, then investigate. Structured logs with trace_id; cap metric cardinality.`,
+      `${t}: define SLI (p99 latency, availability) → SLO (99.9%) → error budget. Alert on burn rate (14.4x = page in 1h). Golden signals: latency, traffic, errors, saturation. First response: rollback/canary halt, then investigate. Structured logs with trace_id; cap metric cardinality.`,
   },
   {
     keywords: /shard|replicat|multi-region|failover|rpo|rto/i,
@@ -858,7 +858,7 @@ const SCALE_10X_BY_SLUG: { test: RegExp; answer: string }[] = [
   {
     test: /stream|flink|analytics|pipeline|metrics|log-aggregation/,
     answer:
-      "Consumer lag and state backend size — partition skew leaves hot keys processing 10× events while others idle. Checkpoint duration exceeds interval, so recovery never catches up. Fix: rebalance partitions, increase parallelism on hot operators, tune RocksDB compaction, and alert on lag p99 before SLO breach.",
+      "Consumer lag and state backend size — partition skew leaves hot keys processing 10x events while others idle. Checkpoint duration exceeds interval, so recovery never catches up. Fix: rebalance partitions, increase parallelism on hot operators, tune RocksDB compaction, and alert on lag p99 before SLO breach.",
   },
   {
     test: /cache|cdn|rate-limiter/,
@@ -900,7 +900,7 @@ function buildScaleProbeAnswer(slug: string): string {
 function buildContextualFallback(topic: string, slug: string): string {
   const shortSlug = slug.replace(/^\d+-/, "").replace(/-/g, " ");
   const focus = topic.toLowerCase();
-  return `${topic}: When designing ${focus} in ${shortSlug}, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10× traffic, and the first metric you'd alert on. Compare ${focus} to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.`;
+  return `${topic}: When designing ${focus} in ${shortSlug}, open with the user-facing invariant it protects and which service owns it. Describe the persistence or state model, how it behaves at 10x traffic, and the first metric you'd alert on. Compare ${focus} to one simpler alternative and name the scenario where that alternative breaks. Close with a concrete number from your capacity table.`;
 }
 
 export function buildProbeAnswer(topic: string, slug: string): string {
@@ -947,7 +947,7 @@ export function sheetGuidanceFor(
   if (in50 && !in25) {
     g.arch50 = `Show domain depth beyond the baseline: async pipelines, consistency semantics, and operational SLOs.`;
   } else if (in50) {
-    g.arch50 = `Extend the Arch 25 answer with idempotency, queue/event design, and what breaks at 10× scale.`;
+    g.arch50 = `Extend the Arch 25 answer with idempotency, queue/event design, and what breaks at 10x scale.`;
   }
   if (in75 && !in50) {
     g.arch75 = `Staff level: multi-region, cost at scale, migration path, and production metrics.`;

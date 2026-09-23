@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { mergeProgressMaps } from "@/lib/progress-utils";
 
 declare global {
   interface Window {
@@ -151,6 +152,7 @@ export function GoogleOneTap() {
             "machine-coding-patterns-progress",
             "machine-coding-patterns-starred",
             "machine-coding-patterns-notes",
+            "tdr_study_onboarding_v1",
           ];
 
           // Check if we already merged local guest data for this logged-in session
@@ -174,7 +176,9 @@ export function GoogleOneTap() {
               // Initial login transition: perform union merge of guest data
               mergedMap = { ...cloudMap };
               
-              if (key.endsWith("-progress") || key.endsWith("-starred")) {
+              if (key.endsWith("-progress")) {
+                mergedMap = mergeProgressMaps(cloudMap, localMap);
+              } else if (key.endsWith("-starred")) {
                 for (const [itemId, value] of Object.entries(localMap)) {
                   if (value === true) {
                     mergedMap[itemId] = true;
@@ -187,6 +191,10 @@ export function GoogleOneTap() {
                     mergedMap[itemId] = localNote;
                   }
                 }
+              } else if (key === "tdr_study_onboarding_v1") {
+                if (!cloudMap.version) {
+                  mergedMap = { ...localMap };
+                }
               }
             }
 
@@ -196,6 +204,9 @@ export function GoogleOneTap() {
             if (JSON.stringify(localMap) !== JSON.stringify(mergedMap)) {
               localStorage.setItem(key, JSON.stringify(mergedMap));
               localChanged = true;
+              if (key === "tdr_study_onboarding_v1") {
+                window.dispatchEvent(new Event("tdr-study-onboarding-change"));
+              }
             }
           }
 

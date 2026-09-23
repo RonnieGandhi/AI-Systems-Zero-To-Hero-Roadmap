@@ -1,22 +1,15 @@
 export const diagram1 = `
-                        Bloom Filter Bit Array (m = 16)
-                              
-  Bit Indices:  0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15
-              ┌───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┐
-  Bit Array:  │ 0 │ 0 │ 0 │ 1 │ 0 │ 0 │ 0 │ 1 │ 0 │ 0 │ 0 │ 1 │ 0 │ 0 │ 0 │ 0 │
-              └───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┘
-                            ▲               ▲               ▲
-              hash1("Alice")┘ hash2("Alice")┘ hash3("Alice")┘
+  Bloom filter — bit array (m = 16 bits, k = 3 hash functions)
 
-                              LSM-Tree SSTable Search Optimization
-                              
-   Query Key ──►  Bloom Filter  ──May Contain──►  Read SSTable Disk  ──► Data Found
-                  (In-Memory RAM)                  (Expensive Disk I/O)
-                        │
-                        ▼ (Definite No)
-                  Skip SSTable (Saves 99% Disk I/O!)`;
+  Index:     0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15
+           ┌───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┬───┐
+  Bits:    │ 0 │ 0 │ 0 │ 1 │ 0 │ 0 │ 0 │ 1 │ 0 │ 0 │ 0 │ 1 │ 0 │ 0 │ 0 │ 0 │
+           └───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┴───┘
+                         ▲               ▲               ▲
+              h1("Alice")┘ h2("Alice")  ┘ h3("Alice")   ┘  → all 1s = MAYBE
 
-export const diagram2 = ``;
-export const diagram3 = ``;
-export const diagram4 = ``;
-export const diagram5 = ``;
+  Query "Bob" checks indices 3, 5, 11 → bit 5 is 0 → DEFINITELY NOT (no false negatives)
+
+  LSM-Tree negative lookup short-circuit:
+  Key ──► Bloom filter ──► bit 0? ──► skip SSTable disk read (save I/O)
+                    └──► all 1s? ──► read SSTable to confirm (possible false positive)`;

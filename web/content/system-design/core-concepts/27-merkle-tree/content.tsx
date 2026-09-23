@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "Merkle Tree";
-export const summary = "Merkle Trees organize data blocks into a cryptographic hash hierarchy, enabling fast, log-time membership proofs and decentralized database state synchronization.";
+export const summary = "Merkle trees hash data blocks into a single root fingerprint. Comparing roots finds divergent replicas in O(log N) steps without transferring entire datasets.";
 
 const tableComparisons = [
   {
@@ -60,6 +60,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">Merkle trees let you compare two large datasets by comparing root hashes instead of every byte. We use them for sync efficiency — Git, Dynamo anti-entropy, and blockchain all rely on this pattern.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -83,7 +84,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">A single SHA-256 of a 1 TB file changes if <em>any</em> byte changes — but comparing two hashes cannot pinpoint <em>where</em> they diverge. Merkle trees enable O(log N) divergence detection. Problem <strong>#03 Key-Value Store</strong> uses Merkle trees for anti-entropy repair across replicas.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">👑 Root Hash Identity</p>
@@ -98,6 +99,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">Prove block membership (Merkle Proof) to a client by sending only $O(\log N)$ sibling hashes along the path to the root, saving bandwidth.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Don't dive into Merkle trees unless the prompt involves sync or integrity verification. Explain: hash leaves, hash pairs up the tree, compare roots — if roots differ, recurse down the differing branches only.</p>
+          </div>
         </div>
       )
     },
@@ -107,6 +112,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Merkle trees hash subtrees into a root — efficient sync and integrity proofs across distributed nodes. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -130,8 +136,13 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">In Merkle trees, child leaf blocks are hashed recursively upward to formulate a single root fingerprint, enabling fast delta indexing:</p>
+          <p className="text-sm">Walk anti-entropy sync as interview steps. <strong>Step 1 — Build tree:</strong> leaf hashes per key/block, parent = hash(left || right). <strong>Step 2 — Compare roots:</strong> replicas exchange root hashes — match means identical. <strong>Step 3 — Descend:</strong> on mismatch, compare child hashes to find divergent subtree. <strong>Step 4 — Sync:</strong> transfer only differing blocks — O(log n) comparisons vs O(n) full scan. <strong>Step 5 — Verify:</strong> client verifies inclusion proof along path to root.</p>
           <AsciiDiagram diagram={diagram1} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Contrast with full checksum scan — "compare root hashes first, descend only on mismatch." That O(log n) argument is what interviewers want.</p>
+          </div>
         </div>
       )
     },
@@ -141,10 +152,12 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Tree depth, hash function choice, and fan-out determine sync efficiency — we compare:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Distributed Replica Anti-Entropy Sync Pipeline</strong>: Pinpointing out-of-sync states:</li>
+            <li><strong>Anti-entropy sync steps</strong> — from root comparison to block transfer:</li>
           </ul>
           <ContentTable headers={["Sync Phase Step", "State Mechanic", "Network / Compute Overhead"]} rows={tableComparisons} />
+          <p className="text-sm mt-3"><strong>vs flat checksums:</strong> MD5/SHA of the whole file detects corruption but requires re-transferring the entire file to find diffs. Merkle trees localize divergence — only mismatched leaf blocks cross the network. <strong>Divergent-path walk:</strong> Node A root ≠ Node B root → compare children at depth 1 → left matches (skip entire left subtree) → right differs → recurse until one leaf block differs → transfer only that block.</p>
         </div>
       )
     },
@@ -154,6 +167,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Bandwidth-efficient sync trades tree maintenance overhead — we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -164,10 +178,11 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Collision assumptions, unbalanced trees, and concurrent updates — we name pitfalls:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ The CPU Hashing Storm (High update frequencies)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> In high-throughput databases (thousands of updates/sec), updating values triggers recursive parent re-hashing up to the Root, exhausting CPU cycles and choking queries.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Banish continuous updates. Batch modifications into periodic write epochs, rebuilding the Merkle tree incrementally or asynchronously in the background.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Batch writes and rebuild the tree asynchronously between epochs instead of rehashing on every single update.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
@@ -184,6 +199,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Cassandra repair, Git commits, and blockchain integrity use Merkle trees:</p>
           <ContentTable headers={["Production System", "Merkle Tree Application", "Architectural Rationale"]} rows={tableUsage} />
         </div>
       )
@@ -194,6 +210,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Use Merkle trees when replicas must detect divergence without full data transfer:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Merkle Tree When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -211,10 +228,13 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Merkle trees connect to gossip protocols, distributed file systems, and Cassandra repair:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Replication & Leader Election</strong>: Syncing replicas after partitions.</li>
-            <li><strong>Gossip Protocol</strong>: Broadcasting Merkle Roots to track cluster states.</li>
-            <li><strong>Consistent Hashing</strong>: Mapping partition ranges that use local Merkle trees.</li>
+            <li><strong>#08 Replication &amp; Leader Election</strong> — replica sync after partitions.</li>
+            <li><strong>#28 Gossip Protocol</strong> — anti-entropy rounds exchange Merkle roots.</li>
+            <li><strong>#05 Consistent Hashing</strong> — partition ranges with per-range Merkle trees.</li>
+            <li><strong>#03 Key-Value Store</strong> (problem) — Merkle repair in Dynamo-style systems.</li>
+            <li><strong>#92 BitTorrent</strong> (problem) — per-piece hash verification in P2P transfers.</li>
           </ul>
         </div>
       )
@@ -228,10 +248,10 @@ export const content: ConceptContent = {
           <h3>Merkle Log Membership Proofs</h3>
           <p className="text-sm">To verify that a specific transaction block $T$ is present in a huge database ledger without downloading all transactions, Merkle Trees generate a **Log Membership Proof**:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
-            <li>Suppose a client has block $B$ (Leaf 2) and wants to verify its inclusion using the trusted Root Hash.</li>
-            <li>The server returns only the **Sibling Hashes** along the path to the root: Leaf 1 hash (H_A) and Sibling branch hash (H_CD).</li>
+            <li>Suppose a client holds <strong>Block B</strong> (leaf hash $H_B$) and wants to verify inclusion against the trusted root.</li>
+            <li>The server returns only <strong>sibling hashes</strong> along the path: $H_A$ (sibling leaf) and $H_CD$ (sibling branch).</li>
             <li>The client computes:
-              <CodeBlock language="text" code="Computed_Root = H( H(H_A + H_B) + H_CD )" />
+              <CodeBlock language="text" code="H_AB  = H(H_A ‖ H_B)\nComputed_Root = H(H_AB ‖ H_CD)" />
             </li>
             <li>If `Computed_Root` matches the trusted public Root Hash, the client has absolute cryptographic proof of block inclusion.</li>
           </ol>

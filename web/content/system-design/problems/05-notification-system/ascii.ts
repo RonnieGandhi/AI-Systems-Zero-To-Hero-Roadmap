@@ -1,56 +1,50 @@
 export const architectureAscii = `
-┌─────────────┐     ┌──────────────┐     ┌─────────────┐
-│  Service A  │     │  Service B   │     │  Scheduler  │
-│  (e.g., SN) │     │ (e.g., Order)│     │  (Cron/     │
-└──────┬──────┘     └──────┬───────┘     │  Campaigns) │
-       │                   │             └──────┬──────┘
-       └───────────────────┼────────────────────┘
-                           │
-                     ┌─────▼───────┐
-                     │ Notification│
-                     │   Service   │   ← Validates, enriches, fans out
-                     │   (API)     │
-                     └──────┬──────┘
-                            │
-                     ┌──────▼───────┐
-                     │ User Pref &  │   ← Check: does user want this channel?
-                     │ Template Svc │
-                     └──────┬───────┘
-                            │
-                     ┌──────▼───────┐
-                     │    Kafka     │   ← Durable message queue
-                     │  (by channel)│
-                     │              │
-                     │ Topics:      │
-                     │  push_notif  │
-                     │  email_notif │
-                     │  sms_notif   │
-                     └──┬─────┬───┬─┘
-                        │     │   │
-          ┌─────────────┘     │   └─────────────┐
-          │                   │                 │
-   ┌──────▼──────┐     ┌──────▼──────┐   ┌──────▼──────┐
-   │ Push Worker │     │ Email Worker│   │ SMS Worker  │
-   │ Pool        │     │ Pool        │   │ Pool        │
-   └──────┬──────┘     └──────┬──────┘   └──────┬──────┘
-          │                   │                 │
-   ┌──────▼──────┐     ┌──────▼──────┐   ┌──────▼──────┐
-   │   APNs      │     │  SendGrid   │   │  Twilio     │
-   │   FCM       │     │  SES        │   │  Nexmo      │
-   │  (Push)     │     │  (Email)    │   │  (SMS)      │
-   └─────────────┘     └─────────────┘   └─────────────┘
-          │                    │                 │
-          └────────────────────┼─────────────────┘
-                               │
-                     ┌─────────▼─────────┐
-                     │ Delivery Tracker  │  ← Callback/webhook from providers
-                     │ (Status Updates)  │
-                     └─────────┬─────────┘
-                               │
-                ┌──────────────┼──────────────┐
-                │              │              │
-         ┌──────▼──────┐  ┌────▼────┐  ┌──────▼──────┐
-         │ Cassandra   │  │  Redis  │  │ ClickHouse  │
-         │ (Notif Log) │  │ (Dedup) │  │ (Analytics) │
-         └─────────────┘  └─────────┘  └─────────────┘
+   ┌─────────────┐       ┌──────────────┐       ┌─────────────┐
+   │  Service A  │       │  Service B   │       │  Scheduler  │
+   │(e.g., Auth) │       │(e.g., Orders)│       │ (Campaigns) │
+   └──────┬──────┘       └──────┬───────┘       └──────┬──────┘
+          │                     │                      │
+          └─────────────────────┼──────────────────────┘
+                                │
+                        ┌───────▼───────┐       ┌───────────────────────┐
+                        │ Notification  │◄─────►│         Redis         │
+                        │ Service (API) │       │ (Dedup / Rate Limits) │
+                        └───────┬───────┘       └───────────────────────┘
+                                │ Ingress Processing:
+                                │ • Validate & Check Idempotency (Redis)
+                                │ • Filter Preferences & Quiet Hours
+                                │ • Render Channel Templates
+                                │ • Return 202 Accepted after durable enqueue
+                                │
+                        ┌───────▼───────┐
+                        │     Kafka     │   ← Durable Asynchronous Buffer
+                        │  (by channel) │
+                        └──┬────┬─────┬─┘
+                           │    │     │
+            ┌──────────────┘    │     └──────────────┐
+            │                   │                    │
+     ┌──────▼──────┐     ┌──────▼──────┐      ┌──────▼──────┐
+     │ Push Worker │     │ Email Worker│      │ SMS Worker  │
+     │    Pool     │     │    Pool     │      │    Pool     │
+     └──────┬──────┘     └──────┬──────┘      └──────┬──────┘
+            │                   │                    │
+     ┌──────▼──────┐     ┌──────▼──────┐      ┌──────▼──────┐
+     │  APNs / FCM │     │ SendGrid/SES│      │Twilio/Nexmo │
+     │   (Push)    │     │   (Email)   │      │    (SMS)    │
+     └──────┬──────┘     └──────┬──────┘      └──────┬──────┘
+            │                   │                    │
+            └───────────────────┼────────────────────┘
+                                │ Provider Callbacks / Webhooks
+                                │ (Provider-specific status callbacks/webhooks)
+                        ┌───────▼───────────┐
+                        │ Delivery Tracker  │
+                        │ (Status Updates)  │
+                        └─────────┬─────────┘
+                                  │
+                   ┌──────────────┴──────────────┐
+                   │                             │
+            ┌──────▼──────┐               ┌──────▼──────┐
+            │  Cassandra  │               │ ClickHouse  │
+            │ (Notif Log) │               │ (Analytics) │
+            └─────────────┘               └─────────────┘
 `;

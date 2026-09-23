@@ -9,7 +9,7 @@ export const architectureAscii = `
 │    │ Create     │       │ Inventory    │    │ Payment      │           │
 │    │ Order      │       │ Service      │    │ Service      │           │
 │    │ (status =  │       │ (reserve     │    │ (authorize   │           │
-│    │  PLACED)   │       │  stock at    │    │  ┼ capture   │           │
+│    │  PLACED)   │       │  stock at    │    │  + capture   │           │
 │    │            │       │  selected    │    │  payment)    │           │
 │    │ PostgreSQL │       │  warehouse)  │    │              │           │
 │    └─────┬──────┘       └──────┬───────┘    └──────┼───────┘           │
@@ -37,7 +37,7 @@ export const architectureAscii = `
 │ │Notif │ │Invoice│ │Shipping│ │Analytics│ │Search   │ │Recommend│      │
 │ │Svc   │ │Svc    │ │Svc     │ │(Click-  │ │Index    │ │ation    │      │
 │ │(email│ │(PDF   │ │(create │ │ House)  │ │(ES:     │ │Engine   │      │
-│ │ SMS, │ │ gen ┼ │ │ label, │ │         │ │ order   │ │(bought  │      │
+│ │ SMS, │ │ gen + │ │ label, │ │         │ │ order   │ │(bought  │      │
 │ │ push)│ │ S3)   │ │ assign │ │         │ │ search) │ │ together│      │
 │ └──────┘ └───────┘ │ carrier│ └─────────┘ └─────────┘ └─────────┘      │
 │                    └────────┘                                          │
@@ -58,7 +58,7 @@ export const architectureAscii = `
 │                   │ (poll      │                                       │
 │                   │  carrier   │                                       │
 │                   │  API every │                                       │
-│                   │  30 min ┼  │                                       │
+│                   │  30 min +  │                                       │
 │                   │  webhook)  │                                       │
 │                   └────────────┘                                       │
 │                                                                        │

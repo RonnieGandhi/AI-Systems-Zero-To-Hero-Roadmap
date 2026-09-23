@@ -18,7 +18,7 @@ export const architectureAscii = `
 │    ┌──────▼───────┐ ┌──────▼───────┐ ┌──────▼──────┐ └───────────┬──┘  │
 │    │ Redis        │ │ PostgreSQL   │ │ PSP Gateway │             │     │
 │    │ (live FX     │ │ (ledger      │ │ (Stripe,    │             │     │
-│    │  rates,      │ │  entries,    │ │  Adyen —    │             │     │
+│    │  rates,      │ │  entries,    │ │  Adyen,     │             │     │
 │    │  rate locks, │ │  balances,   │ │  supports   │             │     │
 │    │  conversion  │ │  fx_locks,   │ │  multi-ccy  │             │     │
 │    │  cache)      │ │  conversions)│ │  natively)  │             │     │

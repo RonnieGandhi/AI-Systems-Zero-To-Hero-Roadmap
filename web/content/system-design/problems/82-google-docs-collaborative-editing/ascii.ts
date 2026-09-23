@@ -1,101 +1,122 @@
 export const architectureAscii = `
-┌───────────────────────────────────────────────────────────────────┐
-│                         CLIENTS                                   │
-│  Browser / Mobile / Desktop App                                   │
-│  ┌─────────────────────────────────────────────┐                  │
-│  │  Local Document Model (CRDT / OT buffer)    │                  │
-│  │  - Apply local edits instantly              │                  │
-│  │  - Queue ops for server                     │                  │
-│  │  - Apply remote ops from server             │                  │
-│  │  - Offline queue (IndexedDB / SQLite)       │                  │
-│  └──────────────────────┬──────────────────────┘                  │
-│                         │ WebSocket (persistent)                  │
-└─────────────────────────│─────────────────────────────────────────┘
-                          │
-┌─────────────────────────│─────────────────────────────────────────┐
-│                  EDGE / GATEWAY LAYER                             │
-│                         │                                         │
-│              ┌──────────▼──────────┐                              │
-│              │   WebSocket Gateway │  (Sticky sessions per doc)   │
-│              │   - Auth validation │                              │
-│              │   - Connection mgmt │                              │
-│              │   - Heartbeat/ping  │                              │
-│              │   - Route to correct│                              │
-│              │     collaboration   │                              │
-│              │     server          │                              │
-│              └──────────┬──────────┘                              │
-│                         │                                         │
-└─────────────────────────│─────────────────────────────────────────┘
-                          │
-┌─────────────────────────│──────────────────────────────────────────┐
-│               COLLABORATION LAYER                                  │
-│                         │                                          │
-│    ┌────────────────────▼────────────────────┐                     │
-│    │      Collaboration Server               │                     │
-│    │      (One logical server per document)  │                     │
-│    │                                         │                     │
-│    │  ┌──────────────────────────────────┐   │                     │
-│    │  │   OT Engine / CRDT Engine        │   │                     │
-│    │  │   - Receive client ops           │   │                     │
-│    │  │   - Transform against concurrent │   │                     │
-│    │  │     ops (OT) or merge (CRDT)     │   │                     │
-│    │  │   - Assign global sequence number│   │                     │
-│    │  │   - Broadcast to all clients     │   │                     │
-│    │  └──────────────────────────────────┘   │                     │
-│    │                                         │                     │
-│    │  ┌──────────────────────────────────┐   │                     │
-│    │  │   Presence Manager               │   │                     │
-│    │  │   - Cursor positions             │   │                     │
-│    │  │   - Selection ranges             │   │                     │
-│    │  │   - User colors                  │   │                     │
-│    │  │   - Typing indicators            │   │                     │
-│    │  └──────────────────────────────────┘   │                     │
-│    │                                         │                     │
-│    │  ┌──────────────────────────────────┐   │                     │
-│    │  │   In-Memory Document State       │   │                     │
-│    │  │   - Current doc content          │   │                     │
-│    │  │   - Pending op queue             │   │                     │
-│    │  │   - Connected client list        │   │                     │
-│    │  └──────────────────────────────────┘   │                     │
-│    └─────────────┬───────────┬───────────────┘                     │
-│                  │           │                                     │
-│       ┌──────────▼──┐  ┌─────▼────────┐                            │
-│       │ Op Log      │  │  Snapshot    │                            │
-│       │ Writer      │  │  Writer      │                            │
-│       │ (every op)  │  │  (periodic)  │                            │
-│       └──────┬──────┘  └──────┬───────┘                            │
-│              │                │                                    │
-└──────────────│────────────────│────────────────────────────────────┘
-               │                │
-┌──────────────│────────────────│─────────────────────────────────────┐
-│           DATA LAYER          │                                     │
-│              │                │                                     │
-│    ┌─────────▼──────┐  ┌──────▼───────┐   ┌──────────────────┐      │
-│    │  Operation Log │  │  Document    │   │  Blob Storage    │      │
-│    │  (Cassandra /  │  │  Snapshots   │   │  (S3 / GCS)      │      │
-│    │  ScyllaDB)     │  │  (PostgreSQL)│   │                  │      │
-│    │                │  │              │   │  - Images        │      │
-│    │  - doc_id      │  │  - doc_id    │   │  - Embedded files│      │
-│    │  - seq_num     │  │  - version   │   │  - Export PDFs   │      │
-│    │  - op_type     │  │  - content   │   │                  │      │
-│    │  - op_data     │  │  - snapshot  │   └──────────────────┘      │
-│    │  - user_id     │  │    at seq_n  │                             │
-│    │  - timestamp   │  │  - metadata  │   ┌──────────────────┐      │
-│    │                │  │              │   │  Redis           │      │
-│    │  (append-only, │  │  (periodic   │   │  - Active doc    │      │
-│    │   immutable)   │  │   checkpoint)│   │    sessions      │      │
-│    └────────────────┘  └──────────────┘   │  - Presence      │      │
-│                                           │  - Cursor cache  │      │
-│    ┌──────────────────────────┐           │  - Permission    │      │
-│    │  Metadata DB             │           │    cache         │      │
-│    │  (PostgreSQL)            │           └──────────────────┘      │
-│    │                          │                                     │
-│    │  - doc_id, title, owner  │          ┌──────────────────┐       │
-│    │  - sharing permissions   │          │  Search Index    │       │
-│    │  - created_at, updated_at│          │  (Elasticsearch) │       │
-│    │  - folder structure      │          │  - Full-text     │       │
-│    │  - comments, suggestions │          │    search across │       │
-│    └──────────────────────────┘          │    all user docs │       │
-│                                          └──────────────────┘       │
-└─────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                         CLIENTS                                             │
+│  Browser / Mobile / Desktop                                                                 │
+│  500M docs | 50M DAU | 10M active or open docs | 20M WebSocket connections                  │
+│  500K ops/sec global | up to 200 editors per actively coedited document | remote < 200ms    │
+│                                                                                             │
+│  ┌─────────────────────────────────────────────────────────────────────────────────────┐    │
+│  │ Local Document Model                                                                │    │
+│  │ • Optimistic local apply                                                            │    │
+│  │ • OT buffer or CRDT state                                                           │    │
+│  │ • CRDT causal metadata / version vectors                                            │    │
+│  │ • Offline queue in IndexedDB / SQLite                                               │    │
+│  │ • Retry dedup key: (doc_id, client_id, client_seq)                                  │    │
+│  └───────────────────────────────────────────────┬─────────────────────────────────────┘    │
+│                                                  │ WebSocket                                │
+└──────────────────────────────────────────────────│──────────────────────────────────────────┘
+                                                   │
+┌──────────────────────────────────────────────────│──────────────────────────────────────────┐
+│                                      EDGE / GATEWAY LAYER                                   │
+│                                                  │                                          │
+│                      ┌───────────────────────────▼─────────────────────────┐                │
+│                      │                    WebSocket Gateway                │                │
+│                      │ • Authenticate user and authorize document access   │                │
+│                      │ • Connection management + heartbeat                 │                │
+│                      │ • Cached doc → server routing                       │                │
+│                      │ • Sticky reconnect while assignment lease is valid  │                │
+│                      │ • Nearest gateway relays users to home region       │                │
+│                      └───────────────────────────┬─────────────────────────┘                │
+│                                                  │                                          │
+└──────────────────────────────────────────────────│──────────────────────────────────────────┘
+                                                   │
+┌──────────────────────────────────────────────────│──────────────────────────────────────────┐
+│                                   COLLABORATION LAYER                                       │
+│                                                  │                                          │
+│       ┌──────────────────────────────────────────▼───────────────────────────────────┐      │
+│       │              Collaboration Server for actively coedited doc                  │      │
+│       │                                                                              │      │
+│       │  ┌────────────────────────────────────────────────────────────────────────┐  │      │
+│       │  │                         OT / CRDT ENGINE                               │  │      │
+│       │  │ • Check editor permission and dedup (doc_id, client_id, client_seq)    │  │      │
+│       │  │ • OT: transform against canonical server state and base sequence       │  │      │
+│       │  │ • CRDT: merge using unique IDs + causal metadata / version vectors     │  │      │
+│       │  │ • OT uses server_seq, whereas CRDT does not require a global sequence  │  │      │
+│       │  │ • Undo creates an inverse operation against current state              │  │      │
+│       │  │ • ACK only after durable operation log quorum                          │  │      │
+│       │  │ • Broadcast accepted operations to connected clients                   │  │      │
+│       │  │ • Snapshot comparison detects convergence failures                     │  │      │
+│       │  └────────────────────────────────────────────────────────────────────────┘  │      │
+│       │                                                                              │      │
+│       │  ┌────────────────────────────────────────────────────────────────────────┐  │      │
+│       │  │                         PRESENCE MANAGER                               │  │      │
+│       │  │ • Cursor + selection + typing state                                    │  │      │
+│       │  │ • Separate ephemeral WebSocket channel                                 │  │      │
+│       │  │ • Throttle to 10 updates/sec/user                                      │  │      │
+│       │  │ • Batch and broadcast every 100ms                                      │  │      │
+│       │  │ • 200 editors: ~398K naive deliveries/sec → ~1,990 batched/sec         │  │      │
+│       │  └────────────────────────────────────────────────────────────────────────┘  │      │
+│       │                                                                              │      │
+│       │  ┌────────────────────────────────────────────────────────────────────────┐  │      │
+│       │  │                     IN-MEMORY DOCUMENT STATE                           │  │      │
+│       │  │ • Current document tree                                                │  │      │
+│       │  │ • Pending operation tail                                               │  │      │
+│       │  │ • Connected client set                                                 │  │      │
+│       │  │ • Snapshot before 5 min idle eviction                                  │  │      │
+│       │  └────────────────────────────────────────────────────────────────────────┘  │      │
+│       └───────────────────────────────┬──────────────────────────┬───────────────────┘      │
+│                                       │                          │                          │
+│                              ┌────────▼────────┐        ┌────────▼────────┐                 │
+│                              │ Operation Log   │        │ Snapshot Writer │                 │
+│                              │ Writer          │        │ every 100 ops   │                 │
+│                              │ • durable quorum│        │ or every 30 sec │                 │
+│                              │ • per doc order │        │ • recovery point│                 │
+│                              └────────┬────────┘        └────────┬────────┘                 │
+└───────────────────────────────────────│──────────────────────────│──────────────────────────┘
+                                        │                          │
+┌───────────────────────────────────────│──────────────────────────│──────────────────────────┐
+│                                      DATA LAYER                  │                          │
+│                                       │                          │                          │
+│        ┌──────────────────────────────▼──────┐  ┌────────────────▼────────────────┐         │
+│        │ Cassandra / ScyllaDB                │  │ PostgreSQL                      │         │
+│        │ Operation Log                       │  │ Document Snapshots              │         │
+│        │ • Partition: (doc_id, seq_bucket)   │  │ • content_snapshot              │         │
+│        │ • seq_num ASC within bucket         │  │ • snapshot_seq                  │         │
+│        │ • client_id + client_seq            │  │ • title / owner / flags         │         │
+│        │ • RF=3 quorum durability            │  │ • sharing metadata              │         │
+│        │ • 90 day op retention               │  │ • comments / suggestion metadata│         │
+│        └─────────────────────────────────────┘  └─────────────────────────────────┘         │
+│                                                                                             │
+│        ┌─────────────────────────────────────┐  ┌─────────────────────────────────┐         │
+│        │ Redis                               │  │ Blob Storage (S3 / GCS)         │         │
+│        │ • Active session metadata           │  │ • Images / embedded files       │         │
+│        │ • Document → server mapping         │  │ • Export artifacts              │         │
+│        │ • Permission cache, TTL 5 min       │  │                                 │         │
+│        │ • Invalidate on sharing changes     │  │                                 │         │
+│        └─────────────────────────────────────┘  └─────────────────────────────────┘         │
+└─────────────────────────────────────────────────────────────────────────────────────────────┘
+
+                                  CONTROL PLANE
+┌─────────────────────────────────────────────────────────────────────────────────────────────┐
+│ ZooKeeper                                                                                   │
+│ • Owns one collaboration server assignment lease per actively coedited document             │
+│ • Detects failed servers and assigns a replacement                                          │
+│ • Gateway uses the cached assignment while the lease is valid                               │
+└──────────────────────────────────────────────┬──────────────────────────────────────────────┘
+                                               │ failover / reassignment
+                                               ▼
+                              ┌───────────────────────────────────────┐
+                              │ New Collaboration Server              │
+                              │ • Load latest PostgreSQL snapshot     │
+                              │ • Replay durable Cassandra operations │
+                              │ • Accept reconnect and pending ops    │
+                              │ • Recovery target < 5 seconds         │
+                              └───────────────────────────────────────┘
+
+                                  MULTI REGION ROUTING
+┌─────────────────────────────────────────────────────────────────────────────────────────────┐
+│ • Each document has a home region, and collaboration state stays in that region             │
+│ • Nearest WebSocket gateway relays users to the document home region                        │
+│ • Cross region adds about 50ms, so it misses a sub 100ms cursor budget                      │
+└─────────────────────────────────────────────────────────────────────────────────────────────┘
 `;

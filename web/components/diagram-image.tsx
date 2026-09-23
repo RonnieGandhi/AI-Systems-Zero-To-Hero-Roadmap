@@ -169,7 +169,7 @@ export function DiagramImage({ src, alt = "" }: Props) {
             <button type="button" className="diagram-tool-btn" onClick={() => zoomAt(zoom + ZOOM_STEP)} aria-label="Zoom in" title="Zoom in" disabled={zoom >= MAX_ZOOM}>+</button>
             <button type="button" className="diagram-tool-btn diagram-tool-wide" onClick={fitToScreen} aria-label="Fit to screen" title="Fit to screen">⌖</button>
             <button type="button" className="diagram-tool-btn diagram-tool-wide" onClick={() => setZoom(1)} aria-label="Actual size" title="Actual size">1:1</button>
-            <button type="button" className="diagram-tool-btn diagram-tool-close" onClick={() => setOpen(false)} aria-label="Close viewer" title="Close">×</button>
+            <button type="button" className="diagram-tool-btn diagram-tool-close" onClick={() => setOpen(false)} aria-label="Close viewer" title="Close">x</button>
           </div>
 
           <div

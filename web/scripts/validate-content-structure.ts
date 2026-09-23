@@ -72,12 +72,6 @@ function main() {
     }
   }
 
-  const metaPath = path.join(ROOT, "content/system-design/problems-metadata.ts");
-  const metaMojibake = findMojibake(fs.readFileSync(metaPath, "utf8"));
-  if (metaMojibake.length > 0) {
-    errors.push(`problems-metadata.ts: mojibake (${metaMojibake.join(", ")})`);
-  }
-
   if (errors.length > 0) {
     console.error(`Encoding errors (${errors.length}):`);
     errors.forEach((e) => console.error("  -", e));

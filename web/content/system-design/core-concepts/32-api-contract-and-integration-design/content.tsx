@@ -34,6 +34,32 @@ const tableErrorCodes = [
   },
 ];
 
+const tableContractTraits = [
+  {
+    trait: "Structured errors",
+    detail: "Machine-readable codes plus human messages; never expose stack traces publicly.",
+  },
+  {
+    trait: "Safe retries",
+    detail: "Idempotency keys on POST; GET/PUT/DELETE documented as naturally idempotent where applicable.",
+  },
+  {
+    trait: "Stable pagination",
+    detail: "Cursor tokens over deep offset scans; document sort order guarantees.",
+  },
+  {
+    trait: "Explicit auth scopes",
+    detail: "Least-privilege tokens; separate read vs write vs admin capabilities.",
+  },
+  {
+    trait: "Versioned evolution",
+    detail: "Deprecation headers, sunset dates, parallel /v1 and /v2 routes during migration.",
+  },
+  {
+    trait: "GraphQL contracts",
+    detail: "Schema-first SDL with nullable vs non-null fields explicit; deprecate fields via @deprecated directive; cap query depth and complexity to prevent N+1 resolver storms.",
+  },
+];
 const tableTradeoffs = [
   {
     benefit: "**Explicit contracts** — clients and services agree on error shapes, pagination tokens, and webhook signatures before code ships",
@@ -76,6 +102,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">Beyond picking HTTP vs gRPC, we define the contract: error shapes, pagination, idempotency, versioning, and webhook semantics. Integrators judge your API by predictability, not throughput alone.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -99,7 +126,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">Separate three layers in every API discussion:</p>
+          <p className="text-sm text-muted mb-2">We separate three layers in every API discussion:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📡 Transport</p>
@@ -114,6 +141,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">Webhooks, batch imports, OAuth scopes, SLA headers — how external systems stay in sync over time.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Name idempotency keys for POST retries, cursor-based pagination for large lists, and structured error codes (not just 500). Versioning strategy (URL vs header) comes up — pick one and explain migration.</p>
+          </div>
         </div>
       ),
     },
@@ -123,6 +154,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">API contracts define how services integrate — versioning, errors, idempotency, and pagination shape reliability. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -146,8 +178,13 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Public clients hit a gateway that enforces auth, rate limits, and contract validation. Internal services speak stricter schemas; integration events exit via signed webhooks:</p>
+          <p className="text-sm">Walk API design as interview steps. <strong>Step 1 — Resource model:</strong> nouns, IDs, and ownership boundaries. <strong>Step 2 — Endpoints:</strong> key CRUD + action routes with HTTP verbs. <strong>Step 3 — Errors:</strong> structured envelope with code, message, retryable flag. <strong>Step 4 — Idempotency:</strong> Idempotency-Key header on POST/payment. <strong>Step 5 — Pagination:</strong> cursor-based for deep lists; state why not offset.</p>
           <AsciiDiagram diagram={diagram1} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Propose cursor pagination for infinite feeds — offset pagination at page 10,000 is a classic senior signal. Mention idempotency keys on any money-moving POST.</p>
+          </div>
         </div>
       ),
     },
@@ -157,13 +194,8 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Structured errors</strong> — machine-readable codes plus human messages; never expose stack traces publicly.</li>
-            <li><strong>Safe retries</strong> — idempotency keys on POST; GET/PUT/DELETE documented as naturally idempotent where applicable.</li>
-            <li><strong>Stable pagination</strong> — cursor tokens over deep offset scans; document sort order guarantees.</li>
-            <li><strong>Explicit auth scopes</strong> — least-privilege tokens; separate read vs write vs admin capabilities.</li>
-            <li><strong>Versioned evolution</strong> — deprecation headers, sunset dates, parallel /v1 and /v2 routes during migration.</li>
-          </ul>
+          <p className="text-sm mb-2">REST vs GraphQL vs RPC, sync vs webhook, version strategy — we compare contract choices:</p>
+          <ContentTable headers={["Contract Trait", "What to Specify"]} rows={tableContractTraits} />
         </div>
       ),
     },
@@ -173,6 +205,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Strict contracts improve integration but slow iteration — we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       ),
@@ -183,6 +216,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Breaking changes, N+1 GraphQL, missing idempotency on payments — we name pitfalls:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🔁 Retry Storms Without Idempotency</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A mobile client retries a failed payment POST three times. Without an idempotency key, the gateway creates three charges.</p>
@@ -209,6 +243,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Public developer platforms, webhook integrations, and mobile clients drive API design depth:</p>
           <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
         </div>
       ),
@@ -219,6 +254,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Deep-dive API contracts when the interviewer focuses on integration, not just storage:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Design contract details when:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -238,12 +274,13 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">API design complements network protocols (#03), proxy gateways (#15), and idempotency (#34):</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Network Protocols (HTTP, gRPC, WebSocket, DNS)</strong> — transport and wire-format choices beneath the contract.</li>
-            <li><strong>Proxy &amp; Reverse Proxy Patterns</strong> — gateway terminates TLS, routes /v1 vs /v2, enforces rate limits.</li>
-            <li><strong>Redis Patterns for Interview Systems</strong> — idempotency key storage and rate-limit counters.</li>
-            <li><strong>Circuit Breaker, Retries &amp; Bulkheads</strong> — client-side retry policy aligned with server error semantics.</li>
-            <li><strong>Distributed Transactions: 2PC vs Saga</strong> — multi-step flows that surface as composite API operations.</li>
+            <li><strong>#03 Network Protocols</strong> — transport beneath the contract layer.</li>
+            <li><strong>#25 Circuit Breaker, Retries &amp; Bulkheads</strong> — client retry policy aligned with error semantics.</li>
+            <li><strong>#31 System Design Interview Patterns</strong> — API surface time budget in 45-min sessions.</li>
+            <li><strong>#24 Payment Gateway</strong> (problem) — idempotency keys and webhook settlement.</li>
+            <li><strong>#110 API Gateway</strong> (problem) — gateway-enforced contracts and rate limits.</li>
           </ul>
         </div>
       ),

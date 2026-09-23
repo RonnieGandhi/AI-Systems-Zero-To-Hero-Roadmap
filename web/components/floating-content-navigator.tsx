@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
 import Link from "@/components/link";
 
 type Props = {
@@ -12,8 +11,6 @@ type Props = {
 };
 
 export function FloatingContentNavigator({ prevHref, prevTitle, nextHref, nextTitle }: Props) {
-  const router = useRouter();
-
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Don't trigger if user is typing in an input or textarea
@@ -26,15 +23,15 @@ export function FloatingContentNavigator({ prevHref, prevTitle, nextHref, nextTi
       }
 
       if (e.key === "ArrowLeft" && prevHref) {
-        router.push(prevHref);
+        window.location.href = prevHref;
       } else if (e.key === "ArrowRight" && nextHref) {
-        router.push(nextHref);
+        window.location.href = nextHref;
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [prevHref, nextHref, router]);
+  }, [prevHref, nextHref]);
 
   return (
     <>

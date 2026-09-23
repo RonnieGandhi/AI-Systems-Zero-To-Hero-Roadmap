@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "@/components/link";
+import { useDepth } from "@/components/depth-context";
 import { RichText } from "@/components/rich-text";
 import { ContentTable } from "@/content/components";
 import type {
@@ -10,7 +11,7 @@ import type {
   SeniorProbe,
   SheetGuidance,
   SloEntry,
-} from "./types";
+} from "@/content/content-types";
 import { isGenericFallbackOutOfScope, isLegacyGenericPreamble } from "./preamble-defaults";
 
 const SHEET_HREF: Record<string, string> = {
@@ -128,45 +129,69 @@ export function PreambleContent({
           </div>
         )}
       </section>
-      {!legacyScope ? (
-        <section>
-          <h3>Assumptions</h3>
-          <ul>
-            {assumptions.map((item) => (
-              <li key={item}>
-                <RichText>{item}</RichText>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : (
-        <section>
-          <h3>Assumptions</h3>
-          <p className="senior-section-lead">
-            Clarify scale, consistency, and reliability targets with the interviewer before drawing
-            architecture — defaults vary by problem (payments vs feeds vs infra).
-          </p>
-        </section>
-      )}
     </div>
   );
 }
 
 export function SeniorProbesContent({ probes }: { probes: SeniorProbe[] }) {
+  const { depth } = useDepth();
+
+  const seniorProbes = probes.filter((p) => p.level !== "staff");
+  const staffProbes = probes.filter((p) => p.level === "staff");
+
+  const visibleSenior = seniorProbes;
+  const visibleStaff = depth === "staff" ? staffProbes : [];
+
+  if (visibleSenior.length === 0 && visibleStaff.length === 0) return null;
+
+  /** Build a stable DOM id from a question string */
+  const toId = (q: string) =>
+    `probe-${q.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+
   return (
-    <div className="stack-md">
-      <p className="senior-section-lead">
-        These are the follow-ups senior and staff interviewers ask after the baseline design.
-        Study the <strong>answer</strong> column — not just the topic names.
-      </p>
-      <ContentTable
-        headers={["Level", "Interviewer asks…", "Strong answer"]}
-        rows={probes.map((p) => ({
-          level: p.level === "staff" ? "Staff" : "Senior",
-          question: p.question,
-          answer: p.answer,
-        }))}
-      />
+    <div className="stack-lg">
+      {visibleSenior.length > 0 && (
+        <div className="stack-md">
+          <p className="senior-section-lead">
+            These are the follow-ups senior interviewers ask after the baseline design.
+          </p>
+          {visibleSenior.map((p) => (
+            <section key={toId(p.question)} className="prose-section-open">
+              <h3
+                id={toId(p.question)}
+                className="flex items-center gap-3 text-base font-bold mb-3 pb-2 border-b border-[var(--line)] text-[var(--text-primary)]"
+              >
+                {p.question}
+              </h3>
+              <div className="prose-section-body">
+                <RichText>{p.answer}</RichText>
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {visibleStaff.length > 0 && (
+        <div className="stack-md">
+          {visibleSenior.length > 0 && <hr className="my-2 border-[var(--line)]" />}
+          <p className="senior-section-lead">
+            Staff-level candidates are expected to handle these advanced follow-ups:
+          </p>
+          {visibleStaff.map((p) => (
+            <section key={toId(p.question)} className="prose-section-open">
+              <h3
+                id={toId(p.question)}
+                className="flex items-center gap-3 text-base font-bold mb-3 pb-2 border-b border-[var(--line)] text-[var(--text-primary)]"
+              >
+                {p.question}
+              </h3>
+              <div className="prose-section-body">
+                <RichText>{p.answer}</RichText>
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -207,6 +232,9 @@ export function OperationalContent({
   costDrivers?: string[];
   multiRegion?: string;
 }) {
+  const { depth } = useDepth();
+  const showStaff = depth === "staff";
+
   return (
     <div className="stack-md">
       <section>
@@ -227,7 +255,7 @@ export function OperationalContent({
           }))}
         />
       </section>
-      {costDrivers && costDrivers.length > 0 ? (
+      {showStaff && costDrivers && costDrivers.length > 0 ? (
         <section>
           <h3>Cost Drivers (Staff lens)</h3>
           <ul>

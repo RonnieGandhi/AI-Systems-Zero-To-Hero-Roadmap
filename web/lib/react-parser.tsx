@@ -1,6 +1,7 @@
 "use client";
 
 import React, { type ReactNode } from "react";
+import { decodeHtmlEntities, splitSemicolonClauses } from "@/lib/html-entities";
 import { linkifyPlainText } from "@/lib/internal-links/linkify";
 import type { LinkSection } from "@/lib/internal-links/registry";
 
@@ -11,20 +12,22 @@ export type ParseContentOptions = {
   linkify?: boolean;
   /** Content area being rendered — controls how `#N` refs resolve */
   section?: LinkSection;
+  /** Split "clause; clause" strings into bullet lists (table cells, list items) */
+  semicolonBullets?: boolean;
 };
 
 /**
  * Recursively walks React children and converts:
+ * - HTML entities in string literals (`&apos;` → ')
  * - `**text**` → bold
  * - `` `code` `` → inline code
+ * - `a; b; c` → bullet list (when enabled)
  * - known internal references → Next.js links
  */
 export function parseContentRichText(
   node: ReactNode,
   options: ParseContentOptions = {},
 ): ReactNode {
-  const { excludeSlug } = options;
-
   if (node === null || node === undefined) {
     return node;
   }
@@ -46,8 +49,25 @@ export function parseContentRichText(
 
     const children = element.props.children;
     if (children && typeof children !== "function") {
+      const childOptions: ParseContentOptions =
+        element.type === "li"
+          ? { ...options, semicolonBullets: options.semicolonBullets ?? true }
+          : options;
+
+      if (
+        element.type === "li" &&
+        childOptions.semicolonBullets &&
+        !elementHasNestedList(children) &&
+        !flattenTextContent(children).includes("25-minute cut")
+      ) {
+        const semicolonList = trySemicolonBulletList(children, childOptions);
+        if (semicolonList) {
+          return React.cloneElement(element, undefined, semicolonList);
+        }
+      }
+
       const processedChildren = React.Children.map(children, (child) =>
-        parseContentRichText(child, options),
+        parseContentRichText(child, childOptions),
       );
       return React.cloneElement(element, undefined, processedChildren);
     }
@@ -64,13 +84,110 @@ export function parseContentRichText(
 /** @deprecated Use parseContentRichText */
 export const parseMarkdownBold = parseContentRichText;
 
+function elementHasNestedList(children: ReactNode): boolean {
+  let found = false;
+  React.Children.forEach(children, (child) => {
+    if (React.isValidElement(child) && (child.type === "ul" || child.type === "ol")) {
+      found = true;
+    }
+  });
+  return found;
+}
+
+function flattenTextContent(node: ReactNode): string {
+  if (typeof node === "string") return node;
+  if (Array.isArray(node)) return node.map(flattenTextContent).join("");
+  if (React.isValidElement(node)) {
+    const el = node as React.ReactElement<{ children?: ReactNode }>;
+    if (el.props.children) return flattenTextContent(el.props.children);
+  }
+  return "";
+}
+
+function trySemicolonBulletList(
+  children: ReactNode,
+  options: ParseContentOptions,
+): ReactNode | null {
+  const flat = decodeHtmlEntities(flattenTextContent(children));
+  const parts = splitSemicolonClauses(flat);
+  if (!parts) return null;
+
+  return (
+    <ul className="semicolon-clause-list">
+      {parts.map((part, i) => (
+        <li key={i}>{parseRichString(part, { ...options, semicolonBullets: false })}</li>
+      ))}
+    </ul>
+  );
+}
+
 function parseRichString(text: string, options: ParseContentOptions): ReactNode {
-  const enableLinks = options.linkify !== false;
-  if (!text.includes("**") && !text.includes("`")) {
-    return enableLinks ? linkifyPlainText(text, options.excludeSlug, options.section) : text;
+  const decoded = decodeHtmlEntities(text);
+
+  if (decoded.includes("\n\n")) {
+    const blocks = decoded.split(/\n\n+/);
+    return (
+      <div className="space-y-2">
+        {blocks.map((block, i) => (
+          <React.Fragment key={i}>
+            {parseRichString(block.trim(), options)}
+          </React.Fragment>
+        ))}
+      </div>
+    );
   }
 
-  const boldParts = text.split("**");
+  if (decoded.includes("\n")) {
+    const lines = decoded.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    const isOrdered = lines.length > 1 && lines.every((l) => /^\d+[\.)]\s+/.test(l));
+    const isUnordered = lines.length > 1 && lines.every((l) => /^[-*•]\s+/.test(l));
+
+    if (isOrdered) {
+      return (
+        <ol className="list-decimal pl-5 my-2 space-y-1.5">
+          {lines.map((l, i) => (
+            <li key={i}>
+              {parseRichString(l.replace(/^\d+[\.)]\s+/, ""), options)}
+            </li>
+          ))}
+        </ol>
+      );
+    }
+
+    if (isUnordered) {
+      return (
+        <ul className="list-disc pl-5 my-2 space-y-1.5">
+          {lines.map((l, i) => (
+            <li key={i}>
+              {parseRichString(l.replace(/^[-*•]\s+/, ""), options)}
+            </li>
+          ))}
+        </ul>
+      );
+    }
+  }
+
+  if (options.semicolonBullets) {
+    const parts = splitSemicolonClauses(decoded);
+    if (parts) {
+      return (
+        <ul className="semicolon-clause-list">
+          {parts.map((part, i) => (
+            <li key={i}>{parseRichString(part, { ...options, semicolonBullets: false })}</li>
+          ))}
+        </ul>
+      );
+    }
+  }
+
+  const enableLinks = options.linkify !== false;
+  if (!decoded.includes("**") && !decoded.includes("`")) {
+    return enableLinks
+      ? linkifyPlainText(decoded, options.excludeSlug, options.section)
+      : decoded;
+  }
+
+  const boldParts = decoded.split("**");
   const elements: ReactNode[] = [];
 
   for (let i = 0; i < boldParts.length; i++) {
@@ -95,12 +212,15 @@ function parseRichString(text: string, options: ParseContentOptions): ReactNode 
 }
 
 function parseCodeSegments(text: string, options: ParseContentOptions): ReactNode {
+  const decoded = decodeHtmlEntities(text);
   const enableLinks = options.linkify !== false;
-  if (!text.includes("`")) {
-    return enableLinks ? linkifyPlainText(text, options.excludeSlug, options.section) : text;
+  if (!decoded.includes("`")) {
+    return enableLinks
+      ? linkifyPlainText(decoded, options.excludeSlug, options.section)
+      : decoded;
   }
 
-  const codeParts = text.split("`");
+  const codeParts = decoded.split("`");
   const elements: ReactNode[] = [];
 
   for (let j = 0; j < codeParts.length; j++) {
@@ -112,7 +232,9 @@ function parseCodeSegments(text: string, options: ParseContentOptions): ReactNod
     } else if (codePart) {
       elements.push(
         <React.Fragment key={j}>
-          {enableLinks ? linkifyPlainText(codePart, options.excludeSlug, options.section) : codePart}
+          {enableLinks
+            ? linkifyPlainText(codePart, options.excludeSlug, options.section)
+            : codePart}
         </React.Fragment>,
       );
     }

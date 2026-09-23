@@ -1,28 +1,29 @@
 export const architectureAscii = `
-┌──────────────┐
-│    Client    │
-│  (iOS/Android│
-│   /Web)      │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│    CDN       │  ← Serves images, videos, stories (edge-cached)
-│ (CloudFront) │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│ API Gateway  │  ← Auth (JWT), rate limiting, geo-routing
-└──────┬───────┘
+                       ┌──────────────┐
+                       │    Client    │
+                       │ (iOS/Android │
+                       │    / Web)    │
+                       └──┬────────┬──┘
+             API Requests │        │ Media (Images/Videos/Stories)
+       ┌──────────────────┘        └──────────────────┐
+┌──────▼───────┐                             ┌────────▼──────────┐
+│ API Gateway  │                             │       CDN         │
+│              │                             │  (CloudFront)     │
+│ • Auth (JWT) │                             │                   │
+│ • Rate limit │                             │ • Edge-cached     │
+│ • Geo-routing│                             │   media delivery  │
+│              │                             │ • Backed by S3    │
+└──────┬───────┘                             └───────────────────┘
        │
        ├─────────┬──────────┬─────────┬─────────┬─────────┐
        │         │          │         │         │         │
 ┌──────▼──┐ ┌────▼────┐ ┌───▼───┐ ┌───▼───┐ ┌───▼───┐ ┌───▼────┐
 │ Post    │ │ Feed    │ │Story  │ │Search │ │Explore│ │Social  │
 │ Service │ │ Service │ │Service│ │Service│ │Service│ │Service │
-│         │ │         │ │       │ │       │ │       │ │(Follow,│
-│ Upload  │ │ Hybrid  │ │24h TTL│ │Users, │ │Content│ │ Like,  │
-│ + meta  │ │ fan-out │ │ ephem.│ │ Tags, │ │ reco  │ │ Comment│
-│ + event │ │ + rank  │ │       │ │ Locs  │ │ ML    │ │ Notif) │
+│         │ │         │ │       │ │       │ │       │ │        │
+│ Upload  │ │ Hybrid  │ │24h TTL│ │Users, │ │Content│ │(Follow,│
+│ + meta  │ │ fan-out │ │ ephem.│ │ Tags, │ │ reco  │ │ Like,  │
+│ + event │ │ + rank  │ │       │ │ Locs  │ │ ML    │ │Comment)│
 └────┬────┘ └────┬────┘ └───┬───┘ └───┬───┘ └───┬───┘ └───┬────┘
      │           │          │         │         │         │
      │      ┌────▼────┐     │    ┌────▼───┐  ┌──▼──────┐  │
@@ -46,25 +47,25 @@ export const architectureAscii = `
 │         │    │ Pipeline     │   │             │   │            │
 │ Normal  │    │              │   │ • Push      │   │ Flink →    │
 │ user:   │    │ • Resize 4   │   │   (APNs/    │   │ ClickHouse │
-│ push to │    │   sizes      │   │   FCM)      │   │            │
-│ follower│    │ • Blurhash   │   │ • "X liked  │   │ Engagement │
-│ feeds   │    │ • EXIF strip │   │   your      │   │ metrics,   │
-│         │    │ • Content    │   │   photo"    │   │ creator    │
-│ Celeb:  │    │   moderation │   │ • "X        │   │ analytics  │
-│ skip    │    │   (NSFW ML)  │   │   started   │   │            │
-│ (pull   │    │ • Video:     │   │   following │   │            │
-│  on     │    │   transcode  │   │   you"      │   │            │
-│  read)  │    │   HLS multi- │   │ • Batch:    │   │            │
-│         │    │   bitrate    │   │   "and 42   │   │            │
-│         │    │ • CDN warm   │   │   others"   │   │            │
+│ < 50K:  │    │   sizes      │   │   FCM)      │   │            │
+│ push to │    │ • Blurhash   │   │ • "X liked  │   │ Engagement │
+│ follower│    │ • EXIF strip │   │   your      │   │ metrics,   │
+│ feeds   │    │ • Content    │   │   photo"    │   │ creator    │
+│         │    │   moderation │   │ • "X        │   │ analytics  │
+│ Celeb:  │    │   (NSFW ML)  │   │   started   │   │            │
+│ ≥ 50K:  │    │ • Video:     │   │   following │   │            │
+│ skip    │    │   transcode  │   │   you"      │   │            │
+│ (pull   │    │   HLS multi- │   │ • Batch:    │   │            │
+│  on     │    │   bitrate    │   │   "and 42   │   │            │
+│  read)  │    │ • CDN warm   │   │   others"   │   │            │
 └────┬────┘    └──────┬───────┘   └─────────────┘   └────────────┘
      │                │
 ┌────▼────────────────▼───────────────────────────────────────────┐
 │                       DATA LAYER                                │
 │                                                                 │
 │ ┌──────────────┐  ┌───────────┐  ┌──────────┐  ┌──────────────┐ │
-│ │ Cassandra /  │  │   S3      │  │  Redis   │  │ MySQL        │ │
-│ │ DynamoDB     │  │ (Object   │  │          │  │ (Vitess)     │ │
+│ │ Cassandra    │  │   S3      │  │  Redis   │  │ MySQL        │ │
+│ │              │  │ (Object   │  │          │  │ (Vitess)     │ │
 │ │              │  │  Storage) │  │ • Feed   │  │              │ │
 │ │ • Posts      │  │           │  │   cache  │  │ • Users      │ │
 │ │ • Feeds      │  │ • Images  │  │ • Like   │  │ • Follows    │ │

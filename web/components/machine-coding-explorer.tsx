@@ -9,6 +9,9 @@ import { ProgressPanel } from "@/components/explorer/progress-panel";
 import { useResetProgress } from "@/components/explorer/use-reset-progress";
 import type { MachineCodingItem } from "@/lib/machine-coding-content";
 
+import { isProgressCompleted, createProgressMetric, calculateReadingDepthTier, getProgressTimeSpent } from "@/lib/progress-utils";
+import { showReadingDepthToast } from "@/components/reading-depth-toast";
+
 type ExplorerProps = {
   items: MachineCodingItem[];
   title: string;
@@ -18,7 +21,7 @@ type ExplorerProps = {
   initialCompanyFilter?: string;
 };
 
-type ProgressMap = Record<string, boolean>;
+type ProgressMap = Record<string, any>;
 type StarredMap = Record<string, boolean>;
 type NotesMap = Record<string, string>;
 type StatusFilter = "all" | "unsolved" | "solved" | "starred";
@@ -110,7 +113,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
           return false;
         }
 
-        const solved = Boolean(progress[item.id]);
+        const solved = isProgressCompleted(progress[item.id]);
         const isStarred = Boolean(starred[item.id]);
         if (statusFilter === "solved" && !solved) {
           return false;
@@ -146,7 +149,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
     return Array.from(groups.entries()).sort((a, b) => compareCategories(a[0], b[0]));
   }, [filtered]);
 
-  const solvedCount = items.filter((item) => progress[item.id]).length;
+  const solvedCount = items.filter((item) => isProgressCompleted(progress[item.id])).length;
   const completionPercent = items.length === 0 ? 0 : Math.round((solvedCount / items.length) * 100);
 
   const difficultyProgress = useMemo(() => {
@@ -160,7 +163,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
     ];
     return levels.map(({ label, test }) => {
       const total = items.filter((item) => test(item.difficulty)).length;
-      const solved = items.filter((item) => test(item.difficulty) && progress[item.id]).length;
+      const solved = items.filter((item) => test(item.difficulty) && isProgressCompleted(progress[item.id])).length;
       return { level: label, total, solved };
     });
   }, [isPatterns, items, progress, solvedCount]);
@@ -188,7 +191,42 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
   const hasKeyFocus = items.some((item) => item.keyFocus);
 
   function toggleSolved(itemId: string): void {
-    const next = { ...progress, [itemId]: !progress[itemId] };
+    const next = { ...progress };
+    const prevVal = next[itemId];
+    const prevTime = getProgressTimeSpent(prevVal);
+
+    if (isProgressCompleted(prevVal)) {
+      // Uncheck: Keep accumulated time spent, set completedAt: 0
+      const prevMetric = typeof prevVal === "object" && prevVal !== null ? prevVal : {};
+      const weight = prevMetric.weightApplied || 1;
+      next[itemId] = {
+        ...prevMetric,
+        completedAt: 0,
+        timeSpentSeconds: prevTime,
+        weightedTimeSpentSeconds: Math.round(prevTime * weight),
+      };
+    } else {
+      const item = items.find((i) => i.id === itemId);
+      const estReadTime = 15;
+      const metric = createProgressMetric({
+        timeSpentSeconds: prevTime,
+        estimatedReadTimeMinutes: estReadTime,
+        difficulty: item?.difficulty,
+        isCompleted: true,
+      });
+      next[itemId] = metric;
+
+      const depthInfo = calculateReadingDepthTier(prevTime, estReadTime);
+      showReadingDepthToast({
+        badge: depthInfo.badge,
+        label: depthInfo.label,
+        description: depthInfo.description,
+        xp: depthInfo.xp,
+        timeSpentSeconds: prevTime,
+        variant: metric.variant,
+        weightApplied: metric.weightApplied,
+      });
+    }
     saveMap(`${storageKeyPrefix}-progress`, next);
     emitLocalStorageUpdate();
   }
@@ -218,7 +256,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
 
   function renderTableRows(tableItems: MachineCodingItem[], showCategory: boolean): React.ReactNode {
     return tableItems.map((item) => {
-      const solved = Boolean(progress[item.id]);
+      const solved = isProgressCompleted(progress[item.id]);
       const hasNote = (notes[item.id] ?? "").trim().length > 0;
 
       return (
@@ -246,9 +284,9 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
           </td>
           <td>
             <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-              <a href={`${hrefBase}/${item.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
+              <Link prefetch={false} href={`${hrefBase}/${item.slug}`} className="problem-link">
                 {item.title}
-              </a>
+              </Link>
               {item.companies && item.companies.length > 0 ? (
                 <div className="companies-list">
                   <span className="companies-label">Asked by:</span>
@@ -317,6 +355,17 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
       </div>
     );
   }
+
+  const allGroupsCollapsed = grouped.length > 0 && grouped.every(([categoryKey]) => collapsedGroups[categoryKey] ?? false);
+
+  const toggleAllGroups = () => {
+    const newState = {} as Record<string, boolean>;
+    const shouldCollapse = !allGroupsCollapsed;
+    grouped.forEach(([categoryKey]) => {
+      newState[categoryKey] = shouldCollapse;
+    });
+    setCollapsedGroups(newState);
+  };
 
   return (
     <section className="stack-lg">
@@ -410,7 +459,7 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
               </svg>
             </div>
           </div>
-          <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} />
+          <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} onToggleCollapseAll={toggleAllGroups} allCollapsed={allGroupsCollapsed} />
         </div>
       </div>
 
@@ -419,9 +468,9 @@ export function MachineCodingExplorer({ items, title, subtitle, hrefBase, storag
       ) : (
         <div className="grouped-stack">
           {grouped.map(([categoryKey, groupItems]) => {
-            const solvedInCategory = groupItems.filter((item) => progress[item.id]).length;
+            const solvedInCategory = groupItems.filter((item) => isProgressCompleted(progress[item.id])).length;
             const percent = groupItems.length === 0 ? 0 : Math.round((solvedInCategory / groupItems.length) * 100);
-            const isCollapsed = collapsedGroups[categoryKey] ?? true;
+            const isCollapsed = collapsedGroups[categoryKey] ?? false;
 
             return (
               <section

@@ -3,7 +3,7 @@ export const architectureAscii = `
 │                   TORRENT ECOSYSTEM                                    │
 │                                                                        │
 │  ┌────────────────────────────────────────────────────────────┐        │
-│  │  TRACKER (Optional — Centralized Peer Discovery)           │        │
+│  │  TRACKER (Optional: Centralized Peer Discovery)           │        │
 │  │                                                            │        │
 │  │  - Maintains list of peers per torrent (info_hash)         │        │
 │  │  - Peer announces: "I have this torrent, here's my IP"     │        │
@@ -14,7 +14,7 @@ export const architectureAscii = `
 │  └────────────────────────────────────────────────────────────┘        │
 │                                                                        │
 │  ┌────────────────────────────────────────────────────────────┐        │
-│  │  DHT NETWORK (Kademlia — Distributed Hash Table)           │        │
+│  │  DHT NETWORK (Kademlia: Distributed Hash Table)            │        │
 │  │                                                            │        │
 │  │  - Every peer is a DHT node (stores subset of peer lists)  │        │
 │  │  - Key: info_hash → Value: list of peers with that torrent │        │
@@ -24,7 +24,7 @@ export const architectureAscii = `
 │  │  - No central server needed (fully decentralized)          │        │
 │  │                                                            │        │
 │  │  Node ID: 160-bit random (same space as SHA-1 info_hash)   │        │
-│  │  Distance: XOR metric — d(A,B) = A ⊕ B                    │        │
+│  │  Distance: XOR metric: d(A,B) = A ⊕ B                      │        │
 │  │  Routing table: K-buckets (k=8 peers per distance range)   │        │
 │  └────────────────────────────────────────────────────────────┘        │
 │                                                                        │
@@ -70,6 +70,19 @@ export const architectureAscii = `
 │                                                                        │
 │  Each peer simultaneously uploads AND downloads different pieces       │
 │  A downloads piece 42 from B while uploading piece 7 to D              │
+│                                                                        │
+│  ┌────────────────────────────────────────────────────────────┐        │
+│  │  FILE → PIECES (typical: 256 KB to 4 MB per piece)         │        │
+│  │                                                            │        │
+│  │  movie.mkv (2 GB) → info_hash = SHA-1(metadata)            │        │
+│  │    piece 0: [256 KB] → SHA-1 hash in .torrent              │        │
+│  │    piece 1: [256 KB] → SHA-1 hash                          │        │
+│  │    ...                                                     │        │
+│  │    piece N: [remainder]                                    │        │
+│  │                                                            │        │
+│  │  Rarest-first: download least-common piece first           │        │
+│  │    → maximizes swarm health, you become seeder faster      │        │
+│  └────────────────────────────────────────────────────────────┘        │
 │                                                                        │
 └────────────────────────────────────────────────────────────────────────┘
 `;

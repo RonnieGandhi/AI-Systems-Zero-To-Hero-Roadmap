@@ -1,61 +1,92 @@
 export const architectureAscii = `
-┌──────────────┐
-│  Seed URLs   │
-└──────┬───────┘
-       │
-┌──────▼───────────────────────────────────────────┐
-│                 URL Frontier                     │
-│  (Priority Queue + Politeness Queue per domain)  │
-└──────┬───────────────────────────────────────────┘
-       │
-┌──────▼───────┐
-│  DNS Resolver│  ← Local DNS cache
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│  Fetcher     │  ← HTTP downloader (with timeout, redirect handling)
-│  (Workers)   │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│  Content     │  ← Duplicate? Already seen? (content fingerprint check)
-│  Dedup       │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│  Content     │  ← Store raw HTML in distributed file system
-│  Store       │
-│  (S3 / GFS)  │
-└──────┬───────┘
-       │
-┌──────▼───────┐
-│  Parser /    │  ← Extract text, links, metadata
-│  Extractor   │
-└──────┬───────┘
-       │
-       ├────────────────────┐
-       │                    │
-┌──────▼───────┐     ┌──────▼───────┐
-│  URL Filter  │     │  Index       │
-│  + Dedup     │     │  Pipeline    │  ← Send to search engine indexer
-│  (Bloom      │     └──────────────┘
-│   Filter)    │
-└──────┬───────┘
-       │
-       │ (new URLs discovered)
-       │
-┌──────▼────────┐
-│  URL Frontier │  ← Back to the beginning (cycle)
-└───────────────┘
+                        ┌──────────────┐
+                        │  Seed URLs   │
+                        └──────┬───────┘
+                               │
+┌──────────────────────────────▼────────────────────────────────┐
+│                        URL Frontier                           │
+│  (Priority Queue + Politeness Back Queue per domain)          │
+└──────────────────────────────┬────────────────────────────────┘
+                               │
+                               │ select eligible domain URL
+                               ▼
+┌───────────────────────────────────────────────────────────────┐
+│  DNS Resolver: in-process LRU cache + shared Redis layer      │
+└──────────────────────────────┬────────────────────────────────┘
+                               │
+                               ▼
+┌───────────────────────────────────────────────────────────────┐
+│                           Fetcher                             │
+│  HTTP downloader + timeouts + robots.txt validation (Redis)   │
+│  (Redis-backed cache)                                         │
+└──────────────────────────────┬────────────────────────────────┘
+                               │
+                               ▼
+┌───────────────────────────────────────────────────────────────┐
+│                    Content Deduplication                      │
+│  SHA-256 exact hash + SimHash near-duplicate check            │
+│  (Hamming distance ≤ 3; LSH candidate lookup)                 │
+└──────────────────────────────┬────────────────────────────────┘
+                               │ (if unique document)
+               ├───────────────┴───────────────┐
+               │                               │
+               ▼                               ▼
+┌──────────────────────────────┐ ┌──────────────────────────────┐
+│  Content Store (S3 / GFS)    │ │  Parser / Extractor          │
+│  Persists raw HTML payload   │ │  Extracts text, child links, │
+│  under content_hash key      │ │  and page metadata           │
+└──────────────┬───────────────┘ └──────────────┬───────────────┘
+               │                                │
+               │ committed (storage key)        │ extracted links
+               ▼                                ▼
+┌──────────────────────────────┐ ┌──────────────────────────────┐
+│  Kafka: page-crawled         │ │  URL Normalize + Dedup       │
+│  Event carries storage key + │ │  Canonicalize + Bloom filter │
+│  metadata (decouples index)  │ │  (targets ~1% false-pos)     │
+└──────────────┬───────────────┘ └──────────────┬───────────────┘
+               │                                │
+               │ reads raw doc by key           │ new unique URLs
+               ▼                                ▼
+┌──────────────────────────────┐ ┌──────────────────────────────┐
+│  Index Pipeline              │ │  Kafka: discovered-urls      │
+│  Search Engine indexer reads │ │  1,024 partitions, domain-   │
+│  from S3 / GFS by key        │ │  keyed FIFO transport buffer │
+└──────────────────────────────┘ └──────────────┬───────────────┘
+                                                │
+                         partition I/O balance  │
+                                                ▼
+                                 ┌──────────────────────────────┐
+                                 │  frontier-ingest Consumer    │
+                                 │  Reads Kafka partitions,     │
+                                 │  consults hash ring lookup   │
+                                 └──────────────┬───────────────┘
+                                                │
+                   ring.find_successor(domain)  │
+                                                ▼
+                                 ┌──────────────────────────────┐
+                                 │  Consistent-Hash Ring        │
+                                 │  Determines authoritative    │
+                                 │  worker node domain owner    │
+                                 └──────────────┬───────────────┘
+                                                │
+                          routes to owner node  │
+                                                ▼
+                                 ┌──────────────────────────────┐
+                                 │  Authoritative Domain Owner  │
+                                 │  Enqueues into node-local    │
+                                 │  frontier & back queue       │
+                                 └──────────────┬───────────────┘
+                                                │
+                        back to URL Frontier ◄──┘
 `;
 
 export const frontierQueuesAscii = `Front (Priority) Queues:        Back (Politeness) Queues:
-┌─────────┐                     ┌──────────────────────┐
-│ P0 (VIP)│ ────────────────►   │ queue: example.com   │
-│ P1 (High│     Routing by      │ queue: wikipedia.org │
-│ P2 (Med)│     domain          │ queue: reddit.com    │
-│ P3 (Low)│                     │ ...                  │
-└─────────┘                     └──────────────────────┘`;
+┌─────────────┐                 ┌──────────────────────┐
+│ P1(Critical)│ ─────────────►  │ queue: example.com   │
+│ P2 (High)   │    Routing by   │ queue: wikipedia.org │
+│ P3 (Normal) │    domain       │ queue: reddit.com    │
+│ P4 (Low)    │                 │ ...                  │
+└─────────────┘                 └──────────────────────┘`;
 
 export const priorityPolitenessAscii = `
 ┌──────────────────────────────────────────────────────────┐

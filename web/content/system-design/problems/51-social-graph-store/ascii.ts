@@ -25,5 +25,13 @@ export const architectureAscii = `
   │  truth for  │    │  Optimized  │   │ following:  │
   │  edges      │    │  for graph  │   │  {uid} =    │
   │             │    │  traversals │   │  sorted set │
-  └─────────────┘    └─────────────┘   └─────────────┘
+  └──────┬──────┘    └─────────────┘   └─────────────┘
+         │
+         │ publish edge change
+         ▼
+  ┌────────────────────────────────────────┐
+  │  Kafka (graph-events)                  │
+  │  Consumers: notifications, feed fan-out│
+  │  suggestion indexer, analytics         │
+  └────────────────────────────────────────┘
 `;

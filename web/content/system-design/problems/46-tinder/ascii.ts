@@ -1,93 +1,113 @@
 export const architectureAscii = `
-┌────────────────────────────────────────────────────────────────────┐
-│                          Client (Mobile App)                       │
-│                                                                    │
-│  ┌────────────┐  ┌────────────┐  ┌────────────┐  ┌──────────────┐  │
-│  │ Swipe Deck │  │ Match      │  │ Chat       │  │ Profile      │  │
-│  │ (cards UI) │  │ Animation  │  │ (WebSocket)│  │ Editor       │  │
-│  │            │  │ "It's a    │  │            │  │              │  │
-│  │ Pre-fetch  │  │  Match!"   │  │            │  │              │  │
-│  │ next 20    │  │            │  │            │  │              │  │
-│  └─────┬──────┘  └────────────┘  └─────┬──────┘  └──────┬───────┘  │
-└────────┼───────────────────────────────┼────────────────┼──────────┘
-         │                               │                │
-         ▼                               ▼                ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│                         API Gateway                                  │
-└──────┬────────────────┬───────────────┬──────────────────────────────┘
-       │                │               │
-┌──────▼──────┐  ┌──────▼──────┐  ┌─────▼──────┐
-│ Discovery   │  │ Match       │  │ Chat       │
-│ Service     │  │ Service     │  │ Service    │
-└──────┬──────┘  └──────┬──────┘  └────────────┘
-       │                │
-       │         ┌──────▼──────────────────────────────────────┐
-       │         │        Match Detection Engine               │
-       │         │                                             │
-       │         │  On swipe-right from User A on User B:      │
-       │         │                                             │
-       │         │  1. Record: SADD swiped_right:{A} {B}       │
-       │         │  2. Check: SISMEMBER swiped_right:{B} {A}   │
-       │         │     → If B already swiped right on A:       │
-       │         │       → MATCH ♥ ! Insert into matches table |
-       │         │       → Notify both A and B                 │
-       │         │       → Enable chat between A and B         │
-       │         │     → If not: no match (yet)                │
-       │         │                                             │
-       │         │  Race condition protection:                 │
-       │         │  Use Redis transaction (MULTI/EXEC)         │
-       │         │  or Lua script for atomic check+set         │
-       │         └─────────────────────────────────────────────┘
-       │
-┌──────▼──────────────────────────────────────────────────────────────┐
-│                    Discovery Service (The Core)                     │
-│                                                                     │
-│  Input: User A requests next 20 profiles                            │
-│                                                                     │
-│  Pipeline:                                                          │
-│  1. GEO QUERY: Find users within A's distance preference            │
-│     → Geohash/H3 index on user locations                            │
-│     → Redis GeoSet: GEORADIUS users:{geohash_prefix} lat lng 50 km  │
-│     → Returns ~10K candidate user_ids                               │
-│                                                                     │
-│  2. FILTER: Remove incompatible profiles                            │
-│     → Age range mismatch                                            │
-│     → Gender preference mismatch                                    │
-│     → Already swiped (Redis SET: swiped:{A})                        │
-│     → Blocked users                                                 │
-│     → Inactive users (last active > 7 days)                         │
-│     → ~2K candidates remain                                         │
-│                                                                     │
-│  3. RANK: Score remaining candidates                                │
-│     → Elo/Desirability score (based on swipe-right rate received)   │
-│     → Profile completeness (more photos = higher rank)              │
-│     → Activity recency (recently active = higher rank)              │
-│     → Mutual interest signals (shared interests/music)              │
-│     → Boost status (paid boost = temporary rank increase)           │
-│     → ML model: P(A swipes right on B)                              │
-│                                                                     │
-│  4. SELECT: Take top 200, shuffle slightly for variety              │
-│     → Cache in Redis: deck:{A} = [user_ids]                         │
-│     → Return first 20 to client                                     │
-│                                                                     │
-│  5. SUBSEQUENT REQUESTS: Pop next 20 from cached deck               │
-│     → When deck empty → regenerate (step 1-4)                       │
-└─────────────────────────────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────────────────────────────┐
-│                      Storage Architecture                           │
-│                                                                     │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐               │
-│  │   MySQL      │  │   Redis      │  │   S3 + CDN   │               │
-│  │  (Vitess)    │  │   Cluster    │  │              │               │
-│  │              │  │              │  │  Profile     │               │
-│  │  users       │  │  Location    │  │  photos      │               │
-│  │  matches     │  │  GeoSet      │  │              │               │
-│  │  preferences │  │  swiped:{uid}│  │              │               │
-│  │  reports     │  │  deck:{uid}  │  │              │               │
-│  │              │  │  swiped_right│  │              │               │
-│  │  Sharded by  │  │  :{uid} SET  │  │              │               │
-│  │  user_id     │  │              │  │              │               │
-│  └──────────────┘  └──────────────┘  └──────────────┘               │
-└─────────────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────────────────────────────────────┐
+│                                  CLIENT (Mobile App)                                      │
+│                                                                                           │
+│  ┌──────────────┐   ┌──────────────┐   ┌──────────────┐   ┌────────────────┐              │
+│  │ Swipe Deck   │   │ Match UI     │   │ Chat         │   │ Profile Editor │              │
+│  │ Prefetch     │   │ Match        │   │ WebSocket    │   │ Photos / bio   │              │
+│  │ next 20      │   │ animation    │   │              │   │ preferences    │              │
+│  └──────┬───────┘   └──────┬───────┘   └──────┬───────┘   └───────┬────────┘              │
+└─────────┼──────────────────┼──────────────────┼───────────────────┼───────────────────────┘
+          │                  │                  │                   │
+          └──────────────────┴──────────────────┴───────────────────┘
+                                      │
+                                      ▼
+┌──────────────────────────────────────────────────────────────────────────────────────────┐
+│                 API GATEWAY (Auth / Rate Limits / Routing)                               │
+│                    Scale: 25M DAU / 2B swipes per day / 100K peak                        │
+└───────────────────────────────┬──────────────────────────┬───────────────────────────────┘
+                                │                          │
+                  ┌─────────────┴─────────────┐     ┌──────┴────────────────┐
+                  │                           │     │                       │
+          ┌───────▼────────┐          ┌───────▼────────┐           ┌────────▼────────┐
+          │ Discovery      │          │ Swipe + Match  │           │ Dedicated Chat  │
+          │ Service        │          │ Service        │           │ Service         │
+          │ Candidate      │          │ Swipe mutation │           │ out of scope    │
+          │ generation     │          │ + match commit │           │ subsystem       │
+          └────────┬───────┘          └────────┬───────┘           └─────────────────┘
+                   │                           │
+                   │                           ▼
+                   │          ┌────────────────────────────────────────────────────────────┐
+                   │          │                 MUTUAL MATCH PIPELINE                      │
+                   │          │                                                            │
+                   │          │  1. Revalidate both users: active, discoverable, eligible  │
+                   │          │     and not blocked                                        │
+                   │          │  2. Persist swipe idempotently in MySQL using              │
+                   │          │     request_id + request_hash                              │
+                   │          │  3. Use match_pair:{min_user_id:max_user_id}               │
+                   │          │     in one Redis Cluster hash slot                         │
+                   │          │  4. Redis Lua atomically records current right swipe       │
+                   │          │     and checks reciprocal right swipe                      │
+                   │          │  5. On mutual like, commit canonical match + UNIQUE        │
+                   │          │     pair constraint + match_outbox in one transaction      │
+                   │          │  6. Notification worker consumes the durable outbox        │
+                   │          │     and deduplicates by event_id before APNs / FCM         │
+                   │          │                                                            │
+                   │          │  Recovery: rehydrate pair state from durable right-        │
+                   │          │  swipe history after Redis loss. Reconciliation worker     │
+                   │          │  repairs missed matches after Redis or process failure.    │
+                   │          └───────────────────────────────┬────────────────────────────┘
+                   │                                          │
+                   │                                          ▼
+                   │          ┌────────────────────────────────────────────────────────────┐
+                   │          │                     DISCOVERY CORE                         │
+                   │          │                                                            │
+                   │          │  1. GEO: query the user's regional geohash cell plus       │
+                   │          │     enough neighboring cells to cover the radius           │
+                   │          │  2. MERGE: bounded GEOSEARCH results from all cells        │
+                   │          │  3. FILTER: Bloom exclusion hint + bounded exact swipe     │
+                   │          │     buckets, blocks, deletes, inactivity, preferences      │
+                   │          │  4. EXACT GEO: Haversine distance on stored coords         │
+                   │          │  5. RANK: illustrative Elo x activity recency, or ML       │
+                   │          │     P(user swipes right | candidate) + other signals       │
+                   │          │  6. PRIORITY: Super Likes first, while active Boosts use   │
+                   │          │     bounded priority slots                                 │
+                   │          │  7. DECK: select top 200, add controlled variety,          │
+                   │          │     push IDs to Redis LIST deck:{user_id}                  │
+                   │          │  8. SERVE: return next 20, where subsequent LPOP is O(1)   │
+                   │          │  9. REFRESH: regenerate below 20 cards using a             │
+                   │          │     per-user SET NX EX generation lease                    │
+                   │          │                                                            │
+                   │          │  Location change: remove old regional entry, add new       │
+                   │          │  coordinates, invalidate the deck, update active           │
+                   │          │  Boost indexing, and regenerate from the new region.       │
+                   │          └───────────────────────────────┬────────────────────────────┘
+                   │                                          │
+                   └──────────────────────────┬───────────────┘
+                                              │
+                                              ▼
+┌──────────────────────────────────────────────────────────────────────────────────────────┐
+│                                      DATA PLANE                                          │
+│                                                                                          │
+│  ┌───────────────────────────────────┐      ┌──────────────────────────────────────────┐ │
+│  │ REDIS CLUSTER                     │      │ MYSQL / VITESS                           │ │
+│  │                                   │      │                                          │ │
+│  │ Regional geo indexes:             │      │ • users / preferences                    │ │
+│  │  users:geo:{geohash_prefix}       │      │ • swipe_history                          │ │
+│  │                                   │      │   durable idempotency + undo truth       │ │
+│  │ Swipe exclusion:                  │      │ • matches                                │ │
+│  │  swiped_bf:{uid}:{bucket}         │      │   normalized pair + UNIQUE constraint    │ │
+│  │  swiped:{uid}:{bucket}            │      │ • per-user match lookup indexes          │ │
+│  │  swiped_right:{uid}:{bucket}      │      │ • match_outbox                           │ │
+│  │                                   │      │ • reports / account metadata             │ │
+│  │ Match fast path:                  │      │                                          │ │
+│  │  match_pair:{min:max}             │      │ User-owned data is partitioned by        │ │
+│  │  HASH in one Cluster slot         │      │ user_id. Durable match state is the      │ │
+│  │                                   │      │ canonical source of truth.               │ │
+│  │ Discovery state:                  │      └──────────────────────┬───────────────────┘ │
+│  │  deck:{uid} LIST                  │                             │                     │
+│  │  super_likes:{target} ZSET        │                             │ match_outbox        │
+│  │  boosted_users:{geo} ZSET         │                             ▼                     │
+│  │  deck_gen:{uid} SET NX EX         │      ┌──────────────────────────────────────────┐ │
+│  └───────────────────────────────────┘      │ ASYNC / RECOVERY SERVICES                │ │
+│                                             │                                          │ │
+│  ┌────────────────────────────────────┐     │ • Notification worker → APNs / FCM       │ │
+│  │ S3 + CDN                           │     │ • Reconciliation worker → replay         │ │
+│  │                                    │     │   durable right swipes after cache loss  │ │
+│  │ • Profile photos                   │     │ • Account deletion → invalidate decks,   │ │
+│  │ • Object storage                   │     │   revoke transient state, purge media    │ │
+│  │ • CDN edge delivery                │     └──────────────────────────────────────────┘ │
+│  │ • Large photo bytes bypass app     │                                                  │
+│  └────────────────────────────────────┘                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
 `;

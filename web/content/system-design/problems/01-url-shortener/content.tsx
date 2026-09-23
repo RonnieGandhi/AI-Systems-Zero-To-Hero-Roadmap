@@ -1,18 +1,19 @@
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
 import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-import { buildApiErrorsForProblem } from "@/content/system-design/common-api-errors";
+import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "New URLs / month", calculation: "Given", value: "100M" },
   { metric: "Redirects / month", calculation: "100:1 read:write", value: "10B" },
-  { metric: "Writes / sec", calculation: "100M / (30 × 86400)", value: "~38 writes/s" },
-  { metric: "Reads / sec", calculation: "10B / (30 × 86400)", value: "~3,800 reads/s (peak 5×: ~19K)" },
+  { metric: "Writes / sec", calculation: "100M / (30 x 86400)", value: "~38 writes/s" },
+  { metric: "Reads / sec", calculation: "10B / (30 x 86400)", value: "~3,800 reads/s (peak 5x: ~19K)" },
   { metric: "Record size", calculation: "short_code + long_url + metadata", value: "~500 bytes" },
-  { metric: "Storage / year", calculation: "100M × 12 × 500B", value: "~600 GB" },
+  { metric: "Storage / year", calculation: "100M x 12 x 500B", value: "~600 GB" },
   { metric: "5-year storage", calculation: "", value: "~3 TB" },
-  { metric: "Cache size (20% hot)", calculation: "0.2 × daily_reads × 500B = 0.2 × 333M × 500B", value: "~33 GB" },
+  { metric: "Cache size (20% hot)", calculation: "0.2 x daily_reads x 500B = 0.2 x 333M x 500B", value: "~33 GB" },
 ];
 
 const createUrlExample = `POST /api/v1/urls
@@ -121,14 +122,182 @@ const kafkaClickEvent = `{
   "os": "iOS"
 }`;
 
+const commonApiErrors = buildApiErrors([], []);
 
-
-const commonApiErrors = buildApiErrorsForProblem("01-url-shortener");
 export const content: ProblemContent = {
   slug: "01-url-shortener",
-  category: "web-services",
-  difficulty: "medium",
   stars: 3,
+  category: "web-services",
+  difficulty: "easy",
+  companies: ["Google", "Meta", "Amazon", "Microsoft", "Twitter", "Uber"],
+  relatedConcepts: [
+    "01-back-of-the-envelope-estimation",
+    "04-scaling-0-to-1m-users",
+    "12-caching-patterns-and-invalidation",
+    "31-system-design-interview-patterns",
+  ],
+  seniorDepth: {
+    slug: "01-url-shortener",
+    targetLevel: "senior",
+    sheetGuidance: {
+      arch25:
+        "This is a classic problem where interviewers explore deep architectural trade-offs. Be ready to explain Key Generation Service vs hashing, 301 vs 302 redirect behaviors, multi-layer caching, and concrete capacity calculations.",
+      arch50:
+        "Cover the end-to-end analytics pipeline, abuse prevention mechanisms, and multi-datacenter failover strategies.",
+      arch75:
+        "For staff level, discuss URL normalization and deduplication strategies, GDPR deletion propagation, and bandwidth cost models for 10 billion monthly redirects.",
+    },
+    preamble: {
+      prompt:
+        "Design a URL shortening service like TinyURL or Bit.ly. Users submit long URLs and receive short links. Short links redirect to the original URL. Support optional custom aliases and basic click analytics.",
+      clarifyingQuestions: [
+        {
+          question: "What is the expected read-to-write ratio?",
+          why: "A 100:1 read-to-write ratio is typical, which means we must design a cache-first read path alongside a write-optimized database.",
+        },
+        {
+          question: "Do we need per-click analytics or just redirects?",
+          why: "This decides between HTTP 301 and 302 redirects. If real-time analytics are required, we need an asynchronous processing pipeline with Kafka, Flink, and ClickHouse.",
+        },
+        {
+          question: "Should the same long URL always map to the same short URL?",
+          why: "This dictates whether we use content-based hashing for global deduplication or a Key Generation Service for collision-free key assignments.",
+        },
+        {
+          question: "Are custom aliases globally unique or scoped per user?",
+          why: "This determines how we handle collision detection, such as using lightweight database transactions for global aliases or namespacing aliases per user.",
+        },
+      ],
+      inScope: [
+        "Create, redirect, and delete URLs",
+        "Custom aliases with uniqueness enforcement",
+        "Click analytics aggregation",
+        "Capacity estimation and read-path optimization",
+      ],
+      outOfScope: [
+        "Link preview and Open Graph scraping",
+        "User authentication system design (assume API keys exist)",
+        "Billing and tier management",
+      ],
+      assumptions: [
+        "100M new URLs per month with a 100:1 read-to-write ratio",
+        "7-character Base62 short codes",
+        "99.99% availability for redirects, while analytics can tolerate eventual consistency",
+      ],
+    },
+    probes: [
+      {
+        question: "Why choose KGS instead of hashing the long URL?",
+        answer:
+          "Hashing automatically deduplicates identical URLs, but it introduces collision risks due to the birthday paradox at scale, requiring retry loops. A Key Generation Service pre-generates unique 7-character Base62 keys offline. This allows servers to take keys in O(1) time without runtime collision checks. The trade-off is that KGS cannot deduplicate identical URLs without an additional lookup index. Choose KGS when short code length must remain compact and collisions cannot be tolerated. Choose hashing when deduplicating identical URLs is a top priority.",
+        level: "senior",
+      },
+      {
+        question: "How do HTTP 301 and 302 redirects compare, and what happens at the CDN layer?",
+        answer:
+          "Use HTTP 302 temporary redirects when click tracking is required because every visit reaches the servers. Use HTTP 301 permanent redirects when maximizing redirect speed is the main goal. With 301 redirects, browsers and CDNs cache the Location header, which in a representative high-locality workload can yield an estimated 30% CDN hit ratio but prevents per-click tracking. A hybrid approach uses 302 redirects for tracked campaigns and 301 redirects for high-volume static links. Under illustrative cache-hit assumptions across CDN, local memory, Redis, and Cassandra, the weighted average latency is roughly 1.9 milliseconds.",
+        level: "senior",
+      },
+      {
+        question: "How do you handle a viral URL receiving 1 million redirects per second?",
+        answer:
+          "A viral URL can become a hot key, so the goal is to keep most requests away from the origin and the primary cache node. CDN edge caching should absorb cacheable redirect responses close to users. Behind the CDN, application instances can use an in-process cache such as Caffeine to serve frequently requested URLs without a network hop, while the remaining traffic is distributed across Redis replicas. The exact TTL and local-cache hit rate are workload-dependent. If a value is missing from the cache, request coalescing using a singleflight pattern ensures that many concurrent misses trigger only one origin lookup instead of stampeding Cassandra. Per-key request-rate telemetry can identify emerging hot keys and trigger appropriate measures, such as increasing replica capacity, adjusting cache policy, or explicitly prewarming selected cache layers.",
+        level: "staff",
+      },
+      {
+        question: "How do you handle race conditions when two users select the same custom alias simultaneously?",
+        answer:
+          "To optimize alias checks, a distributed Bloom filter quickly confirms when an alias is definitely absent, allowing the service to skip preliminary database lookups before executing the conditional insert. If the filter indicates the alias might already exist (including false positives), the service may perform an existence lookup or directly attempt the atomic conditional insert using Cassandra Lightweight Transactions with an INSERT IF NOT EXISTS condition on the partition key. One request succeeds while the competing request receives a 409 Conflict error. The conditional database write remains the authoritative uniqueness check, and the Bloom filter is updated upon successful alias creation. For deeper staff discussion, explain that Redis SETNX alone is insufficient because it lacks durable persistence if the Redis node fails before writing to disk.",
+        level: "staff",
+      },
+      {
+        question: "What components fail first when traffic scales tenfold?",
+        answer:
+          "The read path encounters bottlenecks first. At peak loads of 190,000 reads per second, Redis network bandwidth and connection limits saturate before Cassandra storage. To resolve this, introduce an L1 in-memory cache on each application node, enable connection pooling, and scale Redis read replicas. Write traffic remains modest at roughly 380 requests per second, which the pre-fetched KGS key batches handle without database strain.",
+        level: "senior",
+      },
+      {
+        question: "How do you delete a URL and ensure no stale redirects are served?",
+        answer:
+          "First, mark the record as deleted in Cassandra as the source of truth, then invalidate the Redis cache key and emit a cache-invalidation event to the CDN. The redirect service checks for a tombstone flag to return a 404 or 410 Gone status. Historical analytics data is purged asynchronously through a dedicated privacy pipeline. You can allow short CDN cache TTLs (such as 5 minutes) or invoke the CDN purge API when immediate invalidation is necessary.",
+        level: "staff",
+      },
+    ],
+    evolution: [
+      {
+        phase: "Phase 1: MVP with Single Region Monolith",
+        description:
+          "PostgreSQL stores URL mappings with Redis as a cache-aside layer. Short codes use an MD5 hash converted to Base62. A single monolithic service handles creation and redirection.",
+        components: ["Monolith", "PostgreSQL", "Redis", "Hash-based IDs"],
+        trigger: "Hash collision retries increase latency, and database write throughput exceeds 500 requests per second.",
+      },
+      {
+        phase: "Phase 2: Scaled Read Path (10K+ RPS)",
+        description:
+          "Split the architecture into dedicated read and write services. Introduce KGS for key generation, Cassandra for mapping storage, Kafka for click events, and a clustered Redis tier for caching.",
+        components: ["Read/Write split", "KGS", "Cassandra", "Kafka + Flink", "Redis Cluster"],
+        trigger: "Analytics workloads slow down redirect traffic, requiring a dedicated analytical store.",
+      },
+      {
+        phase: "Phase 3: Global Multi-Region Deployment (100K+ RPS)",
+        description:
+          "Deploy Cassandra across multiple datacenters with local reads. Use a CDN for permanent redirects, GeoDNS routing, ClickHouse for high-throughput analytics, and established SLOs.",
+        components: ["Multi-DC Cassandra", "CDN", "ClickHouse", "GeoDNS", "L1 local cache"],
+        trigger: "Single-region latency exceeds 10 milliseconds at the 99th percentile for international users.",
+      },
+    ],
+    operational: {
+      slos: [
+        {
+          metric: "Redirect availability",
+          target: "99.99%",
+          rationale: "Core service target with a maximum of 52 minutes of allowed downtime per month",
+        },
+        {
+          metric: "Redirect p99 latency",
+          target: "< 10ms",
+          rationale: "Derived from the multi-layer cache latency budget",
+        },
+        {
+          metric: "URL creation success rate",
+          target: "99.95%",
+          rationale: "Write requests can be safely retried, whereas redirects cannot",
+        },
+        {
+          metric: "Analytics pipeline lag",
+          target: "< 5 min",
+          rationale: "Asynchronous ingestion pipeline that does not block redirects",
+        },
+      ],
+      incidents: [
+        {
+          scenario: "Redis cluster failover during viral event",
+          detection: "Cache hit ratio drops from 90% to 5%, and Cassandra p99 latency spikes",
+          mitigation:
+            "The local in-memory L1 cache absorbs traffic for 60 seconds, analytics switch to read-only mode, Cassandra read replicas scale up, and Redis caches are warmed using top keys.",
+        },
+        {
+          scenario: "KGS key pool exhausted",
+          detection: "Alert triggers when unused_keys count falls below 1M, accompanied by an increase in 503 responses on URL creation",
+          mitigation:
+            "Trigger an emergency batch key generation job, extend short codes to 8 characters as a fallback, and apply rate limits on free-tier link creation.",
+        },
+        {
+          scenario: "Malicious URL used in phishing campaign",
+          detection: "Abuse report volume increases alongside flags from the Google Safe Browsing API",
+          mitigation:
+            "Immediately block the redirect by writing a tombstone record in Cassandra and purging Redis, then scan all URLs associated with the offending API key and suspend the account.",
+        },
+      ],
+      costDrivers: [
+        "Egress bandwidth for 10 billion monthly redirects at 500 bytes per request reaches roughly 5 petabytes per month, though CDN edge caching cuts origin bandwidth by up to 70%.",
+        "Cassandra storage requires approximately 3 terabytes over 5 years when leveraging TTL compaction.",
+        "Kafka and Flink infrastructure costs are driven by click event volume rather than URL storage size.",
+      ],
+      multiRegion:
+        "Adopt an active-passive setup initially where the primary datacenter processes writes with quorum consistency and secondary datacenters serve reads with local consistency. Transition to an active-active setup only when write latency to a single datacenter violates SLOs, using lightweight transactions to handle custom alias conflicts.",
+    },
+  } as any,
   title: "Design a URL Shortener (TinyURL / Bit.ly)",
   order: 1,
   sections: [
@@ -137,15 +306,20 @@ export const content: ProblemContent = {
       title: "Functional Requirements",
       icon: "✦",
       content: (
-        <ul>
-          <li>Given a long URL, generate a unique, short URL (e.g., <code>https://short.ly/xK9b2</code>)</li>
-          <li>Given a short URL, redirect the user to the original long URL (HTTP 301/302)</li>
-          <li>Users can optionally provide a custom alias for their short URL</li>
-          <li>Short URLs have a configurable expiration (default: 5 years)</li>
-          <li>Analytics: track total clicks, geographic data, referrer, device info</li>
-          <li>Users can delete their own short URLs</li>
-          <li>Duplicate long URLs by the same user return the existing short URL</li>
-        </ul>
+        <>
+          <p>
+            Start by clarifying the scope with your interviewer. For a URL shortener, the core flow is shortening and redirecting links. You should also confirm whether custom aliases, expiration times, and click analytics are required.
+          </p>
+          <ul>
+            <li>Given a long URL, generate a unique, short URL (for example, <code>https://short.ly/xK9b2</code>).</li>
+            <li>Given a short URL, redirect the user to the original long URL (HTTP 301 or 302).</li>
+            <li>Users can optionally provide a custom alias for their short URL.</li>
+            <li>Short URLs have a configurable expiration with a default of 5 years.</li>
+            <li>Analytics track total clicks, geographic distribution, referrers, and device types.</li>
+            <li>Users can delete their own shortened links.</li>
+            <li>Duplicate long URLs submitted by the same user return the existing short link.</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -153,15 +327,20 @@ export const content: ProblemContent = {
       title: "Non-Functional Requirements",
       icon: "◈",
       content: (
-        <ul>
-          <li><strong>High Availability</strong> (99.99%): Redirects must always work</li>
-          <li><strong>Low Latency</strong>: Redirect in &lt; 10 ms p99</li>
-          <li><strong>Read-Heavy</strong>: Read:Write ratio ≈ 100:1</li>
-          <li><strong>Scalability</strong>: Billions of stored URLs, 100K+ reads/sec</li>
-          <li><strong>Durability</strong>: Once created, a URL must never be lost before its expiry</li>
-          <li><strong>Uniqueness</strong>: No two different long URLs should get the same short code (collision-free)</li>
-          <li><strong>Eventual Consistency</strong> acceptable for analytics; strong consistency for URL creation</li>
-        </ul>
+        <>
+          <p>
+            Redirect latency and system availability are the primary evaluation metrics for this problem. The heavy read-to-write ratio justifies aggressive caching and an isolated analytics pipeline.
+          </p>
+          <ul>
+            <li><strong>High Availability</strong> (99.99%): Redirects must always remain accessible.</li>
+            <li><strong>Low Latency</strong>: Redirect responses should complete in under 10 milliseconds at the 99th percentile.</li>
+            <li><strong>Read-Heavy Workload</strong>: Expected read-to-write ratio is approximately 100:1.</li>
+            <li><strong>Scalability</strong>: Support billions of stored URLs and peak traffic above 100,000 reads per second.</li>
+            <li><strong>Durability</strong>: Once stored, a URL record must persist reliably until its expiration date.</li>
+            <li><strong>Uniqueness</strong>: Two distinct destination URLs must never generate the same short code.</li>
+            <li><strong>Consistency Model</strong>: Eventual consistency is acceptable for click analytics, whereas URL creation requires strong consistency.</li>
+          </ul>
+        </>
       ),
     },
     {
@@ -170,23 +349,36 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
+          <p>
+            Calculate capacity figures before finalizing your storage architecture. The read-to-write ratio and total URL volume define the cache requirements, while the short-code length determines total namespace capacity.
+          </p>
           <CapacityTable rows={capacityRows} />
           <h4>Short Code Length</h4>
-          <p>Base62 encoding (a-z, A-Z, 0-9).</p>
+          <p>We use Base62 encoding consisting of lowercase letters, uppercase letters, and numbers (a-z, A-Z, 0-9).</p>
           <ul>
-            <li>6 chars → 62<sup>6</sup> ≈ 56.8 billion (sufficient)</li>
-            <li>7 chars → 62<sup>7</sup> ≈ 3.5 trillion (future-proof)</li>
-            <li><strong>Choose 7 characters</strong> for safety margin.</li>
+            <li>6 characters yield 62<sup>6</sup> ≈ 56.8 billion unique combinations, which is sufficient for initial needs.</li>
+            <li>7 characters yield 62<sup>7</sup> ≈ 3.5 trillion unique combinations, providing extensive future headroom.</li>
+            <li><strong>Choose 7 characters</strong> to provide extensive long-term capacity without collision pressure.</li>
           </ul>
         </>
       ),
     },
     {
       type: "high-level-design",
-      title: "High-Level Design (HLD)",
+      title: "Architecture Diagram",
       icon: "⬡",
       content: (
-        <AsciiDiagram diagram={architectureAscii} />
+        <div className="stack-md">
+          <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
+            <p className="text-sm text-muted">
+              Interview tip: Ask about HTTP 301 vs 302 redirects early because it changes whether every click reaches your application servers.
+            </p>
+          </div>
+          <p>
+            Walk your interviewer through the system by tracing read and write traffic separately. URL creation and redirection have different latency constraints and scaling requirements. On the write path, the URL Write Service retrieves short codes from the Key Generation Service and persists records in Cassandra. On the read path, where most traffic occurs, requests pass from the CDN to Redis, reaching Cassandra only on cache misses. Click events are streamed asynchronously through Kafka, allowing the Analytics API to serve pre-aggregated metrics from ClickHouse without impacting redirect performance.
+          </p>
+          <AsciiDiagram diagram={architectureAscii} />
+        </div>
       ),
     },
     {
@@ -195,113 +387,157 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
+          <p>
+            Walk through each component in the architecture systematically. Start at the edge and follow the read path inward, then examine the write workflow and asynchronous analytics pipeline.
+          </p>
+
           <section>
             <h3>API Gateway</h3>
+            <p>
+              An API gateway serves as the single entry point to centralize authentication, rate limiting, and request routing before traffic reaches backend services.
+            </p>
             <ul>
-              <li><strong>Why</strong>: Centralized entry for rate limiting (token bucket per API key), JWT auth, SSL termination, request routing</li>
-              <li><strong>How</strong>: NGINX / Kong / AWS API Gateway. Routes <code>/api/v1/urls</code> to write service, <code>/{'\u007b'}short_code{'\u007d'}</code> to read service</li>
-              <li><strong>Fault Tolerance</strong>: Multiple instances behind an L4 load balancer; stateless, so horizontally scalable</li>
+              <li><strong>Purpose</strong>: Enforces rate limiting per API key using token buckets, validates JWT authentication, terminates SSL connections, and routes requests.</li>
+              <li><strong>Routing</strong>: Directs <code>/api/v1/urls</code> to the URL Write Service and <code>/{'\u007b'}short_code{'\u007d'}</code> to the URL Read Service.</li>
+              <li><strong>Fault Tolerance</strong>: Deployed as multiple stateless instances behind a Layer 4 load balancer for seamless horizontal scaling.</li>
             </ul>
           </section>
 
           <section>
             <h3>Key Generation Service (KGS)</h3>
+            <p>
+              Pre-generating unique keys offline eliminates runtime collision checks on the write path, keeping URL creation fast and predictable. At initial or modest traffic volume, a simpler key-generation strategy such as a database sequence or auto-increment counter may be sufficient. This batched offline KGS design is a deliberate scalability choice when independent allocation, high availability, and future scale justify the operational complexity.
+            </p>
             <ul>
-              <li><strong>Why</strong>: Pre-generating keys avoids real-time collision checks, which are expensive at scale</li>
-              <li><strong>How it works</strong>:
+              <li><strong>Why KGS</strong>: Pre-generating keys avoids expensive real-time collision checks and database lookups when creating short links.</li>
+              <li>
+                <strong>How It Works</strong>:
                 <ol>
-                  <li>Offline process generates all possible 7-char Base62 keys and stores them in a key-DB (two tables: <code>unused_keys</code> and <code>used_keys</code>)</li>
-                  <li>Each app server requests a <strong>batch</strong> (e.g., 1,000 keys) from KGS</li>
-                  <li>KGS atomically moves keys from <code>unused</code> → <code>used</code> and hands them to the requesting server</li>
-                  <li>App server serves keys from its in-memory batch (no DB hit per request)</li>
-                  <li>When a server dies, its unused in-memory keys are &ldquo;lost&rdquo;: acceptable since we have trillions of keys</li>
+                  <li>An offline process generates all possible 7-character Base62 keys and stores them in a key database containing two tables: <code>unused_keys</code> and <code>used_keys</code>.</li>
+                  <li>Each application server requests a batch of keys (for example, 1,000 keys) from KGS.</li>
+                  <li>KGS atomically moves the keys from <code>unused_keys</code> to <code>used_keys</code> and assigns them to the requesting server.</li>
+                  <li>The application server allocates keys from its local in-memory batch, requiring zero database queries per user request.</li>
+                  <li>If an application server crashes, its unused in-memory keys are discarded. This waste is acceptable because the 7-character keyspace contains over 3.5 trillion values.</li>
                 </ol>
               </li>
-              <li><strong>Coordination</strong>: ZooKeeper or etcd assigns non-overlapping ranges to KGS instances</li>
-              <li><strong>Fault Tolerance</strong>: Multiple KGS replicas with leader election; if leader fails, follower takes over with a fresh range</li>
+              <li><strong>Coordination</strong>: ZooKeeper or etcd coordinates non-overlapping key ranges across active KGS instances.</li>
+              <li><strong>Fault Tolerance</strong>: Multiple KGS replicas run with automated leader election. If a leader fails, a follower takes over with a new key range.</li>
             </ul>
           </section>
 
           <section>
             <h3>URL Write Service</h3>
+            <p>
+              The write service manages URL creation, custom alias validation, and database persistence.
+            </p>
             <ol>
-              <li>Receive long URL + optional custom alias</li>
-              <li>If custom alias → check uniqueness via Bloom filter (fast negative) then DB conditional write</li>
-              <li>If no alias → pop a key from the local KGS batch</li>
-              <li>Write <code>{'{short_code → long_url, user_id, expiry}'}</code> to Cassandra</li>
-              <li>Populate Redis cache</li>
-              <li>Return short URL</li>
+              <li>Receive the long destination URL and an optional custom alias.</li>
+              <li>If a custom alias is requested, check the Bloom filter. If it indicates the alias is definitely absent, proceed directly to an atomic conditional insert (such as Cassandra INSERT IF NOT EXISTS) as the authoritative uniqueness check. If the filter indicates the alias might exist, verify against or attempt the conditional insert, rejecting with a 409 Conflict if already taken. On a successful insert, update the Bloom filter.</li>
+              <li>If no custom alias is provided, pop the next short code from the local KGS in-memory batch.</li>
+              <li>Write the record containing <code>short_code</code>, <code>long_url</code>, <code>user_id</code>, and <code>expires_at</code> to Cassandra.</li>
+              <li>Populate the Redis cache with the newly created mapping.</li>
+              <li>Return the generated short URL to the user.</li>
             </ol>
           </section>
 
           <section>
             <h3>URL Read Service (Redirect Service)</h3>
+            <p>
+              The redirect service is the performance-critical path of the system, designed to return HTTP redirects within 10 milliseconds.
+            </p>
             <ol>
-              <li>Receive GET <code>/{'{'}short_code{'}'}</code></li>
-              <li>Check Redis cache → if hit, redirect immediately</li>
-              <li>If cache miss → query Cassandra → populate cache → redirect</li>
-              <li>Async: publish click event to Kafka</li>
+              <li>Receive an incoming <code>GET /{'{'}short_code{'}'}</code> request.</li>
+              <li>Check the Redis cache. If the key exists, return the redirect immediately.</li>
+              <li>If a cache miss occurs, query Cassandra for the long URL, populate the Redis cache, and return the redirect.</li>
+              <li>Asynchronously publish a click event to Kafka for analytics processing.</li>
             </ol>
-            <p><strong>301 vs 302</strong>:</p>
+            <p><strong>HTTP 301 vs 302 Redirects</strong>:</p>
             <ul>
-              <li><strong>301</strong> (Permanent Redirect): Browser caches it → fewer hits to our servers, but we lose per-click analytics</li>
-              <li><strong>302</strong> (Temporary Redirect): Every click hits our servers → accurate analytics</li>
-              <li><strong>Recommendation</strong>: Use <strong>302</strong> if analytics are important; 301 for pure shortening</li>
+              <li><strong>HTTP 301 (Permanent Redirect)</strong>: The browser caches the redirect URL, reducing server load on repeat visits, but preventing the server from recording individual click analytics.</li>
+              <li><strong>HTTP 302 (Temporary Redirect)</strong>: Every click routes through our servers, allowing comprehensive real-time click tracking.</li>
+              <li><strong>Recommendation</strong>: Use <strong>302</strong> redirects when analytics are required, and offer 301 redirects as an option for high-volume static links.</li>
             </ul>
           </section>
 
           <section>
             <h3>Redis Cluster (Cache Layer)</h3>
+            <p>
+              Because read traffic heavily outweighs writes, an in-memory caching tier absorbs the majority of redirect requests ahead of Cassandra.
+            </p>
             <ul>
-              <li><strong>Why Redis</strong>: In-memory, sub-millisecond latency, supports TTL natively</li>
-              <li><strong>Strategy</strong>: Cache-aside pattern (read-through). LRU eviction policy</li>
-              <li><strong>Data</strong>: <code>key=url:{'{'}short_code{'}'}</code>, <code>value=long_url</code>, <code>TTL=24h</code></li>
-              <li><strong>Size</strong>: ~33 GB fits in a single large Redis instance or a small cluster</li>
-              <li><strong>Fault Tolerance</strong>: Redis Cluster mode (6 nodes = 3 masters + 3 replicas). On master failure, replica auto-promotes</li>
+              <li><strong>Technology Choice</strong>: Redis provides in-memory sub-millisecond lookups and native TTL support for automatic cache expiration.</li>
+              <li><strong>Caching Strategy</strong>: Uses the cache-aside pattern with an LRU (Least Recently Used) eviction policy.</li>
+              <li><strong>Key Structure</strong>: <code>key=url:{'{'}short_code{'}'}</code>, <code>value=long_url</code>, with a 24-hour TTL and random jitter.</li>
+              <li><strong>Capacity</strong>: Approximately 33 GB of cache holds 20% of daily hot URLs comfortably on a small cluster.</li>
+              <li><strong>High Availability</strong>: Redis Cluster runs with 6 nodes (3 primaries and 3 replicas) with automated failover promotion.</li>
             </ul>
           </section>
 
           <section>
             <h3>Cassandra (URL Store)</h3>
+            <p>
+              Cassandra acts as the primary distributed database for persistent URL mappings, offering horizontal scalability and low-latency point lookups.
+            </p>
             <ul>
               <li><strong>Why Cassandra</strong>:
                 <ul>
-                  <li>Single-key lookups (partition key = short_code) → O(1) with Cassandra</li>
-                  <li>Massive write throughput (LSM-tree based)</li>
-                  <li>Built-in TTL support → expired URLs auto-deleted by compaction</li>
-                  <li>Multi-datacenter replication out of the box</li>
-                  <li>No complex joins or transactions needed</li>
+                  <li>Single-key lookups using <code>short_code</code> as the partition key execute in O(1) time.</li>
+                  <li>High write throughput powered by an LSM-tree storage engine.</li>
+                  <li>Built-in row-level TTL automatically purges expired URLs during background compaction.</li>
+                  <li>Native multi-datacenter replication without requiring third-party tooling.</li>
+                  <li>No complex joins or multi-table transactions are necessary.</li>
                 </ul>
               </li>
-              <li><strong>Replication</strong>: RF=3, consistency level QUORUM for writes, ONE for reads (fast reads, durable writes)</li>
-              <li><strong>Compaction</strong>: Leveled Compaction Strategy for read-heavy workload</li>
+              <li><strong>Replication Strategy</strong>: Replication factor of 3, with QUORUM consistency for writes and ONE for reads to deliver low read latency and high durability.</li>
+              <li><strong>Compaction</strong>: Employs Leveled Compaction Strategy (LCS) to optimize for read-heavy workloads.</li>
             </ul>
           </section>
 
           <section>
             <h3>Kafka (Click Event Stream)</h3>
+            <p>
+              Streaming click events through Kafka decouples tracking analytics from the user redirect path, protecting latency and absorbing traffic spikes.
+            </p>
             <ul>
-              <li><strong>Why Kafka</strong>: Decouple click ingestion from analytics processing; buffer against traffic spikes</li>
-              <li><strong>Topic</strong>: <code>click-events</code>, partitioned by <code>short_code</code> (ensures all clicks for a URL go to same partition for ordered processing)</li>
-              <li><strong>Replication</strong>: RF=3, <code>min.insync.replicas=2</code></li>
-              <li><strong>Retention</strong>: 7 days (enough time for Flink to process)</li>
+              <li><strong>Purpose</strong>: Decouples click event ingestion from downstream stream processing and absorbs sudden traffic bursts.</li>
+              <li><strong>Partitioning</strong>: The <code>click-events</code> topic is partitioned by <code>short_code</code>, ensuring that all events for a given URL land in the same partition for ordered processing.</li>
+              <li><strong>Replication</strong>: Replication factor of 3 with a minimum of 2 in-sync replicas to prevent data loss.</li>
+              <li><strong>Retention</strong>: Configured for 7-day retention to allow downstream stream processors sufficient time for recovery.</li>
+            </ul>
+          </section>
+
+          <section>
+            <h3>Analytics API Service</h3>
+            <p>
+              The Analytics API operates independently of the redirect path to handle analytical queries under a separate service level agreement.
+            </p>
+            <ul>
+              <li><strong>Isolation</strong>: Separating analytics from redirects ensures analytical dashboard queries do not degrade redirect response times.</li>
+              <li><strong>Query Path</strong>: Serves <code>GET /api/v1/urls/{'{'}short_code{'}'}/analytics</code> by querying pre-aggregated rollups in ClickHouse instead of scanning raw event logs.</li>
+              <li><strong>Data Flow</strong>: The URL Read Service sends raw click events to Kafka, Apache Flink computes windowed aggregates into ClickHouse, and this service reads the aggregated views.</li>
             </ul>
           </section>
 
           <section>
             <h3>Apache Flink (Stream Processing)</h3>
+            <p>
+              Apache Flink aggregates raw click events in near real time across time windows, geographies, and device categories before storing them in ClickHouse.
+            </p>
             <ul>
-              <li><strong>Why Flink</strong>: Real-time windowed aggregations (clicks per minute, per hour, per day)</li>
-              <li><strong>Processing</strong>: Consumes from Kafka, aggregates by short_code + time window + geo + device, writes to ClickHouse</li>
-              <li><strong>Checkpointing</strong>: Exactly-once semantics via Flink&apos;s checkpoint mechanism</li>
+              <li><strong>Processing Model</strong>: Computes sliding and tumbling window aggregations (such as clicks per minute, hour, and day) directly from the Kafka stream.</li>
+              <li><strong>Aggregation Dimensions</strong>: Groups events by short code, time window, geographic region, and device type before writing batches to ClickHouse.</li>
+              <li><strong>Fault Tolerance</strong>: Leverages distributed checkpointing to provide consistent state recovery, and when paired with replayable Kafka sources and idempotent ClickHouse sinks, supports end-to-end exactly-once processing semantics for windowed aggregates.</li>
             </ul>
           </section>
 
           <section>
             <h3>ClickHouse (Analytics Store)</h3>
+            <p>
+              ClickHouse is a columnar database optimized for fast analytical aggregations over large datasets, powering user dashboards and metrics reports.
+            </p>
             <ul>
-              <li><strong>Why ClickHouse</strong>: Columnar database optimized for OLAP queries (sum, count, group by) on billions of rows</li>
-              <li><strong>Queries</strong>: &ldquo;Top 10 URLs by clicks today&rdquo;, &ldquo;clicks by country for URL X&rdquo;</li>
+              <li><strong>Why ClickHouse</strong>: Columnar storage and vectorized execution make it fast for aggregate queries such as sums, counts, and group-by filters over billions of rows.</li>
+              <li><strong>Use Cases</strong>: Powers queries such as top URLs by clicks today, breakdown by country, and referrer trends.</li>
             </ul>
           </section>
         </div>
@@ -313,6 +549,9 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
+          <p>
+            Define clear REST endpoints for URL creation, redirection, deletion, and analytics retrieval before detailing the underlying data models.
+          </p>
           <section>
             <h3>Create Short URL</h3>
             <CodeBlock language="http" code={createUrlExample} />
@@ -333,7 +572,6 @@ export const content: ProblemContent = {
             <h3>Common Error Responses</h3>
             <CodeBlock language="text" code={commonApiErrors} />
           </section>
-
         </div>
       ),
     },
@@ -343,61 +581,64 @@ export const content: ProblemContent = {
       icon: "⛨",
       content: (
         <div className="stack-md">
-          <h3>General Techniques</h3>
+          <p>
+            Address critical failure scenarios to demonstrate how the system maintains high availability during infrastructure outages and traffic surges.
+          </p>
+          <h3>General Resilience Techniques</h3>
           <ContentTable
             headers={["Technique", "Application"]}
             rows={[
-              { technique: "Replication", application: "Cassandra RF=3, Kafka RF=3, Redis Cluster 3M+3R" },
-              { technique: "Health Checks", application: "LB actively health-checks all service instances" },
-              { technique: "Circuit Breaker", application: "Hystrix/Resilience4j between services (e.g., Write Service → KGS)" },
-              { technique: "Retry with Backoff", application: "On transient failures (DB timeout, network blip)" },
-              { technique: "Idempotency", application: "Same long URL + user → returns existing short URL (no duplicates)" },
-              { technique: "Graceful Degradation", application: "If analytics pipeline is down, redirects still work" },
+              { technique: "Replication", application: "Cassandra with RF=3, Kafka with RF=3, and Redis Cluster with 3 primaries and 3 replicas" },
+              { technique: "Health Checks", application: "Load balancers continuously monitor service instance health and deregister unhealthy nodes" },
+              { technique: "Circuit Breakers", application: "Applied between services (such as Write Service to KGS) to prevent cascading failures" },
+              { technique: "Retry with Backoff", application: "Exponential backoff with jitter applied to transient database and network timeouts" },
+              { technique: "Idempotency", application: "Submitting the same long URL and user token returns the existing short link without creating duplicates" },
+              { technique: "Graceful Degradation", application: "If the analytics pipeline becomes unavailable, user redirects continue operating without interruption" },
             ]}
           />
 
           <h3>Problem-Specific Scenarios</h3>
 
           <section>
-            <h4>1. KGS Failure / Key Exhaustion</h4>
+            <h4>1. KGS Failure and Key Pool Depletion</h4>
             <ul>
-              <li>Multiple KGS instances with pre-assigned non-overlapping key ranges</li>
-              <li>Each app server pre-fetches a batch of 1,000 keys → can survive KGS downtime for thousands of requests</li>
-              <li>If a server crashes, its unused keys are lost: acceptable (trillions of total keys)</li>
-              <li>Monitor key pool size; alert when &lt; 10% remaining</li>
+              <li>Deploy multiple KGS instances with pre-assigned, non-overlapping key ranges.</li>
+              <li>Each application server pre-fetches a batch of 1,000 keys, allowing it to continue serving writes during brief KGS outages.</li>
+              <li>If an application server crashes, its in-memory keys are discarded safely because the keyspace is vast.</li>
+              <li>Automated alerts trigger when the unused key pool drops below 10% capacity.</li>
             </ul>
           </section>
 
           <section>
             <h4>2. Cache Stampede (Thundering Herd)</h4>
             <ul>
-              <li>When a hot URL&apos;s cache expires, thousands of requests simultaneously hit DB</li>
-              <li><strong>Solution</strong>: Use <strong>request coalescing</strong> (singleflight pattern). Only one thread fetches from DB; others wait for the result</li>
-              <li>Also: set cache TTL with jitter (e.g., 24h ± 2h) to avoid synchronized expiration</li>
+              <li>When a hot URL cache entry expires, thousands of concurrent requests can overwhelm the database.</li>
+              <li><strong>Solution</strong>: Apply <strong>request coalescing</strong> using the singleflight pattern so only a single thread queries Cassandra while concurrent requests wait for the result.</li>
+              <li>Add random jitter to cache TTL values (such as 24 hours ± 2 hours) to avoid synchronized cache expirations across keys.</li>
             </ul>
           </section>
 
           <section>
-            <h4>3. Hot URL (Celebrity Problem)</h4>
+            <h4>3. Viral URL Traffic Spikes</h4>
             <ul>
-              <li>A viral URL gets millions of redirects per second</li>
-              <li><strong>Solution</strong>: Replicate the hot key across multiple Redis shards (read replicas). Use local in-process cache (Caffeine/Guava) with 60s TTL as L1 cache</li>
+              <li>A viral link can generate millions of redirects per second and overload a single Redis instance.</li>
+              <li><strong>Solution</strong>: Add an in-process L1 cache (such as Caffeine or Guava) with a 60-second TTL on each application server, and replicate the hot key across Redis read replicas.</li>
             </ul>
           </section>
 
           <section>
-            <h4>4. Custom Alias Race Condition</h4>
+            <h4>4. Custom Alias Concurrency Conflicts</h4>
             <ul>
-              <li>Two users simultaneously request the same custom alias</li>
-              <li><strong>Solution</strong>: Cassandra Lightweight Transaction (LWT): <code>INSERT IF NOT EXISTS</code>. Exactly one succeeds; the other gets an error</li>
+              <li>Two users might simultaneously attempt to register the exact same custom alias.</li>
+              <li><strong>Solution</strong>: Use Cassandra Lightweight Transactions (LWT) with <code>INSERT IF NOT EXISTS</code> on the custom alias partition key so that exactly one write succeeds and the second returns a 409 Conflict.</li>
             </ul>
           </section>
 
           <section>
-            <h4>5. Datacenter Failure</h4>
+            <h4>5. Datacenter Outages</h4>
             <ul>
-              <li>Cassandra multi-DC replication ensures reads can be served from surviving DC</li>
-              <li>GeoDNS automatically routes traffic away from the failed DC</li>
+              <li>Cassandra multi-datacenter replication ensures read requests can be served from surviving regions.</li>
+              <li>GeoDNS automatically routes traffic away from the degraded datacenter to healthy regions.</li>
             </ul>
           </section>
         </div>
@@ -409,39 +650,51 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
+          <p>
+            The data model reflects key access patterns: constant-time lookups by short code for redirects, indexed queries by user ID for dashboards, and columnar rollups for click analytics.
+          </p>
+
           <section>
             <h3>Cassandra: URL Table</h3>
             <p>Primary store for URL mappings. Partition key is <code>short_code</code> for O(1) lookups. Built-in TTL auto-deletes expired rows.</p>
             <CodeBlock language="sql" code={urlTableSchema} />
           </section>
+
           <section>
             <h3>Cassandra: User URLs Table</h3>
-            <p>Enables listing all URLs created by a user (dashboard view). Clustered by creation time descending.</p>
+            <p>Enables listing all URLs created by a user for dashboard views, clustered by creation time in descending order.</p>
             <CodeBlock language="sql" code={userUrlsSchema} />
           </section>
+
           <section>
             <h3>Cassandra: Click Events Table</h3>
-            <p>Stores raw click events for per-URL analytics queries.</p>
+            <p>
+              Note: In the recommended production architecture, raw click events stream through Kafka and Apache Flink directly into ClickHouse for analytics queries. The schema below represents a direct Cassandra storage alternative.
+            </p>
             <CodeBlock language="sql" code={clickEventSchema} />
           </section>
+
           <section>
-            <h3>Redis Cache</h3>
+            <h3>Redis Cache Structure</h3>
             <CodeBlock language="text" code={`Key:    url:xK9b2
 Value:  "https://example.com/some/very/long/path?query=param"
 TTL:    86400 (24 hours)`} />
           </section>
+
           <section>
             <h3>Kafka Topic: <code>click-events</code></h3>
             <CodeBlock language="json" code={kafkaClickEvent} />
           </section>
+
           <section>
             <h3>ClickHouse: Analytics Table</h3>
-            <p>Columnar OLAP store for aggregated analytics queries. Uses <code>SummingMergeTree</code> for pre-aggregated counts.</p>
+            <p>Columnar analytical table for aggregated click metrics, using <code>SummingMergeTree</code> for efficient count rollups.</p>
             <CodeBlock language="sql" code={clickHouseSchema} />
           </section>
+
           <section>
-            <h3>KGS: Key Store (PostgreSQL)</h3>
-            <p>Tracks pre-generated short code keys and their assignment status.</p>
+            <h3>Key Generation Service: Key Store (PostgreSQL)</h3>
+            <p>Tracks pre-generated short code keys, their assignment status, and server allocations.</p>
             <CodeBlock language="sql" code={kgsSchema} />
           </section>
         </div>
@@ -453,68 +706,91 @@ TTL:    86400 (24 hours)`} />
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p>
+            These additional production considerations demonstrate operational maturity and practical system awareness.
+          </p>
+
           <section>
             <h3>URL Normalization</h3>
-            <p>Before storing, normalize the long URL to avoid duplicates:</p>
+            <p>Normalizing destination URLs before persistence avoids allocating multiple short keys to identical target addresses:</p>
             <ul>
-              <li>Lowercase the scheme and host (<code>HTTP://Example.COM</code> → <code>http://example.com</code>)</li>
-              <li>Remove default ports (<code>:80</code> for HTTP, <code>:443</code> for HTTPS)</li>
-              <li>Sort query parameters alphabetically</li>
-              <li>Remove trailing slashes</li>
-              <li>Decode unnecessary percent-encoding</li>
+              <li>Lowercase the scheme and hostname (for example, convert <code>HTTP://Example.COM</code> to <code>http://example.com</code>).</li>
+              <li>Remove default protocol ports (<code>:80</code> for HTTP and <code>:443</code> for HTTPS).</li>
+              <li>Sort query parameters alphabetically.</li>
+              <li>Remove trailing slashes where appropriate.</li>
+              <li>Decode unnecessary percent-encoded characters.</li>
             </ul>
           </section>
 
           <section>
             <h3>Abuse Prevention</h3>
             <ul>
-              <li><strong>Rate limiting</strong>: Token bucket per API key (100 URLs/hour for free tier)</li>
-              <li><strong>URL Blacklist</strong>: Integrate with Google Safe Browsing API to reject malicious URLs</li>
-              <li><strong>CAPTCHA</strong>: For anonymous URL creation</li>
-              <li><strong>Spam detection</strong>: Check if long URL domain is in known spam/phishing databases</li>
+              <li><strong>Rate Limiting</strong>: Implement token bucket rate limiting per API key (such as 100 URL creations per hour on the free tier).</li>
+              <li><strong>Malicious URL Filtering</strong>: Integrate with the Google Safe Browsing API to detect and block malicious or phishing URLs.</li>
+              <li><strong>CAPTCHA Verification</strong>: Require CAPTCHA challenges for anonymous or unauthenticated URL creation.</li>
+              <li><strong>Spam Detection</strong>: Validate destination domains against known spam and threat intelligence databases.</li>
             </ul>
           </section>
 
           <section>
             <h3>Bloom Filter for Duplicate Detection</h3>
             <ul>
-              <li>Before checking DB for custom alias uniqueness, check a distributed Bloom filter</li>
-              <li>False positive rate ~1% means 99% of non-existent aliases are rejected without DB hit</li>
-              <li>Bloom filter size: ~1 GB for 1 billion entries with 1% FPR</li>
+              <li>Use a distributed Bloom filter to optimize custom alias creation by quickly identifying definitely absent aliases before touching the database.</li>
+              <li>Because a Bloom filter has no false negatives, a negative result guarantees the alias is currently absent from the filter, allowing the system to skip preliminary existence queries and proceed directly to the conditional insert.</li>
+              <li>A positive result indicates the alias might already exist due to potential false positives, prompting the system to verify against or conditionally write to the authoritative store.</li>
+              <li>The authoritative datastore (such as Cassandra with Lightweight Transactions) always enforces the final uniqueness decision. On successful creation, the new alias is added to the Bloom filter.</li>
+              <li>With an illustrative 1% false-positive rate, approximately 1% of truly absent aliases may be reported as possibly present and take the slower check path, while 99% of absent aliases correctly test negative and avoid preliminary database existence reads. A filter size of ~1 GB comfortably supports 1 billion entries at this false-positive rate.</li>
             </ul>
           </section>
 
           <section>
-            <h3>Monitoring &amp; Alerting</h3>
+            <h3>Monitoring and Alerting</h3>
             <ul>
-              <li><strong>Redirect latency</strong> (p50, p95, p99)</li>
-              <li><strong>Cache hit ratio</strong> (target &gt; 80%)</li>
-              <li><strong>KGS key pool remaining</strong></li>
-              <li><strong>Kafka consumer lag</strong> (analytics pipeline health)</li>
-              <li><strong>Error rates</strong> (4xx, 5xx by endpoint)</li>
+              <li><strong>Redirect Latency</strong>: Track p50, p95, and p99 latency metrics against the 10-millisecond target.</li>
+              <li><strong>Cache Hit Ratio</strong>: Alert when the cache hit ratio falls below 80%.</li>
+              <li><strong>KGS Key Pool Health</strong>: Monitor remaining unused keys and alert when capacity drops below threshold levels.</li>
+              <li><strong>Kafka Consumer Lag</strong>: Track consumer lag on the <code>click-events</code> topic to ensure the analytics pipeline remains healthy.</li>
+              <li><strong>Error Rates</strong>: Monitor 4xx and 5xx response codes across all API endpoints.</li>
             </ul>
           </section>
 
           <section>
-            <h3>GDPR / Privacy</h3>
+            <h3>GDPR and Data Privacy</h3>
             <ul>
-              <li>Allow users to delete URLs and all associated analytics data</li>
-              <li>Anonymize IP addresses in analytics after 30 days</li>
-              <li>Provide data export functionality</li>
+              <li>Allow users to permanently delete shortened links along with all associated analytics data.</li>
+              <li>Anonymize IP addresses in analytics storage after 30 days.</li>
+              <li>Provide data export capabilities for user records and analytics history.</li>
             </ul>
+          </section>
+
+          <section>
+            <h3>Related Problems and Concepts</h3>
+            <p>
+              Short-link key generation and read-heavy caching strategies share patterns with <Link prefetch={false} href="/system-design/problems/26-pastebin" className="content-internal-link">Pastebin</Link>, which uses a similar database and object storage split at lower scale. Rate limiting on the URL creation endpoint applies concepts covered in <Link prefetch={false} href="/system-design/problems/02-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link>. You can also review foundational caching strategies in <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link> and back-of-the-envelope estimation guidelines in <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">Back-of-the-Envelope Estimation</Link>.
+            </p>
           </section>
 
           <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-              <li>Open with the read/write split: redirects dominate traffic (100:1 read-heavy), so optimize the redirect path first using Interview Patterns for traffic shaping.</li>
-              <li>Clarify redirect semantics early — 301 (permanent, cacheable) vs 302 (temporary, analytics-friendly) — interviewers watch for this distinction.</li>
-              <li>Anchor the ID-generation debate on KGS vs hashing: explain collision handling for hashes and why a pre-generated key pool avoids write-time contention.</li>
-              <li>Layer Caching Patterns on hot short codes (CDN edge + Redis) and state your cache hit ratio target before diving into DB schema.</li>
-              <li>Mention Bloom filter for custom-alias uniqueness checks to show you avoid a DB round-trip on every create request.</li>
-              <li>Offload click analytics asynchronously via a message queue — never block the redirect path for logging.</li>
-              <li>Run Back-of-the-Envelope Estimation on 7-char Base62 capacity (~3.5 trillion keys) to prove the encoding scheme scales.</li>
-              <li>Common pitfall: skipping URL normalization, which creates duplicate entries for the same long URL and wastes key space.</li>
+              <li>
+                <strong>25-Minute Interview Strategy</strong>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Focus on the core read-path caching and key generation decisions unless the interviewer explicitly requests multi-datacenter depth.</p>
+                <ul className="minute-cut-list">
+                  <li>Functional and Non-Functional Requirements (3 min)</li>
+                  <li>Capacity Calculations (5 min)</li>
+                  <li>Read Path and Multi-Layer Cache Architecture (8 min)</li>
+                  <li>Key Generation Service vs Hashing (5 min)</li>
+                  <li>Asynchronous Analytics Pipeline (4 min)</li>
+                </ul>
+              </li>
+              <li>Highlight the 100:1 read-to-write ratio early. Redirect performance is the core bottleneck, so design the read path before detailing URL creation.</li>
+              <li>Discuss HTTP 301 vs 302 redirect trade-offs upfront, noting that 302 preserves click analytics while 301 reduces server traffic via browser and CDN caching.</li>
+              <li>Compare KGS against URL hashing. Hashing offers automatic deduplication but requires collision retry handling, whereas KGS pre-allocates keys so write operations avoid runtime collision overhead.</li>
+              <li>Detail the four caching layers (CDN, local memory, Redis cluster, and Cassandra) and connect the 1.9-millisecond average latency back to the 10-millisecond p99 SLO.</li>
+              <li>Explain how a Bloom filter pre-check quickly identifies definitely absent custom aliases so the system can skip preliminary existence reads before Cassandra executes an authoritative conditional insert.</li>
+              <li>Stream click analytics through Kafka to ensure background processing does not block the user redirect response.</li>
+              <li>Use capacity calculations for 7-character Base62 encoding (approximately 3.5 trillion keys) to demonstrate that the design scales for decades.</li>
             </ul>
           </section>
         </div>
@@ -526,146 +802,172 @@ TTL:    86400 (24 hours)`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
+          <p>
+            Interviewers evaluate how you navigate architectural forks and justify trade-offs. The sections below analyze the primary design decisions for this system.
+          </p>
+
           <section>
-            <h3>Why KGS Over Hashing? (The Key Decision)</h3>
+            <h3>Key Generation Strategy: KGS vs Hashing</h3>
+            <p>
+              Selecting the method for producing short codes impacts collision handling, write latency, and storage deduplication.
+            </p>
             <ContentTable
-              headers={["Approach", "How", "Pros", "Cons"]}
+              headers={["Approach", "Implementation", "Pros", "Cons"]}
               rows={[
                 {
-                  approach: "MD5/SHA256 hash → Base62",
-                  how: "Hash the long URL, take first 7 chars",
-                  pros: "Simple, deterministic, dedup-friendly",
-                  cons: "Collisions (birthday paradox). Must handle collision retry loop",
+                  approach: "MD5 or SHA-256 Hash with Base62",
+                  how: "Hash the destination URL and take the first 7 characters",
+                  pros: "Deterministic and provides automatic global deduplication of identical URLs",
+                  cons: "Collision risks from the birthday paradox require runtime collision detection and retry loops",
                 },
                 {
-                  approach: "Counter-based (auto-increment)",
-                  how: "Central DB counter → Base62 encode",
-                  pros: "Guaranteed unique, simple",
-                  cons: "Single point of failure; sequential → predictable URLs; single-writer bottleneck",
+                  approach: "Centralized Counter",
+                  how: "Increment a centralized database counter and Base62 encode the value",
+                  pros: "Simple to implement and produces unique sequential values",
+                  cons: "Single point of failure, predictable URL sequences, and a single-writer bottleneck at scale",
                 },
                 {
-                  approach: "KGS (pre-generated keys) ⭐",
-                  how: "Offline batch generate keys; app servers fetch batches",
-                  pros: "Zero collision risk; no runtime computation; non-sequential; no SPOF if multiple KGS; finite key pool (but 3.5T is effectively infinite)",
-                  cons: "Wasted keys on server crash; requires KGS infrastructure",
+                  approach: "Key Generation Service (KGS) ⭐",
+                  how: "Pre-generate keys offline in batches and dispense to application servers",
+                  pros: "Zero runtime collisions, non-sequential codes, O(1) allocation time, and no single point of failure with multiple instances",
+                  cons: "Unused in-memory keys are lost if a server restarts, and requires dedicated KGS infrastructure",
                 },
                 {
-                  approach: "UUID → Base62",
-                  how: "Generate UUID v4, encode",
-                  pros: "Simple, decentralized",
-                  cons: "128-bit UUID → 22 Base62 chars (too long for a short URL)",
+                  approach: "UUID with Base62",
+                  how: "Generate a UUID v4 and encode to Base62",
+                  pros: "Decentralized and simple generation",
+                  cons: "128-bit UUID produces 22 Base62 characters, which is too long for a short URL",
                 },
                 {
-                  approach: "Snowflake ID → Base62",
-                  how: "Time-ordered ID",
-                  pros: "Unique, sortable",
-                  cons: "64-bit → 11 Base62 chars (still longish); exposes creation time",
+                  approach: "Snowflake ID with Base62",
+                  how: "Generate a 64-bit time-ordered unique ID and Base62 encode",
+                  pros: "Unique, decentralized, and sortable by time",
+                  cons: "64-bit ID requires 11 Base62 characters and exposes the creation timestamp",
                 },
               ]}
             />
-            <p><strong>Why KGS wins for URL shortener specifically</strong>: The primary goal is a <em>short</em> URL (7 chars). KGS gives you exactly 7 chars with zero collision overhead. The key waste on crash is negligible (losing 1000 out of 3.5T keys is nothing). The offline generation amortizes all uniqueness-checking cost to batch time.</p>
-            <p><strong>When would you choose hashing instead?</strong> If you need content-addressable dedup: i.e., same long URL always maps to the same short URL globally. Hash-based approach gives this for free. KGS does not (you&apos;d need a separate dedup lookup table).</p>
+            <p>
+              <strong>Why KGS is chosen for high-scale URL shorteners</strong>: The primary requirement is a compact 7-character short URL. KGS delivers exactly 7 characters with zero collision checks at runtime. At initial or modest scale, a simpler approach such as a database auto-increment counter or single-node key sequence may be sufficient. The distributed KGS architecture with offline pre-generation and leader election is a deliberate scalability choice that provides collision-free, non-sequential allocation and high write availability as traffic scales.
+            </p>
+            <p>
+              <strong>When to choose hashing instead</strong>: Choose hashing when global content deduplication is a mandatory requirement where every submission of the exact same long URL must map to the same short code without maintaining a secondary lookup index.
+            </p>
           </section>
 
           <section>
-            <h3>Why Cassandra Over MySQL/PostgreSQL/DynamoDB?</h3>
+            <h3>Database Selection: Cassandra vs Alternatives</h3>
+            <p>
+              The database tier must support high write throughput, massive dataset growth, and low-latency key-value lookups.
+            </p>
             <ContentTable
-              headers={["DB", "Strengths for This Use Case", "Weaknesses"]}
+              headers={["Database", "Strengths for This Use Case", "Weaknesses"]}
               rows={[
                 {
                   db: "Cassandra ⭐",
-                  strengths: "Masterless (no SPOF), linear horizontal scaling, tunable consistency, built-in TTL for auto-expiry, multi-DC replication out of the box",
-                  weaknesses: "No transactions, no joins (not needed here), operational complexity",
+                  strengths: "Masterless architecture with no single point of failure, linear horizontal scaling, tunable consistency, built-in row TTL for automatic expiration, and native multi-datacenter replication",
+                  weaknesses: "Does not support ACID transactions or multi-table joins, and requires operational expertise",
                 },
                 {
                   db: "DynamoDB",
-                  strengths: "Managed, auto-scaling, single-digit ms latency, built-in TTL",
-                  weaknesses: "Vendor lock-in (AWS), cost at very high scale, throughput provisioning complexity",
+                  strengths: "Fully managed by AWS, automatic scaling, single-digit millisecond latency, and built-in TTL support",
+                  weaknesses: "Vendor lock-in, higher cost profile at extreme traffic volumes, and throughput provisioning limits",
                 },
                 {
                   db: "MySQL",
-                  strengths: "Familiar, ACID, strong consistency",
-                  weaknesses: "Single-writer primary → write bottleneck at scale, manual sharding required, no built-in TTL",
+                  strengths: "Familiar ecosystem, strong ACID guarantees, and mature tooling",
+                  weaknesses: "Single-writer primary creates write bottlenecks at scale, sharding requires manual maintenance, and lacks built-in TTL support",
                 },
                 {
                   db: "PostgreSQL",
-                  strengths: "Same as MySQL + better JSON support",
-                  weaknesses: "Same scaling limitations as MySQL",
+                  strengths: "Rich feature set, robust JSON support, and strong relational integrity",
+                  weaknesses: "Shares the same horizontal scaling constraints as MySQL for massive write-heavy key-value workloads",
                 },
               ]}
             />
-            <p><strong>The deciding factors</strong>:</p>
+            <p><strong>Deciding Factors</strong>:</p>
             <ol>
-              <li>Access pattern is pure key-value lookup: no joins, no range queries, no transactions needed</li>
-              <li>Write volume (~38 writes/s avg but burst to 1000+): Cassandra&apos;s LSM-tree write path handles bursts gracefully</li>
-              <li>TTL auto-expiry: Cassandra&apos;s built-in TTL deletes expired rows during compaction: zero application-level cleanup</li>
-              <li>Multi-DC: Cassandra&apos;s multi-datacenter replication is native and well-proven. MySQL multi-DC requires tools like Vitess/ProxySQL and is operationally complex</li>
-              <li>When to choose DynamoDB: If you&apos;re AWS-native and want zero operational overhead. Cost-effective up to ~1B records; beyond that, Cassandra can be cheaper</li>
+              <li>The primary access pattern is pure key-value point lookup: no multi-table joins or relational constraints are required.</li>
+              <li>Cassandra uses an LSM-tree storage engine that handles write bursts with consistent low latency.</li>
+              <li>Cassandra provides native row-level TTL, automatically purging expired records during background compaction without application cleanup jobs.</li>
+              <li>Native multi-datacenter replication allows read requests to be served locally from the nearest region.</li>
+              <li>DynamoDB is a viable alternative if the infrastructure is AWS-native and managed operations are preferred, though Cassandra remains cost-effective at multi-billion record scale.</li>
             </ol>
           </section>
 
           <section>
-            <h3>301 vs 302: The Subtle but Important Choice</h3>
+            <h3>HTTP Redirect Status Codes: 301 vs 302</h3>
+            <p>
+              The choice of HTTP status code determines how browsers and intermediate caches handle redirects.
+            </p>
             <ContentTable
               headers={["Status Code", "Behavior", "Pros", "Cons"]}
               rows={[
                 {
-                  code: "301 (Permanent)",
-                  behavior: "Browser caches the redirect",
-                  pros: "Faster for repeat users; less server load",
-                  cons: "No per-click analytics; can&apos;t change target URL later; hard to invalidate CDN cache",
+                  code: "301 (Permanent Redirect)",
+                  behavior: "Browsers and CDNs cache the target URL indefinitely or according to cache headers",
+                  pros: "Minimizes server load and provides the fastest redirect on repeat visits",
+                  cons: "Prevents per-click tracking on cached visits, and changing destination URLs requires cache invalidation",
                 },
                 {
-                  code: "302 (Temporary) ⭐",
-                  behavior: "Browser does NOT cache",
-                  pros: "Full per-click analytics; can change target URL anytime; full control",
-                  cons: "Higher server load; extra hop every time",
+                  code: "302 (Temporary Redirect) ⭐",
+                  behavior: "Browsers do not cache the redirect and query the shortener on every click",
+                  pros: "Enables accurate real-time click tracking, geolocation capture, and dynamic destination updates",
+                  cons: "Incurs a network hop to the redirect service on every user click",
                 },
                 {
-                  code: "307 (Temporary, preserves method)",
-                  behavior: "Like 302, but POST stays POST",
-                  pros: "Preserves HTTP method",
-                  cons: "Only matters for non-GET requests (rare for URL shorteners)",
+                  code: "307 (Temporary Redirect, Preserves Method)",
+                  behavior: "Similar to 302, but specifies that the HTTP request method remains unchanged according to RFC specifications",
+                  pros: "Preserves POST or PUT methods across redirects",
+                  cons: "Only relevant for non-GET requests, which are rarely used in public URL shortening",
                 },
               ]}
             />
-            <p><strong>Recommendation</strong>: Default to <strong>302</strong> (analytics are valuable). Offer 301 as an opt-in for high-volume, no-analytics use cases. This is what Bit.ly does.</p>
+            <p>
+              <strong>Recommendation</strong>: Default to <strong>HTTP 302</strong> redirects because analytics tracking and link flexibility are critical for most URL shortening platforms. Provide 301 redirects as an option for enterprise high-volume marketing campaigns where redirect speed takes precedence.
+            </p>
           </section>
 
           <section>
-            <h3>Read Path Optimization: The Real Bottleneck</h3>
-            <p>At 19K reads/sec peak, the read path is the bottleneck. Here&apos;s how each layer helps:</p>
+            <h3>Read Path Optimization and Latency Budget</h3>
+            <p>
+              At peak loads exceeding 19,000 reads per second, multi-layer caching ensures the system meets its sub-10-millisecond latency target.
+            </p>
             <ul>
-              <li><strong>Layer 1: CDN (CloudFront/Fastly)</strong>: For 301 redirects, the CDN caches the Location header. Cache key: short URL path. Hit ratio: ~30% (many URLs are one-time use). Latency: ~5ms (edge).</li>
-              <li><strong>Layer 2: Local In-Process Cache (Caffeine/Guava)</strong>: Each app server caches ~10K hottest URLs. Hit ratio: ~20-30%. Latency: ~0.01ms (memory access). TTL: 60 seconds (stale reads OK for redirects).</li>
-              <li><strong>Layer 3: Redis Cluster</strong>: Caches all recently accessed URLs. Hit ratio: ~90% of remaining requests. Latency: ~0.5ms (network + memory). TTL: 24h with jitter.</li>
-              <li><strong>Layer 4: Cassandra</strong>: Only ~5% of requests reach here (cold URLs). Latency: ~2-5ms (SSD + network). Consistency: LOCAL_ONE for reads (fastest).</li>
+              <li><strong>Layer 1: CDN Edge (CloudFront or Fastly)</strong>: For this illustrative design, assume that for 301 redirects the CDN caches the Location header at edge locations close to users, achieving roughly a 30% hit ratio with ~5ms response times.</li>
+              <li><strong>Layer 2: In-Process Application Cache (Caffeine)</strong>: Each application server caches the top 10,000 most active URLs in memory with a 60-second TTL, absorbing an assumed 20% to 30% of remaining requests with ~0.01ms access times.</li>
+              <li><strong>Layer 3: Distributed Redis Cluster</strong>: Caches active URLs with a 24-hour TTL and jitter, handling roughly 90% of requests that reach the backend with ~0.5ms network latency.</li>
+              <li><strong>Layer 4: Cassandra Primary Storage</strong>: Serves cold URLs that miss the cache layers (approximately 5% of total traffic) with ~2ms to 5ms disk reads under LOCAL_ONE consistency.</li>
             </ul>
             <ContentTable
               headers={["Layer", "Technology", "Hit Ratio", "Latency", "TTL"]}
               rows={[
-                { layer: "L1", tech: "CDN (CloudFront/Fastly)", ratio: "~30%", latency: "~5ms", ttl: "CDN cache headers" },
-                { layer: "L2", tech: "Local In-Process Cache (Caffeine)", ratio: "~20-30%", latency: "~0.01ms", ttl: "60 seconds" },
-                { layer: "L3", tech: "Redis Cluster", ratio: "~90% of remaining", latency: "~0.5ms", ttl: "24h with jitter" },
-                { layer: "L4", tech: "Cassandra", ratio: "~5% (cold URLs)", latency: "~2-5ms", ttl: "N/A (persistent)" },
+                { layer: "L1", tech: "CDN Edge (CloudFront or Fastly)", ratio: "~30%", latency: "~5ms", ttl: "CDN cache headers" },
+                { layer: "L2", tech: "In-Process Cache (Caffeine)", ratio: "~20-30%", latency: "~0.01ms", ttl: "60 seconds" },
+                { layer: "L3", tech: "Redis Cluster", ratio: "~90% of remaining", latency: "~0.5ms", ttl: "24 hours with jitter" },
+                { layer: "L4", tech: "Cassandra", ratio: "~5% (cold URLs)", latency: "~2-5ms", ttl: "5 years (persistent)" },
               ]}
             />
-            <p><strong>Effective latency</strong>: 0.3 × 5ms + 0.25 × 0.01ms + 0.4 × 0.5ms + 0.05 × 3ms = <strong>~1.9ms average</strong>. Well under the 10ms p99 target.</p>
+            <p>
+              <strong>Effective Latency Calculation</strong>: Under these illustrative cache-hit and component latency assumptions: 0.30 x 5ms + 0.25 x 0.01ms + 0.40 x 0.5ms + 0.05 x 3ms = <strong>~1.85 milliseconds weighted average latency</strong>, comfortably within the 10-millisecond p99 latency target.
+            </p>
           </section>
 
           <section>
-            <h3>Base62 vs Base58 vs Base64</h3>
+            <h3>Encoding Schemes: Base62 vs Base58 and Base64</h3>
+            <p>
+              The character set chosen for short codes affects URL readability, length, and transmission safety.
+            </p>
             <ContentTable
-              headers={["Encoding", "Characters", "URL-Safe?", "Ambiguity?"]}
+              headers={["Encoding", "Character Set", "URL Safe", "Character Ambiguity"]}
               rows={[
-                { encoding: "Base62", chars: "a-z, A-Z, 0-9", safe: "✓", ambiguous: "0/O and l/1 look similar" },
-                { encoding: "Base58", chars: "Base62 minus 0, O, l, I", safe: "✓", ambiguous: "No ambiguous characters (Bitcoin uses this)" },
-                { encoding: "Base64", chars: "Base62 + / + +", safe: "✗ (needs URL encoding)", ambiguous: "N/A" },
+                { encoding: "Base62", chars: "a-z, A-Z, 0-9", safe: "Yes", ambiguous: "Similar glyphs such as 0/O and 1/l can cause confusion if manually transcribed" },
+                { encoding: "Base58", chars: "Base62 minus 0, O, l, and I", safe: "Yes", ambiguous: "Eliminates visually ambiguous characters, ideal for manual entry" },
+                { encoding: "Base64", chars: "Base62 plus + and /", safe: "No (requires percent-encoding for URLs)", ambiguous: "Contains non-alphanumeric characters that need escaping" },
               ]}
             />
-            <p><strong>Recommendation</strong>:</p>
-            <p style={{ marginTop: "1rem" }}><strong>Base58</strong> if users might type URLs manually.</p>
-            <p style={{ marginTop: "1rem" }}><strong>Base62</strong> if URLs are only shared as links (more combinations per character).</p>
+            <p>
+              <strong>Recommendation</strong>: Use <strong>Base62</strong> for standard web shorteners where links are clicked digitally, as it maximizes combinations per character. Use <strong>Base58</strong> if short codes are printed or frequently entered by hand.
+            </p>
           </section>
         </div>
       ),

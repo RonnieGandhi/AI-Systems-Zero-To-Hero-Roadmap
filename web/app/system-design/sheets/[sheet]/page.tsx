@@ -54,7 +54,7 @@ export default async function SystemDesignSheetPage({ params }: Props) {
         "@type": "ListItem",
         "position": 2,
         "name": "System Design",
-        "item": "https://thedesignround.com/system-design"
+        "item": "https://thedesignround.com/system-design/sheets/arch25"
       },
       {
         "@type": "ListItem",

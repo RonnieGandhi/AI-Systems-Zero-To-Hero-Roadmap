@@ -1,19 +1,19 @@
-export const diagram1 = `                                 Polyglot Persistence Architecture
-                                 
+export const diagram1 = `                            Polyglot Persistence Architecture
+
                          ┌────────────────────────────────────────┐
                          │              API Gateway               │
                          └───────────────────┬────────────────────┘
                                              │
              ┌───────────────────────────────┼───────────────────────────────┐
-             ▼ (Transactional)               ▼ (NoSQL Key-Value)             ▼ (Wide-Column)
+             ▼ (ACID writes)                 ▼ (KV cache)                    ▼ (wide-column)
     ┌─────────────────┐             ┌─────────────────┐             ┌─────────────────┐
-    │  PostgreSQL DB  │             │   Redis Fleet   │             │  Cassandra DB   │
-    │  User Profiles, │             │  Session Cache, │             │  Chat History,  │
-    │  Orders, Ledgers│             │  Rate Limiter   │             │  Timeline Logs  │
-    └─────────────────┘             └─────────────────┘             └─────────────────┘
-             │                                                               │
-             ▼ (Change Data Capture)                                         ▼ (Analytical Logs)
-    ┌─────────────────┐                                             ┌─────────────────┐
-    │   Kafka Topic   │────────────────────────►───────────────────►│  Elasticsearch  │
-    │  CDC Log Stream │                                             │  Product Search │
-    └─────────────────┘                                             └─────────────────┘`;
+    │  PostgreSQL     │             │   Redis Fleet   │             │  Cassandra      │
+    │  Users, Orders, │             │  Sessions,      │             │  Chat logs,     │
+    │  Ledgers        │             │  Rate limits    │             │  Timelines      │
+    └────────┬────────┘             └─────────────────┘             └─────────────────┘
+             │
+             ▼ CDC (Debezium / outbox)
+    ┌─────────────────┐             ┌─────────────────┐
+    │   Kafka Topic   │────────────►│  Elasticsearch  │
+    │  change events  │   index     │  Product search │
+    └─────────────────┘             └─────────────────┘`;

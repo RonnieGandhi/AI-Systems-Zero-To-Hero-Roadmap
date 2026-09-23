@@ -22,7 +22,7 @@ export const architectureAscii = `
 │                         │                                              │
 │  ┌──────────────────────▼─────────────────────────────────────┐        │
 │  │  Matching Engine (one per trading pair, single-threaded)   │        │
-│  │  - Price-time priority order book (same as #76)            │        │
+│  │  - Price-time priority order book (FIFO matching)          │        │
 │  │  - In-memory sorted data structures (TreeMap bids/asks)    │        │
 │  │  - WAL for durability (persist before ACK)                 │        │
 │  │  - Produces: trades, order updates, book updates           │        │

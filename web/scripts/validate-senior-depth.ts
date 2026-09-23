@@ -1,5 +1,5 @@
 import { getAllProblems } from "../lib/content";
-import { getAllSeniorDepthSlugs, getSeniorDepth } from "../content/system-design/senior-depth/registry";
+import { getContent } from "../content/registry";
 
 function fail(message: string): never {
   throw new Error(message);
@@ -8,18 +8,12 @@ function fail(message: string): never {
 function main() {
   const problems = getAllProblems();
   const slugs = new Set(problems.map((p) => p.slug));
-  const seniorSlugs = getAllSeniorDepthSlugs();
-
-  if (seniorSlugs.length !== problems.length) {
-    fail(`Expected ${problems.length} senior depth entries, got ${seniorSlugs.length}`);
-  }
-
   for (const slug of slugs) {
-    if (!seniorSlugs.includes(slug)) {
-      fail(`Missing senior depth for: ${slug}`);
-    }
-    const depth = getSeniorDepth(slug);
-    if (!depth) fail(`getSeniorDepth returned undefined for: ${slug}`);
+    const content = getContent(slug);
+    if (!content) fail(`Missing content for: ${slug}`);
+    
+    const depth = content.seniorDepth;
+    if (!depth) fail(`Missing senior depth in content for: ${slug}`);
     if (depth.probes.length < 4) fail(`${slug}: need at least 4 probes, got ${depth.probes.length}`);
     if (depth.evolution.length < 3) fail(`${slug}: need 3 evolution phases, got ${depth.evolution.length}`);
     if (depth.operational.slos.length < 3) fail(`${slug}: need at least 3 SLOs`);

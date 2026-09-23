@@ -1,14 +1,22 @@
-export const diagram1 = `                              The QPS & Storage Estimation Flow
-                              
-     Assumptions             Avg QPS Math                Peak QPS Math (Jitter)
-  ┌───────────────┐        ┌───────────────┐        ┌──────────────────────────────┐
-  │   100M DAU    │ ───►   │ DAU / 86,400  │ ───►   │ Avg QPS * Peak Multiplier    │
-  │               │        │   ~1,157 QPS  │        │    (e.g., 3x to 10x Spike)   │
-  └───────────────┘        └───────────────┘        └──────────────────────────────┘
-                                                                   │
-                                                                   ▼
-     Yearly Size             Daily Storage                Replication Size
-  ┌───────────────┐        ┌───────────────┐        ┌──────────────────────────────┐
-  │ Daily * 365   │ ◄───   │ QPS * Bytes   │ ◄───   │ Daily Storage * RF (e.g. 3x) │
-  │  ~120 TB/yr   │        │   ~100 GB/day │        │  Adds durability safety net  │
-  └───────────────┘        └───────────────┘        └──────────────────────────────┘`;
+export const diagram1 = `                         Back-of-the-Envelope Estimation Flow
+
+  INPUTS                    TRAFFIC MATH                         STORAGE MATH
+ ┌──────────────┐         ┌──────────────┐                    ┌──────────────────┐
+ │ 100M DAU     │         │ DAU x actions│                    │ Peak QPS x bytes │
+ │ 30 reads/user│ ──────► │  / 86,400    │ ───► Peak QPS     │  per request     │
+ │ 2 KB payload │         │  ≈ avg QPS   │     (x 3–10x)      │  ≈ daily storage │
+ └──────────────┘         └──────────────┘         │          └────────┬─────────┘
+                                                   │                   │
+                                                   ▼                   ▼
+                                         ┌──────────────────┐   ┌──────────────────┐
+                                         │ + 30–50% headroom│   │ x RF (e.g. 3x)   │
+                                         │ for autoscale    │   │ ≈ billable disk  │
+                                         └────────┬─────────┘   └────────┬─────────┘
+                                                  │                      │
+                                                  ▼                      ▼
+                                         ┌──────────────────┐   ┌──────────────────┐
+                                         │ ÷ server QPS cap │   │ daily x 365      │
+                                         │ ≈ app server pool│   │ ≈ yearly storage │
+                                         └──────────────────┘   └──────────────────┘
+
+  BANDWIDTH (parallel check): Peak QPS x payload x fan-out → compare to NIC / CDN egress (bits vs bytes!)`;

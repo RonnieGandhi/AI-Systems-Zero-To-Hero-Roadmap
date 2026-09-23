@@ -4,34 +4,53 @@ import { RoadmapLayout } from "@/components/roadmap-layout";
 
 export const metadata: Metadata = {
   title: "The Complete System Design Roadmap (2026)",
-  description: "A comprehensive step-by-step roadmap to mastering system design interviews. Learn core concepts, master low-level machine coding, and practice high-level design problems.",
+  description:
+    "A step-by-step roadmap to mastering system design interviews: 36 core concepts, Arch 25/50/75 problem sheets, and 116+ HLD walkthroughs with staff-level depth.",
+  alternates: {
+    canonical: "https://thedesignround.com/system-design-roadmap",
+  },
 };
 
 export default function SystemDesignRoadmapPage() {
   const steps = [
     {
-      title: "Master the Core Concepts",
-      description: "Before designing large-scale systems, you must understand the foundational building blocks. This includes load balancing, caching, databases, and network protocols.",
+      title: "Prep Plan — Learning Path",
+      description:
+        "New to the library? Read the 20-minute article protocol, foundation concepts, and sheet progression before diving into individual problems.",
       links: [
-        { label: "Study the 33 Core System Design Concepts", href: "/system-design/core-concepts" },
-      ]
+        { label: "Prep Plan (curated paths)", href: "/prep-plan" },
+        { label: "Study Guide — frameworks & time budgets", href: "/guide" },
+      ],
+    },
+    {
+      title: "Master the Core Concepts",
+      description:
+        "Before designing large-scale systems, understand estimation, scaling, caching, Kafka, and interview patterns. Start with #01, #04, #05, #12, #31.",
+      links: [
+        { label: "Study all 36 Core System Design Concepts", href: "/system-design/core-concepts" },
+        { label: "Interview Patterns & 45-min pacing (#31)", href: "/system-design/core-concepts/31-system-design-interview-patterns" },
+      ],
     },
     {
       title: "Low-Level Design (Machine Coding)",
-      description: "Many top tech companies require a machine coding or object-oriented design round. Learn to use design patterns to write clean, extensible code.",
+      description:
+        "Many top tech companies require a machine coding or object-oriented design round. Learn design patterns and practice clean, extensible code.",
       links: [
-        { label: "Learn the 23 Gang of Four Design Patterns", href: "/machine-coding/design-patterns" },
-        { label: "Practice Machine Coding Problems (Top 30)", href: "/machine-coding/sheets/maco30" },
-      ]
+        { label: "Learn Gang of Four Design Patterns", href: "/machine-coding/design-patterns" },
+        { label: "Practice Machine Coding Problems (MaCo 30)", href: "/machine-coding/sheets/maco30" },
+      ],
     },
     {
-      title: "High-Level System Design",
-      description: "Put the building blocks together to design scalable, distributed systems like Uber, Twitter, and Netflix.",
+      title: "High-Level System Design — Arch Sheets",
+      description:
+        "Progress Arch 25 → Arch 50 → Arch 75. Each sheet builds on the last with deeper infra, variants, and specialization (AI, fintech, geo).",
       links: [
-        { label: "Tackle the Top 25 Architecture Problems", href: "/system-design/sheets/arch25" },
-        { label: "Explore the Full System Design Archive", href: "/system-design/sheets/archAll" },
-      ]
-    }
+        { label: "Arch 25 — highest-frequency 25 problems", href: "/system-design/sheets/arch25" },
+        { label: "Arch 50 — senior-level depth", href: "/system-design/sheets/arch50" },
+        { label: "Arch 75 — overprepared track", href: "/system-design/sheets/arch75" },
+        { label: "Arch All — complete archive", href: "/system-design/sheets/archAll" },
+      ],
+    },
   ];
 
   return (

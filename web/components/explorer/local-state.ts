@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 
 export type StringMap = Record<string, string>;
-export type BooleanMap = Record<string, boolean>;
+export type BooleanMap = Record<string, boolean | number>;
 
 function readStorageString(key: string): string {
   if (typeof window === "undefined") {
@@ -31,10 +31,12 @@ function subscribeLocalState(callback: () => void): () => void {
   const handler = () => callback();
   window.addEventListener("storage", handler);
   window.addEventListener("hld-local-state-updated", handler);
+  window.addEventListener("popstate", handler);
 
   return () => {
     window.removeEventListener("storage", handler);
     window.removeEventListener("hld-local-state-updated", handler);
+    window.removeEventListener("popstate", handler);
   };
 }
 
@@ -73,7 +75,7 @@ export function saveMap<T extends Record<string, unknown>>(key: string, value: T
 
 let syncTimeout: NodeJS.Timeout | null = null;
 
-function syncProgressWithCloud(): void {
+export function syncProgressWithCloud(): void {
   if (typeof window === "undefined") {
     return;
   }
@@ -114,6 +116,7 @@ function syncProgressWithCloud(): void {
         "machine-coding-patterns-progress",
         "machine-coding-patterns-starred",
         "machine-coding-patterns-notes",
+        "tdr_study_onboarding_v1",
       ];
 
       const progressMap: Record<string, any> = {};

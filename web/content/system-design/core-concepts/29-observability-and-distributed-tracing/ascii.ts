@@ -1,23 +1,15 @@
 export const diagram1 = `
-        Distributed Trace Timeline (trace_id: abc123)
-                         
-  Span Profile:             Time Elapsed: 0ms ──────────────► 100ms
-  ┌────────────────────────────────────────────────────────┐
-  │ API Gateway (Inbound)                                  │ (10ms)
-  └──────────────┬─────────────────────────────────────────┘
-                 ▼
-  ┌──────────────┴──────────────┐
-  │ Auth Service                │ (20ms)
-  └──────────────┬──────────────┘
-                 ▼
-  ┌──────────────┴─────────────────────────────────────────┐
-  │ Order Service (Core Write)                             │ (80ms)
-  └──────────────┬────────────────────────┬────────────────┘
-                 ▼                        ▼
-  ┌──────────────┴──────────────┐  ┌──────┴────────────────┐
-  │ Reserve Inventory           │  │ Process Payment       │
-  │ (30ms)                      │  │ (40ms)                │
-  └─────────────────────────────┘  └───────────────────────┘`;
+  Distributed trace (trace_id: abc123) — span waterfall (wall-clock ms)
 
-export const diagram2 = ``;
-export const diagram3 = ``;
+  0ms        10ms       30ms              60ms                    100ms
+  ├──────────┼──────────┼─────────────────┼───────────────────────┤
+  │ API Gateway (10ms)    │                 │                       │
+  ├──────────┴──────────┤                 │                       │
+  │   Auth Service (20ms)                 │                       │
+  ├──────────┴────────────────────────────┤                       │
+  │   Order Service (30ms own work)       │                       │
+  ├──────────┬────────────────────────────┴───────┐               │
+  │ Reserve  │ (30ms)         Process Payment (40ms, parallel)    │
+  │ Inventory│                                    │               │
+  └──────────┴────────────────────────────────────┴───────────────┘
+  Total ≈ 10 + 20 + 30 + max(30, 40) = 100ms  |  Critical path: payment span`;

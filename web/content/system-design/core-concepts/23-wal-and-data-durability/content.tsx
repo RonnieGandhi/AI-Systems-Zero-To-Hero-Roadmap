@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1, diagram2, diagram3 } from "./ascii";
 
 export const title = "Write-Ahead Logging (WAL)";
-export const summary = "WAL is the ultimate baseline of system durability, allowing databases to trade slow, random disk updates for ultra-fast sequential logs.";
+export const summary = "Write-ahead logging records transaction intents to a sequential on-disk log before updating data pages — the foundation of crash recovery and durable commits in most databases.";
 
 const tableFsyncPolicies = [
   {
@@ -77,6 +77,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">Every durable database you name in an interview almost certainly uses a write-ahead log. We append changes to the WAL before applying them to data pages — that's how crash recovery works.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -100,7 +101,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">WAL is the durability backbone inside PostgreSQL, RocksDB, Redis AOF, and Raft logs. If your design needs crash-safe commits or CDC, you need WAL semantics. If the store is purely ephemeral (session cache) or eventually consistent (analytics counter), skip it.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">✍️ Log Intent Sequentially</p>
@@ -115,6 +116,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">If power fails, memory is lost, but the WAL survives. Scan the log on boot to redo committed transactions and undo uncommitted updates.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">WAL connects replication and durability: async replicas trail the primary's WAL; sync replication waits for WAL flush on replicas. If they ask "what happens on crash," say uncommitted WAL entries are replayed on restart.</p>
+          </div>
         </div>
       )
     },
@@ -124,6 +129,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">WAL is how databases survive crashes — write the log first, apply to pages later. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -147,12 +153,17 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">In a WAL architecture, transactions write intent to a sequential file in the synchronous path, deferring slow data file updates to background workers:</p>
+          <p className="text-sm">Walk the WAL path as interview steps. <strong>Step 1 — Commit:</strong> transaction appends record to WAL on disk. <strong>Step 2 — fsync:</strong> force WAL to persistent storage before ACK. <strong>Step 3 — Apply:</strong> background process updates in-memory/disk pages. <strong>Step 4 — Checkpoint:</strong> flush dirty pages, truncate old WAL segments. <strong>Step 5 — Replica:</strong> stream WAL to followers for replication.</p>
           <AsciiDiagram diagram={diagram1} />
           
           <h3>The Crash Recovery Pipeline</h3>
           <p className="text-sm">When database processes crash, physical memory pages are wiped. On boot, the engine replays the log forward from the last known checkpoint:</p>
           <AsciiDiagram diagram={diagram2} />
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">When they ask "what happens on crash mid-transaction," walk WAL replay — uncommitted records roll back, committed records replay. That beats hand-waving about "ACID."</p>
+          </div>
         </div>
       )
     },
@@ -162,11 +173,12 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Write-ahead ordering, checkpoint frequency, and group commit — key characteristics we cite:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Log Sequence Number (LSN)</strong>: An ever-increasing unique integer assigned to every WAL transaction to verify precise sync order.</li>
             <li><strong>Sequential Disk I/O</strong>: Eliminates mechanical head latency by only appending records to the end of the log file.</li>
             <li><strong>Checkpointing</strong>: Background sweep flushes all dirty memory pages to disk, letting the engine safely truncate old WAL segments.</li>
-            <li><strong>Fsync Write Frequency Matrix</strong>: Choosing how often to physically lock data to disk plateaus:</li>
+            <li><strong>Fsync policy trade-offs</strong> — durability vs latency vs throughput:</li>
           </ul>
           <ContentTable headers={["Policy", "Durability", "Latency", "Throughput"]} rows={tableFsyncPolicies} />
         </div>
@@ -178,6 +190,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Durability guarantees cost write latency — we compare sync vs group commit:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -188,6 +201,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Disk full on WAL volume, replay time after crash — we name failure modes:</p>
           <div className="stack-md">
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">⚡ Synchronous Fsync Saturation</span>
@@ -216,6 +230,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">PostgreSQL, MySQL, and Kafka all lean on append-only log durability:</p>
           <ContentTable headers={["Problem", "Usage"]} rows={tableUsage} />
         </div>
       )
@@ -226,14 +241,21 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Discuss WAL when explaining how databases achieve durability and replication:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think WAL When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
               <li>You are designing storage engines, transactional ledgers, or custom databases.</li>
               <li>You must support real-time point-in-time data recovery (PITR).</li>
-              <li>You require absolute guarantees that "acknowledged" writes survive complete hardware power failures.</li>
+              <li>You require absolute guarantees that &quot;acknowledged&quot; writes survive complete hardware power failures.</li>
               <li>You need to replicate transactions across network nodes reliably (log shipping / streaming replication).</li>
               <li>You face heavy write workloads and want to avoid random-access disk write overhead in the transaction path.</li>
+            </ul>
+            <span className="text-sm font-bold text-accent block mt-3 mb-2">🚫 Skip or mention briefly when:</span>
+            <ul className="list-disc pl-4 space-y-1 text-xs">
+              <li>Data is ephemeral (Redis cache without AOF, session tokens) — durability is not required.</li>
+              <li>You use managed append-only logs (Kafka, concept <strong>#18</strong>) at the application layer — the broker&apos;s log replaces a custom WAL.</li>
+              <li>Eventual consistency is acceptable and you already have replication via gossip or quorum (concept <strong>#08</strong>) — WAL is an implementation detail inside the DB, not your design focus.</li>
             </ul>
           </div>
         </div>
@@ -245,12 +267,13 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">WAL connects to replication failover, Kafka logs, and distributed transactions:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>LSM-Tree Storage Engines</strong> (utilizing a sequential WAL paired with SSTables)</li>
-            <li><strong>Raft Log Consensus</strong> (replicating WAL updates to a quorum to reach global agreement)</li>
-            <li><strong>Postgres Streaming Replication</strong> (direct network log shipping of LSN files)</li>
-            <li><strong>Point-in-Time Recovery (PITR)</strong> (replaying archival WAL files to construct snapshots)</li>
-            <li><strong>ACID Guarantees</strong> (the foundation of atomic rollback and database durability)</li>
+            <li><strong>#19 Event Sourcing &amp; CQRS</strong> — CDC tails the database WAL to feed projection streams (see also problem <strong>#102 CDC Pipeline</strong>).</li>
+            <li><strong>#18 Kafka Architecture</strong> — application-level append log with similar durability trade-offs.</li>
+            <li><strong>#22 RAID &amp; Durability Basics</strong> — physical disk layer beneath WAL files.</li>
+            <li><strong>#03 Key-Value Store</strong> (problem) — LSM engines pair WAL with SSTable flushes.</li>
+            <li><strong>#78 Banking Ledger</strong> (problem) — synchronous WAL/fsync on every financial commit.</li>
           </ul>
         </div>
       )
@@ -262,10 +285,10 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>Fsync Group Commit Internals</h3>
-          <p className="text-sm">To prevent database performance from falling off a cliff under heavy write concurrency, database engines implement <strong>Group Commit</strong>. When a transaction completes, instead of calling <code>fsync</code> immediately, it joins a wait-queue. The leading thread blocks for a microsecond window (e.g. <code>commit_delay</code>) to aggregate subsequent concurrent commits. It then executes a single physical disk flush for the entire batch, reducing physical disk synchronization overhead to a fraction.</p>
+          <p className="text-sm">Under heavy write concurrency, engines batch commits into a single <code>fsync</code> via group commit instead of flushing after every transaction — trading a few milliseconds of latency for much higher throughput.</p>
 
           <h3>ARIES Recovery Algorithm Internals</h3>
-          <p className="text-sm">Most transaction recovery systems are based on the **ARIES (Algorithms for Recovery and Isolation Exploiting Semantics)** model, executing three phases during boot recovery:</p>
+          <p className="text-sm">Most recovery implementations follow the <strong>ARIES</strong> model in three phases on boot:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li><strong>Analysis Phase</strong>: Scan the WAL forward starting from the last checkpoint to identify active transactions (loser list) and dirty pages in memory at the moment of the crash.</li>
             <li><strong>REDO Phase</strong>: Replay all logged operations forward (both committed and uncommitted) to return the database state to the exact point of crash.</li>

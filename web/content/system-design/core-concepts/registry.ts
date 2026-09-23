@@ -31,6 +31,9 @@ import * as concept_30_microservices_patterns_strangler_saga_outbox from "./30-m
 import * as concept_31_system_design_interview_patterns from "./31-system-design-interview-patterns";
 import * as concept_32_api_contract_and_integration_design from "./32-api-contract-and-integration-design";
 import * as concept_33_time_series_and_metrics_storage from "./33-time-series-and-metrics-storage";
+import * as concept_34_idempotency_and_exactly_once_effects from "./34-idempotency-and-exactly-once-effects";
+import * as concept_35_vector_embeddings_and_ann_search from "./35-vector-embeddings-and-ann-search";
+import * as concept_36_data_serialization_and_schema_evolution from "./36-data-serialization-and-schema-evolution";
 
 import type { ConceptContent } from "@/content/content-types";
 
@@ -69,6 +72,9 @@ registry.set("30-microservices-patterns-strangler-saga-outbox", concept_30_micro
 registry.set("31-system-design-interview-patterns", concept_31_system_design_interview_patterns);
 registry.set("32-api-contract-and-integration-design", concept_32_api_contract_and_integration_design);
 registry.set("33-time-series-and-metrics-storage", concept_33_time_series_and_metrics_storage);
+registry.set("34-idempotency-and-exactly-once-effects", concept_34_idempotency_and_exactly_once_effects);
+registry.set("35-vector-embeddings-and-ann-search", concept_35_vector_embeddings_and_ann_search);
+registry.set("36-data-serialization-and-schema-evolution", concept_36_data_serialization_and_schema_evolution);
 
 export function getConcept(slug: string) {
   return registry.get(slug);

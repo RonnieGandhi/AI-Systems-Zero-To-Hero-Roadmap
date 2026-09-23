@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
 import { createHmac, timingSafeEqual } from "crypto";
+import { computeUserStatsFromProgress } from "@/lib/progress-utils";
 
 function verifySession(raw: string | undefined): string | null {
   if (!raw) return null;
@@ -106,10 +107,15 @@ export async function POST(request: Request) {
 
     const existingProgress = existingData?.progress || {};
     const mergedProgress = { ...existingProgress, ...progress };
+    const userStats = computeUserStatsFromProgress(mergedProgress);
 
     const { error } = await supabase
       .from("users")
-      .update({ progress: mergedProgress })
+      .update({ 
+        progress: mergedProgress,
+        xp_score: userStats.totalXp,
+        weekly_xp_score: userStats.weeklyXp
+      })
       .eq("id", userId);
 
     if (error) {

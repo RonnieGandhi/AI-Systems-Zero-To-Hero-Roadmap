@@ -5,32 +5,37 @@ export const architectureAscii = `
 │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐        │
 │  │  Kafka       │  │  Kinesis     │  │  Files (S3)  │  │  CDC         │        │
 │  │  Topics      │  │  Streams     │  │  (bounded)   │  │  (Debezium)  │        │
+│  │ (payment-    │  │              │  │              │  │              │        │
+│  │  events,     │  │              │  │              │  │              │        │
+│  │  clickstream)│  │              │  │              │  │              │        │
 │  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘        │
 │         └─────────────────┴─────────────────┴─────────────────┘                │
-│                                       │                                        │
+│                                       │ (50M events/sec scenario ingest)       │
 └───────────────────────────────────────│────────────────────────────────────────┘
                                         │
 ┌───────────────────────────────────────│────────────────────────────────────────┐
-│              FLINK CLUSTER            │                                        │
+│      FLINK CLUSTER (Distributed Stream Processing Architecture)                │
 │                                       │                                        │
 │  ┌────────────────────────────────────▼──────────────────────────────────────┐ │
-│  │                    JOBMANAGER (Master)                                    │ │
+│  │        JOBMANAGER (Control Plane — Master Coordination & Scheduling)      │ │
 │  │                                                                           │ │
 │  │  ┌─────────────────────────────────────────────────────────────────┐      │ │
-│  │  │  Active JobManager (Leader — elected via ZK or K8s HA)          │      │ │
+│  │  │  Active JobManager (Leader — elected via ZooKeeper / K8s HA)    │      │ │
 │  │  │                                                                 │      │ │
-│  │  │  Responsibilities:                                              │      │ │
-│  │  │  ┌──────────────────┐  ┌───────────────────┐  ┌─────────────┐   │      │ │
-│  │  │  │ Job Graph        │  │ Checkpoint        │  │ Resource    │   │      │ │
-│  │  │  │ Compiler         │  │ Coordinator       │  │ Manager     │   │      │ │
-│  │  │  │                  │  │                   │  │             │   │      │ │
-│  │  │  │ - Parse user job │  │ - Trigger barrier │  │ - Request   │   │      │ │
-│  │  │  │ - Optimize DAG   │  │   injection       │  │   slots from│   │      │ │
-│  │  │  │ - Assign operator│  │ - Collect acks    │  │   TaskMgrs  │   │      │ │
-│  │  │  │   parallelism    │  │ - Commit to S3    │  │ - Track slot│   │      │ │
-│  │  │  │ - Schedule tasks │  │ - Trigger restore │  │   allocation│   │      │ │
-│  │  │  │   to task slots  │  │   on failure      │  │ - Auto-scale│   │      │ │
-│  │  │  └──────────────────┘  └───────────────────┘  └─────────────┘   │      │ │
+│  │  │  Conceptual Coordinator Components:                             │      │ │
+│  │  │  ┌──────────────────┐  ┌───────────────────┐  ┌──────────────┐  │      │ │
+│  │  │  │ JobMaster /      │  │ Checkpoint        │  │ Resource     │  │      │ │
+│  │  │  │ Execution        │  │ Coordinator       │  │ Manager      │  │      │ │
+│  │  │  │                  │  │                   │  │              │  │      │ │
+│  │  │  │ - Build physical │  │ - Trigger sources │  │ - Request    │  │      │ │
+│  │  │  │   execution plan │  │   to emit barriers│  │   slots from │  │      │ │
+│  │  │  │ - Assign operator│  │ - Collect acks    │  │   TaskMgrs   │  │      │ │
+│  │  │  │   parallelism    │  │ - Commit          │  │ - Track slot │  │      │ │
+│  │  │  │ - Schedule tasks │  │   checkpoint      │  │   alloc/avail│  │      │ │
+│  │  │  │   to task slots  │  │   metadata        │  │ - Manage     │  │      │ │
+│  │  │  │ - Manage job     │  │ - Coordinate      │  │   containers │  │      │ │
+│  │  │  │   lifecycle      │  │   failure recovery│  │   (K8s/YARN) │  │      │ │
+│  │  │  └──────────────────┘  └───────────────────┘  └──────────────┘  │      │ │
 │  │  │                                                                 │      │ │
 │  │  │  ┌──────────────────┐  ┌───────────────────┐                    │      │ │
 │  │  │  │ Dispatcher       │  │ REST API          │                    │      │ │
@@ -42,83 +47,101 @@ export const architectureAscii = `
 │  │  │  └──────────────────┘  └───────────────────┘                    │      │ │
 │  │  └─────────────────────────────────────────────────────────────────┘      │ │
 │  │                                                                           │ │
-│  │  Standby JobManagers: JM-2, JM-3 (ZK leader election for HA)              │ │
+│  │  Standby JobManagers: JM-2, JM-3 (ZooKeeper quorum leader election for HA)│ │
 │  └───────────────────────────────────────────────────────────────────────────┘ │
-│                                                                                │
-│  ┌──────────────────────────────────────────────────────────────────────────┐  │
-│  │                    TASKMANAGERS (Workers)                                │  │
+│                                       │                                        │
+│  ┌────────────────────────────────────▼─────────────────────────────────────┐  │
+│  │          TASKMANAGERS (Data Plane — Stream Execution & Keyed State)      │  │
 │  │                                                                          │  │
-│  │  ┌─────────────────────────────────────┐  ┌──────────────────────────┐   │  │
-│  │  │  TaskManager 1 (4 task slots)       │  │  TaskManager 2           │   │  │
-│  │  │                                     │  │  (4 task slots)          │   │  │
-│  │  │  ┌───────────┐  ┌──────────┐        │  │                          │   │  │
-│  │  │  │ Slot 1    │  │ Slot 2   │        │  │  ┌──────────┐            │   │  │
-│  │  │  │ ┌───────┐ │  │ ┌──────┐ │        │  │  │ Slot 1   │            │   │  │
-│  │  │  │ │Source │ │  │ │Source│ │        │  │  │ ┌──────┐ │            │   │  │
-│  │  │  │ │ (P0)  │ │  │ │ (P1) │ │        │  │  │ │Source│ │            │   │  │
-│  │  │  │ └──┬────┘ │  │ └──┬───┘ │        │  │  │ │ (P2) │ │            │   │  │
-│  │  │  │    │      │  │    │     │        │  │  │ └──┬───┘ │            │   │  │
-│  │  │  │ ┌──▼────┐ │  │ ┌──▼───┐ │        │  │  │    │     │            │   │  │
-│  │  │  │ │Map    │ │  │ │Map   │ │        │  │  │ ┌──▼───┐ │            │   │  │
-│  │  │  │ │Filter │ │  │ │Filter│ │        │  │  │ │Map   │ │            │   │  │
-│  │  │  │ └──┬────┘ │  │ └──┬───┘ │        │  │  │ │Filter│ │            │   │  │
-│  │  │  │    │      │  │    │     │        │  │  │ └──┬───┘ │            │   │  │
-│  │  │  │ ┌──▼────┐ │  │ ┌──▼───┐ │        │  │  │ ┌──▼───┐ │            │   │  │
-│  │  │  │ │KeyBy  │ │  │ │KeyBy │ │        │  │  │ │KeyBy │ │            │   │  │
-│  │  │  │ │Window │ │  │ │Window│ │        │  │  │ │Window│ │            │   │  │
-│  │  │  │ │Agg    │ │  │ │Agg   │ │        │  │  │ │Agg   │ │            │   │  │
-│  │  │  │ └──┬────┘ │  │ └──┬───┘ │        │  │  │ └──┬───┘ │            │   │  │
-│  │  │  │    │      │  │    │     │        │  │  │    │     │            │   │  │
-│  │  │  │ ┌──▼────┐ │  │ ┌──▼───┐ │        │  │  │ ┌──▼───┐ │            │   │  │
-│  │  │  │ │ Sink  │ │  │ │ Sink │ │        │  │  │ │ Sink │ │            │   │  │
-│  │  │  │ │(Kafka)│ │  │ │(ES)  │ │        │  │  │ │(PG)  │ │            │   │  │
-│  │  │  │ └───────┘ │  │ └──────┘ │        │  │  │ └──────┘ │            │   │  │
-│  │  │  └───────────┘  └──────────┘        │  │  └──────────┘            │   │  │
-│  │  │                                     │  │                          │   │  │
-│  │  │  ┌──────────────────────────────┐   │  │  ┌──────────────┐        │   │  │
-│  │  │  │  State Backend (RocksDB)     │   │  │  │ State Backend│        │   │  │
-│  │  │  │  - Keyed state per operator  │   │  │  │ (RocksDB)    │        │   │  │
-│  │  │  │  - Spills to local SSD       │   │  │  │              │        │   │  │
-│  │  │  │  - Incremental checkpoints   │   │  │  │              │        │   │  │
-│  │  │  └──────────────────────────────┘   │  │  └──────────────┘        │   │  │
-│  │  │                                     │  │                          │   │  │
-│  │  │  Network: credit-based flow ctrl    │  │  Network buffers         │   │  │
-│  │  │  Managed memory: off-heap for sort  │  │                          │   │  │
-│  │  └─────────────────────────────────────┘  └──────────────────────────┘   │  │
+│  │  ┌────────────────────────────────────────────────────────────────────┐  │  │
+│  │  │ TaskManager 1 (illustrative: 4 task slots, 8 CPU cores, 32 GB RAM) │  │  │
+│  │  │                                                                    │  │  │
+│  │  │  [Slot 1: Ingest Pipeline]             [Slot 2: Ingest Pipeline]   │  │  │
+│  │  │  ┌──────────────────────────────┐      ┌────────────────────────┐  │  │  │
+│  │  │  │ Source (Kafka Partition 0)   │      │ Source (Kafka Part 1)  │  │  │  │
+│  │  │  │   ↓ (operator chaining)      │      │   ↓ (operator chaining)│  │  │  │
+│  │  │  │ Map / Filter (parse & clean) │      │ Map / Filter (parse)   │  │  │  │
+│  │  │  └──────────────┬───────────────┘      └───────────┬────────────┘  │  │  │
+│  │  │                 └───────────────────┬──────────────┘               │  │  │
+│  │  │                                     │                              │  │  │
+│  │  │         ════════════════════════════▼════════════════════          │  │  │
+│  │  │         NETWORK SHUFFLE (keyBy hash repartition)                   │  │  │
+│  │  │         (credit-based flow control / backpressure buffers)         │  │  │
+│  │  │         ════════════════════════════┬════════════════════          │  │  │
+│  │  │                                     │                              │  │  │
+│  │  │                 ┌───────────────────┴──────────────┐               │  │  │
+│  │  │                 ▼                                  ▼               │  │  │
+│  │  │  [Slot 3: Keyed Window Operator]       [Slot 4: Keyed Operator]    │  │  │
+│  │  │  ┌──────────────────────────────┐      ┌────────────────────────┐  │  │  │
+│  │  │  │ KeyBy (Key Groups 0..31)     │      │ KeyBy (Key Groups 32..)│  │  │  │
+│  │  │  │   ↓                          │      │   ↓                    │  │  │  │
+│  │  │  │ Event-Time Window            │      │ Event-Time Window      │  │  │  │
+│  │  │  │   + Watermarks               │      │   + Watermarks         │  │  │  │
+│  │  │  │   + Allowed Lateness         │      │   + Allowed Lateness   │  │  │  │
+│  │  │  │   ↓                          │      │   ↓                    │  │  │  │
+│  │  │  │ Aggregation (Reduce/Process) │      │ Aggregation            │  │  │  │
+│  │  │  └──────────────┬───────────────┘      └───────────┬────────────┘  │  │  │
+│  │  │                 │ (updates state)                  │               │  │  │
+│  │  │                 └───────────────────┬──────────────┘               │  │  │
+│  │  │                                     ▼                              │  │  │
+│  │  │  ┌──────────────────────────────────────────────────────────────┐  │  │  │
+│  │  │  │ State Backend: EmbeddedRocksDB (on local NVMe SSD)           │  │  │  │
+│  │  │  │ - Keyed state per operator (ValueState, MapState, Window)    │  │  │  │
+│  │  │  │ - Managed memory: off-heap block cache & write buffers       │  │  │  │
+│  │  │  │ - Incremental checkpoints: flush new SST files to S3         │  │  │  │
+│  │  │  └──────────────────────────────────┬───────────────────────────┘  │  │  │
+│  │  │                                     │                              │  │  │
+│  │  │                 ┌───────────────────┴──────────────┐               │  │  │
+│  │  │                 ▼                                  ▼               │  │  │
+│  │  │  ┌──────────────────────────────┐      ┌────────────────────────┐  │  │  │
+│  │  │  │ Sink: Kafka (2PC / Txn)      │      │ Sink: ES / Postgres    │  │  │  │
+│  │  │  │ (end-to-end exactly-once)    │      │ (idempotent upsert)    │  │  │  │
+│  │  │  └──────────────────────────────┘      └────────────────────────┘  │  │  │
+│  │  └────────────────────────────────────────────────────────────────────┘  │  │
 │  │                                                                          │  │
-│  │  ... TaskManager 3 ... TaskManager N (2000 total) ...                    │  │
+│  │  ... TaskManager 2 ... TaskManager N (2,000 total nodes — scenario       │  │
+│  │      capacity assumption; actual sizing depends on state/CPU/memory) ... │  │
+│  └────────────────────────────────────┬─────────────────────────────────────┘  │
+│                                       │ (snapshot artifacts & metadata)        │
+│  ┌────────────────────────────────────▼─────────────────────────────────────┐  │
+│  │   DURABLE RECOVERY PLANE — CHECKPOINT & SAVEPOINT STORAGE (S3 / HDFS)    │  │
+│  │                                                                          │  │
+│  │  CHECKPOINTS (Automatic Fault Tolerance):                                │  │
+│  │  - Purpose: Automatic crash recovery & replay state                      │  │
+│  │  - Cadence: Periodic (every 60s), incremental RocksDB SST file uploads   │  │
+│  │  - Layout:  /checkpoints/job-abc123/                                     │  │
+│  │               chk-42/ _metadata, taskmanager-1/ (SST handles)            │  │
+│  │               chk-43/ _metadata, taskmanager-1/ (only NEW SSTs ~500 GB)  │  │
+│  │  - Retention: Retained checkpoints: last 3 (configurable)                │  │
+│  │                                                                          │  │
+│  │  SAVEPOINTS (Lifecycle & Operational Control):                           │  │
+│  │  - Purpose: Planned code upgrades, schema migrations, cluster rescaling  │  │
+│  │  - Cadence: Manually/declaratively triggered via REST API                │  │
+│  │  - Layout:  /savepoints/job-abc123/sp-2026-03-14/                         │  │
+│  │             (state snapshot for upgrade/migration/rescale)                │  │
 │  └──────────────────────────────────────────────────────────────────────────┘  │
 │                                                                                │
-│  ┌──────────────────────────────────────────────────────────────────────────┐  │
-│  │                    CHECKPOINT STORAGE (S3 / HDFS)                        │  │
-│  │                                                                          │  │
-│  │  /checkpoints/job-abc123/                                                │  │
-│  │    chk-42/                                                               │  │
-│  │      _metadata           (checkpoint metadata — which operators, offsets)│  │
-│  │      taskmanager-1/      (state handle files — RocksDB SST files)        │  │
-│  │      taskmanager-2/                                                      │  │
-│  │    chk-43/                                                               │  │
-│  │      _metadata                                                           │  │
-│  │      taskmanager-1/  (incremental: only NEW SST files since chk-42)      │  │
-│  │                                                                          │  │
-│  │  Retained checkpoints: last 3 (configurable)                             │  │
-│  │  Savepoints: /savepoints/job-abc123/sp-2026-03-14/                       │  │
-│  │    (manually triggered, portable across job versions)                    │  │
-│  └──────────────────────────────────────────────────────────────────────────┘  │
-│                                                                                │
-└────────────────────────────────────────────────────────────────────────────────┘
+└───────────────────────────────────────│────────────────────────────────────────┘
                                         │
 ┌───────────────────────────────────────│────────────────────────────────────────┐
-│                           DATA SINKS  │                                        │
+│                           DATA SINKS  │ (stream egress)                        │
 │                                       │                                        │
-│  ┌──────────────┐  ┌──────────────┐  ┌▼─────────────┐  ┌──────────────┐        │
+│  End-to-end exactly-once depends on sink semantics:                            │
+│  - Kafka: Transactional producer / Two-Phase Commit (2PC with checkpoint)      │
+│  - PostgreSQL / Elasticsearch: Idempotent writes where applicable (upserts)    │
+│  - Other sinks (S3/Redis/ClickHouse): Connector-specific delivery semantics    │
+│                                                                                │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐        │
 │  │  Kafka       │  │ Elasticsearch│  │  PostgreSQL  │  │  ClickHouse  │        │
-│  │  (results)   │  │  (search)    │  │  (serving DB)│  │  (analytics) │        │
+│  │  (fraud-     │  │  (search     │  │  (serving DB │  │  (real-time  │        │
+│  │   alerts,    │  │   indexes)   │  │   upserts)   │  │   analytics) │        │
+│  │   aggregates)│  │              │  │              │  │              │        │
 │  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘        │
 │                                                                                │
 │  ┌──────────────┐  ┌──────────────┐                                            │
 │  │  S3 / Parquet│  │  Redis       │                                            │
-│  │  (data lake) │  │  (cache)     │                                            │
+│  │  (FileSink   │  │  (cache      │                                            │
+│  │   data lake) │  │   lookups)   │                                            │
 │  └──────────────┘  └──────────────┘                                            │
 │                                                                                │
 └────────────────────────────────────────────────────────────────────────────────┘

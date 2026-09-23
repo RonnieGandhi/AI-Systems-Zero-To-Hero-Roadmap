@@ -9,8 +9,7 @@ export const architectureAscii = `
 │  │ Service   │    │  + Proxy   │    │ Processor │    │ Parser    │      │
 │  └─────┬─────┘    │  rotation) │    └─────┬─────┘    └─────┬─────┘      │
 │        │          └─────┬──────┘          │                │            │
-|        |                |                 |                |            |
-│        └────────────────|─────────────────┴────────────────┘            |
+│        └────────────────┼─────────────────┴────────────────┘            │
 │                         │                                               │
 │                  ┌──────▼──────┐                                        │
 │                  │    Kafka    │  (raw-price-events topic)              │
@@ -47,7 +46,7 @@ export const architectureAscii = `
 └──────────│──────────────│──────────────│────────────────────────────────┘
            │              │              │
 ┌──────────│──────────────│──────────────│───────────────────────────────┐
-│          │         DATA LAYER          |                               │
+│          │         DATA LAYER          │                               │
 │          │              │              │                               │
 │   ┌──────▼──────┐ ┌─────▼────┐ ┌───────▼─────┐                         │
 │   │ PostgreSQL  │ │ Notif    │ │ ClickHouse  │                         │
@@ -69,7 +68,7 @@ export const architectureAscii = `
 │   ┌──────▼──────┐                                                      │
 │   │Elasticsearch│                                                      │
 │   │ (product    │                                                      │
-│   │  search ┼   │                                                      │
+│   │  search +   │                                                      │
 │   │  faceted    │                                                      │
 │   │  filtering) │                                                      │
 │   └─────────────┘                                                      │
@@ -81,6 +80,6 @@ SERVING LAYER:
                                         ┌───────────────┼───────────────┐
                                         │               │               │
                                      Redis           PostgreSQL    Elasticsearch
-                                   (price cache)    (current       (search ┼ 
+                                   (price cache)    (current       (search + 
                                                      prices)        filters)
 `;

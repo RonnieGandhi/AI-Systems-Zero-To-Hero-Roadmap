@@ -10,7 +10,12 @@ function generateReadme() {
   let content = `# System Design & Machine Coding Interview Resources\n\n`;
   content += `Welcome to the ultimate open-source directory for clearing software engineering interviews at FAANG and top-tier tech companies. This repository indexes hundreds of system design architecture problems, machine coding questions, design patterns, and core concepts.\n\n`;
 
-  // 1. Roadmaps
+  // 1. Guides & Prep Plans
+  content += `## 🧭 Guides & Prep Plans\n`;
+  content += `- [Interview Prep Plan Hub](${DOMAIN}/prep-plan)\n`;
+  content += `- [Study Strategy & Interview Frameworks](${DOMAIN}/guide)\n\n`;
+
+  // 2. Roadmaps
   content += `## 🗺️ Interview Roadmaps\n`;
   content += `- [Software Engineering Interview Roadmap](${DOMAIN}/software-engineering-interview-roadmap)\n`;
   content += `- [Low-Level Design (LLD) Roadmap](${DOMAIN}/low-level-design-roadmap)\n`;

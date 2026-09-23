@@ -4,7 +4,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { diagram1 } from "./ascii";
 
 export const title = "Redis Patterns for Interview Systems";
-export const summary = "Redis serves as a versatile in-memory workspace providing high-throughput data structures like Strings, Hashes, Sorted Sets, and Streams.";
+export const summary = "Redis is a single-threaded in-memory store with rich structures (strings, sorted sets, streams) — use it for locks, rate limits, leaderboards, and session state at microsecond latency.";
 
 const tableStrings = [
   {
@@ -68,6 +68,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-3">Redis shows up in more interview designs than almost any other component — but it's not a database. We use it for sub-millisecond reads, atomic counters, sorted-set rankings, and pub/sub fan-out.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -91,7 +92,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">How should I think about this inside system architectures?</p>
+          <p className="text-sm text-muted mb-2">Redis runs one command at a time per thread — match data structures to the operation you need:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🧵 Single-Threaded Speed</p>
@@ -106,6 +107,10 @@ export const content: ConceptContent = {
               <p className="text-xs mt-1">Leverage atomic primitives like `SET NX` or Lua scripts to safely coordinate transactions across multiple application workers.</p>
             </div>
           </div>
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Don't treat Redis as durable primary storage unless the prompt allows data loss. Name the data structure: sorted sets for leaderboards, hashes for sessions, HyperLogLog for unique counts. Mention eviction policy (allkeys-lru) if memory is bounded.</p>
+          </div>
         </div>
       )
     },
@@ -115,6 +120,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Redis is more than a key-value cache — sorted sets, pub/sub, and atomic counters solve interview problems directly. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -138,7 +144,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Redis structures transient state workflows in memory. Here is how a sliding window rate limiter coordinates within a Redis ZSET:</p>
+          <p className="text-sm">Walk Redis placement as interview steps. <strong>Step 1 — Session store:</strong> hash per user with TTL for stateless app servers. <strong>Step 2 — Rate limiting:</strong> sliding window counter or token bucket in a sorted set. <strong>Step 3 — Leaderboard:</strong> ZADD/ZRANGE on sorted sets for O(log n) rank queries. <strong>Step 4 — Pub/sub fan-out:</strong> publish events to channels for live updates. <strong>Step 5 — Persistence note:</strong> state whether RDB snapshots or AOF durability is required.</p>
           <AsciiDiagram diagram={diagram1} />
         </div>
       )
@@ -149,6 +155,7 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Each Redis data structure maps to a specific interview pattern — we cite the structure, not just "Redis":</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Strings & Atomic Flags</strong>: The base atomic key-value workspace:</li>
           </ul>
@@ -158,6 +165,17 @@ export const content: ConceptContent = {
             <li><strong>Sorted Sets (ZSET)</strong>: Score-based ordering maps directly to:</li>
           </ul>
           <ContentTable headers={["Use Case", "Command Pattern", "Why It Matters"]} rows={tableSortedSets} />
+
+          <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
+            <li><strong>Streams</strong> (<code>XADD</code>/<code>XREADGROUP</code>): append-only consumer groups for lightweight event processing when Kafka is overkill.</li>
+            <li><strong>HyperLogLog</strong> (<code>PFADD</code>/<code>PFCOUNT</code>): ~12 KB per key for approximate unique counts (daily active users, unique visitors).</li>
+            <li><strong>Pub/Sub</strong> (<code>PUBLISH</code>/<code>SUBSCRIBE</code>): fire-and-forget fan-out for cache invalidation signals — no persistence; use Streams or an external broker when durability matters.</li>
+          </ul>
+        
+          <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
+            <p className="text-xs font-bold">In the room</p>
+            <p className="text-sm mt-1">Say the data structure out loud — "sorted set for the leaderboard" beats "we'll cache it in Redis." Interviewers score specificity.</p>
+          </div>
         </div>
       )
     },
@@ -167,6 +185,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">In-memory speed trades durability and memory cost — we state both sides:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -177,6 +196,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Hot keys, memory eviction, and single-threaded CPU are Redis failure modes we volunteer:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🛑 O(N) Main Thread Blocker (`KEYS` Pitfall)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Executing commands like <code>KEYS *</code> on millions of keys scans the entire dataset sequentially. Because Redis is single-threaded, this blocks all other incoming writes and reads, triggering client connection timeouts.</p>
@@ -197,6 +217,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">These HLD problems map cleanly to specific Redis primitives:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Sentinel vs Cluster Configuration</strong>: Structuring Redis high availability at scale:</li>
           </ul>
@@ -210,6 +231,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Reach for Redis when sub-millisecond reads, atomic counters, or pub/sub fan-out are on the critical path:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Redis When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -227,6 +249,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
+          <p className="text-sm mb-2">Redis sits inside the broader caching, consistent hashing, and rate-limiting conversation:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Caching Patterns & Invalidation</strong>: Using Redis as a transient read shielding tier.</li>
             <li><strong>Message Queues Fundamentals</strong>: Using Redis Streams vs RabbitMQ/Kafka.</li>
@@ -252,6 +275,9 @@ export const content: ConceptContent = {
             <li><strong>AOF (Append Only File)</strong>: Log every write operation sequentially. Minimal data loss (fsync every 1s), but larger file footprints and slower reboot times.</li>
           </ol>
           <p className="text-sm">**Production Best Practice**: Combine both! Use RDB snapshots for rapid disaster boots, and tail them with AOF lines to reconstruct missing transactions.</p>
+
+          <h3>Redlock Controversy (Distributed Locks)</h3>
+          <p className="text-sm">Redis <code>SET key token NX EX ttl</code> locks work for single-instance coordination. <strong>Redlock</strong> (multi-master quorum) was proposed for fault tolerance but is debated — clock drift and long GC pauses can violate safety. Interview signal: prefer a consensus store (etcd/ZooKeeper) for correctness-critical locks; use Redis locks with fencing tokens and short TTLs for best-effort coordination (rate limits, cron leaders).</p>
         </div>
       )
     }

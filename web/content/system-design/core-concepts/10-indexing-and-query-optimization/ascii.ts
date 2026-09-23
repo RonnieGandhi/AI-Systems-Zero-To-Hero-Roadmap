@@ -1,16 +1,18 @@
 export const diagram1 = `
-                      ┌────────────┐
-                      │  30 ┠─┨ 70 │          (Root Node)
-                      └─┬───┴─┬─┴─┬┘
-        ┌───────────────┘     │   └───────────────┐
-        ▼                     ▼                   ▼
-  ┌───────────┐         ┌───────────┐       ┌───────────┐
-  │  10 ┠─┨ 20│         │  40 ┠─┨ 50│       │  80 ┠─┨ 90│  (Internal Nodes)
-  └─┬───┴─┬───┘         └─┬───┴─┬───┘       └─┬───┴─┬───┘
-    │     │               │     │             │     │
-    ▼     ▼               ▼     ▼             ▼     ▼
-  ┌───┐ ┌───┐           ┌───┐ ┌───┐         ┌───┐ ┌───┐
-  │ 1 │►│10 │──────────►│31 │►│41 │────────►│71 │►│81 │  (Leaf Nodes ── Linked List)
-  └───┘ └───┘           └───┘ └───┘         └───┘ └───┘
+                    B+Tree Index (internal keys guide search; leaves hold row pointers)
 
-Leaf nodes are linked in a sequential chain, enabling extremely fast range scans and ORDER BY queries.`;
+                              ┌────────────┐
+                              │ 30 ┃ 70    │  Root
+                              └─┬────┬───┬─┘
+                    ┌───────────┘    │   └───────────┐
+                    ▼                ▼               ▼
+              ┌───────────┐   ┌───────────┐   ┌───────────┐
+              │ 10 ┃ 20   │   │ 40 ┃ 50   │   │ 80 ┃ 90   │  Internal
+              └─┬────┬────┘   └─┬────┬────┘   └─┬────┬────┘
+                ▼    ▼          ▼    ▼          ▼    ▼
+              ┌───┐┌───┐    ┌───┐┌───┐    ┌───┐┌───┐
+              │ 1 ││10 │    │31 ││41 │    │71 ││81 │  Leaves (sorted)
+              └─┬─┘└─┬─┘    └─┬─┘└─┬─┘    └─┬─┘└─┬─┘
+                └──►─┴────────►─┴──────────►─┴──► ... linked list for range scans
+
+  Lookup: traverse internal nodes (O(log N)) → leaf row pointer → fetch row (unless covering index).`;

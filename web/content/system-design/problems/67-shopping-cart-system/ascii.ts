@@ -21,7 +21,7 @@ export const architectureAscii = `
                  │
      ┌───────────┼──────────┐
      │           │          │
-┌────▼────┐ ┌───▼────┐ ┌────▼────────┐
+┌────▼────┐ ┌────▼───┐ ┌────▼────────┐
 │  Redis  │ │ Product│ │ Inventory   │
 │ (Cart   │ │ Catalog│ │ Service     │
 │  Store) │ │ Service│ │ (Stock      │
@@ -29,10 +29,10 @@ export const architectureAscii = `
 └────┬────┘ └────────┘ └─────────────┘
      │
      │ (Async backup for durability)
-┌────▼─────┐
-│PostgreSQL│
-│(Cart     │
-│ backup / │
-│ analytics│
+┌────▼─────┐     ┌──────────────┐
+│PostgreSQL│     │    Kafka     │  cart-events (abandon, checkout)
+│(Cart     │────>│  Abandonment │  → email reminder after 1hr idle
+│ backup / │     │  Pipeline    │
+│ analytics│     └──────────────┘
 └──────────┘
 `;

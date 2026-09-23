@@ -1,19 +1,18 @@
 export const diagram1 = `
-               Gossip Message Propagation Loop
-                              
-        ┌──────────┐    Gossip     ┌──────────┐
-        │  Node A  │──────────────►│  Node B  │ (Receives update,
-        └────┬─────┘               └────┬─────┘  marks state version)
-             │                          │
-             │ Gossip                   │ Gossip
-             ▼                          ▼
-        ┌──────────┐               ┌──────────┐
-        │  Node C  │               │  Node D  │
-        └──────────┘               └──────────┘
-        
-                              Phi Accrual Heartbeat suspicion
-                              
-  Normal Heartbeats: ───[Pulse]───[Pulse]───[Pulse]───► Suspicion Level (phi) = 0 (Safe)
-  
-  Delayed Heartbeat: ───[Pulse]─────────────[Delayed]─► Suspicion Level (phi) rises
-                                                         (Triggers failure alert at threshold 8)`;
+  Gossip epidemic spread (membership / state versions)
+
+  Round 0:  Node A learns {Node E joined}
+            ┌──────────┐
+            │  Node A  │──gossip──►┌──────────┐
+            └──────────┘           │  Node B  │
+                                   └────┬─────┘
+  Round 1:                            gossip
+            ┌──────────┐                  ▼
+            │  Node C  │◄──gossip──┌──────────┐
+            └──────────┘           │  Node D  │
+                                   └──────────┘
+  Round 2:  All nodes converge — O(log N) rounds for cluster of N peers
+
+  Phi accrual failure detector (heartbeat delay → suspicion score):
+  Normal:    ─[pulse]──[pulse]──[pulse]──►  phi ≈ 0  (healthy)
+  Delayed:   ─[pulse]──────────[late]────►  phi rises → SUSPECT → DEAD at threshold`;

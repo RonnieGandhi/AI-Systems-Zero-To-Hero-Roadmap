@@ -7,7 +7,10 @@ import { getAllCoreConcepts } from "@/lib/content";
 export const metadata: Metadata = {
   title: "Core Concepts – System Design Foundations",
   description:
-    "33 foundational distributed-systems concepts for system design interviews. Covers replication, caching, consensus, Kafka, sharding, API contracts, metrics storage, interview patterns, and more.",
+    "36 foundational distributed-systems concepts for system design interviews. Covers replication, caching, consensus, Kafka, sharding, API contracts, idempotency, vector embeddings, interview patterns, and more.",
+  alternates: {
+    canonical: "https://thedesignround.com/system-design/core-concepts",
+  },
 };
 
 export default function SystemDesignCoreConceptsPage() {
@@ -34,7 +37,7 @@ export default function SystemDesignCoreConceptsPage() {
         "@type": "ListItem",
         "position": 2,
         "name": "System Design",
-        "item": "https://thedesignround.com/system-design"
+        "item": "https://thedesignround.com/system-design/sheets/arch25"
       },
       {
         "@type": "ListItem",

@@ -32,7 +32,7 @@ export const architectureAscii = `
 │  │ (Sync        │           │ - balance     │                          │
 │  │  Replica     │           │   cache       │                          │
 │  │  for reads   │           │ - idempotency │                          │
-│  │  ┼ standby)  │           │   keys        │                          │
+│  │  + standby)  │           │   keys        │                          │
 │  └──────────────┘           │ - rate limits │                          │ 
 │                             └───────────────┘                          │
 │                                                                        │

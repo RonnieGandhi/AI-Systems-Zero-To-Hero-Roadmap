@@ -8,6 +8,8 @@ import { ViewModeToggle } from "@/components/explorer/view-mode-toggle";
 import { ProgressPanel } from "@/components/explorer/progress-panel";
 import { useResetProgress } from "@/components/explorer/use-reset-progress";
 import type { CoreConcept } from "@/lib/content";
+import { isProgressCompleted, createProgressMetric, calculateReadingDepthTier, getProgressTimeSpent } from "@/lib/progress-utils";
+import { showReadingDepthToast } from "@/components/reading-depth-toast";
 
 type CoreConceptExplorerProps = {
   concepts: CoreConcept[];
@@ -15,7 +17,7 @@ type CoreConceptExplorerProps = {
   hrefBase: "/core-concepts" | "/system-design/core-concepts";
 };
 
-type ProgressMap = Record<string, boolean>;
+type ProgressMap = Record<string, any>;
 type StarredMap = Record<string, boolean>;
 type NotesMap = Record<string, string>;
 type StatusFilter = "all" | "unsolved" | "solved" | "starred";
@@ -79,7 +81,7 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
     return concepts
       .filter((concept) => {
         const cat = categoryForOrder(concept.order);
-        const solved = Boolean(progress[concept.id]);
+        const solved = isProgressCompleted(progress[concept.id]);
         const isStarred = Boolean(starred[concept.id]);
 
         if (category !== "all" && cat !== category) {
@@ -118,11 +120,11 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
     return Array.from(groups.entries()).sort((a, b) => compareCategories(a[0], b[0]));
   }, [filtered]);
 
-  const solvedCount = concepts.filter((concept) => progress[concept.id]).length;
+  const solvedCount = concepts.filter((concept) => isProgressCompleted(progress[concept.id])).length;
   const completionPercent = concepts.length === 0 ? 0 : Math.round((solvedCount / concepts.length) * 100);
 
   const difficultyProgress = useMemo(() => {
-    const solved = concepts.filter((concept) => progress[concept.id]).length;
+    const solved = concepts.filter((concept) => isProgressCompleted(progress[concept.id])).length;
     const total = concepts.length;
     return [{ level: "default" as const, label: "Studied", solved, total }];
   }, [concepts, progress]);
@@ -146,7 +148,42 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
   }, [difficultyProgress, concepts.length]);
 
   function toggleSolved(conceptId: string): void {
-    const next = { ...progress, [conceptId]: !progress[conceptId] };
+    const next = { ...progress };
+    const prevVal = next[conceptId];
+    const prevTime = getProgressTimeSpent(prevVal);
+
+    if (isProgressCompleted(prevVal)) {
+      // Uncheck: Keep accumulated time spent, set completedAt: 0
+      const prevMetric = typeof prevVal === "object" && prevVal !== null ? prevVal : {};
+      const weight = prevMetric.weightApplied || 1;
+      next[conceptId] = {
+        ...prevMetric,
+        completedAt: 0,
+        timeSpentSeconds: prevTime,
+        weightedTimeSpentSeconds: Math.round(prevTime * weight),
+      };
+    } else {
+      const concept = concepts.find((c) => c.id === conceptId);
+      const estReadTime = 10;
+      const metric = createProgressMetric({
+        timeSpentSeconds: prevTime,
+        estimatedReadTimeMinutes: estReadTime,
+        difficulty: "easy",
+        isCompleted: true,
+      });
+      next[conceptId] = metric;
+
+      const depthInfo = calculateReadingDepthTier(prevTime, estReadTime);
+      showReadingDepthToast({
+        badge: depthInfo.badge,
+        label: depthInfo.label,
+        description: depthInfo.description,
+        xp: depthInfo.xp,
+        timeSpentSeconds: prevTime,
+        variant: metric.variant,
+        weightApplied: metric.weightApplied,
+      });
+    }
     saveMap("hld-core-progress", next);
     emitLocalStorageUpdate();
   }
@@ -188,7 +225,7 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
 
   function renderTableRows(items: CoreConcept[], showCategory: boolean): React.ReactNode {
     return items.map((concept) => {
-      const solved = Boolean(progress[concept.id]);
+      const solved = isProgressCompleted(progress[concept.id]);
       const hasNote = (notes[concept.id] ?? "").trim().length > 0;
       const cat = categoryForOrder(concept.order);
 
@@ -216,9 +253,9 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
             </button>
           </td>
           <td>
-            <a href={`${hrefBase}/${concept.slug}`} className="problem-link" target="_blank" rel="noopener noreferrer">
+            <Link prefetch={false} href={`${hrefBase}/${concept.slug}`} className="problem-link">
               {concept.title}
-            </a>
+            </Link>
             {/* <p className="muted" style={{ marginTop: "0.2rem" }}>{concept.summary}</p> */}
           </td>
           {showCategory ? (
@@ -262,6 +299,17 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
       </div>
     );
   }
+
+  const allGroupsCollapsed = grouped.length > 0 && grouped.every(([categoryKey]) => collapsedGroups[categoryKey] ?? false);
+
+  const toggleAllGroups = () => {
+    const newState = {} as Record<string, boolean>;
+    const shouldCollapse = !allGroupsCollapsed;
+    grouped.forEach(([categoryKey]) => {
+      newState[categoryKey] = shouldCollapse;
+    });
+    setCollapsedGroups(newState);
+  };
 
   return (
     <section className="stack-lg">
@@ -311,7 +359,7 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
           </label>
         </div>
 
-        <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} />
+        <ViewModeToggle viewMode={viewMode} onChange={setViewMode} onReset={clearProgress} onToggleCollapseAll={toggleAllGroups} allCollapsed={allGroupsCollapsed} />
       </div>
 
       {viewMode === "list" ? (
@@ -319,9 +367,9 @@ export function CoreConceptExplorer({ concepts, subtitle, hrefBase }: CoreConcep
       ) : (
         <div className="grouped-stack">
           {grouped.map(([categoryKey, items]) => {
-            const solvedInCategory = items.filter((concept) => progress[concept.id]).length;
+            const solvedInCategory = items.filter((concept) => isProgressCompleted(progress[concept.id])).length;
             const percent = items.length === 0 ? 0 : Math.round((solvedInCategory / items.length) * 100);
-            const isCollapsed = collapsedGroups[categoryKey] ?? true;
+            const isCollapsed = collapsedGroups[categoryKey] ?? false;
 
             return (
               <section

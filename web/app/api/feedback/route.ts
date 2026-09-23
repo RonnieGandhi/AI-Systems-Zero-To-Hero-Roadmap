@@ -8,7 +8,7 @@ const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabase
 
 export async function POST(request: Request) {
   try {
-    const { feedback, url, email } = await request.json();
+    const { feedback, url, email, rating } = await request.json();
 
     if (!feedback || typeof feedback !== "string" || !feedback.trim()) {
       return NextResponse.json({ success: false, message: "Feedback content is required" }, { status: 400 });
@@ -18,25 +18,31 @@ export async function POST(request: Request) {
     }
 
     if (!supabase) {
-      console.warn("⚠️ Supabase not configured. Mocking feedback save.");
+      console.error("❌ Supabase is not configured.");
       return NextResponse.json({
-        success: true,
-        message: "Feedback recorded (mock mode)",
-        data: { feedback, url, email }
-      });
+        success: false,
+        message: "Something went wrong. Please try again later."
+      }, { status: 500 });
     }
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("feedbacks")
       .insert({
         feedback: feedback.trim(),
         url,
-        email: email || null
-      });
+        email: email || null,
+        rating: typeof rating === 'number' ? rating : null
+      })
+      .select();
 
     if (error) {
       console.error("❌ Failed to insert feedback in Supabase:", error.message);
       return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+    }
+
+    if (!data || data.length === 0) {
+      console.error("❌ Supabase insert returned no data. Check RLS policies.");
+      return NextResponse.json({ success: false, message: "Insert rejected by database policies (RLS)." }, { status: 500 });
     }
 
     return NextResponse.json({

@@ -16,21 +16,21 @@ export const architectureAscii = `
           │ HTTP Range      │ HTTPS          │ HTTPS          │ WS/MQTT
           │ Requests        │                │                │
    ┌──────▼───────┐   ┌─────▼────────────────▼────────────────▼─────────┐
-   │     CDN      │   │              API Gateway                        │
-   │ (Audio Edge  │   │  Auth (JWT), rate limiting, geo-routing         │
-   │  Servers)    │   └──────┬───────────┬─────────┬──────────┬─────────┘
+   │   CDN Edge   │   │              API Gateway                        │
+   │+Origin Shield│   │  Auth (JWT), rate limiting, geo-routing         │
+   │+ Geo-Routing │   └──────┬───────────┬─────────┬──────────┬─────────┘
    └──────┬───────┘          │           │         │          │
           │                  │           │         │          │
    ┌──────▼───────┐   ┌──────▼───┐  ┌────▼────┐ ┌──▼──────┐ ┌─▼──────────┐
    │ Object Store │   │ Music    │  │ Search  │ │Playlist │ │ Device     │
-   │ (S3)         │   │ Catalog  │  │ Service │ │ Service │ │ Session    │
-   │              │   │ Service  │  │         │ │         │ │ Service    │
-   │ /track_id/   │   └────┬─────┘  └────┬────┘ └───┬─────┘ │(Spotify    │
-   │  24.ogg      │        │             │          │       │ Connect)   │
-   │  96.ogg      │   ┌────▼─────┐   ┌───▼────┐     │       └────┬───────┘
-   │  160.ogg     │   │ MySQL    │   │Elastic │     │            │
-   │  320.ogg     │   │(Metadata)│   │Search  │     │       ┌────▼───────┐
-   │              │   └──────────┘   └────────┘     │       │ Redis      │
+   │ (S3 Origin)  │   │ Catalog  │  │ Service │ │ Service │ │ Session    │
+   │ Multi-Region │   │ Service  │  │         │ │         │ │ Service    │
+   │ Replication  │   └────┬─────┘  └────┬────┘ └───┬─────┘ │(Spotify    │
+   │ /track_id/   │        │             │          │       │ Connect)   │
+   │  24.ogg      │   ┌────▼─────┐   ┌───▼────┐     │       └────┬───────┘
+   │  96.ogg      │   │ MySQL    │   │Elastic │     │            │
+   │  160.ogg     │   │(Metadata)│   │Search  │     │       ┌────▼───────┐
+   │  320.ogg     │   └──────────┘   └────────┘     │       │ Redis      │
    │              │                                 │       │(Session +  │
    └──────────────┘                           ┌─────▼───┐   │ Device Map)│
                                               │Cassandra│   └────────────┘
@@ -65,13 +65,23 @@ export const architectureAscii = `
 │                                    │ filter)    │                      │
 │                                    └─────┬──────┘                      │
 │                                          │                             │
+│                                Kafka (royalty-events)                  │
+│                                          │                             │
 │                              ┌───────────┼───────────┐                 │
 │                              │           │           │                 │
 │                        ┌─────▼─────┐ ┌───▼──────┐ ┌──▼────────┐        │
 │                        │ PostgreSQL│ │ClickHouse│ │ Royalty   │        │
 │                        │(Stream    │ │(Listening│ │ Ledger DB │        │
-│                        │ Counts)   │ │Analytics)│ │(Payments) │        │
-│                        └───────────┘ └──────────┘ └───────────┘        │
+│                        │ Counts)   │ │Analytics)│ │(Immutable │        │
+│                        └───────────┘ └──────────┘ │ Financial │        │
+│                                                   │  Ledger)  │        │
+│                                                   └─────┬─────┘        │
+│                                                         │              │
+│                                                   ┌─────▼─────┐        │
+│                                                   │Spark Batch│        │
+│                                                   │Settlement/│        │
+│                                                   │ Pro-Rata  │        │
+│                                                   └───────────┘        │
 └────────────────────────────────────────────────────────────────────────┘
 `;
 
@@ -90,30 +100,40 @@ export const playbackRoyaltyAscii = `
 │                                    │ filter)    │                      │
 │                                    └─────┬──────┘                      │
 │                                          │                             │
+│                                Kafka (royalty-events)                  │
+│                                          │                             │
 │                              ┌───────────┼───────────┐                 │
 │                              │           │           │                 │
 │                        ┌─────▼─────┐ ┌───▼──────┐ ┌──▼────────┐        │
 │                        │ PostgreSQL│ │ClickHouse│ │ Royalty   │        │
 │                        │(Stream    │ │(Listening│ │ Ledger DB │        │
-│                        │ Counts)   │ │Analytics)│ │(Payments) │        │
-│                        └───────────┘ └──────────┘ └───────────┘        │
+│                        │ Counts)   │ │Analytics)│ │(Immutable │        │
+│                        └───────────┘ └──────────┘ │ Financial │        │
+│                                                   │  Ledger)  │        │
+│                                                   └─────┬─────┘        │
+│                                                         │              │
+│                                                   ┌─────▼─────┐        │
+│                                                   │Spark Batch│        │
+│                                                   │Settlement/│        │
+│                                                   │ Pro-Rata  │        │
+│                                                   └───────────┘        │
 └────────────────────────────────────────────────────────────────────────┘
 `;
 
 export const rangeRequestsAscii = `
 Client                                                 CDN Edge
   │                                                       │
-  │ GET /audio/track-42/320.ogg                           │
-  │ Range: bytes=0-262143                                 │  ← First 256 KB chunk
+  │ GET /audio/trk_9b8f2a1c/320.ogg                       │
+  │ Range: bytes=0-262143                                 │  ← Initial 256 KB chunk (~6.4s @ 320 Kbps)
   │──────────────────────────────────────────────────────►│
   │                                                       │
   │ 206 Partial Content                                   │
-  │ Content-Range: bytes 0-262143/5242880                 │
+  │ Content-Range: bytes 0-262143/14160000                │
   │◄──────────────────────────────────────────────────────│
   │                                                       │
-  │ (decode + start playing after ~1s)                    │
+  │ (decode + start playing as first frames arrive)       │
   │                                                       │
-  │ Range: bytes=262144-524287                            │  ← Second chunk (prefetch)
+  │ Range: bytes=262144-524287                            │  ← Next chunk (prefetch ahead)
   │──────────────────────────────────────────────────────►│
   │                                                       │
   │ ...continues until song ends...                       │

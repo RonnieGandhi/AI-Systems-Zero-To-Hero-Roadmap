@@ -14,7 +14,7 @@ type Props = {
 function renderCell(value: string | number | ReactNode | undefined) {
   if (value === undefined) return "—";
   if (typeof value === "string" || typeof value === "number") {
-    return <RichText>{String(value)}</RichText>;
+    return <RichText semicolonBullets>{String(value)}</RichText>;
   }
   return value;
 }

@@ -19,10 +19,11 @@ const defineThemes = (monaco: any) => {
   monaco.editor.defineTheme("hld-light", {
     base: "vs",
     inherit: true,
-    rules: [{ token: "", foreground: "0c8f8b" }], // Deep teal
+    rules: [{ token: "", foreground: "0f766e" }], // Deep crisp teal
     colors: {
-      "editor.background": "#fffaf0",
-      "editorLineNumber.foreground": "#9ca3af",
+      "editor.background": "#f8fafc",
+      "editorLineNumber.foreground": "#94a3b8",
+      "editorGutter.background": "#f8fafc",
     },
   });
 };
@@ -135,15 +136,15 @@ export function AsciiDiagram({ diagram }: Props) {
       className="code-viewer"
       ref={containerRef}
       style={{
-        background: isDark ? "#22303d" : "#fffaf0",
-        borderColor: isDark ? "#314252" : "#d7d1c4",
+        background: isDark ? "#22303d" : "#f8fafc",
+        borderColor: isDark ? "#314252" : "#e2e8f0",
       }}
     >
       <div
         className="code-viewer-controls"
         style={{
-          background: isDark ? "#1a232c" : "#f5efe6",
-          borderBottom: `1px solid ${isDark ? "#314252" : "#d7d1c4"}`,
+          background: isDark ? "#1a232c" : "#f1f5f9",
+          borderBottom: `1px solid ${isDark ? "#314252" : "#e2e8f0"}`,
         }}
       >
         <button
@@ -151,7 +152,7 @@ export function AsciiDiagram({ diagram }: Props) {
           onClick={handleCopy}
           title="Copy to clipboard"
           style={{
-            color: isDark ? "#a9b5bf" : "#5a6874",
+            color: isDark ? "#a9b5bf" : "#64748b",
           }}
         >
           {copied ? (
@@ -165,7 +166,7 @@ export function AsciiDiagram({ diagram }: Props) {
           onClick={toggleFullscreen}
           title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
           style={{
-            color: isDark ? "#a9b5bf" : "#5a6874",
+            color: isDark ? "#a9b5bf" : "#64748b",
           }}
         >
           {isFullscreen ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
@@ -174,7 +175,7 @@ export function AsciiDiagram({ diagram }: Props) {
       <div
         className="code-viewer-editor-wrap"
         style={{
-          background: isDark ? "#22303d" : "#fffaf0",
+          background: isDark ? "#22303d" : "#f8fafc",
         }}
       >
         <Editor

@@ -2279,8 +2279,14 @@ h6 {
   justify-content: space-between;
   align-items: center;
   border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--accent-2), var(--bg-panel) 91%);
+  background: #f1f5f9;
   padding-right: 0.6rem;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+html[data-theme="dark"] .code-tabs-bar {
+  background: #1a232c;
+  border-bottom-color: #314252;
 }
 
 .code-tabs-buttons {
@@ -2298,7 +2304,7 @@ h6 {
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  transition: color 120ms ease, border-color 120ms ease;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -2310,7 +2316,7 @@ h6 {
 .code-tab-btn.active {
   color: var(--accent-2);
   border-bottom-color: var(--accent-2);
-  background: color-mix(in srgb, var(--bg-panel), transparent 40%);
+  background: color-mix(in srgb, var(--accent-2), transparent 92%);
 }
 
 .code-block-panel {
@@ -2319,6 +2325,14 @@ h6 {
   border-radius: 0 !important;
   padding: 1.1rem 1.25rem !important;
   background: transparent !important;
+  color: #1e293b;
+  font-family: var(--font-plex-mono), monospace;
+  font-size: 0.88rem;
+  line-height: 1.65;
+}
+
+html[data-theme="dark"] .code-block-panel {
+  color: #e2e8f0;
 }
 
 @media (max-width: 767px) {
@@ -2571,6 +2585,11 @@ h6 {
   position: relative;
   transition: all 0.3s ease;
   width: 100%;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+html[data-theme="dark"] .code-viewer {
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
 }
 
 /* Native fullscreen — browser handles the viewport takeover */
@@ -2645,12 +2664,19 @@ h6 {
 /* ========================================================================== */
 .code-block-wrap {
   position: relative;
-  border: 1px solid rgba(128, 128, 128, 0.2);
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: #1a1a1a;
+  background: #f8fafc;
   overflow: hidden;
   margin: 1.2rem 0;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+html[data-theme="dark"] .code-block-wrap {
+  background: #141c24;
+  border-color: #314252;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
 }
 
 .code-block-header {
@@ -2658,17 +2684,24 @@ h6 {
   justify-content: space-between;
   align-items: center;
   padding: 0.6rem 1.1rem;
-  background: #242424;
-  border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+  background: #f1f5f9;
+  border-bottom: 1px solid var(--line);
   font-family: var(--font-mono), monospace;
   font-size: 0.72rem;
   letter-spacing: 0.08em;
   font-weight: 700;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+html[data-theme="dark"] .code-block-header {
+  background: #1a232c;
+  border-bottom-color: #314252;
 }
 
 .code-block-lang {
-  color: #ff8a65;
-  /* A bright, legible accent color for dark backgrounds */
+  color: var(--accent);
+  letter-spacing: 0.08em;
+  font-weight: 700;
 }
 
 .code-block-copy-btn {
@@ -2677,16 +2710,21 @@ h6 {
   gap: 0.35rem;
   border: none;
   background: transparent;
-  color: #888;
+  color: var(--muted);
   cursor: pointer;
-  padding: 0.2rem 0.4rem;
-  border-radius: 4px;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
   font: inherit;
   font-weight: 600;
   transition: color 120ms ease, background 120ms ease;
 }
 
 .code-block-copy-btn:hover {
+  color: var(--fg);
+  background: rgba(0, 0, 0, 0.06);
+}
+
+html[data-theme="dark"] .code-block-copy-btn:hover {
   color: #fff;
   background: rgba(255, 255, 255, 0.1);
 }
@@ -2702,6 +2740,105 @@ h6 {
   border-radius: 0 !important;
   padding: 1.1rem 1.25rem !important;
   background: transparent !important;
+}
+
+.code-block-wrap code[class*="language-"],
+.code-block-wrap pre[class*="language-"] {
+  color: #1e293b;
+  font-family: var(--font-plex-mono), 'Cascadia Code', 'Consolas', monospace;
+  font-size: 0.88rem;
+  line-height: 1.65;
+}
+
+html[data-theme="dark"] .code-block-wrap code[class*="language-"],
+html[data-theme="dark"] .code-block-wrap pre[class*="language-"] {
+  color: #e2e8f0;
+}
+
+/* ── Light Mode Prism Syntax Highlighting Overrides ──────────── */
+html:not([data-theme="dark"]) .token.comment,
+html:not([data-theme="dark"]) .token.block-comment,
+html:not([data-theme="dark"]) .token.prolog,
+html:not([data-theme="dark"]) .token.doctype,
+html:not([data-theme="dark"]) .token.cdata {
+  color: #64748b;
+  font-style: italic;
+}
+
+html:not([data-theme="dark"]) .token.punctuation {
+  color: #475569;
+}
+
+html:not([data-theme="dark"]) .token.tag,
+html:not([data-theme="dark"]) .token.deleted {
+  color: #dc2626;
+}
+
+html:not([data-theme="dark"]) .token.namespace {
+  color: #64748b;
+}
+
+html:not([data-theme="dark"]) .token.function-name,
+html:not([data-theme="dark"]) .token.function {
+  color: #2563eb;
+  font-weight: 600;
+}
+
+html:not([data-theme="dark"]) .token.boolean,
+html:not([data-theme="dark"]) .token.number {
+  color: #d97706;
+}
+
+html:not([data-theme="dark"]) .token.property {
+  color: #0284c7;
+}
+
+html:not([data-theme="dark"]) .token.class-name,
+html:not([data-theme="dark"]) .token.constant,
+html:not([data-theme="dark"]) .token.symbol {
+  color: #0891b2;
+  font-weight: 600;
+}
+
+html:not([data-theme="dark"]) .token.selector,
+html:not([data-theme="dark"]) .token.atrule,
+html:not([data-theme="dark"]) .token.keyword,
+html:not([data-theme="dark"]) .token.builtin {
+  color: #7c3aed;
+  font-weight: 600;
+}
+
+html:not([data-theme="dark"]) .token.important {
+  color: #ea580c;
+  font-weight: 700;
+}
+
+html:not([data-theme="dark"]) .token.string,
+html:not([data-theme="dark"]) .token.char,
+html:not([data-theme="dark"]) .token.attr-value {
+  color: #0d9488;
+}
+
+html:not([data-theme="dark"]) .token.attr-name {
+  color: #9333ea;
+}
+
+html:not([data-theme="dark"]) .token.regex {
+  color: #ea580c;
+}
+
+html:not([data-theme="dark"]) .token.variable {
+  color: #be185d;
+}
+
+html:not([data-theme="dark"]) .token.operator,
+html:not([data-theme="dark"]) .token.entity,
+html:not([data-theme="dark"]) .token.url {
+  color: #475569;
+}
+
+html:not([data-theme="dark"]) .token.inserted {
+  color: #16a34a;
 }
 
 /* Normal Text Block Style (Optimized for Explanation/Text Blocks) */

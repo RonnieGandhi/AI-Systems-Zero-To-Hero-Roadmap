@@ -41,7 +41,7 @@ const indianFirstNames = [
   "Ritu", "Rupal", "Ragini", "Reet", "Raunak", "Reyansh", "Roshan", "Rupali", "Ramesh", "Rudra"
 ];
 
-const indianLastNames = ["Sharma", "Patel", "Singh", "Kumar", "Gupta", "Desai", "Shah", "Reddy", "Rao", "Joshi", "Iyer", "Nair", "Das", "Bose", "Ghosh", "Chowdhury", "Mehta", "Trivedi", "Mishra", "Pandey", "Verma", "Yadav", "Chauhan", "Bhatia", "Malhotra", "Kaur", "Menon", "Pillai", "Agarwal", "Jain", "Bansal"];
+const indianLastNames = ["Sharma", "Patel", "Singh", "Kumar", "Gupta", "Desai", "Shah", "Reddy", "Rao", "Joshi", "Iyer", "Nair", "Das", "Bose", "Ghosh", "Chowdhury", "Mehta", "Trivedi", "Mishra", "Pandey", "Verma", "Yadav", "Chauhan", "Bhatia", "Malhotra", "Kapoor", "Menon", "Pillai", "Agarwal", "Jain", "Bansal"];
 
 const googleColors = ["1a73e8", "ea4335", "fbbc04", "34a853", "9334e6", "fa7b17", "00897b", "d81b60", "3f51b5", "00bcd4"];
 
@@ -673,7 +673,7 @@ function generateUsersForTier(count: number, tierName: string) {
     const botId = getDeterministicUuid("8000", globalBotIndex);
     const username = `${fn.toLowerCase()}_${ln.toLowerCase()}_b${globalBotIndex}`;
     globalBotIndex++;
-    
+
     let hldTarget = 0;
     let coreTarget = 0;
     let mcTarget = 0;
@@ -836,7 +836,7 @@ function ensureGlobalUniqueContent(rawText: string, slug: string, suffixIndex: n
   else if (rephrased.includes(" in production")) rephrased = rephrased.replace(" in production", " at scale");
   else if (rephrased.includes("u ")) rephrased = rephrased.replace("u ", "you ");
   else if (rephrased.includes("you ")) rephrased = rephrased.replace("you ", "u ");
-  
+
   let candNorm = rephrased.toLowerCase().trim();
   if (!globalUniqueSet.has(candNorm)) {
     globalUniqueSet.add(candNorm);
@@ -864,14 +864,14 @@ allArticleUrls.forEach(article_url => {
   const commentPairs = generateCommentsForArticle(article_url, articleIdx);
   const numComments = Math.min(randomInt(3, 4), commentPairs.length);
   const articleUsers = [...users].sort(() => 0.5 - seededRandom()).slice(0, numComments + 3);
-  
+
   for (let i = 0; i < numComments; i++) {
     const user = articleUsers[i];
     const pair = commentPairs[i];
     const parentCommentId = getDeterministicUuid("9000", globalCommentIndex++);
     const parentCreatedAt = randomDateLastMonth();
     const parentContent = ensureGlobalUniqueContent(pair.parent, slug, i);
-      
+
     comments.push({
       id: parentCommentId,
       article_url: article_url,

@@ -16,7 +16,6 @@ const sora = Sora({
 const sourceSerif = Source_Serif_4({
   variable: "--font-prose",
   subsets: ["latin"],
-  weight: ["400", "600", "700"],
 });
 
 const plexMono = IBM_Plex_Mono({

@@ -24,6 +24,8 @@ type Props = {
   allowRelatedConcepts?: boolean;
   /** Controls how `#N` references resolve (defaults to system-design). */
   section?: LinkSection;
+  /** Controls whether the Level Expected (Entry/Senior/Staff) toggle is shown. Defaults to true only for HLD problem articles. */
+  showDepthToggle?: boolean;
 };
 
 import { DepthProvider, useDepth } from "./depth-context";
@@ -34,24 +36,30 @@ function ProblemContentInner({
   content,
   allowRelatedConcepts,
   section,
+  showDepthToggle,
 }: {
   content: ProblemContent;
   allowRelatedConcepts: boolean;
   section: LinkSection;
+  showDepthToggle?: boolean;
 }) {
   const { depth } = useDepth();
-  
+
+  const isHldProblem = showDepthToggle ?? (section === "system-design" && Boolean(content?.seniorDepth));
+
   const seniorDepth = content.seniorDepth;
   // Pass depth to seniorDepthToSections if needed, or filter here.
   // Actually, we can just filter the sections based on depth.
   let seniorSections = seniorDepth ? seniorDepthToSections(seniorDepth) : [];
-  
-  if (depth === "entry") {
-    // Hide all senior sections except maybe preamble (which has scope)
-    seniorSections = seniorSections.filter(s => s.type === "preamble");
-  } else if (depth === "senior") {
-    // Hide staff-only sections
-    seniorSections = seniorSections.filter(s => s.type !== "design-evolution");
+
+  if (isHldProblem) {
+    if (depth === "entry") {
+      // Hide all senior sections except maybe preamble (which has scope)
+      seniorSections = seniorSections.filter(s => s.type === "preamble");
+    } else if (depth === "senior") {
+      // Hide staff-only sections
+      seniorSections = seniorSections.filter(s => s.type !== "design-evolution");
+    }
   }
 
   const merged = mergeWithSeniorDepth(content.sections, seniorSections);
@@ -83,7 +91,7 @@ function ProblemContentInner({
     <>
       <div className="flex flex-col lg:flex-row gap-12 items-start relative w-full">
         <div className="prose-layout problem-content-layout flex-1 min-w-0">
-          <DepthToggle />
+          {isHldProblem && <DepthToggle />}
           <ProblemCtas />
           {sections.map((sec, i) => (
             <ContentSection
@@ -107,7 +115,7 @@ function ProblemContentInner({
           </div>
         </div>
         <TableOfContents
-          key={depth}
+          key={isHldProblem ? depth : "default"}
           initialItems={sections.map((sec, i) => ({
             id: `toc-${sec.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${i}`,
             title: sec.title,
@@ -120,11 +128,21 @@ function ProblemContentInner({
   );
 }
 
-export function TSXProblemContent({ content, allowRelatedConcepts = true, section = "system-design" }: Props) {
+export function TSXProblemContent({
+  content,
+  allowRelatedConcepts = true,
+  section = "system-design",
+  showDepthToggle,
+}: Props) {
   return (
     <InternalLinkProvider excludeSlug={content.slug} section={section}>
       <DepthProvider>
-        <ProblemContentInner content={content} allowRelatedConcepts={allowRelatedConcepts} section={section} />
+        <ProblemContentInner
+          content={content}
+          allowRelatedConcepts={allowRelatedConcepts}
+          section={section}
+          showDepthToggle={showDepthToggle}
+        />
       </DepthProvider>
     </InternalLinkProvider>
   );

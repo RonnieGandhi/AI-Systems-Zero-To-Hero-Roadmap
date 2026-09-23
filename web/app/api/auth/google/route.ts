@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { OAuth2Client } from "google-auth-library";
 import { createClient } from "@supabase/supabase-js";
-import { createHmac } from "crypto";
+import { createHmac, createHash } from "crypto";
 
 function signSession(userId: string): string {
   const secret = process.env.SESSION_SECRET;
@@ -84,9 +84,42 @@ export async function POST(request: Request) {
 
             if (error) console.error("❌ Supabase DB user update failed:", error.message);
           } else {
-            // New user: generate a default username
-            const baseStr = name ? name.toLowerCase().replace(/\s+/g, '') : (email ? email.split('@')[0] : 'user');
-            resolvedUsername = `${baseStr}_${userId.substring(0, 5)}`;
+            // New user: generate a clean, URL-safe, collision-proof default username
+            // Formula matches SQL: <clean_alphanumeric_name>_<5_char_md5_hash>
+            let rawSource = "";
+            if (name && name.trim()) {
+              rawSource = name;
+            } else if (email && email.trim()) {
+              // Strip any bot prefix if present
+              rawSource = email.split("@")[0].replace(/^bot[0-9]*\./i, "");
+            } else {
+              rawSource = "user";
+            }
+
+            // Lowercase, strip all non-alphanumeric characters, and cap at 14 chars
+            const cleanBase = rawSource
+              .toLowerCase()
+              .trim()
+              .replace(/[^a-z0-9]/g, "")
+              .slice(0, 14) || "user";
+
+            // Standard MD5 hash matching PostgreSQL's SUBSTRING(MD5(id) FROM 1 FOR 5)
+            const hashSuffix = createHash("md5").update(userId).digest("hex").slice(0, 5);
+            let candidateUsername = `${cleanBase}_${hashSuffix}`;
+
+            // Check if username is already taken to ensure 100% collision safety
+            const { data: collisionUser } = await supabase
+              .from("users")
+              .select("id")
+              .eq("username", candidateUsername)
+              .maybeSingle();
+
+            if (collisionUser) {
+              const randomSalt = Math.random().toString(36).slice(2, 6);
+              candidateUsername = `${candidateUsername.slice(0, 15)}_${randomSalt}`;
+            }
+
+            resolvedUsername = candidateUsername;
             
             const { error } = await supabase
               .from("users")

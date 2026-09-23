@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { createClient } from '@supabase/supabase-js';
+import { createHash } from 'crypto';
 
 // Seeded PRNG (Mulberry32) for reproducible simulation steps
 let seed = Date.now();
@@ -262,8 +263,8 @@ async function advanceWeek() {
     });
   });
 
-  // 3. Option to add 3 new bots (simulating new users joining this week)
-  const newBotsCount = 3;
+  // 3. Add 20-30 new bots each week to simulate community growth
+  const newBotsCount = randomInt(20, 30);
   const startNewIndex = allBots.length + 1;
   console.log(`\n✨ Adding ${newBotsCount} new bot accounts to simulate community growth...`);
 
@@ -271,7 +272,9 @@ async function advanceWeek() {
     const idx = startNewIndex + i;
     const { fn, ln } = getRandomName();
     const botId = getDeterministicUuid("8000", idx);
-    const username = `${fn.toLowerCase()}_${ln.toLowerCase()}_b${idx}`;
+    const cleanBase = `${fn}${ln}`.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 14);
+    const hashSuffix = createHash('md5').update(botId).digest('hex').slice(0, 5);
+    const username = `${cleanBase}_${hashSuffix}`;
     const fullName = `${fn} ${ln}`;
     const avatar = getRandomAvatar(fullName);
 

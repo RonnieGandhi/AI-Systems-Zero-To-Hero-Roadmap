@@ -41,6 +41,7 @@ async function main() {
     "16-distributed-stream-processing": ["Stream Processing", "Apache Flink", "Flink"],
     "17-cdn": ["CDN", "Content Delivery Network"],
     "19-ride-hailing-uber": ["Ride-Hailing", "Uber", "ride-hailing"],
+    "22-ecommerce-platform": ["E-Commerce Platform", "Ecommerce Platform"],
     "24-payment-gateway": ["Payment Gateway", "payment gateway"],
     "27-distributed-cache": ["Distributed Cache", "Redis cache"],
     "30-load-balancer": ["Load Balancer", "load balancer"],
@@ -60,12 +61,25 @@ async function main() {
       "Kafka-style",
     ],
     "33-distributed-tracing": ["Distributed Tracing", "Jaeger", "Zipkin"],
+    "37-oncall-escalation-system": [
+      "On-Call Escalation System",
+      "On Call Escalation System",
+      "On-Call Escalation",
+      "On Call Escalation",
+      "PagerDuty",
+      "OpsGenie",
+    ],
     "57-eta-calculation-service": ["ETA Calculation", "ETA service"],
     "73-surge-pricing-system": ["Surge Pricing", "surge pricing"],
     "84-distributed-consensus-raft-paxos": ["Raft", "Paxos", "distributed consensus"],
     "85-circuit-breaker": ["Circuit Breaker", "circuit breaker"],
     "102-cdc-pipeline": ["CDC pipeline", "Change Data Capture"],
     "103-workflow-orchestration-temporal": ["Temporal", "workflow orchestration"],
+    "112-subscription-billing-system": [
+      "Stripe-style Recurring Billing",
+      "Stripe style Recurring Billing",
+      "Subscription Billing",
+    ],
   };
 
   const SHEET_LINKS: Entry[] = [

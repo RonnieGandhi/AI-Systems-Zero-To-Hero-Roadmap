@@ -17,6 +17,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design a Multi Agent Orchestration Platform (LangGraph / Supervisor Worker) System Design",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Multi-Agent Orchestration Platform (LangGraph / Supervisor-Worker) Architecture",
     "href": "/system-design/problems/115-multi-agent-orchestration-platform",
     "slug": "115-multi-agent-orchestration-platform",
@@ -24,7 +31,28 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design a Multi Agent Orchestration Platform (LangGraph / Supervisor Worker) Architecture",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Subscription Billing System (Stripe style Recurring Billing) System Design",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Subscription Billing System (Stripe-style Recurring Billing) System Design",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Subscription Billing System (Stripe style Recurring Billing) Architecture",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
@@ -39,6 +67,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Multi-Agent Orchestration Platform (LangGraph / Supervisor-Worker) System Design",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Multi Agent Orchestration Platform (LangGraph / Supervisor Worker) System Design",
     "href": "/system-design/problems/115-multi-agent-orchestration-platform",
     "slug": "115-multi-agent-orchestration-platform",
     "wordBoundary": true,
@@ -73,6 +108,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Multi Agent Orchestration Platform (LangGraph / Supervisor Worker) Architecture",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Secrets Manager & KMS (Vault / AWS Secrets Manager style) Architecture",
     "href": "/system-design/problems/116-secrets-manager-kms",
     "slug": "116-secrets-manager-kms",
@@ -94,7 +136,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an On Call Escalation System (like PagerDuty / OpsGenie) System Design",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design an On-Call Escalation System (like PagerDuty / OpsGenie) System Design",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an On Call Escalation System (like PagerDuty / OpsGenie) Architecture",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
@@ -157,6 +213,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design a Multi Agent Orchestration Platform (LangGraph / Supervisor Worker)",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design Top K Rankings System (App Store / Amazon Bestsellers) Architecture",
     "href": "/system-design/problems/14-top-k-rankings",
     "slug": "14-top-k-rankings",
@@ -178,6 +241,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Subscription Billing System (Stripe style Recurring Billing) System Design",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Subscription Billing System (Stripe-style Recurring Billing) System Design",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
@@ -188,6 +258,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design a Distributed Stream Processing System (Apache Flink) Architecture",
     "href": "/system-design/problems/16-distributed-stream-processing",
     "slug": "16-distributed-stream-processing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Subscription Billing System (Stripe style Recurring Billing) Architecture",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 45
   },
@@ -206,7 +283,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an Autonomous Cloud Coding Agent (Devin / SWE agent) System Design",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design Multi-Agent Orchestration Platform (LangGraph / Supervisor-Worker)",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Multi Agent Orchestration Platform (LangGraph / Supervisor Worker)",
     "href": "/system-design/problems/115-multi-agent-orchestration-platform",
     "slug": "115-multi-agent-orchestration-platform",
     "wordBoundary": true,
@@ -221,6 +312,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design an Autonomous Cloud Coding Agent (Devin / SWE-agent) Architecture",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an Autonomous Cloud Coding Agent (Devin / SWE agent) Architecture",
     "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
     "slug": "114-autonomous-cloud-coding-agent",
     "wordBoundary": true,
@@ -290,16 +388,16 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Recommendation System (Netflix / TikTok Style) System Design",
-    "href": "/system-design/problems/48-recommendation-system",
-    "slug": "48-recommendation-system",
+    "text": "Authentication and Authorization System (OAuth 2.0/SSO) System Design",
+    "href": "/system-design/problems/76-auth-system-oauth-sso",
+    "slug": "76-auth-system-oauth-sso",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Authentication and Authorization System (OAuth 2.0/SSO) System Design",
-    "href": "/system-design/problems/76-auth-system-oauth-sso",
-    "slug": "76-auth-system-oauth-sso",
+    "text": "Design a Subscription Billing System (Stripe style Recurring Billing)",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 45
   },
@@ -318,16 +416,16 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Top K Rankings System (App Store / Amazon Bestsellers) System Design",
-    "href": "/system-design/problems/14-top-k-rankings",
-    "slug": "14-top-k-rankings",
+    "text": "Design a Real Time Chat Application (WhatsApp / Slack) System Design",
+    "href": "/system-design/problems/07-real-time-chat",
+    "slug": "07-real-time-chat",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Design a Recommendation System (Netflix / TikTok Style) Architecture",
-    "href": "/system-design/problems/48-recommendation-system",
-    "slug": "48-recommendation-system",
+    "text": "Top K Rankings System (App Store / Amazon Bestsellers) System Design",
+    "href": "/system-design/problems/14-top-k-rankings",
+    "slug": "14-top-k-rankings",
     "wordBoundary": true,
     "priority": 45
   },
@@ -353,6 +451,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design a Real Time Chat Application (WhatsApp / Slack) Architecture",
+    "href": "/system-design/problems/07-real-time-chat",
+    "slug": "07-real-time-chat",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Top K Rankings System (App Store / Amazon Bestsellers) Architecture",
     "href": "/system-design/problems/14-top-k-rankings",
     "slug": "14-top-k-rankings",
@@ -367,7 +472,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Ticketing System (BookMyShow / TicketMaster) System Design",
+    "text": "Design a Ticketing System (BookMyShow / Ticketmaster) System Design",
     "href": "/system-design/problems/23-ticketing-system",
     "slug": "23-ticketing-system",
     "wordBoundary": true,
@@ -384,6 +489,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design a Distributed Job Scheduler (Quartz / Airflow) System Design",
     "href": "/system-design/problems/28-distributed-job-scheduler",
     "slug": "28-distributed-job-scheduler",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "On Call Escalation System (like PagerDuty / OpsGenie) System Design",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 45
   },
@@ -423,6 +535,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design Subscription Billing System (Stripe style Recurring Billing)",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design Subscription Billing System (Stripe-style Recurring Billing)",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
@@ -437,7 +556,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Ticketing System (BookMyShow / TicketMaster) Architecture",
+    "text": "Design a Ticketing System (BookMyShow / Ticketmaster) Architecture",
     "href": "/system-design/problems/23-ticketing-system",
     "slug": "23-ticketing-system",
     "wordBoundary": true,
@@ -454,6 +573,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design a Distributed Job Scheduler (Quartz / Airflow) Architecture",
     "href": "/system-design/problems/28-distributed-job-scheduler",
     "slug": "28-distributed-job-scheduler",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "On Call Escalation System (like PagerDuty / OpsGenie) Architecture",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 45
   },
@@ -480,6 +606,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Google Docs (Real-Time Collaborative Editing) System Design",
+    "href": "/system-design/problems/82-google-docs-collaborative-editing",
+    "slug": "82-google-docs-collaborative-editing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Google Docs (Real Time Collaborative Editing) System Design",
     "href": "/system-design/problems/82-google-docs-collaborative-editing",
     "slug": "82-google-docs-collaborative-editing",
     "wordBoundary": true,
@@ -515,6 +648,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Multi-Agent Orchestration Platform (LangGraph / Supervisor-Worker)",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Multi Agent Orchestration Platform (LangGraph / Supervisor Worker)",
     "href": "/system-design/problems/115-multi-agent-orchestration-platform",
     "slug": "115-multi-agent-orchestration-platform",
     "wordBoundary": true,
@@ -578,6 +718,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Google Docs (Real-Time Collaborative Editing) Architecture",
+    "href": "/system-design/problems/82-google-docs-collaborative-editing",
+    "slug": "82-google-docs-collaborative-editing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Google Docs (Real Time Collaborative Editing) Architecture",
     "href": "/system-design/problems/82-google-docs-collaborative-editing",
     "slug": "82-google-docs-collaborative-editing",
     "wordBoundary": true,
@@ -689,6 +836,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an E Commerce Platform (Amazon / Flipkart) System Design",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Distributed Worker Queue (RabbitMQ / SQS) Architecture",
     "href": "/system-design/problems/31-distributed-worker-queue",
     "slug": "31-distributed-worker-queue",
@@ -697,6 +851,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design a Distributed Message Broker (Kafka-style) System Design",
+    "href": "/system-design/problems/32-distributed-message-broker",
+    "slug": "32-distributed-message-broker",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Distributed Message Broker (Kafka style) System Design",
     "href": "/system-design/problems/32-distributed-message-broker",
     "slug": "32-distributed-message-broker",
     "wordBoundary": true,
@@ -717,6 +878,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an On Call Escalation System (like PagerDuty / OpsGenie)",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design an On-Call Escalation System (like PagerDuty / OpsGenie)",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
@@ -725,6 +893,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Foursquare (Check-ins and Recommendations) System Design",
+    "href": "/system-design/problems/56-foursquare-checkins",
+    "slug": "56-foursquare-checkins",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Foursquare (Check ins and Recommendations) System Design",
     "href": "/system-design/problems/56-foursquare-checkins",
     "slug": "56-foursquare-checkins",
     "wordBoundary": true,
@@ -752,6 +927,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Autonomous Cloud Coding Agent (Devin / SWE agent) System Design",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Unique ID Generator (Twitter Snowflake) System Design",
     "href": "/system-design/problems/04-unique-id-generator",
     "slug": "04-unique-id-generator",
@@ -773,6 +955,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an Ecommerce Platform (Amazon / Flipkart) System Design",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design an E-Commerce Platform (Amazon / Flipkart) Architecture",
     "href": "/system-design/problems/22-ecommerce-platform",
     "slug": "22-ecommerce-platform",
@@ -780,7 +969,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an E Commerce Platform (Amazon / Flipkart) Architecture",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Distributed Message Broker (Kafka-style) Architecture",
+    "href": "/system-design/problems/32-distributed-message-broker",
+    "slug": "32-distributed-message-broker",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Distributed Message Broker (Kafka style) Architecture",
     "href": "/system-design/problems/32-distributed-message-broker",
     "slug": "32-distributed-message-broker",
     "wordBoundary": true,
@@ -802,6 +1005,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Foursquare (Check-ins and Recommendations) Architecture",
+    "href": "/system-design/problems/56-foursquare-checkins",
+    "slug": "56-foursquare-checkins",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Foursquare (Check ins and Recommendations) Architecture",
     "href": "/system-design/problems/56-foursquare-checkins",
     "slug": "56-foursquare-checkins",
     "wordBoundary": true,
@@ -843,6 +1053,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Autonomous Cloud Coding Agent (Devin / SWE agent) Architecture",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Unique ID Generator (Twitter Snowflake) Architecture",
     "href": "/system-design/problems/04-unique-id-generator",
     "slug": "04-unique-id-generator",
@@ -871,6 +1088,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an Ecommerce Platform (Amazon / Flipkart) Architecture",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "User Analytics Pipeline (like Google Analytics) System Design",
     "href": "/system-design/problems/38-user-analytics-pipeline",
     "slug": "38-user-analytics-pipeline",
@@ -885,7 +1109,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Real-time Dashboard and Metrics System System Design",
+    "text": "Design a Real Time Dashboard and Metrics System System Design",
+    "href": "/system-design/problems/40-realtime-dashboard-metrics",
+    "slug": "40-realtime-dashboard-metrics",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Real-Time Dashboard and Metrics System System Design",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -934,6 +1165,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design On Call Escalation System (like PagerDuty / OpsGenie)",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design On-Call Escalation System (like PagerDuty / OpsGenie)",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
@@ -955,7 +1193,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Real-time Dashboard and Metrics System Architecture",
+    "text": "Design a Real Time Dashboard and Metrics System Architecture",
+    "href": "/system-design/problems/40-realtime-dashboard-metrics",
+    "slug": "40-realtime-dashboard-metrics",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Real-Time Dashboard and Metrics System Architecture",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -965,13 +1210,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Log Aggregation and Search System (like Splunk / ELK)",
     "href": "/system-design/problems/41-log-aggregation-search",
     "slug": "41-log-aggregation-search",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Recommendation System (Netflix / TikTok Style) System Design",
-    "href": "/system-design/problems/48-recommendation-system",
-    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 45
   },
@@ -997,6 +1235,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Subscription Billing System (Stripe style Recurring Billing)",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Subscription Billing System (Stripe-style Recurring Billing)",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
@@ -1005,6 +1250,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Real-Time Chat Application (WhatsApp / Slack) System Design",
+    "href": "/system-design/problems/07-real-time-chat",
+    "slug": "07-real-time-chat",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Real Time Chat Application (WhatsApp / Slack) System Design",
     "href": "/system-design/problems/07-real-time-chat",
     "slug": "07-real-time-chat",
     "wordBoundary": true,
@@ -1025,13 +1277,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Recommendation System (Netflix / TikTok Style) Architecture",
-    "href": "/system-design/problems/48-recommendation-system",
-    "slug": "48-recommendation-system",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
     "text": "Design Map Rendering and Navigation System like Google Maps",
     "href": "/system-design/problems/54-map-rendering-navigation",
     "slug": "54-map-rendering-navigation",
@@ -1040,6 +1285,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Google Docs (Real-Time Collaborative Editing) System Design",
+    "href": "/system-design/problems/82-google-docs-collaborative-editing",
+    "slug": "82-google-docs-collaborative-editing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Google Docs (Real Time Collaborative Editing) System Design",
     "href": "/system-design/problems/82-google-docs-collaborative-editing",
     "slug": "82-google-docs-collaborative-editing",
     "wordBoundary": true,
@@ -1067,7 +1319,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an Autonomous Cloud Coding Agent (Devin / SWE agent)",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Real-Time Chat Application (WhatsApp / Slack) Architecture",
+    "href": "/system-design/problems/07-real-time-chat",
+    "slug": "07-real-time-chat",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Real Time Chat Application (WhatsApp / Slack) Architecture",
     "href": "/system-design/problems/07-real-time-chat",
     "slug": "07-real-time-chat",
     "wordBoundary": true,
@@ -1095,7 +1361,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Ticketing System (BookMyShow / TicketMaster) System Design",
+    "text": "Ticketing System (BookMyShow / Ticketmaster) System Design",
     "href": "/system-design/problems/23-ticketing-system",
     "slug": "23-ticketing-system",
     "wordBoundary": true,
@@ -1151,6 +1417,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Google Docs (Real Time Collaborative Editing) Architecture",
+    "href": "/system-design/problems/82-google-docs-collaborative-editing",
+    "slug": "82-google-docs-collaborative-editing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Backup and Disaster Recovery System System Design",
     "href": "/system-design/problems/97-backup-disaster-recovery",
     "slug": "97-backup-disaster-recovery",
@@ -1193,7 +1466,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Ticketing System (BookMyShow / TicketMaster) Architecture",
+    "text": "Ticketing System (BookMyShow / Ticketmaster) Architecture",
     "href": "/system-design/problems/23-ticketing-system",
     "slug": "23-ticketing-system",
     "wordBoundary": true,
@@ -1250,6 +1523,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design a Real-Time Bidding System (Ad Tech) System Design",
+    "href": "/system-design/problems/90-realtime-bidding-system",
+    "slug": "90-realtime-bidding-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Real Time Bidding System (Ad Tech) System Design",
     "href": "/system-design/problems/90-realtime-bidding-system",
     "slug": "90-realtime-bidding-system",
     "wordBoundary": true,
@@ -1354,6 +1634,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an E-Commerce Recommendation System System Design",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an E Commerce Recommendation System System Design",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Foursquare (Check-ins and Recommendations) System Design",
     "href": "/system-design/problems/56-foursquare-checkins",
     "slug": "56-foursquare-checkins",
@@ -1361,7 +1655,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Real-time Vehicle Tracking System System Design",
+    "text": "Foursquare (Check ins and Recommendations) System Design",
+    "href": "/system-design/problems/56-foursquare-checkins",
+    "slug": "56-foursquare-checkins",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Real time Vehicle Tracking System System Design",
+    "href": "/system-design/problems/58-realtime-vehicle-tracking",
+    "slug": "58-realtime-vehicle-tracking",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Real-Time Vehicle Tracking System System Design",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -1390,6 +1698,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design a Real-Time Bidding System (Ad Tech) Architecture",
+    "href": "/system-design/problems/90-realtime-bidding-system",
+    "slug": "90-realtime-bidding-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Real Time Bidding System (Ad Tech) Architecture",
     "href": "/system-design/problems/90-realtime-bidding-system",
     "slug": "90-realtime-bidding-system",
     "wordBoundary": true,
@@ -1431,6 +1746,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design Autonomous Cloud Coding Agent (Devin / SWE agent)",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "CI/CD Platform (GitLab CI / GitHub Actions) Architecture",
     "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
     "slug": "118-cicd-platform-gitlab-github-actions",
@@ -1466,7 +1788,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Recommendation System (Netflix / TikTok Style)",
+    "text": "Design an Ecommerce Recommendation System System Design",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an E-Commerce Recommendation System Architecture",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an E Commerce Recommendation System Architecture",
     "href": "/system-design/problems/48-recommendation-system",
     "slug": "48-recommendation-system",
     "wordBoundary": true,
@@ -1480,7 +1816,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Real-time Vehicle Tracking System Architecture",
+    "text": "Foursquare (Check ins and Recommendations) Architecture",
+    "href": "/system-design/problems/56-foursquare-checkins",
+    "slug": "56-foursquare-checkins",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Real time Vehicle Tracking System Architecture",
+    "href": "/system-design/problems/58-realtime-vehicle-tracking",
+    "slug": "58-realtime-vehicle-tracking",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Real-Time Vehicle Tracking System Architecture",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -1543,6 +1893,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design a Real Time Chat Application (WhatsApp / Slack)",
+    "href": "/system-design/problems/07-real-time-chat",
+    "slug": "07-real-time-chat",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Top K Rankings System (App Store / Amazon Bestsellers)",
     "href": "/system-design/problems/14-top-k-rankings",
     "slug": "14-top-k-rankings",
@@ -1571,6 +1928,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Distributed Message Broker (Kafka style) System Design",
+    "href": "/system-design/problems/32-distributed-message-broker",
+    "slug": "32-distributed-message-broker",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design User Analytics Pipeline (like Google Analytics)",
     "href": "/system-design/problems/38-user-analytics-pipeline",
     "slug": "38-user-analytics-pipeline",
@@ -1581,6 +1945,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Like Count for High Profile Users System Design",
     "href": "/system-design/problems/42-like-count-high-profile",
     "slug": "42-like-count-high-profile",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an Ecommerce Recommendation System Architecture",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 45
   },
@@ -1606,7 +1977,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design an Online Judge System (Leetcode) System Design",
+    "text": "Design an Online Judge System (LeetCode) System Design",
     "href": "/system-design/problems/104-online-judge-leetcode",
     "slug": "104-online-judge-leetcode",
     "wordBoundary": true,
@@ -1669,7 +2040,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Ticketing System (BookMyShow / TicketMaster)",
+    "text": "E Commerce Platform (Amazon / Flipkart) System Design",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Ticketing System (BookMyShow / Ticketmaster)",
     "href": "/system-design/problems/23-ticketing-system",
     "slug": "23-ticketing-system",
     "wordBoundary": true,
@@ -1697,6 +2075,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Distributed Message Broker (Kafka style) Architecture",
+    "href": "/system-design/problems/32-distributed-message-broker",
+    "slug": "32-distributed-message-broker",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "On Call Escalation System (like PagerDuty / OpsGenie)",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "On-Call Escalation System (like PagerDuty / OpsGenie)",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
@@ -1714,13 +2106,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Like Count for High Profile Users Architecture",
     "href": "/system-design/problems/42-like-count-high-profile",
     "slug": "42-like-count-high-profile",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Design Recommendation System (Netflix / TikTok Style)",
-    "href": "/system-design/problems/48-recommendation-system",
-    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 45
   },
@@ -1760,7 +2145,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design an Online Judge System (Leetcode) Architecture",
+    "text": "Design an Online Judge System (LeetCode) Architecture",
     "href": "/system-design/problems/104-online-judge-leetcode",
     "slug": "104-online-judge-leetcode",
     "wordBoundary": true,
@@ -1816,6 +2201,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design Real Time Chat Application (WhatsApp / Slack)",
+    "href": "/system-design/problems/07-real-time-chat",
+    "slug": "07-real-time-chat",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design Google Typeahead / Autocomplete System Design",
     "href": "/system-design/problems/11-typeahead-autocomplete",
     "slug": "11-typeahead-autocomplete",
@@ -1830,7 +2222,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Ecommerce Platform (Amazon / Flipkart) System Design",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "E-Commerce Platform (Amazon / Flipkart) Architecture",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "E Commerce Platform (Amazon / Flipkart) Architecture",
     "href": "/system-design/problems/22-ecommerce-platform",
     "slug": "22-ecommerce-platform",
     "wordBoundary": true,
@@ -1844,7 +2250,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Real-time Dashboard and Metrics System System Design",
+    "text": "Real Time Dashboard and Metrics System System Design",
+    "href": "/system-design/problems/40-realtime-dashboard-metrics",
+    "slug": "40-realtime-dashboard-metrics",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Real-Time Dashboard and Metrics System System Design",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -1886,7 +2299,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design a Multi Currency Payment System System Design",
+    "href": "/system-design/problems/79-multi-currency-payment",
+    "slug": "79-multi-currency-payment",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design Google Docs (Real-Time Collaborative Editing)",
+    "href": "/system-design/problems/82-google-docs-collaborative-editing",
+    "slug": "82-google-docs-collaborative-editing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Google Docs (Real Time Collaborative Editing)",
     "href": "/system-design/problems/82-google-docs-collaborative-editing",
     "slug": "82-google-docs-collaborative-editing",
     "wordBoundary": true,
@@ -1977,7 +2404,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design Ticketing System (BookMyShow / TicketMaster)",
+    "text": "Ecommerce Platform (Amazon / Flipkart) Architecture",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Ticketing System (BookMyShow / Ticketmaster)",
     "href": "/system-design/problems/23-ticketing-system",
     "slug": "23-ticketing-system",
     "wordBoundary": true,
@@ -2019,7 +2453,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Real-time Dashboard and Metrics System Architecture",
+    "text": "Real Time Dashboard and Metrics System Architecture",
+    "href": "/system-design/problems/40-realtime-dashboard-metrics",
+    "slug": "40-realtime-dashboard-metrics",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Real-Time Dashboard and Metrics System Architecture",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -2055,6 +2496,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design a Multi-Currency Payment System Architecture",
+    "href": "/system-design/problems/79-multi-currency-payment",
+    "slug": "79-multi-currency-payment",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Multi Currency Payment System Architecture",
     "href": "/system-design/problems/79-multi-currency-payment",
     "slug": "79-multi-currency-payment",
     "wordBoundary": true,
@@ -2118,6 +2566,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design a Ride-Hailing Service (Uber) System Design",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Ride Hailing Service (Uber) System Design",
     "href": "/system-design/problems/19-ride-hailing-uber",
     "slug": "19-ride-hailing-uber",
     "wordBoundary": true,
@@ -2243,6 +2698,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design a Ride Hailing Service (Uber) Architecture",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Proximity Server (Yelp / Nearby Friends)",
     "href": "/system-design/problems/20-proximity-server",
     "slug": "20-proximity-server",
@@ -2264,7 +2726,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an E Commerce Platform (Amazon / Flipkart)",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Distributed Message Broker (Kafka-style)",
+    "href": "/system-design/problems/32-distributed-message-broker",
+    "slug": "32-distributed-message-broker",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Distributed Message Broker (Kafka style)",
     "href": "/system-design/problems/32-distributed-message-broker",
     "slug": "32-distributed-message-broker",
     "wordBoundary": true,
@@ -2286,6 +2762,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Foursquare (Check-ins and Recommendations)",
+    "href": "/system-design/problems/56-foursquare-checkins",
+    "slug": "56-foursquare-checkins",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Foursquare (Check ins and Recommendations)",
     "href": "/system-design/problems/56-foursquare-checkins",
     "slug": "56-foursquare-checkins",
     "wordBoundary": true,
@@ -2383,6 +2866,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Autonomous Cloud Coding Agent (Devin / SWE agent)",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Cicd Platform Gitlab Github Actions System Design",
     "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
     "slug": "118-cicd-platform-gitlab-github-actions",
@@ -2421,6 +2911,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Threaded Discussion Forum (Reddit) System Design",
     "href": "/system-design/problems/10-reddit-discussion-forum",
     "slug": "10-reddit-discussion-forum",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an Ecommerce Platform (Amazon / Flipkart)",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
     "wordBoundary": true,
     "priority": 45
   },
@@ -2496,6 +2993,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Real-Time Bidding System (Ad Tech) System Design",
+    "href": "/system-design/problems/90-realtime-bidding-system",
+    "slug": "90-realtime-bidding-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Real Time Bidding System (Ad Tech) System Design",
     "href": "/system-design/problems/90-realtime-bidding-system",
     "slug": "90-realtime-bidding-system",
     "wordBoundary": true,
@@ -2607,6 +3111,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design Distributed Message Broker (Kafka style)",
+    "href": "/system-design/problems/32-distributed-message-broker",
+    "slug": "32-distributed-message-broker",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "User Analytics Pipeline (like Google Analytics)",
     "href": "/system-design/problems/38-user-analytics-pipeline",
     "slug": "38-user-analytics-pipeline",
@@ -2621,7 +3132,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Real-time Dashboard and Metrics System",
+    "text": "Design a Real Time Dashboard and Metrics System",
+    "href": "/system-design/problems/40-realtime-dashboard-metrics",
+    "slug": "40-realtime-dashboard-metrics",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Real-Time Dashboard and Metrics System",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -2670,7 +3188,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Real-time Vehicle Tracking System System Design",
+    "text": "Real time Vehicle Tracking System System Design",
+    "href": "/system-design/problems/58-realtime-vehicle-tracking",
+    "slug": "58-realtime-vehicle-tracking",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Real-Time Vehicle Tracking System System Design",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -2748,6 +3273,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Real-Time Bidding System (Ad Tech) Architecture",
+    "href": "/system-design/problems/90-realtime-bidding-system",
+    "slug": "90-realtime-bidding-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Real Time Bidding System (Ad Tech) Architecture",
     "href": "/system-design/problems/90-realtime-bidding-system",
     "slug": "90-realtime-bidding-system",
     "wordBoundary": true,
@@ -2845,6 +3377,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design E Commerce Platform (Amazon / Flipkart)",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Distributed Cache (Redis / Memcached)",
     "href": "/system-design/problems/27-distributed-cache",
     "slug": "27-distributed-cache",
@@ -2880,7 +3419,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Recommendation System (Netflix / TikTok Style)",
+    "text": "E-Commerce Recommendation System System Design",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "E Commerce Recommendation System System Design",
     "href": "/system-design/problems/48-recommendation-system",
     "slug": "48-recommendation-system",
     "wordBoundary": true,
@@ -2894,7 +3440,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Real-time Vehicle Tracking System Architecture",
+    "text": "Real time Vehicle Tracking System Architecture",
+    "href": "/system-design/problems/58-realtime-vehicle-tracking",
+    "slug": "58-realtime-vehicle-tracking",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Real-Time Vehicle Tracking System Architecture",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -3013,6 +3566,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Real Time Chat Application (WhatsApp / Slack)",
+    "href": "/system-design/problems/07-real-time-chat",
+    "slug": "07-real-time-chat",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Timeline and Tweet Service (Twitter)",
     "href": "/system-design/problems/08-twitter-timeline",
     "slug": "08-twitter-timeline",
@@ -3048,6 +3608,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design Ecommerce Platform (Amazon / Flipkart)",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design an Event Sourcing System System Design",
     "href": "/system-design/problems/34-event-sourcing-system",
     "slug": "34-event-sourcing-system",
@@ -3069,7 +3636,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design Real-time Dashboard and Metrics System",
+    "text": "Design Real Time Dashboard and Metrics System",
+    "href": "/system-design/problems/40-realtime-dashboard-metrics",
+    "slug": "40-realtime-dashboard-metrics",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Real-Time Dashboard and Metrics System",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -3086,6 +3660,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Tinder (Matching System) System Design",
     "href": "/system-design/problems/46-tinder",
     "slug": "46-tinder",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Ecommerce Recommendation System System Design",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "E-Commerce Recommendation System Architecture",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "E Commerce Recommendation System Architecture",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 45
   },
@@ -3118,7 +3713,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Google Docs (Real Time Collaborative Editing)",
+    "href": "/system-design/problems/82-google-docs-collaborative-editing",
+    "slug": "82-google-docs-collaborative-editing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Real-Time Collaborative Editing System Design",
+    "href": "/system-design/problems/82-google-docs-collaborative-editing",
+    "slug": "82-google-docs-collaborative-editing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Real Time Collaborative Editing System Design",
     "href": "/system-design/problems/82-google-docs-collaborative-editing",
     "slug": "82-google-docs-collaborative-editing",
     "wordBoundary": true,
@@ -3223,7 +3832,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Ticketing System (BookMyShow / TicketMaster)",
+    "text": "Ticketing System (BookMyShow / Ticketmaster)",
     "href": "/system-design/problems/23-ticketing-system",
     "slug": "23-ticketing-system",
     "wordBoundary": true,
@@ -3286,6 +3895,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Ecommerce Recommendation System Architecture",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design Ephemeral Stories (Instagram Stories)",
     "href": "/system-design/problems/49-ephemeral-stories",
     "slug": "49-ephemeral-stories",
@@ -3328,6 +3944,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Real Time Collaborative Editing Architecture",
+    "href": "/system-design/problems/82-google-docs-collaborative-editing",
+    "slug": "82-google-docs-collaborative-editing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design Video Conferencing System (like Zoom)",
     "href": "/system-design/problems/83-video-conferencing-zoom",
     "slug": "83-video-conferencing-zoom",
@@ -3356,7 +3979,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Online Judge System (Leetcode) System Design",
+    "text": "Online Judge System (LeetCode) System Design",
     "href": "/system-design/problems/104-online-judge-leetcode",
     "slug": "104-online-judge-leetcode",
     "wordBoundary": true,
@@ -3387,6 +4010,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "LLM Chat Application (ChatGPT) System Design",
     "href": "/system-design/problems/108-llm-chat-application-chatgpt",
     "slug": "108-llm-chat-application-chatgpt",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Stripe style Recurring Billing System Design",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 45
   },
@@ -3489,6 +4119,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Check ins and Recommendations System Design",
+    "href": "/system-design/problems/56-foursquare-checkins",
+    "slug": "56-foursquare-checkins",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a Bike Sharing System like Citi Bike",
     "href": "/system-design/problems/59-bike-sharing-system",
     "slug": "59-bike-sharing-system",
@@ -3524,6 +4161,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Multi Currency Payment System System Design",
+    "href": "/system-design/problems/79-multi-currency-payment",
+    "slug": "79-multi-currency-payment",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Distributed Consensus System (Raft / Paxos)",
     "href": "/system-design/problems/84-distributed-consensus-raft-paxos",
     "slug": "84-distributed-consensus-raft-paxos",
@@ -3538,6 +4182,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design a Time Series Database System Design",
+    "href": "/system-design/problems/86-time-series-database",
+    "slug": "86-time-series-database",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Blob Storage System (like S3) System Design",
     "href": "/system-design/problems/87-blob-storage-s3",
     "slug": "87-blob-storage-s3",
@@ -3546,6 +4197,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design a Real-Time Bidding System (Ad Tech)",
+    "href": "/system-design/problems/90-realtime-bidding-system",
+    "slug": "90-realtime-bidding-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Real Time Bidding System (Ad Tech)",
     "href": "/system-design/problems/90-realtime-bidding-system",
     "slug": "90-realtime-bidding-system",
     "wordBoundary": true,
@@ -3573,7 +4231,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Online Judge System (Leetcode) Architecture",
+    "text": "Online Judge System (LeetCode) Architecture",
     "href": "/system-design/problems/104-online-judge-leetcode",
     "slug": "104-online-judge-leetcode",
     "wordBoundary": true,
@@ -3604,6 +4262,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design a Document Q&A Platform (RAG System)",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Stripe style Recurring Billing Architecture",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 45
   },
@@ -3671,6 +4336,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an E-Commerce Recommendation System",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an E Commerce Recommendation System",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Design a User Presence System Architecture",
     "href": "/system-design/problems/50-user-presence-system",
     "slug": "50-user-presence-system",
@@ -3685,6 +4364,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Foursquare (Check ins and Recommendations)",
+    "href": "/system-design/problems/56-foursquare-checkins",
+    "slug": "56-foursquare-checkins",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Check-ins and Recommendations Architecture",
     "href": "/system-design/problems/56-foursquare-checkins",
     "slug": "56-foursquare-checkins",
@@ -3692,7 +4378,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Real-time Vehicle Tracking System",
+    "text": "Check ins and Recommendations Architecture",
+    "href": "/system-design/problems/56-foursquare-checkins",
+    "slug": "56-foursquare-checkins",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Real time Vehicle Tracking System",
+    "href": "/system-design/problems/58-realtime-vehicle-tracking",
+    "slug": "58-realtime-vehicle-tracking",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Real-Time Vehicle Tracking System",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -3734,6 +4434,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Multi Currency Payment System Architecture",
+    "href": "/system-design/problems/79-multi-currency-payment",
+    "slug": "79-multi-currency-payment",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Distributed Consensus System System Design",
     "href": "/system-design/problems/84-distributed-consensus-raft-paxos",
     "slug": "84-distributed-consensus-raft-paxos",
@@ -3742,6 +4449,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design a Time-Series Database Architecture",
+    "href": "/system-design/problems/86-time-series-database",
+    "slug": "86-time-series-database",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Time Series Database Architecture",
     "href": "/system-design/problems/86-time-series-database",
     "slug": "86-time-series-database",
     "wordBoundary": true,
@@ -3846,6 +4560,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "Client Server vs Peer to Peer Architecture",
+    "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
+    "slug": "02-client-server-vs-peer-to-peer",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "Design a URL Shortener (TinyURL / Bit.ly)",
     "href": "/system-design/problems/01-url-shortener",
     "slug": "01-url-shortener",
@@ -3867,6 +4588,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Ride Hailing Service (Uber) System Design",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Distributed Worker Queue (RabbitMQ / SQS)",
     "href": "/system-design/problems/31-distributed-worker-queue",
     "slug": "31-distributed-worker-queue",
@@ -3877,6 +4605,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Quora (Q&A Platform) System Design",
     "href": "/system-design/problems/47-quora",
     "slug": "47-quora",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an Ecommerce Recommendation System",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 45
   },
@@ -3938,6 +4673,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Real-Time Bidding System (Ad Tech)",
+    "href": "/system-design/problems/90-realtime-bidding-system",
+    "slug": "90-realtime-bidding-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Real Time Bidding System (Ad Tech)",
     "href": "/system-design/problems/90-realtime-bidding-system",
     "slug": "90-realtime-bidding-system",
     "wordBoundary": true,
@@ -4042,7 +4784,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design an API Rate-Limiter System Design",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Real-Time Chat Application System Design",
+    "href": "/system-design/problems/07-real-time-chat",
+    "slug": "07-real-time-chat",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Real Time Chat Application System Design",
     "href": "/system-design/problems/07-real-time-chat",
     "slug": "07-real-time-chat",
     "wordBoundary": true,
@@ -4070,6 +4826,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Ride Hailing Service (Uber) Architecture",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Proximity Server (Yelp / Nearby Friends)",
     "href": "/system-design/problems/20-proximity-server",
     "slug": "20-proximity-server",
@@ -4085,6 +4848,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Distributed Message Broker (Kafka-style)",
+    "href": "/system-design/problems/32-distributed-message-broker",
+    "slug": "32-distributed-message-broker",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Distributed Message Broker (Kafka style)",
     "href": "/system-design/problems/32-distributed-message-broker",
     "slug": "32-distributed-message-broker",
     "wordBoundary": true,
@@ -4154,7 +4924,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design Real-time Vehicle Tracking System",
+    "text": "Design Real time Vehicle Tracking System",
+    "href": "/system-design/problems/58-realtime-vehicle-tracking",
+    "slug": "58-realtime-vehicle-tracking",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design Real-Time Vehicle Tracking System",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -4252,7 +5029,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design an Online Judge System (Leetcode)",
+    "text": "Design an Online Judge System (LeetCode)",
     "href": "/system-design/problems/104-online-judge-leetcode",
     "slug": "104-online-judge-leetcode",
     "wordBoundary": true,
@@ -4315,6 +5092,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "Design an API Rate-Limiter Architecture",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "Unique ID Generator (Twitter Snowflake)",
     "href": "/system-design/problems/04-unique-id-generator",
     "slug": "04-unique-id-generator",
@@ -4330,6 +5114,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Real-Time Chat Application Architecture",
+    "href": "/system-design/problems/07-real-time-chat",
+    "slug": "07-real-time-chat",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Real Time Chat Application Architecture",
     "href": "/system-design/problems/07-real-time-chat",
     "slug": "07-real-time-chat",
     "wordBoundary": true,
@@ -4364,6 +5155,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "E Commerce Platform (Amazon / Flipkart)",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "Handling ACID Transactions Architecture",
     "href": "/system-design/problems/24-payment-gateway",
     "slug": "24-payment-gateway",
@@ -4392,6 +5190,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "On Call Escalation System System Design",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "On-Call Escalation System System Design",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
@@ -4409,6 +5214,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Top K Most Shared Articles Architecture",
     "href": "/system-design/problems/44-top-k-shared-articles",
     "slug": "44-top-k-shared-articles",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Design E-Commerce Recommendation System",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Design E Commerce Recommendation System",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 44
   },
@@ -4595,6 +5414,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 43
   },
   {
+    "text": "Design a Key Value Store System Design",
+    "href": "/system-design/problems/03-key-value-store",
+    "slug": "03-key-value-store",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
     "text": "Notification System (Push, Email, SMS)",
     "href": "/system-design/problems/05-notification-system",
     "slug": "05-notification-system",
@@ -4637,6 +5463,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 43
   },
   {
+    "text": "Ecommerce Platform (Amazon / Flipkart)",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
     "text": "Distributed Job Scheduler Architecture",
     "href": "/system-design/problems/28-distributed-job-scheduler",
     "slug": "28-distributed-job-scheduler",
@@ -4654,6 +5487,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Distributed Worker Queue System Design",
     "href": "/system-design/problems/31-distributed-worker-queue",
     "slug": "31-distributed-worker-queue",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
+    "text": "On Call Escalation System Architecture",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 43
   },
@@ -4686,7 +5526,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 43
   },
   {
-    "text": "Real-time Dashboard and Metrics System",
+    "text": "Real Time Dashboard and Metrics System",
+    "href": "/system-design/problems/40-realtime-dashboard-metrics",
+    "slug": "40-realtime-dashboard-metrics",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
+    "text": "Real-Time Dashboard and Metrics System",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -4696,6 +5543,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Tinder (Matching System) System Design",
     "href": "/system-design/problems/46-tinder",
     "slug": "46-tinder",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
+    "text": "Design Ecommerce Recommendation System",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 43
   },
@@ -4770,6 +5624,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 43
   },
   {
+    "text": "Design a Multi Currency Payment System",
+    "href": "/system-design/problems/79-multi-currency-payment",
+    "slug": "79-multi-currency-payment",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
     "text": "Content Moderation System Architecture",
     "href": "/system-design/problems/81-content-moderation-system",
     "slug": "81-content-moderation-system",
@@ -4778,6 +5639,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Real-Time Collaborative Editing",
+    "href": "/system-design/problems/82-google-docs-collaborative-editing",
+    "slug": "82-google-docs-collaborative-editing",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
+    "text": "Design Real Time Collaborative Editing",
     "href": "/system-design/problems/82-google-docs-collaborative-editing",
     "slug": "82-google-docs-collaborative-editing",
     "wordBoundary": true,
@@ -4813,6 +5681,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Real-Time Bidding System System Design",
+    "href": "/system-design/problems/90-realtime-bidding-system",
+    "slug": "90-realtime-bidding-system",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
+    "text": "Real Time Bidding System System Design",
     "href": "/system-design/problems/90-realtime-bidding-system",
     "slug": "90-realtime-bidding-system",
     "wordBoundary": true,
@@ -4897,6 +5772,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design a Key-Value Store Architecture",
+    "href": "/system-design/problems/03-key-value-store",
+    "slug": "03-key-value-store",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Design a Key Value Store Architecture",
     "href": "/system-design/problems/03-key-value-store",
     "slug": "03-key-value-store",
     "wordBoundary": true,
@@ -5113,6 +5995,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 42
   },
   {
+    "text": "Real Time Bidding System Architecture",
+    "href": "/system-design/problems/90-realtime-bidding-system",
+    "slug": "90-realtime-bidding-system",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
     "text": "Realtime Bidding System System Design",
     "href": "/system-design/problems/90-realtime-bidding-system",
     "slug": "90-realtime-bidding-system",
@@ -5148,7 +6037,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 42
   },
   {
-    "text": "Design Online Judge System (Leetcode)",
+    "text": "Design Online Judge System (LeetCode)",
     "href": "/system-design/problems/104-online-judge-leetcode",
     "slug": "104-online-judge-leetcode",
     "wordBoundary": true,
@@ -5179,6 +6068,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Document Qa Platform Rag Architecture",
     "href": "/system-design/problems/111-document-qa-platform-rag",
     "slug": "111-document-qa-platform-rag",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Design Stripe style Recurring Billing",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 42
   },
@@ -5295,6 +6191,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 41
   },
   {
+    "text": "Design a Ride Hailing Service (Uber)",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
     "text": "Food Delivery Platform System Design",
     "href": "/system-design/problems/21-food-delivery",
     "slug": "21-food-delivery",
@@ -5372,6 +6275,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 41
   },
   {
+    "text": "Design Check ins and Recommendations",
+    "href": "/system-design/problems/56-foursquare-checkins",
+    "slug": "56-foursquare-checkins",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
     "text": "ETA Calculation Service Architecture",
     "href": "/system-design/problems/57-eta-calculation-service",
     "slug": "57-eta-calculation-service",
@@ -5435,7 +6345,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 41
   },
   {
+    "text": "Design Multi Currency Payment System",
+    "href": "/system-design/problems/79-multi-currency-payment",
+    "slug": "79-multi-currency-payment",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
     "text": "Multi Currency Payment System Design",
+    "href": "/system-design/problems/79-multi-currency-payment",
+    "slug": "79-multi-currency-payment",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
+    "text": "Multi-Currency Payment System Design",
     "href": "/system-design/problems/79-multi-currency-payment",
     "slug": "79-multi-currency-payment",
     "wordBoundary": true,
@@ -5722,6 +6646,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 40
   },
   {
+    "text": "Multi-Currency Payment Architecture",
+    "href": "/system-design/problems/79-multi-currency-payment",
+    "slug": "79-multi-currency-payment",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
     "text": "Design Distributed Consensus System",
     "href": "/system-design/problems/84-distributed-consensus-raft-paxos",
     "slug": "84-distributed-consensus-raft-paxos",
@@ -5869,7 +6800,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 39
   },
   {
+    "text": "Design Ride Hailing Service (Uber)",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
     "text": "Ride-Hailing Service System Design",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
+    "text": "Ride Hailing Service System Design",
     "href": "/system-design/problems/19-ride-hailing-uber",
     "slug": "19-ride-hailing-uber",
     "wordBoundary": true,
@@ -6058,6 +7003,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 39
   },
   {
+    "text": "Real Time Bidding System (Ad Tech)",
+    "href": "/system-design/problems/90-realtime-bidding-system",
+    "slug": "90-realtime-bidding-system",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
     "text": "Hotel Booking System System Design",
     "href": "/system-design/problems/96-hotel-booking-system",
     "slug": "96-hotel-booking-system",
@@ -6128,6 +7080,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 39
   },
   {
+    "text": "Subscription Billing System Design",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
     "text": "Multi-Agent Orchestration Platform",
     "href": "/system-design/problems/115-multi-agent-orchestration-platform",
     "slug": "115-multi-agent-orchestration-platform",
@@ -6170,6 +7129,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 38
   },
   {
+    "text": "Idempotency & Exactly Once Effects",
+    "href": "/system-design/core-concepts/34-idempotency-and-exactly-once-effects",
+    "slug": "34-idempotency-and-exactly-once-effects",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
     "text": "Unique ID Generator System Design",
     "href": "/system-design/problems/04-unique-id-generator",
     "slug": "04-unique-id-generator",
@@ -6198,6 +7164,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 38
   },
   {
+    "text": "Design Real Time Chat Application",
+    "href": "/system-design/problems/07-real-time-chat",
+    "slug": "07-real-time-chat",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
     "text": "Design Timeline and Tweet Service",
     "href": "/system-design/problems/08-twitter-timeline",
     "slug": "08-twitter-timeline",
@@ -6219,7 +7192,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 38
   },
   {
+    "text": "Ride Hailing Service Architecture",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
     "text": "E-Commerce Platform System Design",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "E Commerce Platform System Design",
     "href": "/system-design/problems/22-ecommerce-platform",
     "slug": "22-ecommerce-platform",
     "wordBoundary": true,
@@ -6359,7 +7346,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 38
   },
   {
-    "text": "Real-time Vehicle Tracking System",
+    "text": "Real time Vehicle Tracking System",
+    "href": "/system-design/problems/58-realtime-vehicle-tracking",
+    "slug": "58-realtime-vehicle-tracking",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Real-Time Vehicle Tracking System",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -6569,6 +7563,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 38
   },
   {
+    "text": "Subscription Billing Architecture",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
     "text": "Secrets Manager Kms System Design",
     "href": "/system-design/problems/116-secrets-manager-kms",
     "slug": "116-secrets-manager-kms",
@@ -6667,6 +7668,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 37
   },
   {
+    "text": "Ecommerce Platform System Design",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
     "text": "E-Commerce Platform Architecture",
     "href": "/system-design/problems/22-ecommerce-platform",
     "slug": "22-ecommerce-platform",
@@ -6674,7 +7682,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 37
   },
   {
-    "text": "Ecommerce Platform System Design",
+    "text": "E Commerce Platform Architecture",
     "href": "/system-design/problems/22-ecommerce-platform",
     "slug": "22-ecommerce-platform",
     "wordBoundary": true,
@@ -6709,9 +7717,44 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 37
   },
   {
+    "text": "Design On Call Escalation System",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
     "text": "Design On-Call Escalation System",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "On-Call Escalation System Design",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "On Call Escalation System Design",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "E-Commerce Recommendation System",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "E Commerce Recommendation System",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 37
   },
@@ -7059,6 +8102,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 36
   },
   {
+    "text": "On-Call Escalation Architecture",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
+    "text": "On Call Escalation Architecture",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
     "text": "Distributed Metrics Aggregation",
     "href": "/system-design/problems/39-distributed-metrics-aggregation",
     "slug": "39-distributed-metrics-aggregation",
@@ -7076,6 +8133,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Tinder (Matching System)",
     "href": "/system-design/problems/46-tinder",
     "slug": "46-tinder",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
+    "text": "Ecommerce Recommendation System",
+    "href": "/system-design/problems/48-recommendation-system",
+    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 36
   },
@@ -7143,6 +8207,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 36
   },
   {
+    "text": "Real Time Collaborative Editing",
+    "href": "/system-design/problems/82-google-docs-collaborative-editing",
+    "slug": "82-google-docs-collaborative-editing",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
     "text": "Design Service Discovery System",
     "href": "/system-design/problems/88-service-discovery",
     "slug": "88-service-discovery",
@@ -7158,6 +8229,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Real-Time Bidding System",
+    "href": "/system-design/problems/90-realtime-bidding-system",
+    "slug": "90-realtime-bidding-system",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
+    "text": "Design Real Time Bidding System",
     "href": "/system-design/problems/90-realtime-bidding-system",
     "slug": "90-realtime-bidding-system",
     "wordBoundary": true,
@@ -7227,6 +8305,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 36
   },
   {
+    "text": "Supervisor Worker System Design",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
     "text": "Design Kubernetes Control Plane",
     "href": "/system-design/problems/119-kubernetes-control-plane",
     "slug": "119-kubernetes-control-plane",
@@ -7235,6 +8320,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Back-of-the-Envelope Estimation",
+    "href": "/system-design/core-concepts/01-back-of-the-envelope-estimation",
+    "slug": "01-back-of-the-envelope-estimation",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "Back of the Envelope Estimation",
     "href": "/system-design/core-concepts/01-back-of-the-envelope-estimation",
     "slug": "01-back-of-the-envelope-estimation",
     "wordBoundary": true,
@@ -7276,6 +8368,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 35
   },
   {
+    "text": "Time-Series And Metrics Storage",
+    "href": "/system-design/core-concepts/33-time-series-and-metrics-storage",
+    "slug": "33-time-series-and-metrics-storage",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
     "text": "API Rate Limiter System Design",
     "href": "/system-design/problems/02-api-rate-limiter",
     "slug": "02-api-rate-limiter",
@@ -7283,7 +8382,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 35
   },
   {
+    "text": "API Rate-Limiter System Design",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
     "text": "Api Rate Limiter System Design",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "Api Rate-Limiter System Design",
     "href": "/system-design/problems/02-api-rate-limiter",
     "slug": "02-api-rate-limiter",
     "wordBoundary": true,
@@ -7542,7 +8655,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 35
   },
   {
-    "text": "Online Judge System (Leetcode)",
+    "text": "Online Judge System (LeetCode)",
     "href": "/system-design/problems/104-online-judge-leetcode",
     "slug": "104-online-judge-leetcode",
     "wordBoundary": true,
@@ -7577,6 +8690,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 35
   },
   {
+    "text": "Stripe style Recurring Billing",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
     "text": "Stripe-style Recurring Billing",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
@@ -7592,6 +8712,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Supervisor-Worker Architecture",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "Supervisor Worker Architecture",
     "href": "/system-design/problems/115-multi-agent-orchestration-platform",
     "slug": "115-multi-agent-orchestration-platform",
     "wordBoundary": true,
@@ -7619,7 +8746,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 34
   },
   {
+    "text": "API Rate-Limiter Architecture",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
     "text": "Api Rate Limiter Architecture",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Api Rate-Limiter Architecture",
     "href": "/system-design/problems/02-api-rate-limiter",
     "slug": "02-api-rate-limiter",
     "wordBoundary": true,
@@ -7808,6 +8949,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 34
   },
   {
+    "text": "Check ins and Recommendations",
+    "href": "/system-design/problems/56-foursquare-checkins",
+    "slug": "56-foursquare-checkins",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
     "text": "ETA Calculation System Design",
     "href": "/system-design/problems/57-eta-calculation-service",
     "slug": "57-eta-calculation-service",
@@ -7843,7 +8991,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 34
   },
   {
+    "text": "Multi Currency Payment System",
+    "href": "/system-design/problems/79-multi-currency-payment",
+    "slug": "79-multi-currency-payment",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
     "text": "Design Multi Currency Payment",
+    "href": "/system-design/problems/79-multi-currency-payment",
+    "slug": "79-multi-currency-payment",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Design Multi-Currency Payment",
     "href": "/system-design/problems/79-multi-currency-payment",
     "slug": "79-multi-currency-payment",
     "wordBoundary": true,
@@ -7865,6 +9027,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design a Time-Series Database",
+    "href": "/system-design/problems/86-time-series-database",
+    "slug": "86-time-series-database",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Design a Time Series Database",
     "href": "/system-design/problems/86-time-series-database",
     "slug": "86-time-series-database",
     "wordBoundary": true,
@@ -7969,6 +9138,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 33
   },
   {
+    "text": "Client-Server Vs Peer To Peer",
+    "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
+    "slug": "02-client-server-vs-peer-to-peer",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Client Server Vs Peer-to-Peer",
+    "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
+    "slug": "02-client-server-vs-peer-to-peer",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
     "text": "Probabilistic Data Structures",
     "href": "/system-design/core-concepts/26-bloom-filter",
     "slug": "26-bloom-filter",
@@ -7977,6 +9160,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Time-Series & Metrics Storage",
+    "href": "/system-design/core-concepts/33-time-series-and-metrics-storage",
+    "slug": "33-time-series-and-metrics-storage",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Time Series & Metrics Storage",
     "href": "/system-design/core-concepts/33-time-series-and-metrics-storage",
     "slug": "33-time-series-and-metrics-storage",
     "wordBoundary": true,
@@ -8347,7 +9537,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 32
   },
   {
+    "text": "Ride Hailing Service (Uber)",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 32
+  },
+  {
     "text": "Design Ride-Hailing Service",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 32
+  },
+  {
+    "text": "Design Ride Hailing Service",
     "href": "/system-design/problems/19-ride-hailing-uber",
     "slug": "19-ride-hailing-uber",
     "wordBoundary": true,
@@ -8564,6 +9768,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 32
   },
   {
+    "text": "Design Subscription Billing",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 32
+  },
+  {
     "text": "CI/CD Platform Architecture",
     "href": "/system-design/problems/118-cicd-platform-gitlab-github-actions",
     "slug": "118-cicd-platform-gitlab-github-actions",
@@ -8606,7 +9817,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 31
   },
   {
+    "text": "Design an API Rate-Limiter",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
     "text": "rate limiter System Design",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
+    "text": "Rate-Limiter System Design",
     "href": "/system-design/problems/02-api-rate-limiter",
     "slug": "02-api-rate-limiter",
     "wordBoundary": true,
@@ -8635,6 +9860,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Real-Time Chat Application",
+    "href": "/system-design/problems/07-real-time-chat",
+    "slug": "07-real-time-chat",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
+    "text": "Real Time Chat Application",
     "href": "/system-design/problems/07-real-time-chat",
     "slug": "07-real-time-chat",
     "wordBoundary": true,
@@ -8690,7 +9922,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 31
   },
   {
+    "text": "Ride Hailing System Design",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
     "text": "ride-hailing System Design",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
+    "text": "ride hailing System Design",
     "href": "/system-design/problems/19-ride-hailing-uber",
     "slug": "19-ride-hailing-uber",
     "wordBoundary": true,
@@ -8711,7 +9957,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 31
   },
   {
-    "text": "TicketMaster System Design",
+    "text": "Design E Commerce Platform",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
+    "text": "Ticketmaster System Design",
     "href": "/system-design/problems/23-ticketing-system",
     "slug": "23-ticketing-system",
     "wordBoundary": true,
@@ -8819,13 +10072,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Q&A Platform System Design",
     "href": "/system-design/problems/47-quora",
     "slug": "47-quora",
-    "wordBoundary": true,
-    "priority": 31
-  },
-  {
-    "text": "TikTok Style System Design",
-    "href": "/system-design/problems/48-recommendation-system",
-    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 31
   },
@@ -9019,6 +10265,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 30
   },
   {
+    "text": "Rate-Limiter Architecture",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
     "text": "Threaded Discussion Forum",
     "href": "/system-design/problems/10-reddit-discussion-forum",
     "slug": "10-reddit-discussion-forum",
@@ -9068,7 +10321,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 30
   },
   {
+    "text": "Ride Hailing Architecture",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
     "text": "ride-hailing Architecture",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
+    "text": "ride hailing Architecture",
     "href": "/system-design/problems/19-ride-hailing-uber",
     "slug": "19-ride-hailing-uber",
     "wordBoundary": true,
@@ -9082,7 +10349,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 30
   },
   {
-    "text": "TicketMaster Architecture",
+    "text": "Ticketmaster Architecture",
     "href": "/system-design/problems/23-ticketing-system",
     "slug": "23-ticketing-system",
     "wordBoundary": true,
@@ -9124,9 +10391,23 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 30
   },
   {
+    "text": "Kafka style System Design",
+    "href": "/system-design/problems/32-distributed-message-broker",
+    "slug": "32-distributed-message-broker",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
     "text": "YouTube Live Architecture",
     "href": "/system-design/problems/36-live-comments-system",
     "slug": "36-live-comments-system",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
+    "text": "On Call Escalation System",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 30
   },
@@ -9138,16 +10419,23 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 30
   },
   {
-    "text": "Q&A Platform Architecture",
-    "href": "/system-design/problems/47-quora",
-    "slug": "47-quora",
+    "text": "Design On-Call Escalation",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 30
   },
   {
-    "text": "TikTok Style Architecture",
-    "href": "/system-design/problems/48-recommendation-system",
-    "slug": "48-recommendation-system",
+    "text": "Design On Call Escalation",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
+    "text": "Q&A Platform Architecture",
+    "href": "/system-design/problems/47-quora",
+    "slug": "47-quora",
     "wordBoundary": true,
     "priority": 30
   },
@@ -9299,7 +10587,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 29
   },
   {
+    "text": "Write Ahead Logging (WAL)",
+    "href": "/system-design/core-concepts/23-wal-and-data-durability",
+    "slug": "23-wal-and-data-durability",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
     "text": "Design a Key-Value Store",
+    "href": "/system-design/problems/03-key-value-store",
+    "slug": "03-key-value-store",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
+    "text": "Design a Key Value Store",
     "href": "/system-design/problems/03-key-value-store",
     "slug": "03-key-value-store",
     "wordBoundary": true,
@@ -9398,6 +10700,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Kafka-style Architecture",
+    "href": "/system-design/problems/32-distributed-message-broker",
+    "slug": "32-distributed-message-broker",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
+    "text": "Kafka style Architecture",
     "href": "/system-design/problems/32-distributed-message-broker",
     "slug": "32-distributed-message-broker",
     "wordBoundary": true,
@@ -9509,6 +10818,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 29
   },
   {
+    "text": "Real Time Bidding System",
+    "href": "/system-design/problems/90-realtime-bidding-system",
+    "slug": "90-realtime-bidding-system",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
     "text": "Multiplayer Game Backend",
     "href": "/system-design/problems/91-multiplayer-game-backend",
     "slug": "91-multiplayer-game-backend",
@@ -9579,6 +10895,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 29
   },
   {
+    "text": "Design Supervisor Worker",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
     "text": "Kubernetes Control Plane",
     "href": "/system-design/problems/119-kubernetes-control-plane",
     "slug": "119-kubernetes-control-plane",
@@ -9607,7 +10930,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 28
   },
   {
+    "text": "Design API Rate-Limiter",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
     "text": "Design Api Rate Limiter",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "Design Api Rate-Limiter",
     "href": "/system-design/problems/02-api-rate-limiter",
     "slug": "02-api-rate-limiter",
     "wordBoundary": true,
@@ -9922,6 +11259,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 28
   },
   {
+    "text": "SWE agent System Design",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
     "text": "LangGraph System Design",
     "href": "/system-design/problems/115-multi-agent-orchestration-platform",
     "slug": "115-multi-agent-orchestration-platform",
@@ -10209,6 +11553,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 27
   },
   {
+    "text": "Multi-Currency Payment",
+    "href": "/system-design/problems/79-multi-currency-payment",
+    "slug": "79-multi-currency-payment",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
     "text": "Design Circuit Breaker",
     "href": "/system-design/problems/85-circuit-breaker",
     "slug": "85-circuit-breaker",
@@ -10258,7 +11609,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 27
   },
   {
-    "text": "Leetcode System Design",
+    "text": "LeetCode System Design",
     "href": "/system-design/problems/104-online-judge-leetcode",
     "slug": "104-online-judge-leetcode",
     "wordBoundary": true,
@@ -10280,6 +11631,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "SWE-agent Architecture",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
+    "text": "SWE agent Architecture",
     "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
     "slug": "114-autonomous-cloud-coding-agent",
     "wordBoundary": true,
@@ -10475,13 +11833,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 26
   },
   {
-    "text": "Netflix System Design",
-    "href": "/system-design/problems/48-recommendation-system",
-    "slug": "48-recommendation-system",
-    "wordBoundary": true,
-    "priority": 26
-  },
-  {
     "text": "Digital Wallet System",
     "href": "/system-design/problems/74-digital-wallet-system",
     "slug": "74-digital-wallet-system",
@@ -10538,7 +11889,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 26
   },
   {
-    "text": "Leetcode Architecture",
+    "text": "LeetCode Architecture",
     "href": "/system-design/problems/104-online-judge-leetcode",
     "slug": "104-online-judge-leetcode",
     "wordBoundary": true,
@@ -10720,6 +12071,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 25
   },
   {
+    "text": "Ride Hailing Service",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 25
+  },
+  {
     "text": "Zomato System Design",
     "href": "/system-design/problems/21-food-delivery",
     "slug": "21-food-delivery",
@@ -10853,13 +12211,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 25
   },
   {
-    "text": "Netflix Architecture",
-    "href": "/system-design/problems/48-recommendation-system",
-    "slug": "48-recommendation-system",
-    "wordBoundary": true,
-    "priority": 25
-  },
-  {
     "text": "User Presence System",
     "href": "/system-design/problems/50-user-presence-system",
     "slug": "50-user-presence-system",
@@ -10972,6 +12323,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 25
   },
   {
+    "text": "Subscription Billing",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 25
+  },
+  {
     "text": "Bit.ly Architecture",
     "href": "/system-design/problems/01-url-shortener",
     "slug": "01-url-shortener",
@@ -10980,6 +12338,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design rate limiter",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
+    "text": "Design Rate-Limiter",
     "href": "/system-design/problems/02-api-rate-limiter",
     "slug": "02-api-rate-limiter",
     "wordBoundary": true,
@@ -11063,7 +12428,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 24
   },
   {
+    "text": "Design Ride Hailing",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
     "text": "Design ride-hailing",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
+    "text": "Design ride hailing",
     "href": "/system-design/problems/19-ride-hailing-uber",
     "slug": "19-ride-hailing-uber",
     "wordBoundary": true,
@@ -11084,6 +12463,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 24
   },
   {
+    "text": "E Commerce Platform",
+    "href": "/system-design/problems/22-ecommerce-platform",
+    "slug": "22-ecommerce-platform",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
     "text": "Amazon Architecture",
     "href": "/system-design/problems/22-ecommerce-platform",
     "slug": "22-ecommerce-platform",
@@ -11091,7 +12477,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 24
   },
   {
-    "text": "Design TicketMaster",
+    "text": "Design Ticketmaster",
     "href": "/system-design/problems/23-ticketing-system",
     "slug": "23-ticketing-system",
     "wordBoundary": true,
@@ -11206,13 +12592,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Q&A Platform",
     "href": "/system-design/problems/47-quora",
     "slug": "47-quora",
-    "wordBoundary": true,
-    "priority": 24
-  },
-  {
-    "text": "Design TikTok Style",
-    "href": "/system-design/problems/48-recommendation-system",
-    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 24
   },
@@ -11371,6 +12750,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 23
   },
   {
+    "text": "Write Ahead Logging",
+    "href": "/system-design/core-concepts/23-wal-and-data-durability",
+    "slug": "23-wal-and-data-durability",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
     "text": "Push System Design",
     "href": "/system-design/problems/05-notification-system",
     "slug": "05-notification-system",
@@ -11465,6 +12851,27 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Kafka-style",
     "href": "/system-design/problems/32-distributed-message-broker",
     "slug": "32-distributed-message-broker",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
+    "text": "Design Kafka style",
+    "href": "/system-design/problems/32-distributed-message-broker",
+    "slug": "32-distributed-message-broker",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
+    "text": "On-Call Escalation",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
+    "text": "On Call Escalation",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 23
   },
@@ -11798,6 +13205,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 22
   },
   {
+    "text": "Supervisor Worker",
+    "href": "/system-design/problems/115-multi-agent-orchestration-platform",
+    "slug": "115-multi-agent-orchestration-platform",
+    "wordBoundary": true,
+    "priority": 22
+  },
+  {
     "text": "API Rate Limiter",
     "href": "/system-design/problems/02-api-rate-limiter",
     "slug": "02-api-rate-limiter",
@@ -11805,7 +13219,21 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 21
   },
   {
+    "text": "API Rate-Limiter",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
     "text": "Api Rate Limiter",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
+    "text": "Api Rate-Limiter",
     "href": "/system-design/problems/02-api-rate-limiter",
     "slug": "02-api-rate-limiter",
     "wordBoundary": true,
@@ -12029,6 +13457,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 21
   },
   {
+    "text": "Design SWE agent",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
     "text": "Design LangGraph",
     "href": "/system-design/problems/115-multi-agent-orchestration-platform",
     "slug": "115-multi-agent-orchestration-platform",
@@ -12183,7 +13618,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 20
   },
   {
-    "text": "Design Leetcode",
+    "text": "Design LeetCode",
     "href": "/system-design/problems/104-online-judge-leetcode",
     "slug": "104-online-judge-leetcode",
     "wordBoundary": true,
@@ -12291,13 +13726,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "message broker",
     "href": "/system-design/problems/32-distributed-message-broker",
     "slug": "32-distributed-message-broker",
-    "wordBoundary": true,
-    "priority": 19
-  },
-  {
-    "text": "Design Netflix",
-    "href": "/system-design/problems/48-recommendation-system",
-    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 19
   },
@@ -12538,6 +13966,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 17
   },
   {
+    "text": "Rate-Limiter",
+    "href": "/system-design/problems/02-api-rate-limiter",
+    "slug": "02-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 17
+  },
+  {
     "text": "Design Email",
     "href": "/system-design/problems/05-notification-system",
     "slug": "05-notification-system",
@@ -12580,6 +14015,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 17
   },
   {
+    "text": "Ride Hailing",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 17
+  },
+  {
     "text": "ride-hailing",
     "href": "/system-design/problems/19-ride-hailing-uber",
     "slug": "19-ride-hailing-uber",
@@ -12587,7 +14029,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 17
   },
   {
-    "text": "TicketMaster",
+    "text": "ride hailing",
+    "href": "/system-design/problems/19-ride-hailing-uber",
+    "slug": "19-ride-hailing-uber",
+    "wordBoundary": true,
+    "priority": 17
+  },
+  {
+    "text": "Ticketmaster",
     "href": "/system-design/problems/23-ticketing-system",
     "slug": "23-ticketing-system",
     "wordBoundary": true,
@@ -12632,13 +14081,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Q&A Platform",
     "href": "/system-design/problems/47-quora",
     "slug": "47-quora",
-    "wordBoundary": true,
-    "priority": 17
-  },
-  {
-    "text": "TikTok Style",
-    "href": "/system-design/problems/48-recommendation-system",
-    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 17
   },
@@ -12762,6 +14204,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Kafka-style",
+    "href": "/system-design/problems/32-distributed-message-broker",
+    "slug": "32-distributed-message-broker",
+    "wordBoundary": true,
+    "priority": 16
+  },
+  {
+    "text": "Kafka style",
     "href": "/system-design/problems/32-distributed-message-broker",
     "slug": "32-distributed-message-broker",
     "wordBoundary": true,
@@ -13006,6 +14455,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 14
   },
   {
+    "text": "SWE agent",
+    "href": "/system-design/problems/114-autonomous-cloud-coding-agent",
+    "slug": "114-autonomous-cloud-coding-agent",
+    "wordBoundary": true,
+    "priority": 14
+  },
+  {
     "text": "LangGraph",
     "href": "/system-design/problems/115-multi-agent-orchestration-platform",
     "slug": "115-multi-agent-orchestration-platform",
@@ -13076,7 +14532,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 13
   },
   {
-    "text": "Leetcode",
+    "text": "LeetCode",
     "href": "/system-design/problems/104-online-judge-leetcode",
     "slug": "104-online-judge-leetcode",
     "wordBoundary": true,
@@ -13139,13 +14595,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Airflow",
     "href": "/system-design/problems/28-distributed-job-scheduler",
     "slug": "28-distributed-job-scheduler",
-    "wordBoundary": true,
-    "priority": 12
-  },
-  {
-    "text": "Netflix",
-    "href": "/system-design/problems/48-recommendation-system",
-    "slug": "48-recommendation-system",
     "wordBoundary": true,
     "priority": 12
   },
@@ -14389,7 +15838,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Game Leaderboard (Min Heap/Skip List) Low Level Design",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Game Leaderboard (Min-Heap/Skip List) Machine Coding",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Game Leaderboard (Min Heap/Skip List) Machine Coding",
     "href": "/machine-coding/problems/96-leaderboard-games",
     "slug": "96-leaderboard-games",
     "wordBoundary": true,
@@ -14404,6 +15867,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "On-Call Pager / Escalation System Low Level Design",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "On Call Pager / Escalation System Low Level Design",
     "href": "/machine-coding/problems/77-oncall-pager",
     "slug": "77-oncall-pager",
     "wordBoundary": true,
@@ -14425,6 +15895,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "On-Call Pager / Escalation System Machine Coding",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "On Call Pager / Escalation System Machine Coding",
     "href": "/machine-coding/problems/77-oncall-pager",
     "slug": "77-oncall-pager",
     "wordBoundary": true,
@@ -14459,6 +15936,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Online Judge (LeetCode lite) Low Level Design",
+    "href": "/machine-coding/problems/27-online-judge",
+    "slug": "27-online-judge",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Fraud Detection Rules Engine Low Level Design",
     "href": "/machine-coding/problems/49-fraud-detection-rules",
     "slug": "49-fraud-detection-rules",
@@ -14487,7 +15971,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Pub Sub System (Kafka lite) Low Level Design",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Food Delivery (Zomato-lite) Low Level Design",
+    "href": "/machine-coding/problems/22-food-delivery",
+    "slug": "22-food-delivery",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Food Delivery (Zomato lite) Low Level Design",
     "href": "/machine-coding/problems/22-food-delivery",
     "slug": "22-food-delivery",
     "wordBoundary": true,
@@ -14543,6 +16041,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Design Game Leaderboard (Min Heap/Skip List)",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Microservices Patterns Strangler Saga Outbox",
     "href": "/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox",
     "slug": "30-microservices-patterns-strangler-saga-outbox",
@@ -14571,6 +16076,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Online Judge (LeetCode lite) Machine Coding",
+    "href": "/machine-coding/problems/27-online-judge",
+    "slug": "27-online-judge",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Fraud Detection Rules Engine Machine Coding",
     "href": "/machine-coding/problems/49-fraud-detection-rules",
     "slug": "49-fraud-detection-rules",
@@ -14592,7 +16104,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "E commerce Cart & Checkout Low Level Design",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Foursquare Check-In System Low Level Design",
+    "href": "/machine-coding/problems/79-foursquare-checkin",
+    "slug": "79-foursquare-checkin",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Foursquare Check In System Low Level Design",
     "href": "/machine-coding/problems/79-foursquare-checkin",
     "slug": "79-foursquare-checkin",
     "wordBoundary": true,
@@ -14613,7 +16139,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "In Memory Key Value Store Low Level Design",
+    "href": "/machine-coding/problems/10-in-memory-kv-store",
+    "slug": "10-in-memory-kv-store",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Pub-Sub System (Kafka-lite) Machine Coding",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Pub Sub System (Kafka lite) Machine Coding",
     "href": "/machine-coding/problems/11-pub-sub",
     "slug": "11-pub-sub",
     "wordBoundary": true,
@@ -14634,7 +16174,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Food Delivery (Zomato lite) Machine Coding",
+    "href": "/machine-coding/problems/22-food-delivery",
+    "slug": "22-food-delivery",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "In-Memory Cache (LRU/LFU) Low Level Design",
+    "href": "/machine-coding/problems/31-in-memory-cache-lru",
+    "slug": "31-in-memory-cache-lru",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "In Memory Cache (LRU/LFU) Low Level Design",
     "href": "/machine-coding/problems/31-in-memory-cache-lru",
     "slug": "31-in-memory-cache-lru",
     "wordBoundary": true,
@@ -14651,6 +16205,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Airport Management System Low Level Design",
     "href": "/machine-coding/problems/53-airport-management",
     "slug": "53-airport-management",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Ecommerce Cart & Checkout Low Level Design",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
     "wordBoundary": true,
     "priority": 45
   },
@@ -14704,6 +16265,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "Client Server vs Peer to Peer Architecture",
+    "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
+    "slug": "02-client-server-vs-peer-to-peer",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "Movie Booking (BookMyShow) Machine Coding",
     "href": "/machine-coding/problems/06-movie-booking-bms",
     "slug": "06-movie-booking-bms",
@@ -14719,6 +16287,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Task Planner (Jira-lite) Low Level Design",
+    "href": "/machine-coding/problems/21-task-planner",
+    "slug": "21-task-planner",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Task Planner (Jira lite) Low Level Design",
     "href": "/machine-coding/problems/21-task-planner",
     "slug": "21-task-planner",
     "wordBoundary": true,
@@ -14760,6 +16335,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "E commerce Cart & Checkout Machine Coding",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Distributed Lock Manager Low Level Design",
     "href": "/machine-coding/problems/63-distributed-lock",
     "slug": "63-distributed-lock",
@@ -14774,7 +16356,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Foursquare Check In System Machine Coding",
+    "href": "/machine-coding/problems/79-foursquare-checkin",
+    "slug": "79-foursquare-checkin",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Game Leaderboard (Min-Heap/Skip List) LLD",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Game Leaderboard (Min Heap/Skip List) LLD",
     "href": "/machine-coding/problems/96-leaderboard-games",
     "slug": "96-leaderboard-games",
     "wordBoundary": true,
@@ -14789,6 +16385,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "In-Memory Key-Value Store Machine Coding",
+    "href": "/machine-coding/problems/10-in-memory-kv-store",
+    "slug": "10-in-memory-kv-store",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "In Memory Key Value Store Machine Coding",
     "href": "/machine-coding/problems/10-in-memory-kv-store",
     "slug": "10-in-memory-kv-store",
     "wordBoundary": true,
@@ -14816,7 +16419,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "File System (Unix like) Low Level Design",
+    "href": "/machine-coding/problems/20-file-system",
+    "slug": "20-file-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Cab Sharing (Uber-lite) Low Level Design",
+    "href": "/machine-coding/problems/23-cab-sharing",
+    "slug": "23-cab-sharing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Cab Sharing (Uber lite) Low Level Design",
     "href": "/machine-coding/problems/23-cab-sharing",
     "slug": "23-cab-sharing",
     "wordBoundary": true,
@@ -14844,9 +16461,23 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "In Memory Cache (LRU/LFU) Machine Coding",
+    "href": "/machine-coding/problems/31-in-memory-cache-lru",
+    "slug": "31-in-memory-cache-lru",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Airport Management System Machine Coding",
     "href": "/machine-coding/problems/53-airport-management",
     "slug": "53-airport-management",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Ecommerce Cart & Checkout Machine Coding",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
     "wordBoundary": true,
     "priority": 45
   },
@@ -14859,6 +16490,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design On-Call Pager / Escalation System",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design On Call Pager / Escalation System",
     "href": "/machine-coding/problems/77-oncall-pager",
     "slug": "77-oncall-pager",
     "wordBoundary": true,
@@ -14907,7 +16545,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "Log Search (ELK style) Low Level Design",
+    "href": "/machine-coding/problems/101-log-search-elk",
+    "slug": "101-log-search-elk",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "Task Planner (Jira-lite) Machine Coding",
+    "href": "/machine-coding/problems/21-task-planner",
+    "slug": "21-task-planner",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Task Planner (Jira lite) Machine Coding",
     "href": "/machine-coding/problems/21-task-planner",
     "slug": "21-task-planner",
     "wordBoundary": true,
@@ -14936,6 +16588,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "In-Memory SQL Database Low Level Design",
+    "href": "/machine-coding/problems/39-in-memory-db-sql",
+    "slug": "39-in-memory-db-sql",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "In Memory SQL Database Low Level Design",
     "href": "/machine-coding/problems/39-in-memory-db-sql",
     "slug": "39-in-memory-db-sql",
     "wordBoundary": true,
@@ -15012,7 +16671,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 43
   },
   {
+    "text": "File System (Unix like) Machine Coding",
+    "href": "/machine-coding/problems/20-file-system",
+    "slug": "20-file-system",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
     "text": "Cab Sharing (Uber-lite) Machine Coding",
+    "href": "/machine-coding/problems/23-cab-sharing",
+    "slug": "23-cab-sharing",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
+    "text": "Cab Sharing (Uber lite) Machine Coding",
     "href": "/machine-coding/problems/23-cab-sharing",
     "slug": "23-cab-sharing",
     "wordBoundary": true,
@@ -15089,6 +16762,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 43
   },
   {
+    "text": "Multi Currency Wallet Low Level Design",
+    "href": "/machine-coding/problems/93-multi-currency",
+    "slug": "93-multi-currency",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
     "text": "Circuit Breakers, Retries, & Bulkheads",
     "href": "/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads",
     "slug": "25-circuit-breaker-retries-and-bulkheads",
@@ -15104,6 +16784,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Log Search (ELK-style) Machine Coding",
+    "href": "/machine-coding/problems/101-log-search-elk",
+    "slug": "101-log-search-elk",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Log Search (ELK style) Machine Coding",
     "href": "/machine-coding/problems/101-log-search-elk",
     "slug": "101-log-search-elk",
     "wordBoundary": true,
@@ -15139,6 +16826,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "In-Memory SQL Database Machine Coding",
+    "href": "/machine-coding/problems/39-in-memory-db-sql",
+    "slug": "39-in-memory-db-sql",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "In Memory SQL Database Machine Coding",
     "href": "/machine-coding/problems/39-in-memory-db-sql",
     "slug": "39-in-memory-db-sql",
     "wordBoundary": true,
@@ -15194,6 +16888,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 42
   },
   {
+    "text": "On Call Pager / Escalation System LLD",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
     "text": "Inventory Management Low Level Design",
     "href": "/machine-coding/problems/86-inventory-advanced",
     "slug": "86-inventory-advanced",
@@ -15216,6 +16917,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Game Leaderboard (Min-Heap/Skip List)",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Game Leaderboard (Min Heap/Skip List)",
     "href": "/machine-coding/problems/96-leaderboard-games",
     "slug": "96-leaderboard-games",
     "wordBoundary": true,
@@ -15348,6 +17056,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 41
   },
   {
+    "text": "Real time Dashboard Low Level Design",
+    "href": "/machine-coding/problems/76-realtime-dashboard",
+    "slug": "76-realtime-dashboard",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
     "text": "Bike Sharing System Low Level Design",
     "href": "/machine-coding/problems/81-bike-sharing",
     "slug": "81-bike-sharing",
@@ -15363,6 +17078,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Multi-Currency Wallet Machine Coding",
+    "href": "/machine-coding/problems/93-multi-currency",
+    "slug": "93-multi-currency",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
+    "text": "Multi Currency Wallet Machine Coding",
     "href": "/machine-coding/problems/93-multi-currency",
     "slug": "93-multi-currency",
     "wordBoundary": true,
@@ -15468,6 +17190,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Online Judge (LeetCode-lite)",
+    "href": "/machine-coding/problems/27-online-judge",
+    "slug": "27-online-judge",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
+    "text": "Design Online Judge (LeetCode lite)",
     "href": "/machine-coding/problems/27-online-judge",
     "slug": "27-online-judge",
     "wordBoundary": true,
@@ -15649,6 +17378,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 39
   },
   {
+    "text": "Design Pub Sub System (Kafka lite)",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
     "text": "Cricbuzz Scoreboard Machine Coding",
     "href": "/machine-coding/problems/17-cricbuzz-scoreboard",
     "slug": "17-cricbuzz-scoreboard",
@@ -15657,6 +17393,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Food Delivery (Zomato-lite)",
+    "href": "/machine-coding/problems/22-food-delivery",
+    "slug": "22-food-delivery",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
+    "text": "Design Food Delivery (Zomato lite)",
     "href": "/machine-coding/problems/22-food-delivery",
     "slug": "22-food-delivery",
     "wordBoundary": true,
@@ -15782,6 +17525,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 39
   },
   {
+    "text": "Real time Dashboard Machine Coding",
+    "href": "/machine-coding/problems/76-realtime-dashboard",
+    "slug": "76-realtime-dashboard",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
     "text": "Bike Sharing System Machine Coding",
     "href": "/machine-coding/problems/81-bike-sharing",
     "slug": "81-bike-sharing",
@@ -15845,6 +17595,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 38
   },
   {
+    "text": "Idempotency & Exactly Once Effects",
+    "href": "/system-design/core-concepts/34-idempotency-and-exactly-once-effects",
+    "slug": "34-idempotency-and-exactly-once-effects",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
     "text": "Snake And Ladder Low Level Design",
     "href": "/machine-coding/problems/02-snake-and-ladder",
     "slug": "02-snake-and-ladder",
@@ -15866,7 +17623,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 38
   },
   {
+    "text": "API Rate-Limiter Low Level Design",
+    "href": "/machine-coding/problems/08-api-rate-limiter",
+    "slug": "08-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
     "text": "Api Rate Limiter Low Level Design",
+    "href": "/machine-coding/problems/08-api-rate-limiter",
+    "slug": "08-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Api Rate-Limiter Low Level Design",
     "href": "/machine-coding/problems/08-api-rate-limiter",
     "slug": "08-api-rate-limiter",
     "wordBoundary": true,
@@ -15992,6 +17763,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 38
   },
   {
+    "text": "Design E commerce Cart & Checkout",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
     "text": "Distributed Lock Low Level Design",
     "href": "/machine-coding/problems/63-distributed-lock",
     "slug": "63-distributed-lock",
@@ -16034,6 +17812,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 38
   },
   {
+    "text": "On Call Pager / Escalation System",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
     "text": "Geofencing Library Machine Coding",
     "href": "/machine-coding/problems/78-geofencing-lib",
     "slug": "78-geofencing-lib",
@@ -16042,6 +17827,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Foursquare Check-In System",
+    "href": "/machine-coding/problems/79-foursquare-checkin",
+    "slug": "79-foursquare-checkin",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Design Foursquare Check In System",
     "href": "/machine-coding/problems/79-foursquare-checkin",
     "slug": "79-foursquare-checkin",
     "wordBoundary": true,
@@ -16167,6 +17959,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 37
   },
   {
+    "text": "Design In Memory Key Value Store",
+    "href": "/machine-coding/problems/10-in-memory-kv-store",
+    "slug": "10-in-memory-kv-store",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
     "text": "Design Library Management System",
     "href": "/machine-coding/problems/12-library-management",
     "slug": "12-library-management",
@@ -16175,6 +17974,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Online Judge (LeetCode-lite) LLD",
+    "href": "/machine-coding/problems/27-online-judge",
+    "slug": "27-online-judge",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "Online Judge (LeetCode lite) LLD",
     "href": "/machine-coding/problems/27-online-judge",
     "slug": "27-online-judge",
     "wordBoundary": true,
@@ -16195,7 +18001,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 37
   },
   {
+    "text": "Design In Memory Cache (LRU/LFU)",
+    "href": "/machine-coding/problems/31-in-memory-cache-lru",
+    "slug": "31-in-memory-cache-lru",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
     "text": "In-Memory Cache Low Level Design",
+    "href": "/machine-coding/problems/31-in-memory-cache-lru",
+    "slug": "31-in-memory-cache-lru",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "In Memory Cache Low Level Design",
     "href": "/machine-coding/problems/31-in-memory-cache-lru",
     "slug": "31-in-memory-cache-lru",
     "wordBoundary": true,
@@ -16303,6 +18123,27 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Property Rental Low Level Design",
     "href": "/machine-coding/problems/60-property-rental-airbnb",
     "slug": "60-property-rental-airbnb",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "Design Ecommerce Cart & Checkout",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "E-Commerce Cart Low Level Design",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "E Commerce Cart Low Level Design",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
     "wordBoundary": true,
     "priority": 37
   },
@@ -16447,7 +18288,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 36
   },
   {
+    "text": "API Rate-Limiter Machine Coding",
+    "href": "/machine-coding/problems/08-api-rate-limiter",
+    "slug": "08-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
     "text": "Api Rate Limiter Machine Coding",
+    "href": "/machine-coding/problems/08-api-rate-limiter",
+    "slug": "08-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
+    "text": "Api Rate-Limiter Machine Coding",
     "href": "/machine-coding/problems/08-api-rate-limiter",
     "slug": "08-api-rate-limiter",
     "wordBoundary": true,
@@ -16496,7 +18351,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 36
   },
   {
+    "text": "Pub Sub System (Kafka lite) LLD",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
     "text": "Pub-Sub System Low Level Design",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
+    "text": "Pub Sub System Low Level Design",
     "href": "/machine-coding/problems/11-pub-sub",
     "slug": "11-pub-sub",
     "wordBoundary": true,
@@ -16524,7 +18393,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 36
   },
   {
+    "text": "Design Task Planner (Jira lite)",
+    "href": "/machine-coding/problems/21-task-planner",
+    "slug": "21-task-planner",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
     "text": "Food Delivery (Zomato-lite) LLD",
+    "href": "/machine-coding/problems/22-food-delivery",
+    "slug": "22-food-delivery",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
+    "text": "Food Delivery (Zomato lite) LLD",
     "href": "/machine-coding/problems/22-food-delivery",
     "slug": "22-food-delivery",
     "wordBoundary": true,
@@ -16734,6 +18617,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 36
   },
   {
+    "text": "Multi-Currency Low Level Design",
+    "href": "/machine-coding/problems/93-multi-currency",
+    "slug": "93-multi-currency",
+    "wordBoundary": true,
+    "priority": 36
+  },
+  {
     "text": "Game Leaderboard Machine Coding",
     "href": "/machine-coding/problems/96-leaderboard-games",
     "slug": "96-leaderboard-games",
@@ -16756,6 +18646,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Back-of-the-Envelope Estimation",
+    "href": "/system-design/core-concepts/01-back-of-the-envelope-estimation",
+    "slug": "01-back-of-the-envelope-estimation",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "Back of the Envelope Estimation",
     "href": "/system-design/core-concepts/01-back-of-the-envelope-estimation",
     "slug": "01-back-of-the-envelope-estimation",
     "wordBoundary": true,
@@ -16791,6 +18688,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Time Series And Metrics Storage",
+    "href": "/system-design/core-concepts/33-time-series-and-metrics-storage",
+    "slug": "33-time-series-and-metrics-storage",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "Time-Series And Metrics Storage",
     "href": "/system-design/core-concepts/33-time-series-and-metrics-storage",
     "slug": "33-time-series-and-metrics-storage",
     "wordBoundary": true,
@@ -16846,6 +18750,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 35
   },
   {
+    "text": "Design File System (Unix like)",
+    "href": "/machine-coding/problems/20-file-system",
+    "slug": "20-file-system",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
     "text": "Food Delivery Low Level Design",
     "href": "/machine-coding/problems/22-food-delivery",
     "slug": "22-food-delivery",
@@ -16860,6 +18771,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 35
   },
   {
+    "text": "Design Cab Sharing (Uber lite)",
+    "href": "/machine-coding/problems/23-cab-sharing",
+    "slug": "23-cab-sharing",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
     "text": "Design Search Engine with Trie",
     "href": "/machine-coding/problems/25-search-engine-trie",
     "slug": "25-search-engine-trie",
@@ -16868,6 +18786,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "LeetCode-lite Low Level Design",
+    "href": "/machine-coding/problems/27-online-judge",
+    "slug": "27-online-judge",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "LeetCode lite Low Level Design",
     "href": "/machine-coding/problems/27-online-judge",
     "slug": "27-online-judge",
     "wordBoundary": true,
@@ -16889,6 +18814,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "In-Memory Cache Machine Coding",
+    "href": "/machine-coding/problems/31-in-memory-cache-lru",
+    "slug": "31-in-memory-cache-lru",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "In Memory Cache Machine Coding",
     "href": "/machine-coding/problems/31-in-memory-cache-lru",
     "slug": "31-in-memory-cache-lru",
     "wordBoundary": true,
@@ -16993,6 +18925,27 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 35
   },
   {
+    "text": "E commerce Cart & Checkout LLD",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "E-Commerce Cart Machine Coding",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "E Commerce Cart Machine Coding",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
     "text": "Railway Booking Machine Coding",
     "href": "/machine-coding/problems/62-railway-booking",
     "slug": "62-railway-booking",
@@ -17028,7 +18981,28 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 35
   },
   {
+    "text": "On-Call Pager Low Level Design",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "On Call Pager Low Level Design",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
     "text": "Foursquare Check-In System LLD",
+    "href": "/machine-coding/problems/79-foursquare-checkin",
+    "slug": "79-foursquare-checkin",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
+    "text": "Foursquare Check In System LLD",
     "href": "/machine-coding/problems/79-foursquare-checkin",
     "slug": "79-foursquare-checkin",
     "wordBoundary": true,
@@ -17147,6 +19121,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 34
   },
   {
+    "text": "In Memory Key Value Store LLD",
+    "href": "/machine-coding/problems/10-in-memory-kv-store",
+    "slug": "10-in-memory-kv-store",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
     "text": "Search Ranking Machine Coding",
     "href": "/machine-coding/problems/100-search-ranking",
     "slug": "100-search-ranking",
@@ -17155,6 +19136,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Log Search (ELK-style)",
+    "href": "/machine-coding/problems/101-log-search-elk",
+    "slug": "101-log-search-elk",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Design Log Search (ELK style)",
     "href": "/machine-coding/problems/101-log-search-elk",
     "slug": "101-log-search-elk",
     "wordBoundary": true,
@@ -17190,6 +19178,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Pub-Sub System Machine Coding",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Pub Sub System Machine Coding",
     "href": "/machine-coding/problems/11-pub-sub",
     "slug": "11-pub-sub",
     "wordBoundary": true,
@@ -17259,7 +19254,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 34
   },
   {
+    "text": "In Memory Cache (LRU/LFU) LLD",
+    "href": "/machine-coding/problems/31-in-memory-cache-lru",
+    "slug": "31-in-memory-cache-lru",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
     "text": "Design In-Memory SQL Database",
+    "href": "/machine-coding/problems/39-in-memory-db-sql",
+    "slug": "39-in-memory-db-sql",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Design In Memory SQL Database",
     "href": "/machine-coding/problems/39-in-memory-db-sql",
     "slug": "39-in-memory-db-sql",
     "wordBoundary": true,
@@ -17318,6 +19327,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Property Rental Airbnb",
     "href": "/machine-coding/problems/60-property-rental-airbnb",
     "slug": "60-property-rental-airbnb",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Ecommerce Cart & Checkout LLD",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
     "wordBoundary": true,
     "priority": 34
   },
@@ -17427,6 +19443,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 34
   },
   {
+    "text": "Multi-Currency Machine Coding",
+    "href": "/machine-coding/problems/93-multi-currency",
+    "slug": "93-multi-currency",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
     "text": "Email Search Low Level Design",
     "href": "/machine-coding/problems/94-email-search",
     "slug": "94-email-search",
@@ -17448,6 +19471,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 33
   },
   {
+    "text": "Client-Server Vs Peer To Peer",
+    "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
+    "slug": "02-client-server-vs-peer-to-peer",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Client Server Vs Peer-to-Peer",
+    "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
+    "slug": "02-client-server-vs-peer-to-peer",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
     "text": "Probabilistic Data Structures",
     "href": "/system-design/core-concepts/26-bloom-filter",
     "slug": "26-bloom-filter",
@@ -17456,6 +19493,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Time-Series & Metrics Storage",
+    "href": "/system-design/core-concepts/33-time-series-and-metrics-storage",
+    "slug": "33-time-series-and-metrics-storage",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Time Series & Metrics Storage",
     "href": "/system-design/core-concepts/33-time-series-and-metrics-storage",
     "slug": "33-time-series-and-metrics-storage",
     "wordBoundary": true,
@@ -17525,6 +19569,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 33
   },
   {
+    "text": "Task Planner (Jira lite) LLD",
+    "href": "/machine-coding/problems/21-task-planner",
+    "slug": "21-task-planner",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
     "text": "Food Delivery Machine Coding",
     "href": "/machine-coding/problems/22-food-delivery",
     "slug": "22-food-delivery",
@@ -17533,6 +19584,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Zomato-lite Low Level Design",
+    "href": "/machine-coding/problems/22-food-delivery",
+    "slug": "22-food-delivery",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Zomato lite Low Level Design",
     "href": "/machine-coding/problems/22-food-delivery",
     "slug": "22-food-delivery",
     "wordBoundary": true,
@@ -17553,7 +19611,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 33
   },
   {
+    "text": "Online Judge (LeetCode lite)",
+    "href": "/machine-coding/problems/27-online-judge",
+    "slug": "27-online-judge",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
     "text": "LeetCode-lite Machine Coding",
+    "href": "/machine-coding/problems/27-online-judge",
+    "slug": "27-online-judge",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "LeetCode lite Machine Coding",
     "href": "/machine-coding/problems/27-online-judge",
     "slug": "27-online-judge",
     "wordBoundary": true,
@@ -17679,6 +19751,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 33
   },
   {
+    "text": "On-Call Pager Machine Coding",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "On Call Pager Machine Coding",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
     "text": "Tinder Advanced (Elo/Glicko)",
     "href": "/machine-coding/problems/82-tinder-advanced",
     "slug": "82-tinder-advanced",
@@ -17735,6 +19821,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 33
   },
   {
+    "text": "Design Multi Currency Wallet",
+    "href": "/machine-coding/problems/93-multi-currency",
+    "slug": "93-multi-currency",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
     "text": "Feature Store Machine Coding",
     "href": "/machine-coding/problems/99-feature-store",
     "slug": "99-feature-store",
@@ -17770,7 +19863,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 32
   },
   {
+    "text": "Pub Sub System (Kafka lite)",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 32
+  },
+  {
     "text": "Kafka-lite Low Level Design",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 32
+  },
+  {
+    "text": "Kafka lite Low Level Design",
     "href": "/machine-coding/problems/11-pub-sub",
     "slug": "11-pub-sub",
     "wordBoundary": true,
@@ -17805,6 +19912,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 32
   },
   {
+    "text": "File System (Unix like) LLD",
+    "href": "/machine-coding/problems/20-file-system",
+    "slug": "20-file-system",
+    "wordBoundary": true,
+    "priority": 32
+  },
+  {
     "text": "Task Planner Machine Coding",
     "href": "/machine-coding/problems/21-task-planner",
     "slug": "21-task-planner",
@@ -17819,7 +19933,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 32
   },
   {
+    "text": "Food Delivery (Zomato lite)",
+    "href": "/machine-coding/problems/22-food-delivery",
+    "slug": "22-food-delivery",
+    "wordBoundary": true,
+    "priority": 32
+  },
+  {
     "text": "Cab Sharing (Uber-lite) LLD",
+    "href": "/machine-coding/problems/23-cab-sharing",
+    "slug": "23-cab-sharing",
+    "wordBoundary": true,
+    "priority": 32
+  },
+  {
+    "text": "Cab Sharing (Uber lite) LLD",
     "href": "/machine-coding/problems/23-cab-sharing",
     "slug": "23-cab-sharing",
     "wordBoundary": true,
@@ -18022,7 +20150,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 31
   },
   {
+    "text": "Log Search (ELK style) LLD",
+    "href": "/machine-coding/problems/101-log-search-elk",
+    "slug": "101-log-search-elk",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
     "text": "ELK-style Low Level Design",
+    "href": "/machine-coding/problems/101-log-search-elk",
+    "slug": "101-log-search-elk",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
+    "text": "ELK style Low Level Design",
     "href": "/machine-coding/problems/101-log-search-elk",
     "slug": "101-log-search-elk",
     "wordBoundary": true,
@@ -18078,6 +20220,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 31
   },
   {
+    "text": "Unix like Low Level Design",
+    "href": "/machine-coding/problems/20-file-system",
+    "slug": "20-file-system",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
     "text": "Jira-lite Low Level Design",
     "href": "/machine-coding/problems/21-task-planner",
     "slug": "21-task-planner",
@@ -18085,7 +20234,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 31
   },
   {
+    "text": "Jira lite Low Level Design",
+    "href": "/machine-coding/problems/21-task-planner",
+    "slug": "21-task-planner",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
     "text": "Zomato-lite Machine Coding",
+    "href": "/machine-coding/problems/22-food-delivery",
+    "slug": "22-food-delivery",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
+    "text": "Zomato lite Machine Coding",
     "href": "/machine-coding/problems/22-food-delivery",
     "slug": "22-food-delivery",
     "wordBoundary": true,
@@ -18100,6 +20263,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Uber-lite Low Level Design",
+    "href": "/machine-coding/problems/23-cab-sharing",
+    "slug": "23-cab-sharing",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
+    "text": "Uber lite Low Level Design",
     "href": "/machine-coding/problems/23-cab-sharing",
     "slug": "23-cab-sharing",
     "wordBoundary": true,
@@ -18135,6 +20305,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "In-Memory SQL Database LLD",
+    "href": "/machine-coding/problems/39-in-memory-db-sql",
+    "slug": "39-in-memory-db-sql",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
+    "text": "In Memory SQL Database LLD",
     "href": "/machine-coding/problems/39-in-memory-db-sql",
     "slug": "39-in-memory-db-sql",
     "wordBoundary": true,
@@ -18183,6 +20360,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 31
   },
   {
+    "text": "E commerce Cart & Checkout",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
     "text": "Railway Booking System LLD",
     "href": "/machine-coding/problems/62-railway-booking",
     "slug": "62-railway-booking",
@@ -18204,7 +20388,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 31
   },
   {
+    "text": "Design Real time Dashboard",
+    "href": "/machine-coding/problems/76-realtime-dashboard",
+    "slug": "76-realtime-dashboard",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
     "text": "Foursquare Check-In System",
+    "href": "/machine-coding/problems/79-foursquare-checkin",
+    "slug": "79-foursquare-checkin",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
+    "text": "Foursquare Check In System",
     "href": "/machine-coding/problems/79-foursquare-checkin",
     "slug": "79-foursquare-checkin",
     "wordBoundary": true,
@@ -18274,6 +20472,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 30
   },
   {
+    "text": "In Memory Key Value Store",
+    "href": "/machine-coding/problems/10-in-memory-kv-store",
+    "slug": "10-in-memory-kv-store",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
     "text": "Design In Memory Kv Store",
     "href": "/machine-coding/problems/10-in-memory-kv-store",
     "slug": "10-in-memory-kv-store",
@@ -18289,6 +20494,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Kafka-lite Machine Coding",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
+    "text": "Kafka lite Machine Coding",
     "href": "/machine-coding/problems/11-pub-sub",
     "slug": "11-pub-sub",
     "wordBoundary": true,
@@ -18351,6 +20563,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 30
   },
   {
+    "text": "In Memory Cache (LRU/LFU)",
+    "href": "/machine-coding/problems/31-in-memory-cache-lru",
+    "slug": "31-in-memory-cache-lru",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
     "text": "Deck of Cards / Poker LLD",
     "href": "/machine-coding/problems/33-deck-of-cards-poker",
     "slug": "33-deck-of-cards-poker",
@@ -18389,6 +20608,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Airport Management",
     "href": "/machine-coding/problems/53-airport-management",
     "slug": "53-airport-management",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
+    "text": "Ecommerce Cart & Checkout",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
     "wordBoundary": true,
     "priority": 30
   },
@@ -18484,7 +20710,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 30
   },
   {
+    "text": "Multi Currency Wallet LLD",
+    "href": "/machine-coding/problems/93-multi-currency",
+    "slug": "93-multi-currency",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
     "text": "Min-Heap Low Level Design",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
+    "text": "Min Heap Low Level Design",
     "href": "/machine-coding/problems/96-leaderboard-games",
     "slug": "96-leaderboard-games",
     "wordBoundary": true,
@@ -18519,6 +20759,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 29
   },
   {
+    "text": "Write Ahead Logging (WAL)",
+    "href": "/system-design/core-concepts/23-wal-and-data-durability",
+    "slug": "23-wal-and-data-durability",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
     "text": "Design Meeting Scheduler",
     "href": "/machine-coding/problems/04-meeting-scheduler",
     "slug": "04-meeting-scheduler",
@@ -18547,7 +20794,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 29
   },
   {
+    "text": "ELK style Machine Coding",
+    "href": "/machine-coding/problems/101-log-search-elk",
+    "slug": "101-log-search-elk",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
     "text": "Pub Sub Low Level Design",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
+    "text": "Pub-Sub Low Level Design",
     "href": "/machine-coding/problems/11-pub-sub",
     "slug": "11-pub-sub",
     "wordBoundary": true,
@@ -18575,7 +20836,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 29
   },
   {
+    "text": "Unix like Machine Coding",
+    "href": "/machine-coding/problems/20-file-system",
+    "slug": "20-file-system",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
     "text": "Task Planner (Jira-lite)",
+    "href": "/machine-coding/problems/21-task-planner",
+    "slug": "21-task-planner",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
+    "text": "Task Planner (Jira lite)",
     "href": "/machine-coding/problems/21-task-planner",
     "slug": "21-task-planner",
     "wordBoundary": true,
@@ -18589,7 +20864,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 29
   },
   {
+    "text": "Jira lite Machine Coding",
+    "href": "/machine-coding/problems/21-task-planner",
+    "slug": "21-task-planner",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
     "text": "Uber-lite Machine Coding",
+    "href": "/machine-coding/problems/23-cab-sharing",
+    "slug": "23-cab-sharing",
+    "wordBoundary": true,
+    "priority": 29
+  },
+  {
+    "text": "Uber lite Machine Coding",
     "href": "/machine-coding/problems/23-cab-sharing",
     "slug": "23-cab-sharing",
     "wordBoundary": true,
@@ -18785,7 +21074,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 28
   },
   {
+    "text": "Design API Rate-Limiter",
+    "href": "/machine-coding/problems/08-api-rate-limiter",
+    "slug": "08-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
     "text": "Design Api Rate Limiter",
+    "href": "/machine-coding/problems/08-api-rate-limiter",
+    "slug": "08-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "Design Api Rate-Limiter",
     "href": "/machine-coding/problems/08-api-rate-limiter",
     "slug": "08-api-rate-limiter",
     "wordBoundary": true,
@@ -18820,7 +21123,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 28
   },
   {
+    "text": "File System (Unix like)",
+    "href": "/machine-coding/problems/20-file-system",
+    "slug": "20-file-system",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
     "text": "Cab Sharing (Uber-lite)",
+    "href": "/machine-coding/problems/23-cab-sharing",
+    "slug": "23-cab-sharing",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "Cab Sharing (Uber lite)",
     "href": "/machine-coding/problems/23-cab-sharing",
     "slug": "23-cab-sharing",
     "wordBoundary": true,
@@ -18939,6 +21256,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 28
   },
   {
+    "text": "Real time Dashboard LLD",
+    "href": "/machine-coding/problems/76-realtime-dashboard",
+    "slug": "76-realtime-dashboard",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
     "text": "Bike Sharing System LLD",
     "href": "/machine-coding/problems/81-bike-sharing",
     "slug": "81-bike-sharing",
@@ -19016,6 +21340,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 28
   },
   {
+    "text": "Min Heap Machine Coding",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
     "text": "Template Method Pattern",
     "href": "/machine-coding/design-patterns/templatemethod",
     "slug": "templatemethod",
@@ -19065,6 +21396,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 27
   },
   {
+    "text": "Log Search (ELK style)",
+    "href": "/machine-coding/problems/101-log-search-elk",
+    "slug": "101-log-search-elk",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
     "text": "OAuth Low Level Design",
     "href": "/machine-coding/problems/102-auth-oauth-sso",
     "slug": "102-auth-oauth-sso",
@@ -19073,6 +21411,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Pub Sub Machine Coding",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
+    "text": "Pub-Sub Machine Coding",
     "href": "/machine-coding/problems/11-pub-sub",
     "slug": "11-pub-sub",
     "wordBoundary": true,
@@ -19121,6 +21466,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 27
   },
   {
+    "text": "Design In Memory Cache",
+    "href": "/machine-coding/problems/31-in-memory-cache-lru",
+    "slug": "31-in-memory-cache-lru",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
     "text": "Design Discord / Slack",
     "href": "/machine-coding/problems/37-discord-slack",
     "slug": "37-discord-slack",
@@ -19136,6 +21488,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "In-Memory SQL Database",
+    "href": "/machine-coding/problems/39-in-memory-db-sql",
+    "slug": "39-in-memory-db-sql",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
+    "text": "In Memory SQL Database",
     "href": "/machine-coding/problems/39-in-memory-db-sql",
     "slug": "39-in-memory-db-sql",
     "wordBoundary": true,
@@ -19208,6 +21567,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Property Rental Airbnb",
     "href": "/machine-coding/problems/60-property-rental-airbnb",
     "slug": "60-property-rental-airbnb",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
+    "text": "Design E-Commerce Cart",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
+    "text": "Design E Commerce Cart",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
     "wordBoundary": true,
     "priority": 27
   },
@@ -19395,6 +21768,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Pub-Sub System",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 26
+  },
+  {
+    "text": "Design Pub Sub System",
     "href": "/machine-coding/problems/11-pub-sub",
     "slug": "11-pub-sub",
     "wordBoundary": true,
@@ -19604,7 +21984,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 26
   },
   {
+    "text": "Multi Currency Wallet",
+    "href": "/machine-coding/problems/93-multi-currency",
+    "slug": "93-multi-currency",
+    "wordBoundary": true,
+    "priority": 26
+  },
+  {
     "text": "Design Multi Currency",
+    "href": "/machine-coding/problems/93-multi-currency",
+    "slug": "93-multi-currency",
+    "wordBoundary": true,
+    "priority": 26
+  },
+  {
+    "text": "Design Multi-Currency",
     "href": "/machine-coding/problems/93-multi-currency",
     "slug": "93-multi-currency",
     "wordBoundary": true,
@@ -19674,7 +22068,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 25
   },
   {
+    "text": "API Rate-Limiter LLD",
+    "href": "/machine-coding/problems/08-api-rate-limiter",
+    "slug": "08-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 25
+  },
+  {
     "text": "Api Rate Limiter LLD",
+    "href": "/machine-coding/problems/08-api-rate-limiter",
+    "slug": "08-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 25
+  },
+  {
+    "text": "Api Rate-Limiter LLD",
     "href": "/machine-coding/problems/08-api-rate-limiter",
     "slug": "08-api-rate-limiter",
     "wordBoundary": true,
@@ -19738,6 +22146,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design LeetCode-lite",
+    "href": "/machine-coding/problems/27-online-judge",
+    "slug": "27-online-judge",
+    "wordBoundary": true,
+    "priority": 25
+  },
+  {
+    "text": "Design LeetCode lite",
     "href": "/machine-coding/problems/27-online-judge",
     "slug": "27-online-judge",
     "wordBoundary": true,
@@ -19866,6 +22281,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Live Comments",
     "href": "/machine-coding/problems/73-live-comments",
     "slug": "73-live-comments",
+    "wordBoundary": true,
+    "priority": 25
+  },
+  {
+    "text": "Design On-Call Pager",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
+    "wordBoundary": true,
+    "priority": 25
+  },
+  {
+    "text": "Design On Call Pager",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
     "wordBoundary": true,
     "priority": 25
   },
@@ -20024,6 +22453,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 24
   },
   {
+    "text": "In Memory Cache LLD",
+    "href": "/machine-coding/problems/31-in-memory-cache-lru",
+    "slug": "31-in-memory-cache-lru",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
     "text": "In Memory Cache Lru",
     "href": "/machine-coding/problems/31-in-memory-cache-lru",
     "slug": "31-in-memory-cache-lru",
@@ -20108,6 +22544,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 24
   },
   {
+    "text": "E-Commerce Cart LLD",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
+    "text": "E Commerce Cart LLD",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
     "text": "Railway Booking LLD",
     "href": "/machine-coding/problems/62-railway-booking",
     "slug": "62-railway-booking",
@@ -20123,6 +22573,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Real-time Dashboard",
+    "href": "/machine-coding/problems/76-realtime-dashboard",
+    "slug": "76-realtime-dashboard",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
+    "text": "Real time Dashboard",
     "href": "/machine-coding/problems/76-realtime-dashboard",
     "slug": "76-realtime-dashboard",
     "wordBoundary": true,
@@ -20227,6 +22684,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 23
   },
   {
+    "text": "Write Ahead Logging",
+    "href": "/system-design/core-concepts/23-wal-and-data-durability",
+    "slug": "23-wal-and-data-durability",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
     "text": "Design Parking Lot",
     "href": "/machine-coding/problems/01-parking-lot",
     "slug": "01-parking-lot",
@@ -20304,6 +22768,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 23
   },
   {
+    "text": "Pub Sub System LLD",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
     "text": "Library Management",
     "href": "/machine-coding/problems/12-library-management",
     "slug": "12-library-management",
@@ -20347,6 +22818,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Zomato-lite",
+    "href": "/machine-coding/problems/22-food-delivery",
+    "slug": "22-food-delivery",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
+    "text": "Design Zomato lite",
     "href": "/machine-coding/problems/22-food-delivery",
     "slug": "22-food-delivery",
     "wordBoundary": true,
@@ -20549,6 +23027,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 23
   },
   {
+    "text": "Multi-Currency LLD",
+    "href": "/machine-coding/problems/93-multi-currency",
+    "slug": "93-multi-currency",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
     "text": "Backup Manager LLD",
     "href": "/machine-coding/problems/98-backup-manager",
     "slug": "98-backup-manager",
@@ -20612,6 +23097,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 22
   },
   {
+    "text": "Design Kafka lite",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 22
+  },
+  {
     "text": "Design Chess Game",
     "href": "/machine-coding/problems/14-chess-game",
     "slug": "14-chess-game",
@@ -20634,6 +23126,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "LeetCode-lite LLD",
+    "href": "/machine-coding/problems/27-online-judge",
+    "slug": "27-online-judge",
+    "wordBoundary": true,
+    "priority": 22
+  },
+  {
+    "text": "LeetCode lite LLD",
     "href": "/machine-coding/problems/27-online-judge",
     "slug": "27-online-judge",
     "wordBoundary": true,
@@ -20759,6 +23258,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 22
   },
   {
+    "text": "On-Call Pager LLD",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
+    "wordBoundary": true,
+    "priority": 22
+  },
+  {
+    "text": "On Call Pager LLD",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
+    "wordBoundary": true,
+    "priority": 22
+  },
+  {
     "text": "Shopping Cart LLD",
     "href": "/machine-coding/problems/85-shopping-cart-merge",
     "slug": "85-shopping-cart-merge",
@@ -20864,7 +23377,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 21
   },
   {
+    "text": "API Rate-Limiter",
+    "href": "/machine-coding/problems/08-api-rate-limiter",
+    "slug": "08-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
     "text": "Api Rate Limiter",
+    "href": "/machine-coding/problems/08-api-rate-limiter",
+    "slug": "08-api-rate-limiter",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
+    "text": "Api Rate-Limiter",
     "href": "/machine-coding/problems/08-api-rate-limiter",
     "slug": "08-api-rate-limiter",
     "wordBoundary": true,
@@ -20885,6 +23412,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 21
   },
   {
+    "text": "Design ELK style",
+    "href": "/machine-coding/problems/101-log-search-elk",
+    "slug": "101-log-search-elk",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
     "text": "Auth Service LLD",
     "href": "/machine-coding/problems/102-auth-oauth-sso",
     "slug": "102-auth-oauth-sso",
@@ -20893,6 +23427,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Unix-like",
+    "href": "/machine-coding/problems/20-file-system",
+    "slug": "20-file-system",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
+    "text": "Design Unix like",
     "href": "/machine-coding/problems/20-file-system",
     "slug": "20-file-system",
     "wordBoundary": true,
@@ -20913,7 +23454,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 21
   },
   {
+    "text": "Design Jira lite",
+    "href": "/machine-coding/problems/21-task-planner",
+    "slug": "21-task-planner",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
     "text": "Design Uber-lite",
+    "href": "/machine-coding/problems/23-cab-sharing",
+    "slug": "23-cab-sharing",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
+    "text": "Design Uber lite",
     "href": "/machine-coding/problems/23-cab-sharing",
     "slug": "23-cab-sharing",
     "wordBoundary": true,
@@ -21123,6 +23678,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 20
   },
   {
+    "text": "Zomato lite LLD",
+    "href": "/machine-coding/problems/22-food-delivery",
+    "slug": "22-food-delivery",
+    "wordBoundary": true,
+    "priority": 20
+  },
+  {
     "text": "Cab Sharing LLD",
     "href": "/machine-coding/problems/23-cab-sharing",
     "slug": "23-cab-sharing",
@@ -21145,6 +23707,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "In-Memory Cache",
+    "href": "/machine-coding/problems/31-in-memory-cache-lru",
+    "slug": "31-in-memory-cache-lru",
+    "wordBoundary": true,
+    "priority": 20
+  },
+  {
+    "text": "In Memory Cache",
     "href": "/machine-coding/problems/31-in-memory-cache-lru",
     "slug": "31-in-memory-cache-lru",
     "wordBoundary": true,
@@ -21196,6 +23765,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Property Rental",
     "href": "/machine-coding/problems/60-property-rental-airbnb",
     "slug": "60-property-rental-airbnb",
+    "wordBoundary": true,
+    "priority": 20
+  },
+  {
+    "text": "E-Commerce Cart",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
+    "wordBoundary": true,
+    "priority": 20
+  },
+  {
+    "text": "E Commerce Cart",
+    "href": "/machine-coding/problems/61-ecommerce-cart",
+    "slug": "61-ecommerce-cart",
     "wordBoundary": true,
     "priority": 20
   },
@@ -21264,6 +23847,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Min-Heap",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 20
+  },
+  {
+    "text": "Design Min Heap",
     "href": "/machine-coding/problems/96-leaderboard-games",
     "slug": "96-leaderboard-games",
     "wordBoundary": true,
@@ -21382,6 +23972,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 19
   },
   {
+    "text": "Pub Sub System",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 19
+  },
+  {
     "text": "Kafka-lite LLD",
     "href": "/machine-coding/problems/11-pub-sub",
     "slug": "11-pub-sub",
@@ -21389,7 +23986,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 19
   },
   {
+    "text": "Kafka lite LLD",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 19
+  },
+  {
     "text": "Design Pub Sub",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 19
+  },
+  {
+    "text": "Design Pub-Sub",
     "href": "/machine-coding/problems/11-pub-sub",
     "slug": "11-pub-sub",
     "wordBoundary": true,
@@ -21515,6 +24126,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 19
   },
   {
+    "text": "Multi-Currency",
+    "href": "/machine-coding/problems/93-multi-currency",
+    "slug": "93-multi-currency",
+    "wordBoundary": true,
+    "priority": 19
+  },
+  {
     "text": "Backup Manager",
     "href": "/machine-coding/problems/98-backup-manager",
     "slug": "98-backup-manager",
@@ -21563,6 +24181,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 18
   },
   {
+    "text": "ELK style LLD",
+    "href": "/machine-coding/problems/101-log-search-elk",
+    "slug": "101-log-search-elk",
+    "wordBoundary": true,
+    "priority": 18
+  },
+  {
     "text": "Hotel Booking",
     "href": "/machine-coding/problems/16-hotel-booking",
     "slug": "16-hotel-booking",
@@ -21577,7 +24202,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 18
   },
   {
+    "text": "Unix like LLD",
+    "href": "/machine-coding/problems/20-file-system",
+    "slug": "20-file-system",
+    "wordBoundary": true,
+    "priority": 18
+  },
+  {
     "text": "Jira-lite LLD",
+    "href": "/machine-coding/problems/21-task-planner",
+    "slug": "21-task-planner",
+    "wordBoundary": true,
+    "priority": 18
+  },
+  {
+    "text": "Jira lite LLD",
     "href": "/machine-coding/problems/21-task-planner",
     "slug": "21-task-planner",
     "wordBoundary": true,
@@ -21598,7 +24237,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 18
   },
   {
+    "text": "Uber lite LLD",
+    "href": "/machine-coding/problems/23-cab-sharing",
+    "slug": "23-cab-sharing",
+    "wordBoundary": true,
+    "priority": 18
+  },
+  {
     "text": "LeetCode-lite",
+    "href": "/machine-coding/problems/27-online-judge",
+    "slug": "27-online-judge",
+    "wordBoundary": true,
+    "priority": 18
+  },
+  {
+    "text": "LeetCode lite",
     "href": "/machine-coding/problems/27-online-judge",
     "slug": "27-online-judge",
     "wordBoundary": true,
@@ -21671,6 +24324,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Live Comments",
     "href": "/machine-coding/problems/73-live-comments",
     "slug": "73-live-comments",
+    "wordBoundary": true,
+    "priority": 18
+  },
+  {
+    "text": "On-Call Pager",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
+    "wordBoundary": true,
+    "priority": 18
+  },
+  {
+    "text": "On Call Pager",
+    "href": "/machine-coding/problems/77-oncall-pager",
+    "slug": "77-oncall-pager",
     "wordBoundary": true,
     "priority": 18
   },
@@ -21863,6 +24530,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 17
   },
   {
+    "text": "Min Heap LLD",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 17
+  },
+  {
     "text": "Sql Vs Nosql",
     "href": "/system-design/core-concepts/06-sql-vs-nosql",
     "slug": "06-sql-vs-nosql",
@@ -21911,6 +24585,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 16
   },
   {
+    "text": "Pub-Sub LLD",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 16
+  },
+  {
     "text": "ATM Machine",
     "href": "/machine-coding/problems/13-atm-machine",
     "slug": "13-atm-machine",
@@ -21933,6 +24614,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Zomato-lite",
+    "href": "/machine-coding/problems/22-food-delivery",
+    "slug": "22-food-delivery",
+    "wordBoundary": true,
+    "priority": 16
+  },
+  {
+    "text": "Zomato lite",
     "href": "/machine-coding/problems/22-food-delivery",
     "slug": "22-food-delivery",
     "wordBoundary": true,
@@ -22009,6 +24697,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 15
   },
   {
+    "text": "Kafka lite",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 15
+  },
+  {
     "text": "Chess Game",
     "href": "/machine-coding/problems/14-chess-game",
     "slug": "14-chess-game",
@@ -22065,6 +24760,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 14
   },
   {
+    "text": "ELK style",
+    "href": "/machine-coding/problems/101-log-search-elk",
+    "slug": "101-log-search-elk",
+    "wordBoundary": true,
+    "priority": 14
+  },
+  {
     "text": "OAuth LLD",
     "href": "/machine-coding/problems/102-auth-oauth-sso",
     "slug": "102-auth-oauth-sso",
@@ -22079,6 +24781,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 14
   },
   {
+    "text": "Unix like",
+    "href": "/machine-coding/problems/20-file-system",
+    "slug": "20-file-system",
+    "wordBoundary": true,
+    "priority": 14
+  },
+  {
     "text": "Jira-lite",
     "href": "/machine-coding/problems/21-task-planner",
     "slug": "21-task-planner",
@@ -22086,7 +24795,21 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 14
   },
   {
+    "text": "Jira lite",
+    "href": "/machine-coding/problems/21-task-planner",
+    "slug": "21-task-planner",
+    "wordBoundary": true,
+    "priority": 14
+  },
+  {
     "text": "Uber-lite",
+    "href": "/machine-coding/problems/23-cab-sharing",
+    "slug": "23-cab-sharing",
+    "wordBoundary": true,
+    "priority": 14
+  },
+  {
+    "text": "Uber lite",
     "href": "/machine-coding/problems/23-cab-sharing",
     "slug": "23-cab-sharing",
     "wordBoundary": true,
@@ -22156,6 +24879,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 13
   },
   {
+    "text": "Min Heap",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 13
+  },
+  {
     "text": "Arch All",
     "href": "/system-design/sheets/archAll",
     "wordBoundary": true,
@@ -22182,6 +24912,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Pub Sub",
+    "href": "/machine-coding/problems/11-pub-sub",
+    "slug": "11-pub-sub",
+    "wordBoundary": true,
+    "priority": 12
+  },
+  {
+    "text": "Pub-Sub",
     "href": "/machine-coding/problems/11-pub-sub",
     "slug": "11-pub-sub",
     "wordBoundary": true,

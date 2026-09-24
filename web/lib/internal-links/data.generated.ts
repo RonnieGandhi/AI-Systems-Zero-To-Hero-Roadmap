@@ -38,13 +38,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Subscription Billing System (Stripe style Recurring Billing) System Design",
-    "href": "/system-design/problems/112-subscription-billing-system",
-    "slug": "112-subscription-billing-system",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
     "text": "Design a Subscription Billing System (Stripe-style Recurring Billing) System Design",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
@@ -52,7 +45,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Subscription Billing System (Stripe style Recurring Billing) Architecture",
+    "text": "Design a Subscription Billing System (Stripe style Recurring Billing) System Design",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
@@ -60,6 +53,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design a Subscription Billing System (Stripe-style Recurring Billing) Architecture",
+    "href": "/system-design/problems/112-subscription-billing-system",
+    "slug": "112-subscription-billing-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design a Subscription Billing System (Stripe style Recurring Billing) Architecture",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
@@ -136,13 +136,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design an On Call Escalation System (like PagerDuty / OpsGenie) System Design",
-    "href": "/system-design/problems/37-oncall-escalation-system",
-    "slug": "37-oncall-escalation-system",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
     "text": "Design an On-Call Escalation System (like PagerDuty / OpsGenie) System Design",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
@@ -150,7 +143,7 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design an On Call Escalation System (like PagerDuty / OpsGenie) Architecture",
+    "text": "Design an On Call Escalation System (like PagerDuty / OpsGenie) System Design",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
@@ -158,6 +151,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design an On-Call Escalation System (like PagerDuty / OpsGenie) Architecture",
+    "href": "/system-design/problems/37-oncall-escalation-system",
+    "slug": "37-oncall-escalation-system",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Design an On Call Escalation System (like PagerDuty / OpsGenie) Architecture",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
@@ -241,14 +241,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Subscription Billing System (Stripe style Recurring Billing) System Design",
+    "text": "Subscription Billing System (Stripe-style Recurring Billing) System Design",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Subscription Billing System (Stripe-style Recurring Billing) System Design",
+    "text": "Subscription Billing System (Stripe style Recurring Billing) System Design",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
@@ -262,14 +262,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Subscription Billing System (Stripe style Recurring Billing) Architecture",
+    "text": "Subscription Billing System (Stripe-style Recurring Billing) Architecture",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Subscription Billing System (Stripe-style Recurring Billing) Architecture",
+    "text": "Subscription Billing System (Stripe style Recurring Billing) Architecture",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
@@ -395,14 +395,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Subscription Billing System (Stripe style Recurring Billing)",
+    "text": "Design a Subscription Billing System (Stripe-style Recurring Billing)",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Design a Subscription Billing System (Stripe-style Recurring Billing)",
+    "text": "Design a Subscription Billing System (Stripe style Recurring Billing)",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
@@ -493,14 +493,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "On Call Escalation System (like PagerDuty / OpsGenie) System Design",
+    "text": "On-Call Escalation System (like PagerDuty / OpsGenie) System Design",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "On-Call Escalation System (like PagerDuty / OpsGenie) System Design",
+    "text": "On Call Escalation System (like PagerDuty / OpsGenie) System Design",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
@@ -535,14 +535,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design Subscription Billing System (Stripe style Recurring Billing)",
+    "text": "Design Subscription Billing System (Stripe-style Recurring Billing)",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Design Subscription Billing System (Stripe-style Recurring Billing)",
+    "text": "Design Subscription Billing System (Stripe style Recurring Billing)",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
@@ -577,14 +577,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "On Call Escalation System (like PagerDuty / OpsGenie) Architecture",
+    "text": "On-Call Escalation System (like PagerDuty / OpsGenie) Architecture",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "On-Call Escalation System (like PagerDuty / OpsGenie) Architecture",
+    "text": "On Call Escalation System (like PagerDuty / OpsGenie) Architecture",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
@@ -878,14 +878,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design an On Call Escalation System (like PagerDuty / OpsGenie)",
+    "text": "Design an On-Call Escalation System (like PagerDuty / OpsGenie)",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Design an On-Call Escalation System (like PagerDuty / OpsGenie)",
+    "text": "Design an On Call Escalation System (like PagerDuty / OpsGenie)",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
@@ -1109,14 +1109,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Real Time Dashboard and Metrics System System Design",
+    "text": "Design a Real-Time Dashboard and Metrics System System Design",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Design a Real-Time Dashboard and Metrics System System Design",
+    "text": "Design a Real Time Dashboard and Metrics System System Design",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -1165,14 +1165,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design On Call Escalation System (like PagerDuty / OpsGenie)",
+    "text": "Design On-Call Escalation System (like PagerDuty / OpsGenie)",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Design On-Call Escalation System (like PagerDuty / OpsGenie)",
+    "text": "Design On Call Escalation System (like PagerDuty / OpsGenie)",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
@@ -1193,14 +1193,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Real Time Dashboard and Metrics System Architecture",
+    "text": "Design a Real-Time Dashboard and Metrics System Architecture",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Design a Real-Time Dashboard and Metrics System Architecture",
+    "text": "Design a Real Time Dashboard and Metrics System Architecture",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -1235,14 +1235,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Subscription Billing System (Stripe style Recurring Billing)",
+    "text": "Subscription Billing System (Stripe-style Recurring Billing)",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Subscription Billing System (Stripe-style Recurring Billing)",
+    "text": "Subscription Billing System (Stripe style Recurring Billing)",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
@@ -1662,14 +1662,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Real time Vehicle Tracking System System Design",
+    "text": "Design a Real-Time Vehicle Tracking System System Design",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Design a Real-Time Vehicle Tracking System System Design",
+    "text": "Design a Real Time Vehicle Tracking System System Design",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -1823,14 +1823,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Real time Vehicle Tracking System Architecture",
+    "text": "Design a Real-Time Vehicle Tracking System Architecture",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Design a Real-Time Vehicle Tracking System Architecture",
+    "text": "Design a Real Time Vehicle Tracking System Architecture",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -2082,14 +2082,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "On Call Escalation System (like PagerDuty / OpsGenie)",
+    "text": "On-Call Escalation System (like PagerDuty / OpsGenie)",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "On-Call Escalation System (like PagerDuty / OpsGenie)",
+    "text": "On Call Escalation System (like PagerDuty / OpsGenie)",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
@@ -2250,14 +2250,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Real Time Dashboard and Metrics System System Design",
+    "text": "Real-Time Dashboard and Metrics System System Design",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Real-Time Dashboard and Metrics System System Design",
+    "text": "Real Time Dashboard and Metrics System System Design",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -2453,14 +2453,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Real Time Dashboard and Metrics System Architecture",
+    "text": "Real-Time Dashboard and Metrics System Architecture",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Real-Time Dashboard and Metrics System Architecture",
+    "text": "Real Time Dashboard and Metrics System Architecture",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -3132,14 +3132,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Real Time Dashboard and Metrics System",
+    "text": "Design a Real-Time Dashboard and Metrics System",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Design a Real-Time Dashboard and Metrics System",
+    "text": "Design a Real Time Dashboard and Metrics System",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -3188,14 +3188,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Real time Vehicle Tracking System System Design",
+    "text": "Real-Time Vehicle Tracking System System Design",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Real-Time Vehicle Tracking System System Design",
+    "text": "Real Time Vehicle Tracking System System Design",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -3440,14 +3440,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Real time Vehicle Tracking System Architecture",
+    "text": "Real-Time Vehicle Tracking System Architecture",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Real-Time Vehicle Tracking System Architecture",
+    "text": "Real Time Vehicle Tracking System Architecture",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -3636,14 +3636,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design Real Time Dashboard and Metrics System",
+    "text": "Design Real-Time Dashboard and Metrics System",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Design Real-Time Dashboard and Metrics System",
+    "text": "Design Real Time Dashboard and Metrics System",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -4014,14 +4014,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Stripe style Recurring Billing System Design",
+    "text": "Stripe-style Recurring Billing System Design",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Stripe-style Recurring Billing System Design",
+    "text": "Stripe style Recurring Billing System Design",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
@@ -4266,14 +4266,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Stripe style Recurring Billing Architecture",
+    "text": "Stripe-style Recurring Billing Architecture",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Stripe-style Recurring Billing Architecture",
+    "text": "Stripe style Recurring Billing Architecture",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
@@ -4385,14 +4385,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design a Real time Vehicle Tracking System",
+    "text": "Design a Real-Time Vehicle Tracking System",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Design a Real-Time Vehicle Tracking System",
+    "text": "Design a Real Time Vehicle Tracking System",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -4924,14 +4924,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design Real time Vehicle Tracking System",
+    "text": "Design Real-Time Vehicle Tracking System",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
     "priority": 45
   },
   {
-    "text": "Design Real-Time Vehicle Tracking System",
+    "text": "Design Real Time Vehicle Tracking System",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -5190,14 +5190,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
-    "text": "On Call Escalation System System Design",
+    "text": "On-Call Escalation System System Design",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 44
   },
   {
-    "text": "On-Call Escalation System System Design",
+    "text": "On Call Escalation System System Design",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
@@ -5491,14 +5491,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 43
   },
   {
-    "text": "On Call Escalation System Architecture",
+    "text": "On-Call Escalation System Architecture",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 43
   },
   {
-    "text": "On-Call Escalation System Architecture",
+    "text": "On Call Escalation System Architecture",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
@@ -5526,14 +5526,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 43
   },
   {
-    "text": "Real Time Dashboard and Metrics System",
+    "text": "Real-Time Dashboard and Metrics System",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
     "priority": 43
   },
   {
-    "text": "Real-Time Dashboard and Metrics System",
+    "text": "Real Time Dashboard and Metrics System",
     "href": "/system-design/problems/40-realtime-dashboard-metrics",
     "slug": "40-realtime-dashboard-metrics",
     "wordBoundary": true,
@@ -6072,14 +6072,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 42
   },
   {
-    "text": "Design Stripe style Recurring Billing",
+    "text": "Design Stripe-style Recurring Billing",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 42
   },
   {
-    "text": "Design Stripe-style Recurring Billing",
+    "text": "Design Stripe style Recurring Billing",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
@@ -7346,14 +7346,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 38
   },
   {
-    "text": "Real time Vehicle Tracking System",
+    "text": "Real-Time Vehicle Tracking System",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
     "priority": 38
   },
   {
-    "text": "Real-Time Vehicle Tracking System",
+    "text": "Real Time Vehicle Tracking System",
     "href": "/system-design/problems/58-realtime-vehicle-tracking",
     "slug": "58-realtime-vehicle-tracking",
     "wordBoundary": true,
@@ -7717,14 +7717,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 37
   },
   {
-    "text": "Design On Call Escalation System",
+    "text": "Design On-Call Escalation System",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 37
   },
   {
-    "text": "Design On-Call Escalation System",
+    "text": "Design On Call Escalation System",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
@@ -8690,14 +8690,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 35
   },
   {
-    "text": "Stripe style Recurring Billing",
+    "text": "Stripe-style Recurring Billing",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
     "priority": 35
   },
   {
-    "text": "Stripe-style Recurring Billing",
+    "text": "Stripe style Recurring Billing",
     "href": "/system-design/problems/112-subscription-billing-system",
     "slug": "112-subscription-billing-system",
     "wordBoundary": true,
@@ -10405,14 +10405,14 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 30
   },
   {
-    "text": "On Call Escalation System",
+    "text": "On-Call Escalation System",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,
     "priority": 30
   },
   {
-    "text": "On-Call Escalation System",
+    "text": "On Call Escalation System",
     "href": "/system-design/problems/37-oncall-escalation-system",
     "slug": "37-oncall-escalation-system",
     "wordBoundary": true,

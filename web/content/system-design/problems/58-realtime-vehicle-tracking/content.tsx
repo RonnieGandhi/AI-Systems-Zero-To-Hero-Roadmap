@@ -215,7 +215,7 @@ export const content: ProblemContent = {
       "multiRegion": "Vehicles connect to the nearest MQTT broker via Geo DNS routing, and raw location data remains in region for data sovereignty compliance. Fleet dashboards can operate globally by aggregating updates across regional Redis read replicas, where a 1 to 2 second cross region replication lag is acceptable for high level fleet overviews. Historical trail data does not leave its originating jurisdiction."
     }
   } as any,
-  title: "Design a Real time Vehicle Tracking System",
+  title: "Design a Real-Time Vehicle Tracking System",
   order: 58,
   sections: [
     {

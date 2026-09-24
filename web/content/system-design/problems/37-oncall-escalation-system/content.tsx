@@ -9,7 +9,7 @@ const capacityRows = [
   { metric: "Alerts / day (normal)", calculation: "Given (steady state operations)", value: "10,000" },
   { metric: "Alerts / sec (avg)", calculation: "10,000 ÷ 86,400", value: "~0.12" },
   { metric: "Alerts / sec (cascade peak)", calculation: "100K alerts/min ÷ 60, before grouping", value: "~1,667 ungrouped alerts per second. The design target is well under 1 effective page per second for a single correlated storm after deduplication and grouping" },
-  { metric: "Active On Call Schedules", calculation: "Derived", value: "50,000 teams" },
+  { metric: "Active On-Call Schedules", calculation: "Derived", value: "50,000 teams" },
   { metric: "Initial notifications / day", calculation: "10K alerts x ~2.5 channels avg", value: "~25,000" },
   { metric: "Escalations / day", calculation: "~5% of alerts reach L1+", value: "~500" },
 ];
@@ -264,7 +264,7 @@ execution_paths:
   urgent_path: alert-events -> Urgent Router for P0/P1 -> urgent-alerts -> Schedule Router -> escalation-actions, while normal correlation continues independently
   dead_letter_queue: "Failed events move to alert-events-dlq or grouped-alerts-dlq after 3 retries. Operators can replay a DLQ event after the root cause is fixed because the original source event ID remains the idempotency key. A separate lag alert pages if consumer lag exceeds 30 seconds."`;
 
-const oncallApiSignatures = `// Core API Interface Contracts for On Call Escalation Engine
+const oncallApiSignatures = `// Core API Interface Contracts for On-Call Escalation Engine
 interface IngestAlertRequest {
   source: string;
   alertName: string;
@@ -1025,7 +1025,7 @@ export const content: ProblemContent = {
       multiRegion: "The default deployment uses an active passive secondary region. Schedule data is synchronously replicated within the primary region and continuously replicated to the standby region, while durable notification queues are replicated or reconstructable. The 99.999% design uses active active ingress and workers with explicit schedule ownership, fencing epochs, and tested cross-region failover."
     }
   },
-  title: "Design an On Call Escalation System (like PagerDuty / OpsGenie)",
+  title: "Design an On-Call Escalation System (like PagerDuty / OpsGenie)",
   order: 37,
   sections: [
     {
@@ -1037,7 +1037,7 @@ export const content: ProblemContent = {
           <section>
             <h3>System Scope and Core Capabilities</h3>
             <p>
-              The system manages the end to end incident lifecycle. It ingests alarms from monitoring backends, evaluates on call rotation schedules, enforces escalation policies, and dispatches multi channel notifications until an engineer acknowledges.
+              The system manages the end to end incident lifecycle. It ingests alarms from monitoring backends, evaluates on-call rotation schedules, enforces escalation policies, and dispatches multi channel notifications until an engineer acknowledges.
             </p>
             <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
               <p className="text-sm text-muted">
@@ -1046,7 +1046,7 @@ export const content: ProblemContent = {
             </div>
             <ul>
               <li><strong>Alert Ingestion</strong>: Accept incoming alarm webhooks from Prometheus Alertmanager, Datadog, CloudWatch, and custom monitoring backends with signed authentication, replay protection, idempotency, and per-source rate limits.</li>
-              <li><strong>On Call Rotations</strong>: Define calendar schedules including weekly, daily, and follow the sun rotations with primary and secondary responders.</li>
+              <li><strong>On-Call Rotations</strong>: Define calendar schedules including weekly, daily, and follow the sun rotations with primary and secondary responders.</li>
               <li><strong>Escalation Chains</strong>: Automatically escalate unacknowledged alerts to secondary engineers and engineering management after configurable timeouts.</li>
               <li><strong>Multi Channel Alerts</strong>: Page responders across mobile push notifications, SMS text messages, interactive voice calls, email, and Slack.</li>
               <li><strong>Acknowledge and Resolve</strong>: Expose explicit acknowledgment APIs that mark alerts acknowledged or resolved and terminate downstream escalation timers.</li>
@@ -1199,7 +1199,7 @@ export const content: ProblemContent = {
           </section>
 
           <section>
-            <h3>4. Retrieve Active On Call Schedule</h3>
+            <h3>4. Retrieve Active On-Call Schedule</h3>
             <p>
               The routing service inspects active schedule rosters for a team at a specific point in time:
             </p>

@@ -1,6 +1,7 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1, diagram2 } from "./ascii";
 
 export const title = "Consistent Hashing";
@@ -69,7 +70,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">A hashing topology where resizing the server partition array only requires remapping 1/N of the keys on average — instead of nearly all of them.</p>
+              <p className="text-sm mt-1">A hashing topology where resizing the server partition array only requires remapping 1/N of the keys on average, instead of nearly all of them.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
@@ -89,7 +90,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">Picture servers and keys on the same ring — ownership moves clockwise, so only a slice of keys shifts when membership changes:</p>
+          <p className="text-sm text-muted mb-2">Picture servers and keys on the same ring where ownership moves clockwise, so only a slice of keys shifts when membership changes:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⭕ The Shared Ring Space</p>
@@ -106,7 +107,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Many candidates start with <code>hash(key) % N</code>. If the interviewer nods but asks what happens when you scale from 10 to 11 nodes, that&apos;s your cue to draw a ring and mention virtual nodes. Follow up with hot-key mitigation — the ring alone doesn&apos;t solve celebrity traffic.</p>
+            <p className="text-sm mt-1">Many candidates start with <code>hash(key) % N</code>. If the interviewer nods but asks what happens when you scale from 10 to 11 nodes, that&apos;s your cue to draw a ring and mention virtual nodes. Follow up with hot-key mitigation, because the ring alone does not solve celebrity traffic.</p>
           </div>
         </div>
       )
@@ -117,7 +118,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Consistent hashing matters the moment node membership becomes elastic — auto-scaling, rolling deploys, spot preemption. We frame it around three lenses:</p>
+          <p className="text-sm mb-2">Consistent hashing matters the moment node membership becomes elastic, whether from auto-scaling, rolling deploys, or spot preemption. We frame it around three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -141,7 +142,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Narrate the ring as an interview walkthrough. <strong>Step 1 — Map the ring:</strong> hash both servers and keys onto the same 0…2^64 space. <strong>Step 2 — Clockwise ownership:</strong> a key belongs to the first server encountered moving clockwise. <strong>Step 3 — Node join:</strong> adding a server only steals the segment before it on the ring — about 1/N keys move. <strong>Step 4 — Node leave:</strong> the next clockwise server absorbs the departed node&apos;s segment. <strong>Step 5 — Virtual nodes:</strong> scatter 100–200 vNodes per physical machine so load stays uniform even with few servers.</p>
+          <p className="text-sm">Narrate the ring as an interview walkthrough. <strong>Step 1 (map the ring):</strong> hash both servers and keys onto the same 0 to 2^64 space. <strong>Step 2 (clockwise ownership):</strong> a key belongs to the first server encountered moving clockwise. <strong>Step 3 (node join):</strong> adding a server only steals the segment immediately before it on the ring, so about 1/N keys move. <strong>Step 4 (node leave):</strong> the next clockwise server absorbs the departed node&apos;s segment. <strong>Step 5 (virtual nodes):</strong> scatter 100 to 200 vNodes per physical machine so load stays uniform even with few servers.</p>
           <AsciiDiagram diagram={diagram1} />
           
           <h3>Virtual Nodes (vNodes) Allocation</h3>
@@ -150,7 +151,7 @@ export const content: ConceptContent = {
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">When they ask what happens scaling from 10 to 11 nodes with modulo, draw the ring and say "about 1/11 of keys move." Then mention vNodes and hot-key mitigation — the ring alone does not solve celebrity traffic.</p>
+            <p className="text-sm mt-1">When they ask what happens scaling from 10 to 11 nodes with modulo, draw the ring and say "about 1/11 of keys move." Then mention vNodes and hot-key mitigation, because the ring alone does not solve celebrity traffic.</p>
           </div>
         </div>
       )
@@ -176,7 +177,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">The ring solves remapping — not every distributed problem. We state the trade-off:</p>
+          <p className="text-sm mb-2">The ring solves remapping, but it does not solve every distributed problem. We state the trade-off:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -187,7 +188,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Consistent hashing does not eliminate hot keys or rebalance I/O — we volunteer these mitigations:</p>
+          <p className="text-sm mb-2">Consistent hashing does not eliminate hot keys or rebalance I/O, so we volunteer these mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🔥 Hot Key on One Ring Segment</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Even with uniform vNodes, a single hot key (e.g. <code>celebrity_tweet_100</code>) can concentrate all its traffic on one broker.</p>
@@ -196,7 +197,7 @@ export const content: ConceptContent = {
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🛑 Rebalance Traffic Spikes</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Adding a node still moves ~1/N of data — at Cassandra scale that can be gigabytes of background transfer competing with live traffic.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Adding a node still moves about 1/N of the data, and at Cassandra scale that can be gigabytes of background transfer competing with live traffic.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Rate-limit and phase rebalancing; run during low-traffic windows where possible.</p>
           </div>
         </div>
@@ -237,12 +238,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">The ring connects to sharding, load balancing, and gossip membership — expect cross-questions:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Sharding &amp; Database Partitioning</strong> — physical key placement on distributed nodes.</li>
-            <li><strong>Load Balancing Algorithms</strong> — steering connections across elastic cache pools.</li>
-            <li><strong>Gossip Membership Protocol</strong> — decentralized coordination of node ring positions.</li>
-          </ul>
+          <p className="text-sm">The ring connects to sharding, load balancing, and gossip membership, so expect cross-questions across all three. The physical placement of keys across distributed nodes is the subject of <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link>, which often uses a ring under the hood. Steering connections across an elastic pool of cache nodes is what <Link prefetch={false} href="/system-design/core-concepts/14-load-balancing-algorithms" className="content-internal-link">Load Balancing Algorithms</Link> handles, and the decentralized way nodes agree on each other&apos;s ring positions comes from the <Link prefetch={false} href="/system-design/core-concepts/28-gossip-protocol" className="content-internal-link">Gossip Protocol</Link>.</p>
         </div>
       )
     },
@@ -253,8 +249,8 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>Why Modulo Hashing Fails First</h3>
-          <p className="text-sm">The naive approach maps key K to server <strong>hash(K) mod N</strong>. It works until N changes. Add one cache node (N=4 → N=5) and roughly <strong>80% of keys remap</strong> to different servers — a cache stampede and thundering herd on the database. Remove a failed node and the same catastrophe repeats in reverse.</p>
-          <p className="text-sm">Consistent hashing exists because elastic infrastructure <strong>changes N constantly</strong> — auto-scaling, rolling deploys, spot instance preemption. With a hash ring, adding or removing one physical node remaps only about <strong>1/N</strong> of keys on average. That is the entire reason interviewers expect you to graduate from modulo to a ring when discussing distributed caches or Dynamo-style partitions.</p>
+          <p className="text-sm">The naive approach maps key K to server <strong>hash(K) mod N</strong>. It works until N changes. Add one cache node, moving from N=4 to N=5, and roughly <strong>80% of keys remap</strong> to different servers, which triggers a cache stampede and a thundering herd on the database. Remove a failed node and the same catastrophe repeats in reverse.</p>
+          <p className="text-sm">Consistent hashing exists because elastic infrastructure <strong>changes N constantly</strong> through auto-scaling, rolling deploys, and spot instance preemption. With a hash ring, adding or removing one physical node remaps only about <strong>1/N</strong> of keys on average. That is the entire reason interviewers expect you to graduate from modulo to a ring when discussing distributed caches or Dynamo-style partitions.</p>
 
           <h3>Hash Ring Array Search Mechanics</h3>
           <p className="text-sm">In production systems (e.g., Libketama, Cassandra), the hash ring is represented in memory as a sorted array of virtual node hashes mapped to physical server addresses. When a request arrives with key K:</p>
@@ -265,7 +261,7 @@ export const content: ConceptContent = {
           </ol>
           <h3>Non-Cryptographic Hashing Efficiency</h3>
           <p className="text-sm">Never use heavy cryptographic hash functions like SHA-256 or MD5 for key routing on the ring. Consistent hashing is CPU bound. Production systems select ultra-fast, high-distribution non-cryptographic hashes like **Murmur3** or **xxHash** to execute routing lookups in under 10 nanoseconds.</p>
-          <p className="text-sm">**Rendezvous (Highest-Random-Weight) hashing** is an alternative when you want minimal key movement without maintaining a sorted ring: score each server as <code>hash(server, key)</code> and pick the highest score. Lookup is O(N) servers but simpler than vNode ring maintenance — common in small-to-medium cache clusters.</p>
+          <p className="text-sm">**Rendezvous (Highest-Random-Weight) hashing** is an alternative when you want minimal key movement without maintaining a sorted ring: score each server as <code>hash(server, key)</code> and pick the highest score. Lookup is O(N) across servers but much simpler than vNode ring maintenance, which makes it common in small-to-medium cache clusters.</p>
         </div>
       )
     }

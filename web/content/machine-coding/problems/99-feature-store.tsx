@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Feature Store (ML)";
 export const summary = "Design an ML feature store supporting online (low-latency) and offline (bulk) feature serving, point-in-time correct historical feature retrieval, and feature pipeline registration.";
@@ -281,6 +282,10 @@ export function runDemo(): void {
     console.log("AS-OF " + time + " ->", Object.fromEntries(historicalFeatures));
   });
 }
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -405,37 +410,67 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural blueprint showcasing online serving caches, offline columnar registries, and pipelines:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The store keeps a registry of feature definitions plus two serving paths: an online store holding only the latest value per entity for low-latency reads, and an offline store keeping a sorted time series per feature for point-in-time correct training joins. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Feature Store (ML)  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  FeatureDefinition                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - entityType: String                                 │
-  │ - description: String                                │
-  └──────────────────────────────────────────────────────┘
+  ┌──────────────────────────────────────────────────────────────────┐
+  │                           FeatureStore                           │
+  ├──────────────────────────────────────────────────────────────────┤
+  │ - registry: Map<String, FeatureDefinition>                       │
+  │ - onlineStore: Map<String, Map<String, FeatureValue>>            │
+  │ - offlineStore: Map<String, Map<String, TreeMap<Long, Object>>>  │
+  ├──────────────────────────────────────────────────────────────────┤
+  │ + registerFeature(def)                                           │
+  │ + ingestFeature(entityId, name, value, ts)  «AHA dual-write»     │
+  │ + getOnlineFeatures(entityId, names)  «latest»                   │
+  │ + getHistoricalFeatures(entityId, names, asOf)  «floor»          │
+  └──────────────────────────────────────────────────────────────────┘
+                                 │
+               ┌─────────────────┴─────────────────┐
+               ▼                                   ▼
+               registers                           stores value+ts
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     FeatureStore                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - registry: ConcurrentHashMap<String, FeatureDef...  │
-  │ - onlineStore: ConcurrentHashMap<String, Concurr...  │
-  │ - offlineStore: ConcurrentHashMap<String, Concur...  │
-  └──────────────────────────────────────────────────────┘
+  ┌────────────────────────┐            ┌────────────────────┐
+  │   FeatureDefinition    │            │    FeatureValue    │
+  ├────────────────────────┤            ├────────────────────┤
+  │ - name: String         │            │ - value: Object    │
+  │ - entityType: String   │            │ - timestamp: long  │
+  │ - description: String  │            └────────────────────┘
+  └────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     FeatureValue                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - value: Object                                      │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
+  AHA: ONE ingest dual-writes - online keeps only the newest value (O(1) serving), offline appends into a sorted time series.
+  Historical join uses floorEntry(asOf): greatest timestamp <= cutoff, so training NEVER sees a value recorded after the label time.
+  Online = low-latency point lookups; Offline = bulk point-in-time correct training joins. Same feature, two read shapes.
 
-`
-          } />
+  Legend:   ──▶ association    online = latest-only cache    offline = TreeMap history    floor = as-of lookup (no leakage)
+`} />
+          <ul>
+            <li><strong>FeatureStore</strong>: Registers features and dual-writes each ingest to the online store (latest only) and the offline store (full history).</li>
+            <li><strong>FeatureDefinition</strong>: Declares a feature's name, entity type, and description; ingestion is rejected for unregistered features.</li>
+            <li><strong>FeatureValue</strong>: A value paired with its event timestamp, letting the online store keep only the freshest and the offline store order history.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Dual-Write Serving & Point-in-Time Correct Historical Joins",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A feature store exists to solve one subtle problem: training and serving must see the same features, and training must never peek into the future. Two mechanisms make that work.</p>
+          <h3>Dual-Write Serving Paths</h3>
+          <p>Every ingest writes to two stores with different shapes. The online store keeps a single value per entity and feature, overwriting only when the new timestamp is at least as recent, so a serving read is a constant-time lookup. The offline store appends the value into a timestamp-sorted map per feature, preserving the full history. The aha moment is that one write feeds two read patterns, low-latency point lookups and bulk historical scans, without either side compromising the other.</p>
+          <h3>Point-in-Time Correct Historical Joins</h3>
+          <p>When building a training set as of some label time, you must use the feature value that was known at that instant, not a later one. The offline store answers this with a floor lookup: the greatest timestamp less than or equal to the as-of time. Because the history is kept in a sorted structure, this is a logarithmic search rather than a scan, and it structurally blocks label leakage by refusing any value recorded after the cutoff.</p>
+          <ol>
+            <li>On ingest, reject unregistered features, then write to both stores.</li>
+            <li>Online write keeps only the value with the newest timestamp.</li>
+            <li>Offline write appends into a per-feature timestamp-sorted map.</li>
+            <li>Historical reads use a floor lookup at the as-of time to avoid leakage.</li>
+          </ol>
         </div>
       ),
     },
@@ -474,9 +509,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating online caches, offline time-series records, binary floor searches, and training join checks:</p>
+          <p>Production reference implementations demonstrating online caches, offline time-series records, binary floor searches, and training join checks in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -487,6 +523,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A feature store is a versioned, time-indexed read store split into hot and cold paths, so it connects to time-series retrieval, caching, and search ranking.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/98-backup-manager" className="content-internal-link">Backup Manager</Link> shares point-in-time versioned state resolution.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/75-metrics-aggregator" className="content-internal-link">Metrics Aggregator</Link> shares timestamp-ordered series storage and queries.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/100-search-ranking" className="content-internal-link">Search Ranking</Link> shares feature-driven scoring for ML models.</li>
+          </ul>
+          <h3>Design Patterns &amp; Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps batch versus stream backfill ingestion pipelines.</li>
+            <li><Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing &amp; Query Optimization</Link> explains the sorted-structure floor lookup behind point-in-time joins.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

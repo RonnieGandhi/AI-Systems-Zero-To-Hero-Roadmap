@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Task Planner (Jira-lite)";
 export const summary = "Design a dynamic task planning system supporting projects, capacity-allocated sprints, task lifecycle flows under the State Design Pattern, and real-time status transitions with an Observer model.";
@@ -365,6 +366,10 @@ export function runDriver(): void {
   t1.transitionTo(TaskStatus.IN_PROGRESS);
   t1.transitionTo(TaskStatus.REVIEW);
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -537,68 +542,86 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between tasks, state patterns, and sprint lanes:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A task delegates its lifecycle to a <code>TaskState</code> object and notifies <code>TaskObserver</code> subscribers whenever it moves between states. A factory builds the right concrete task, and a sprint groups tasks while enforcing a story-point capacity. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Task Planner (Jira-lite)  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Task                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - title: String                                      │
-  │ - storyPoints: int                                   │
-  │ - state: TaskState                                   │
-  │ - assignee: String                                   │
-  │ - observers: List<TaskObserver>                      │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [is-a] inherited by: BugTask, FeatureTask
-   ├──► [has-a] 1 ── delegates ──► (1) TaskState
-   └──► [has-a] 1 ── notifies ─ ──► (Many) TaskObserver
+                              ┌──────────────────────────────────────────────┐
+                              │                  «abstract»                  │
+                              │                     Task                     │
+                              ├──────────────────────────────────────────────┤
+                              │ - id, title: String                          │
+                              │ - storyPoints: int                           │
+                              │ - state: TaskState                           │
+                              │ - assignee: String                           │
+                              │ - observers: List<TaskObserver>              │
+                              │ - lock: ReentrantLock                        │
+                              ├──────────────────────────────────────────────┤
+                              │ + transitionTo(nextStatus): boolean  «sync»  │
+                              │ + setState(state): void                      │
+                              │ + addObserver(o): void                       │
+                              │ + getStatus(): TaskStatus                    │
+                              └──────────────────────────────────────────────┘
+                                                      │
+                      ┌───────────────────────────────┴────────────────────────────────┐
+                      ▼                                                                ▼
+                      delegates                                                        notifies
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Sprint                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - capacity: int                                      │
-  │ - tasks: List<Task>                                  │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── allocates ──► (Many) Tasks
+  ┌──────────────────────────────────────┐                      ┌────────────────────────────────────────────┐
+  │             «interface»              │                      │                «interface»                 │
+  │              TaskState               │                      │                TaskObserver                │
+  ├──────────────────────────────────────┤                      ├────────────────────────────────────────────┤
+  │ + transitionTo(task, next): boolean  │                      │ + onTaskStatusChanged(id, old, new): void  │
+  │ + getStatus(): TaskStatus            │                      └────────────────────────────────────────────┘
+  └──────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     TaskFactory                      │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── builds ──► (1) Task
+                      △
+                        implements (one class per lifecycle state)
+  ┌─────────────────────┐   ┌─────────────────────┐   ┌─────────────────────┐   ┌──────────────────────────────┐
+  │      TodoState      │   │   InProgressState   │   │     ReviewState     │   │          DoneState           │
+  ├─────────────────────┤   ├─────────────────────┤   ├─────────────────────┤   ├──────────────────────────────┤
+  │ + transitionTo(..)  │   │ + transitionTo(..)  │   │ + transitionTo(..)  │   │ + transitionTo(..) -> false  │
+  └─────────────────────┘   └─────────────────────┘   └─────────────────────┘   └──────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     TaskObserver                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: ConsoleTaskLogger
+                                                                                       △
+                                                                                         implements
+                                                                        ┌────────────────────────────┐
+                                                                        │     ConsoleTaskLogger      │
+                                                                        ├────────────────────────────┤
+                                                                        │ + onTaskStatusChanged(..)  │
+                                                                        └────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      TaskState                       │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: TodoState, InProgressState, ReviewState, DoneState
+  ── Sprint / Factory / Task subtypes ───────────────────────────────────────────────
 
-`
-          } />
+  ┌─────────────────────────────────────────────┐      ┌────────────────────────────────────────────────────┐
+  │                   Sprint                    │      │                    TaskFactory                     │
+  ├─────────────────────────────────────────────┤      ├────────────────────────────────────────────────────┤
+  │ - name: String                              │      │ + createTask(type, id, title, sp): Task  «static»  │
+  │ - capacity: int                             │      └────────────────────────────────────────────────────┘
+  │ - tasks: List<Task>                         │
+  │ - lock: ReentrantLock                       │
+  ├─────────────────────────────────────────────┤
+  │ + addTask(task): boolean  «capacity check»  │
+  └─────────────────────────────────────────────┘
+
+  ┌─────────┐     ┌─────────────┐     ┌────────────────────────┐     ┌─────────────────────┐
+  │ BugTask │     │ FeatureTask │     │         «enum»         │     │       «enum»        │
+  ├─────────┤     ├─────────────┤     │        TaskType        │     │     TaskStatus      │
+  └─────────┘     └─────────────┘     ├────────────────────────┤     ├─────────────────────┤
+                                      │ BUG / FEATURE / STORY  │     │ TODO / IN_PROGRESS  │
+                                      └────────────────────────┘     │ REVIEW / DONE       │
+                                                                     └─────────────────────┘
+
+  AHA: State pattern. Valid transitions live in the current state's class, not a big
+  switch. DONE is terminal. Adding a status = new class, no edits elsewhere (OCP).
+
+  Legend:   ◆── owns    ──▶ delegates/notifies    △── implements interface    ·· uses enum
+`} />
           <ul>
-            <li><strong>State Design Pattern Representation</strong>: States are encapsulated in individual strategy objects, preserving SOLID cleanliness.</li>
-            <li><strong>Observer updates</strong>: Status modifications broadcast to all registered observers dynamically.</li>
+            <li><strong>State-driven transitions</strong>: each <code>TaskState</code> only permits its own legal moves, so illegal transitions are impossible by construction rather than by scattered if-checks.</li>
+            <li><strong>Observer notifications</strong>: a successful transition fans out to every <code>TaskObserver</code>, so dashboards and loggers stay in sync without polling.</li>
+            <li><strong>Factory-built tasks</strong>: <code>TaskFactory</code> centralises creation of <code>BugTask</code> and <code>FeatureTask</code>, so new task types do not leak construction logic into callers.</li>
           </ul>
         </div>
       ),
@@ -620,6 +643,25 @@ Domain Class Diagram & Entity Relationships:
               Enables observers (e.g. dashboards, user push systems) to subscribe to card state notifications dynamically.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: State-Machine Transition Validation",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The core logic is a finite state machine for the task lifecycle. The design question is where to put the rules that decide which moves are legal, and the State pattern answers it by distributing those rules across the states themselves.</p>
+          <h3>Delegated Transitions</h3>
+          <ol>
+            <li>A transition request arrives at the task, which records the current status and delegates to its active state object.</li>
+            <li>Each state knows only its own outgoing edges: TODO allows only a move to IN_PROGRESS, REVIEW allows DONE or a bounce back to IN_PROGRESS, and DONE is terminal and rejects everything.</li>
+            <li>If the state accepts the move it swaps the task to the new state object and the task notifies observers; otherwise the request is rejected and nothing changes.</li>
+          </ol>
+          <p>The aha moment is that the set of valid transitions is encoded in the type of the current state, not in a sprawling conditional. Adding a new status is a new class with its own edges, and no existing state needs editing, which is the Open-Closed Principle made concrete.</p>
+          <h3>Capacity Accounting</h3>
+          <p>Sprint capacity is a simple running sum: before admitting a task the sprint totals existing story points and compares against its cap, warning on breach. Keeping this check inside the sprint under its lock ensures two concurrent additions cannot both slip past the limit on a stale sum.</p>
         </div>
       ),
     },
@@ -667,11 +709,34 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs detailing sprint capacities in Java and Python:</p>
+          <p>Clean reference designs detailing the task state machine, observers, and sprint capacity in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A task planner is a lifecycle-plus-notification design, so it connects to other state-machine and observer-driven systems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/32-job-scheduler" className="content-internal-link">Job Scheduler</Link> manages unit-of-work lifecycles and execution ordering at a system level.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> pushes updates to subscribers much like the task observers here.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/17-cricbuzz-scoreboard" className="content-internal-link">Cricbuzz Scoreboard</Link> is another observer-driven design broadcasting state changes.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> encodes the task lifecycle as swappable state objects.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> broadcasts each transition to subscribers.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory</Link> centralises creation of the concrete task types.</li>
+          </ul>
         </div>
       ),
     },

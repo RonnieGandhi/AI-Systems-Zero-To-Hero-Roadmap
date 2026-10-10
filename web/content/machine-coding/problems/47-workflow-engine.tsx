@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Workflow Engine";
 export const summary = "Design a workflow execution engine that runs directed acyclic graphs (DAGs) of tasks, supports parallel branches, handles step failures with retry/compensation, and provides execution status visibility.";
@@ -453,10 +454,35 @@ export class DAGScheduler {
     } else {
       this.workflowFailed = true;
       this.stepStatus.set(stepId, StepStatus.FAILED);
-      console.log(\`[FAILED] Step \key \${stepId} failed permanently.\`);
+      console.log(\`[FAILED] Step \${stepId} failed permanently.\`);
     }
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+function buildScheduler(inventoryFails: boolean): DAGScheduler {
+  const scheduler = new DAGScheduler();
+  scheduler.addStep(new OrderStep("order", 1));
+  scheduler.addStep(new PaymentStep("payment", 2, false));
+  scheduler.addStep(new InventoryStep("inventory", 2, inventoryFails));
+  scheduler.addStep(new ShipmentStep("shipment", 1));
+
+  scheduler.addDependency("order", "payment");
+  scheduler.addDependency("order", "inventory");
+  scheduler.addDependency("payment", "shipment");
+  scheduler.addDependency("inventory", "shipment");
+  return scheduler;
+}
+
+export async function runDriver(): Promise<void> {
+  console.log("--- Scenario 1: Successful DAG execution ---");
+  await buildScheduler(false).executeWorkflow();
+
+  console.log("\\n--- Scenario 2: Failed DAG execution with Saga compensation rollback ---");
+  await buildScheduler(true).executeWorkflow();
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -690,60 +716,61 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between DAG schedulers, context maps, and workflow definitions:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The scheduler holds steps, the adjacency and in-degree maps that define the DAG, a shared execution context, and a record of completed steps for rollback. Each step is a polymorphic unit with execute and compensate methods. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Workflow Engine  ·  UML Class Diagram
+==============================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     DAGScheduler                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - steps: Map<String, Step>                           │
-  │ - adjList: Map<String, List<String>>                 │
-  │ - reverseAdjList: Map<String, List<String>>          │
-  │ - inDegree: Map<String, AtomicInteger>               │
-  │ - completedSteps: List<String>                       │
-  │ - stepStatus: Map<String, StepStatus>                │
-  │ - executor: ExecutorService                          │
-  │ - schedulerLock: ReentrantLock                       │
-  │ - workflowFailed: boolean                            │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── maintains ──► (Many) Steps
-   └──► [has-a] 1 ── executes ──► (Many) Execution
+                ┌───────────────────────────────────────────────────────┐
+                │                     DAGScheduler                      │
+                ├───────────────────────────────────────────────────────┤
+                │ - steps: Map<String, Step>                            │
+                │ - adjList: Map<String, List<String>>                  │
+                │ - inDegree: Map<String, AtomicInteger>                │
+                │ - completedSteps: List<String>                        │
+                │ - stepStatus: Map<String, StepStatus>                 │
+                │ - executor: ExecutorService                           │
+                │ - workflowFailed: boolean                             │
+                ├───────────────────────────────────────────────────────┤
+                │ + addStep(s)  + addDependency(p, c)                   │
+                │ + executeWorkflow(): boolean  «AHA in-degree + saga»  │
+                └───────────────────────────────────────────────────────┘
+                                            │
+                    ┌───────────────────────┴───────────────────────┐
+                    ▼                                               ▼
+                    schedules Steps                                 shares context
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Step                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - maxRetries: int                                    │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [is-a] inherited by: PaymentStep, InventoryStep, OrderStep, ShipmentStep
-   └──► [has-a] 1 ── modifies ──► (1) Shared
+  ┌──────────────────────────────────┐        ┌───────────────────────────────────────────┐
+  │            «abstract»            │        │                 «shared»                  │
+  │               Step               │        │             ExecutionContext              │
+  ├──────────────────────────────────┤        ├───────────────────────────────────────────┤
+  │ - id: String                     │        │ Map<String, Object>  «ConcurrentHashMap»  │
+  │ - maxRetries: int                │        └───────────────────────────────────────────┘
+  ├──────────────────────────────────┤
+  │ + execute(ctx): boolean          │
+  │ + compensate(ctx): void  «undo»  │
+  └──────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     PaymentStep                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - shouldFail: boolean                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] extends Step
+                    △
+                      extends
+  ┌─────────────────────────────────────────────┐
+  │              «concrete steps»               │
+  │ Order / Payment / Inventory / Shipment Step │
+  ├─────────────────────────────────────────────┤
+  │ + execute(ctx)                              │
+  │ + compensate(ctx)                           │
+  └─────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    InventoryStep                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - shouldFail: boolean                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] extends Step
+  AHA: a Step runs only when its in-degree hits 0 -> topological sort executed lazily & in parallel
+  (multiple steps can reach 0 at once). On failure, completedSteps is walked IN REVERSE and each
+  step's compensate() undoes its side effect (Saga) -> payments refunded, inventory released.
 
-`
-          } />
+  Legend:   ◆── owns    ──▶ schedules/shares    △── extends abstract Step
+`} />
           <ul>
-            <li><strong>Polymorphic Step Actions</strong>: <code>Step</code> defines execution logic, retry settings, and compensation behaviors.</li>
-            <li><strong>Context Ledger</strong>: <code>ExecutionContext</code> manages a thread-safe map of step outputs for downstream steps to read.</li>
+            <li><strong>In-degree scheduling</strong>: The scheduler runs a step only when its in-degree hits zero, so independent branches fan out in parallel automatically.</li>
+            <li><strong>Paired actions</strong>: Every <code>Step</code> defines both execute and compensate, making each unit responsible for its own forward work and its own undo.</li>
+            <li><strong>Saga rollback</strong>: <code>DAGScheduler</code> records completion order and, on failure, compensates completed steps in reverse to unwind partial work.</li>
           </ul>
         </div>
       ),
@@ -762,6 +789,28 @@ Domain Class Diagram & Entity Relationships:
               <code>Step</code> manages execution and compensation logic; <code>DAGScheduler</code> coordinates topological sorting and path executions.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Parallel DAG Scheduling & Saga Rollback",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A workflow engine runs a graph of tasks, not a list. The two hard parts are launching independent work in parallel the moment it becomes eligible, and cleanly undoing a half-finished workflow when a step fails.</p>
+          <h3>In-Degree Counting Drives Parallelism</h3>
+          <p>Each step tracks how many unfinished parents it has, its in-degree. The scheduler starts every step whose in-degree is zero. When a step completes, it decrements the in-degree of each child, and any child that reaches zero is immediately submitted to the thread pool. The aha moment is that this is topological sort executed lazily and concurrently: there is no precomputed order, parallelism simply emerges because multiple steps can hit zero at the same time.</p>
+          <h3>The Saga Pattern Makes Failure Recoverable</h3>
+          <p>In a distributed workflow you cannot wrap everything in one database transaction, so correctness comes from compensation. Every step defines both an execute action and a compensate action that undoes it. The scheduler records the order in which steps completed, and when any step fails permanently it walks that list in reverse, calling compensate on each. This unwinds side effects like charged payments or reserved inventory in the exact opposite order they were applied.</p>
+          <ol>
+            <li>Compute in-degrees and submit all zero-in-degree roots.</li>
+            <li>On success, decrement children&rsquo;s in-degrees and submit those that reach zero.</li>
+            <li>Retry a failing step up to its limit before marking the workflow failed.</li>
+            <li>On failure, compensate completed steps in reverse completion order.</li>
+          </ol>
+          <h3>Correctness Under Parallel Branches</h3>
+          <p>Because several threads decrement in-degrees and mutate shared state at once, the decrement-and-check and the failure flag are guarded so a child is submitted exactly once and only the first failure triggers rollback. The shared context is a concurrent map so parallel steps can publish outputs for downstream consumers safely.</p>
         </div>
       ),
     },
@@ -809,11 +858,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating topological scheduling in Java and Python:</p>
+          <p>Clean reference designs demonstrating topological scheduling in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A workflow engine combines DAG scheduling, retries, and compensating transactions, so it connects to other orchestration and reliability designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/32-job-scheduler" className="content-internal-link">Job Scheduler</Link> shares dependency-ordered dispatch and background execution.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/38-circuit-breaker" className="content-internal-link">Circuit Breaker</Link> shares retry and failure-handling strategies.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/42-ad-serving-engine" className="content-internal-link">Ad-Serving Engine</Link> shares atomic multi-step operations that must roll back cleanly.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> packages each step&rsquo;s execute and compensate actions.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps retry and scheduling policies.</li>
+          </ul>
         </div>
       ),
     },

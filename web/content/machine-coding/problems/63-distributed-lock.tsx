@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Distributed Lock Manager";
 export const summary = "Design an LLD model of a distributed lock manager supporting lease-based locking, lock renewal, fencing tokens to prevent stale-lock actions, and deadlock detection.";
@@ -463,6 +464,10 @@ export function runDemoSimulation(): void {
 
   console.log("=== TS DISTRIBUTED LOCK SIMULATION COMPLETE ===");
 }
+
+
+// Run the demo (directly executable).
+runDemoSimulation();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -661,56 +666,50 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Relationship blueprint tracking CAS operations, fencing tokens, and cycle detectors:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The manager owns a store of locks and a deadlock detector. Each lock tracks its holder, lease expiry, reentrancy, and a monotonic fencing token. The fencing validator lives at the protected resource and rejects any write carrying a token older than the last one it accepted. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Distributed Lock Manager  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   DistributedLock                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - lockId: String                                     │
-  │ - internalLock: ReentrantLock                        │
-  │ - holderClientId: String                             │
-  │ - leaseExpiryTime: long                              │
-  │ - reentrancyCount: int                               │
-  │ - fencingTokenCounter: AtomicLong                    │
-  │ - activeFencingToken: long                           │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── updates ──► (1) Monotonic
+  ┌────────────────────────────────────────────────────────────┐
+  │                   DistributedLockManager                   │
+  ├────────────────────────────────────────────────────────────┤
+  │ - lockStore: Map<String, DistributedLock>                  │
+  │ - deadlockDetector: DeadlockDetector                       │
+  ├────────────────────────────────────────────────────────────┤
+  │ + acquireLock(id, client, ttl)  «AHA lease + cycle guard»  │
+  │ + releaseLock(..)  + renewLock(..)                         │
+  └────────────────────────────────────────────────────────────┘
+                     │
+                     ┼──────────────────────────────────────────────┐
+                     ▼                                              ▼
+                     manages                                        guards blocking
 
-  ┌──────────────────────────────────────────────────────┐
-  │                DistributedLockManager                │
-  ├──────────────────────────────────────────────────────┤
-  │ - lockStore: ConcurrentHashMap<String, Distribut...  │
-  │ - deadlockDetector: DeadlockDetector                 │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── manages ──► (Many) DistributedLocks
+  ┌────────────────────────────────────┐      ┌───────────────────────────────────────────┐      ┌───────────────────────────────────────────────────────────┐
+  │          DistributedLock           │      │             DeadlockDetector              │      │                       «at resource»                       │
+  ├────────────────────────────────────┤      ├───────────────────────────────────────────┤      │                   FencingTokenValidator                   │
+  │ - lockId, holderClientId: String   │      │ - waitForGraph: Map<String, Set<String>>  │      ├───────────────────────────────────────────────────────────┤
+  │ - leaseExpiryTime: long            │      ├───────────────────────────────────────────┤      │ - resourceTokens: Map<String, Long>                       │
+  │ - reentrancyCount: int             │      │ + detectDeadlock()  «DFS cycle»           │      ├───────────────────────────────────────────────────────────┤
+  │ - fencingTokenCounter: AtomicLong  │      └───────────────────────────────────────────┘      │ + validateAndWrite(res, token, data)  «AHA reject stale»  │
+  │ - activeFencingToken: long         │                                                         └───────────────────────────────────────────────────────────┘
+  ├────────────────────────────────────┤
+  │ + tryAcquire(client, ttl, now)     │
+  │ + tryRenew(..)  + tryRelease(..)   │
+  └────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   DeadlockDetector                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - waitForGraph: Map<String, Set<String>>             │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── constructs wait-for relationships ──► (1) Dependency
+  Lock ── issues ──▶ monotonic fencing token  ──▶  FencingTokenValidator accepts only strictly-higher tokens
 
-  ┌──────────────────────────────────────────────────────┐
-  │                FencingTokenValidator                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - resourceTokens: ConcurrentHashMap<String, Long>    │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── asserts writes ──► (1) Last
+  AHA: a LEASE (TTL) frees a crashed holder's lock automatically. But a GC-paused holder may wake and write
+  with a STALE token -> the resource remembers the highest token seen and REJECTS older ones (Kleppmann fencing).
+  Before a client blocks on a held lock, the wait-for edge is added and a DFS cycle check ABORTS deadlocks.
 
-`
-          } />
+  Legend:   ──▶ manages/issues    DFS detects wait-for cycles    «at resource» fencing guard
+`} />
           <ul>
-            <li><strong>DistributedLock Instance</strong>: Maintains client owner strings, lease timestamps, and thread-safe lock fields.</li>
-            <li><strong>FencingTokenValidator Class</strong>: Keeps track of monotonic write values for individual data nodes.</li>
+            <li><strong>DistributedLock</strong>: Maintains the holder, lease timestamp, reentrancy count, and the monotonic fencing token issued on acquire.</li>
+            <li><strong>FencingTokenValidator</strong>: Guards the real resource by remembering the highest token it has written.</li>
+            <li><strong>DeadlockDetector</strong>: Holds a wait-for graph and runs cycle detection before a client is allowed to block.</li>
           </ul>
         </div>
       ),
@@ -730,6 +729,28 @@ Domain Class Diagram & Entity Relationships:
       ),
     },
     {
+      type: "algorithm",
+      title: "Algorithm: Leases, Fencing Tokens & Wait-For Cycle Detection",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A distributed lock must stay correct even when the client holding it freezes, crashes, or wakes up confused. Three mechanisms make that possible: leases for liveness, fencing tokens for safety, and a wait-for graph for deadlock.</p>
+          <h3>Leases Bound The Damage Of A Crash</h3>
+          <p>A lock is granted for a bounded time to live rather than forever. If the holder crashes or hangs, the lease simply expires and the lock becomes acquirable again, so one dead client cannot freeze the whole system. A healthy holder keeps its grip by renewing before expiry. The cost of this liveness is a new safety problem, which fencing tokens solve.</p>
+          <h3>Fencing Tokens Defeat The Stale Writer</h3>
+          <p>This is the classic Kleppmann scenario. A client acquires the lock, pauses for a long garbage-collection stall past its lease, and a second client legitimately takes over. When the first client wakes it still believes it holds the lock and tries to write. The aha moment is that every acquisition hands out a strictly increasing token, and the protected resource remembers the highest token it has accepted. The stale writer carries an older token, so its write is rejected on arrival. Correctness no longer depends on the lock being perfect, only on the resource checking a monotonic number.</p>
+          <h3>Breaking Cycles Before They Block</h3>
+          <p>When a client must wait for a lock held by another, the manager records the edge in a wait-for graph and runs a depth-first cycle search before actually blocking. If adding the edge would close a cycle, the request is aborted instead of deadlocking. Detecting at the moment of the wait means the system never enters an unrecoverable state rather than trying to escape one later.</p>
+          <ol>
+            <li>Grant the lock with a bounded lease and a strictly increasing token.</li>
+            <li>Renew before expiry; otherwise the lease frees the lock.</li>
+            <li>Reject any resource write whose token is below the last accepted one.</li>
+            <li>Before blocking on a held lock, add the wait edge and abort on a cycle.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
       type: "execution-workflows",
       title: "Core Execution Workflows",
       icon: "{ }",
@@ -741,7 +762,7 @@ Domain Class Diagram & Entity Relationships:
               <ol type="a">
                 <li>Acquire the target lock record and check holder status.</li>
                 <li>If the lock is free or expired, assign client ID, generate next fencing token, and calculate lease time limit.</li>
-                <li>If unowned and busy, add wait relation A ➔ B in the cycle detector. Assert cycle safety before blocking.</li>
+                <li>If the lock is held by another client, record that this client is waiting on the holder in the cycle detector, then assert cycle safety before blocking.</li>
               </ol>
             </li>
             <li><strong>Downstream Resource Protection</strong>:
@@ -777,11 +798,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating fencing validation, CAS acquisitions, and cycle-based deadlock prevention in Java and Python:</p>
+          <p>Production reference implementations demonstrating fencing validation, CAS acquisitions, and cycle-based deadlock prevention in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A lock manager is a concurrency-primitive problem, so it connects to other coordination and graph-cycle designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> shares time-windowed, token-based gating of access.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/51-package-manager" className="content-internal-link">Package Manager</Link> shares depth-first cycle detection over a dependency graph.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/47-workflow-engine" className="content-internal-link">Workflow Engine</Link> shares coordinating concurrent tasks with ordering guarantees.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps lease and renewal policies.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates locking, fencing, and deadlock detection.</li>
+          </ul>
         </div>
       ),
     },

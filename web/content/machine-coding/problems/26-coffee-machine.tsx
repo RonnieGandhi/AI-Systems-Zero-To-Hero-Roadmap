@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Coffee Machine";
 export const summary = "Design a smart Coffee Machine implementing the Decorator Pattern for modular beverage add-ons, alongside the State Design Pattern to govern machine cycles and ingredient inventories.";
@@ -338,6 +339,10 @@ export function runDriver(): void {
   machine.insertCoin(3.00);
   machine.brew();
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -476,7 +481,7 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Modular Condiment Decorators (Decorator Pattern)</strong>: Nest modifiers (Milk, Sugar, Caramel) around core base coffees dynamically.</li>
-              <li><strong>Physical Machine State Cycles (State Pattern)</strong>: Govern lifecycle states (`Idle`, `PaymentPending`, `Brewing`) cleanly, preventing bad operations.</li>
+              <li><strong>Physical Machine State Cycles (State Pattern)</strong>: Govern lifecycle states (<code>Idle</code>, <code>PaymentPending</code>, <code>Brewing</code>) cleanly, preventing bad operations.</li>
               <li><strong>Ingredient Management</strong>: Check inventory thresholds before brewing, refunding insertion balance if replenishment is required.</li>
               <li><strong>Accurate Currency Change Return</strong>: Track cash entries, validating payments, and dispensing remainder change immediately.</li>
             </ul>
@@ -497,55 +502,73 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between base items, decorators, and operations states:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The machine delegates its behaviour to a <code>CoffeeMachineState</code> object so that selecting, paying, and brewing mean different things in each phase. Beverages are modelled with the Decorator pattern: a base coffee is wrapped by condiment decorators that each implement the same <code>Beverage</code> interface. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Coffee Machine  ·  UML Class Diagram
+====================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    CoffeeMachine                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - state: CoffeeMachineState                          │
-  │ - selectedBeverage: Beverage                         │
-  │ - insertedCash: double                               │
-  │ - coffeeBeans: int                                   │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── possesses ──► (1) CoffeeMachineState
+                         ┌─────────────────────────────────────────────┐
+                         │                CoffeeMachine                │
+                         ├─────────────────────────────────────────────┤
+                         │ - state: CoffeeMachineState                 │
+                         │ - selectedBeverage: Beverage                │
+                         │ - insertedCash: double                      │
+                         │ - coffeeBeans: int                          │
+                         │ - lock: ReentrantLock                       │
+                         ├─────────────────────────────────────────────┤
+                         │ + selectBeverage(b): void                   │
+                         │ + insertCoin(amt): void                     │
+                         │ + brew(): void                              │
+                         │ + setState(s): void  ·· delegates to state  │
+                         └─────────────────────────────────────────────┘
+                                                │
+                     ┌──────────────────────────┴───────────────────────────┐
+                     ▼                                                      ▼
+                     delegates-to                                           serves
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  BeverageDecorator                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - wrappedBeverage: Beverage                          │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [is-a] implements Beverage
-   ├──► [is-a] inherited by: MilkDecorator, SugarDecorator, SyrupDecorator
-   └──► [has-a] 1 ── wraps ──► (1) Beverage
+  ┌─────────────────────────────────────┐                    ┌─────────────────────────────┐
+  │             «interface»             │                    │         «interface»         │
+  │         CoffeeMachineState          │                    │          Beverage           │
+  ├─────────────────────────────────────┤                    ├─────────────────────────────┤
+  │ + selectBeverage(machine, b): void  │                    │ + getCost(): double         │
+  │ + insertCoin(machine, amt): void    │                    │ + getDescription(): String  │
+  │ + brew(machine): void               │                    └─────────────────────────────┘
+  └─────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  CoffeeMachineState                  │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: IdleState, PaymentPendingState, BrewingState
+                     △
+                       implements
+  ┌───────────────────────┐   ┌─────────────────────┐   ┌──────────────┐
+  │       IdleState       │   │ PaymentPendingState │   │ BrewingState │
+  ├───────────────────────┤   ├─────────────────────┤   ├──────────────┤
+  │ + selectBeverage(..)  │   │ + insertCoin(..)    │   │ + brew(..)   │
+  └───────────────────────┘   └─────────────────────┘   └──────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Beverage                       │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: Espresso, Americano, BeverageDecorator
+                                                                            △
+                                                                              implements
+  ┌────────────────────┐     ┌────────────────────┐     ┌──────────────────────────────┐
+  │      Espresso      │     │     Americano      │     │          «abstract»          │
+  ├────────────────────┤     ├────────────────────┤     │      BeverageDecorator       │
+  │ + getCost(): 2.00  │     │ + getCost(): 2.50  │     ├──────────────────────────────┤
+  └────────────────────┘     └────────────────────┘     │ # wrappedBeverage: Beverage  │
+                                                        └──────────────────────────────┘
 
-`
-          } />
+                                                                        △  extends / wraps Beverage (stackable)
+                                                 ┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
+                                                 │    MilkDecorator    │    │   SugarDecorator    │    │   SyrupDecorator    │
+                                                 ├─────────────────────┤    ├─────────────────────┤    ├─────────────────────┤
+                                                 │ + getCost(): +0.50  │    │ + getCost(): +0.20  │    │ + getCost(): +0.60  │
+                                                 └─────────────────────┘    └─────────────────────┘    └─────────────────────┘
+
+
+  AHA: Decorator chain sums itself: sugar.getCost() = +0.20 + milk.getCost() + espresso.
+  No EspressoWithMilkAndSugar class explosion. State rejects any out-of-order action.
+
+  Legend:   ◆── owns    ──▶ delegates/serves    △── implements/extends    ·· wraps (decorator)
+`} />
           <ul>
-            <li><strong>State Design Pattern Representation</strong>: States are encapsulated in individual strategy objects, preserving SOLID cleanliness.</li>
-            <li><strong>Condiment Customizations</strong>: Decoupled decorators stack recursively around target baseline beverages.</li>
+            <li><strong>State-guarded operations</strong>: each <code>CoffeeMachineState</code> permits only the actions valid in that phase, so inserting a coin while brewing is rejected by design.</li>
+            <li><strong>Stackable decorators</strong>: a <code>BeverageDecorator</code> both implements and wraps a <code>Beverage</code>, so milk, sugar, and syrup compose in any order without new combination classes.</li>
+            <li><strong>Uniform cost roll-up</strong>: because decorators and base drinks share the interface, cost and description recurse through the chain with no type checks.</li>
           </ul>
         </div>
       ),
@@ -567,6 +590,25 @@ Domain Class Diagram & Entity Relationships:
               Since both decorators and base products implement the exact same <code>Beverage</code> interface, the compiler treats simple and heavily customized orders interchangeably.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Decorator Cost Roll-Up & State Guards",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>This design is really two small algorithms working together: computing the price of an arbitrarily customised drink, and enforcing a legal operating sequence on the machine.</p>
+          <h3>Recursive Cost and Description</h3>
+          <p>A customised order is a chain of wrappers, for example sugar wrapping milk wrapping espresso. Asking the outermost decorator for its cost returns its own surcharge plus the cost of what it wraps, which recurses down to the base drink. The aha moment is that this avoids a combinatorial explosion of subclasses: instead of an EspressoWithMilkAndSugar class for every permutation, each condiment contributes a fixed delta and the chain sums itself.</p>
+          <h3>State-Enforced Operating Sequence</h3>
+          <ol>
+            <li>In the idle state only selecting a drink is meaningful; it records the selection and advances to payment-pending.</li>
+            <li>In payment-pending, inserted coins accumulate and the machine advances to brewing only once the running total meets or exceeds the drink&rsquo;s cost.</li>
+            <li>In brewing, the machine checks ingredients, dispenses the drink and any change, resets state, and returns to idle; if ingredients are short it refunds and returns to idle.</li>
+          </ol>
+          <p>Because every out-of-order action (paying before selecting, brewing before paying) is handled by the current state rejecting it, the machine can never reach an inconsistent condition, and adding a new phase is just one more state class.</p>
         </div>
       ),
     },
@@ -614,11 +656,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating Beverage Decorators in Java and Python:</p>
+          <p>Clean reference designs demonstrating beverage decorators and machine state guards in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A coffee machine pairs a state-driven device with composable products, so it connects to other state-machine and decorator-based designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/07-vending-machine" className="content-internal-link">Vending Machine</Link> is the same coin-and-dispense state machine for packaged goods.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/13-atm-machine" className="content-internal-link">ATM Machine</Link> shares the strict state-guarded transaction lifecycle.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> uses the same decorator idea to enrich messages.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/decorator" className="content-internal-link">Decorator</Link> composes condiments onto a base beverage.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> governs the machine&rsquo;s operating lifecycle.</li>
+          </ul>
         </div>
       ),
     },

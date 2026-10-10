@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Inventory Management";
 export const summary = "Design a highly concurrent inventory management system for e-commerce platforms featuring two-phase stock reservations with TTL expirations, and Observer-driven low-stock threshold alerts.";
@@ -335,7 +336,14 @@ export function runDriver(): void {
   service.addProduct(phone);
 
   service.reserveStock("RES-1", "PHONE-01", 4, 100); // Exceeds threshold -> Alert
+
+  // Let the background reaper run once, then stop it so the process exits cleanly.
+  setTimeout(() => service.shutdown(), 400);
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -505,61 +513,62 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between products, reservations, and inventory events:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service owns the product catalogue and a reservation ledger and runs a background sweeper that returns expired holds to stock. Each product splits its count into available and reserved buckets under its own lock and notifies observers when it crosses the low-stock threshold. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Inventory Management  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   InventoryService                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - products: Map<String, Product>                     │
-  │ - reservations: Map<String, Reservation>             │
-  │ - scheduler: ScheduledExecutorService                │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── controls ──► (Many) Products
-   └──► [has-a] 1 ── tracks ──► (Many) Reservations
+                                              ┌───────────────────────────────────────────────────┐
+                                              │                 InventoryService                  │
+                                              ├───────────────────────────────────────────────────┤
+                                              │ - products: Map<String, Product>                  │
+                                              │ - reservations: Map<String, Reservation>          │
+                                              │ - scheduler: ScheduledExecutorService             │
+                                              ├───────────────────────────────────────────────────┤
+                                              │ + reserveStock(resId, prodId, qty, ttl): boolean  │
+                                              │ + confirmPurchase(resId): boolean                 │
+                                              │ - cleanExpiredReservations(): void  «sweeper»     │
+                                              └───────────────────────────────────────────────────┘
+                                                                        │
+                          ┌─────────────────────────────────────────────┼────────────────────────────────────────┐
+                          ▼                                             ▼                                        ▼
+                          controls                                      tracks (TTL)
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Product                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - name: String                                       │
-  │ - availableQty: int                                  │
-  │ - reservedQty: int                                   │
-  │ - lowStockThreshold: int                             │
-  │ - observers: List<InventoryObserver>                 │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── possesses ──► (Many) InventoryObservers
+  ┌──────────────────────────────────────────────┐        ┌──────────────────────────┐        ┌─────────────────────────────────────┐
+  │                   Product                    │        │       Reservation        │        │             «interface»             │
+  ├──────────────────────────────────────────────┤        ├──────────────────────────┤        │          InventoryObserver          │
+  │ - id, name: String                           │        │ - id, productId: String  │        ├─────────────────────────────────────┤
+  │ - availableQty: int                          │        │ - quantity: int          │        │ + onLowStock(productId, qty): void  │
+  │ - reservedQty: int                           │        │ - expiryTime: long       │        └─────────────────────────────────────┘
+  │ - lowStockThreshold: int                     │        ├──────────────────────────┤
+  │ - observers: List<InventoryObserver>         │        │ + isExpired(): boolean   │
+  │ - lock: ReentrantLock                        │        └──────────────────────────┘
+  ├──────────────────────────────────────────────┤
+  │ + reserve(qty): boolean  «AHA atomic split»  │
+  │ + confirm(qty): void                         │
+  │ + release(qty): void                         │
+  │ - checkThreshold(): void                     │
+  └──────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     Reservation                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - productId: String                                  │
-  │ - quantity: int                                      │
-  │ - expiryTime: long                                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── references ──► (1) Product
+                                                                                                                 △
+                                                                                                                   implements
+                                                                                                    ┌─────────────────────────┐
+                                                                                                    │   RestockAlertSystem    │
+                                                                                                    ├─────────────────────────┤
+                                                                                                    │ + onLowStock(..): void  │
+                                                                                                    └─────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  InventoryObserver                   │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: RestockAlertSystem
+                          ·· Product fires onLowStock to its InventoryObserver list
 
-`
-          } />
+  AHA: split stock into available + reserved under ONE lock. Decrement + threshold check
+  are atomic, so two buyers can't both win the last unit. TTL sweeper reclaims abandoned holds.
+
+  Legend:   ◆── owns    ──▶ tracks    △── implements interface    ·· fires events
+`} />
           <ul>
-            <li><strong>Atomic Product Items</strong>: <code>Product</code> handles counts for available vs reserved items behind thread-safe structures.</li>
-            <li><strong>Observer updates</strong>: Stock level warnings are dispatched cleanly using decouple interfaces.</li>
+            <li><strong>Split stock counters</strong>: <code>Product</code> tracks available and reserved separately, which is what makes a soft hold reversible without losing units.</li>
+            <li><strong>TTL ledger</strong>: each <code>Reservation</code> carries an expiry, so the scheduled sweep can reclaim abandoned carts automatically.</li>
+            <li><strong>Threshold observers</strong>: a product fires <code>onLowStock</code> to its <code>InventoryObserver</code> list, decoupling restock alerts from the reservation path.</li>
           </ul>
         </div>
       ),
@@ -578,6 +587,24 @@ Domain Class Diagram & Entity Relationships:
               Attaching observers to monitor stock boundaries decouples messaging triggers from the core checkout pathways.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Two-Phase Reservation with TTL Reclaim",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The central problem is overselling: during a flash sale thousands of carts race for the last few units. A two-phase reservation with a time-to-live solves both the race and the abandoned-cart leak.</p>
+          <h3>Phase One: Soft Hold</h3>
+          <ol>
+            <li>Under the product lock, check that available stock covers the request. If it does, move the quantity from available into reserved in the same critical section.</li>
+            <li>Record a reservation stamped with an expiry time so the hold is never permanent.</li>
+          </ol>
+          <p>The aha moment is splitting stock into available and reserved counters. The decrement and the threshold check happen atomically under one lock, so two concurrent buyers can never both pass the availability test for the same last unit. That single invariant is what guarantees zero overselling.</p>
+          <h3>Phase Two: Confirm or Reclaim</h3>
+          <p>A successful checkout simply drains the reserved count, finalising the sale. If the shopper never confirms, a background sweeper periodically scans reservations, and for any that have passed their expiry it returns the quantity from reserved back to available and deletes the hold. This lazy, timer-driven reclaim means a crashed or abandoned checkout cannot strand inventory forever, and it keeps the hot checkout path free of cleanup work.</p>
         </div>
       ),
     },
@@ -632,11 +659,32 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical reference implementations showing transactional inventory checkouts in Java and Python:</p>
+          <p>Practical reference implementations showing two-phase reservations, TTL reclaim, and low-stock observers in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Inventory management is a scarce-resource reservation problem with TTL cleanup, so it connects to booking, expiry, and alerting designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/06-movie-booking-bms" className="content-internal-link">Movie Ticket Booking (BookMyShow)</Link> uses the same soft-hold reservation with expiry for seats.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/16-hotel-booking" className="content-internal-link">Hotel Booking System</Link> reserves scarce rooms across a window with the same anti-double-booking guard.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/32-job-scheduler" className="content-internal-link">Job Scheduler</Link> shares the background-sweeper pattern for time-triggered work.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> broadcasts low-stock alerts to subscribers.</li>
+          </ul>
         </div>
       ),
     },

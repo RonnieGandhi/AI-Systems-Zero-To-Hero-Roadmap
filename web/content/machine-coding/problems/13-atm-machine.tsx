@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "ATM Machine";
 export const summary = "Design an ATM system supporting authentication, balance inquiry, cash withdrawal, and deposit with concurrent account access safety.";
@@ -525,6 +526,10 @@ export function runDriver() {
   atm.withdraw(370); // Should yield: 3x$100, 1x$50, 1x$20 = $370
   console.log("Post-withdraw Balance:", acc.getBalance());
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -759,75 +764,79 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing clean separation of active states and banknote registers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The machine is the state context: it delegates every action to the current ATM state, debits accounts, and asks the dispenser for cash. The dispenser runs a chain of note handlers from the highest denomination down, and each account guards its own balance. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+ATM Machine  ·  UML Class Diagram
+====================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      ATMMachine                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - state: ATMState                                    │
-  │ - activeAccount: Account                             │
-  │ - dispenser: CashDispenser                           │
-  │ - accounts: Map<String, Account>                     │
-  │ - atmLock: ReentrantLock                             │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── maintains ──► (1) ATMState
-   ├──► [has-a] 1 ── uses ──► (1) CashDispenser
-   └──► [has-a] 1 ── accesses ──► (Many) Accounts
+                                                  ┌───────────────────────────────────┐
+                                                  │            ATMMachine             │
+                                                  ├───────────────────────────────────┤
+                                                  │ - state: ATMState                 │
+                                                  │ - activeAccount: Account          │
+                                                  │ - dispenser: CashDispenser        │
+                                                  │ - accounts: Map<String, Account>  │
+                                                  │ - atmLock: ReentrantLock          │
+                                                  ├───────────────────────────────────┤
+                                                  │ + insertCard(accNo): void         │
+                                                  │ + enterPin(pin): void             │
+                                                  │ + withdraw(amount): void          │
+                                                  │ + cancel(): void                  │
+                                                  │ + dispenseCash(amount): void      │
+                                                  └───────────────────────────────────┘
+                                                                    │
+                   ┌────────────────────────────────────────────────┼───────────────────────────────────────────────┐
+                   ▼                                                ▼                                               ▼
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    CashDispenser                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - noteInventory: Map<Integer, Integer>               │
-  │ - chain: CashDispenseChain                           │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── runs ──► (Many) CashDispenseChain
+  ┌─────────────────────────────────┐          ┌─────────────────────────────────────────┐          ┌──────────────────────────────┐
+  │           «interface»           │          │              CashDispenser              │          │           Account            │
+  │            ATMState             │          ├─────────────────────────────────────────┤          ├──────────────────────────────┤
+  ├─────────────────────────────────┤          │ - noteInventory: Map<Integer, Integer>  │          │ - accountNumber: String      │
+  │ + insertCard(atm, accNo): void  │          │ - chain: CashDispenseChain              │          │ - pin: String                │
+  │ + enterPin(atm, pin): void      │          │ - lock: ReentrantLock                   │          │ - balance: double            │
+  │ + withdraw(atm, amt): void      │          ├─────────────────────────────────────────┤          │ - lock: ReentrantLock        │
+  │ + cancel(atm): void             │          │ + dispense(amount): bool  «sync»        │          ├──────────────────────────────┤
+  └─────────────────────────────────┘          └─────────────────────────────────────────┘          │ + verifyPin(pin): bool       │
+                                                                                                    │ + debit(amt): bool  «sync»   │
+                                                                                                    │ + credit(amt): void  «sync»  │
+                                                                                                    └──────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Account                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - accountNumber: String                              │
-  │ - pin: String                                        │
-  │ - balance: double                                    │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
+                   △
+                     implements  (State pattern)
+             ┌───────────┐    ┌───────────────────┐    ┌──────────────────┐    ┌─────────────────┐
+             │ IdleState │    │ CardInsertedState │    │ PinVerifiedState │    │ DispensingState │
+             ├───────────┤    ├───────────────────┤    ├──────────────────┤    ├─────────────────┤
+             └───────────┘    └───────────────────┘    └──────────────────┘    └─────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    NoteDispenser                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - denomination: int                                  │
-  │ - next: CashDispenseChain                            │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements CashDispenseChain
+                                                                    │ runs chain
+                                                                    ▼
+                                                  ┌──────────────────────────────────┐
+                                                  │           «interface»            │
+                                                  │        CashDispenseChain         │
+                                                  ├──────────────────────────────────┤
+                                                  │ + setNext(c): void               │
+                                                  │ + dispense(amt, out, inv): bool  │
+                                                  └──────────────────────────────────┘
+                                                                    △ implements  (Chain of Responsibility: $100 -> $50 -> $20)
+                                                  ┌──────────────────────────────────┐
+                                                  │          NoteDispenser           │
+                                                  ├──────────────────────────────────┤
+                                                  │ - denomination: int              │
+                                                  │ - next: CashDispenseChain        │
+                                                  ├──────────────────────────────────┤
+                                                  │ + dispense(amt, out, inv): bool  │
+                                                  └──────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  CashDispenseChain                   │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: NoteDispenser
+  AHA: ATMMachine delegates to the current ATMState (illegal steps are rejected).
+  CashDispenser runs a chain of NoteDispensers high-to-low; each takes what fits and
+  passes the remainder down. Debit happens first; a dispense failure credits it back.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       ATMState                       │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: IdleState, CardInsertedState, PinVerifiedState, DispensingState
-
-`
-          } />
+  Legend:   ◆── context / owns    ┄▶ uses    △── implements interface    → chain link
+`} />
           <ul>
-            <li><strong>Polymorphic Context state</strong>: <code>ATMState</code> tracks step sequences, shielding core account debit operations from direct out-of-order execution attempts.</li>
-            <li><strong>Decoupled note Dispenser</strong>: <code>CashDispenser</code> houses banknote configurations isolated from bank accounts.</li>
+            <li><strong>State-guarded flow</strong>: <code>ATMState</code> forbids out-of-order actions, so a withdraw before a verified PIN is simply rejected by the current state object.</li>
+            <li><strong>Chain of note handlers</strong>: each <code>NoteDispenser</code> handles one denomination and passes the remainder down the chain, which keeps denomination logic additive.</li>
+            <li><strong>Atomic debit then dispense</strong>: the account debit and the dispense run under locks, and a dispense failure credits the balance straight back.</li>
           </ul>
         </div>
       ),
@@ -849,6 +858,32 @@ Domain Class Diagram & Entity Relationships:
               <code>CashDispenser</code> manages physical money notes inventory. <code>Account</code> encapsulates user funds. <code>ATMMachine</code> handles overall user sessions.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Chain-of-Responsibility Cash Dispensing",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <h3>Breaking an amount into notes, one denomination at a time</h3>
+          <p>
+            Dispensing cash is change-making over banknotes. Rather than a single method that branches on every denomination, each note value is its own small handler linked from highest to lowest. A handler takes as many of its own notes as the request and its stock allow, subtracts that value, and passes whatever is left to the next handler down the chain. The request succeeds only if the remainder reaches zero by the end of the chain.
+          </p>
+          <ol>
+            <li>The hundred handler takes as many hundreds as fit, then hands the remainder to the fifty handler.</li>
+            <li>Each handler repeats, capped by its own note stock, until the chain ends.</li>
+            <li>If anything is still owed after the last handler, the whole dispense fails cleanly.</li>
+          </ol>
+          <h3>Why a chain rather than one big function</h3>
+          <p>
+            Adding a new denomination, say a five hundred note, is just inserting one more handler at the right spot, with no edits to the others. This is the Chain of Responsibility pattern, and it keeps each denomination rule isolated and testable. Because the greedy high-to-low pass can get stuck with awkward stock, the dispenser only commits the plan when the full amount is covered.
+          </p>
+          <h3>Two-phase safety: debit then dispense</h3>
+          <p>
+            The account is debited first, then the notes are dispensed. If the physical dispense cannot be satisfied from current stock, the debit is reversed immediately so the customer is never charged for cash they did not receive. The account balance and the note inventory each sit behind their own lock, so concurrent withdrawals cannot oversell either one.
+          </p>
         </div>
       ),
     },
@@ -898,11 +933,37 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical reference designs showing ATM state control and transaction safety in Java and Python:</p>
+          <p>Practical reference designs showing ATM state control, chained note dispensing, and transaction safety in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>The ATM combines a strict state machine with chained cash dispensing over guarded balances. Those building blocks recur across device and money-movement designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/07-vending-machine" className="content-internal-link">Vending Machine</Link> is the closest sibling: a state machine that also makes change from limited stock.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/19-digital-wallet" className="content-internal-link">Digital Wallet</Link> applies the same atomic debit-and-credit discipline to balances.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link> also needs consistent, lock-guarded updates to account balances.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> enforces the legal order of card, PIN, and withdraw actions.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> composes the per-denomination note handlers.</li>
+          </ul>
+          <h3>Core Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link> keeps a retried withdrawal from debiting twice.</li>
+          </ul>
         </div>
       ),
     },

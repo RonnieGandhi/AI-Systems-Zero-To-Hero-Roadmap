@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Podcast Player";
 export const summary = "Design a podcast player supporting episode browsing, subscription management, playback with variable speed, download for offline, and listen history tracking.";
@@ -405,7 +406,7 @@ export class PlayingState implements PlayerStateController {
     if (!player.currentEpisode) return;
     const newPos = Math.max(0, Math.min(player.currentEpisode.durationSec, seconds));
     player.currentPositionSec = newPos;
-    console.log(\`[PLAYER] Seek to: \${newPos}s / \key \${player.currentEpisode.durationSec}s\`);
+    console.log(\`[PLAYER] Seek to: \${newPos}s / \${player.currentEpisode.durationSec}s\`);
   }
 }
 
@@ -472,6 +473,42 @@ export class Player {
     return this.listenHistory.get(epId);
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export async function runDriver(): Promise<void> {
+  console.log("=== INITIALIZING PODCAST APP ===");
+  const downloadManager = new DownloadManager();
+  const player = new Player();
+
+  const techPodcast = new Podcast("p1", "System Design Talk", "Alex");
+  const ep1 = new Episode("e1", "Introduction to Microservices", "http://audio.com/ep1.mp3", 600);
+  const ep2 = new Episode("e2", "Understanding Kafka Shards", "http://audio.com/ep2.mp3", 900);
+  techPodcast.addEpisode(ep1);
+  techPodcast.addEpisode(ep2);
+
+  console.log("\\n=== 1. OFFLINE DOWNLOAD SIMULATION ===");
+  await downloadManager.downloadEpisode(ep1); // await background download completion
+  console.log("Episode 1 Download Status: " + ep1.downloadStatus);
+
+  console.log("\\n=== 2. PLAYBACK & STATE MACHINE SIMULATION ===");
+  player.play(ep1);
+  player.seek(150);
+  player.setPlaybackSpeed(1.5);
+  player.pause();
+
+  console.log("\\n=== 3. RESUMPTION & PROGRESS CHECKS ===");
+  player.play(ep1); // resumes from 150s
+  player.seek(560); // past the 90% completion threshold
+  player.pause();
+
+  const progress = player.getProgress("e1");
+  if (progress) {
+    console.log("Episode 1 Played Progress Location: " + progress.lastPositionSec + "s");
+    console.log("Episode 1 Completed? " + progress.completed);
+  }
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -727,73 +764,68 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between players, state machines, and listen histories:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A podcast owns episodes; the player context holds the current state object, current episode, speed, and a listen-history map. State subclasses define what play, pause, and seek mean in each mode, while a download manager fetches episodes on a background pool. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Podcast Player  ·  UML Class Diagram
+==============================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Podcast                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - title: String                                      │
-  │ - author: String                                     │
-  │ - episodes: List<Episode>                            │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── contains ──► (Many) Episodes
+                                    ┌─────────────────────────────────────────────────┐
+                                    │                  PlayerContext                  │
+                                    ├─────────────────────────────────────────────────┤
+                                    │ - state: PlayerStateController                  │
+                                    │ - currentEpisode: Episode                       │
+                                    │ - currentPositionSec: int                       │
+                                    │ - playbackSpeed: double                         │
+                                    │ - listenHistory: Map<String, PlaybackProgress>  │
+                                    │ - lock: ReentrantLock                           │
+                                    ├─────────────────────────────────────────────────┤
+                                    │ + play(ep)  «resume from history»               │
+                                    │ + pause()  + seek(sec)                          │
+                                    │ + setPlaybackSpeed(x)                           │
+                                    └─────────────────────────────────────────────────┘
+                                                             │
+                   ┌─────────────────────────────────────────┼──────────────────────────────────────────────┐
+                   ▼                                         ▼                                              ▼
+                   delegates-to                              plays                                          tracks
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    PlayerContext                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - state: PlayerStateController                       │
-  │ - currentEpisode: Episode                            │
-  │ - currentPositionSec: int                            │
-  │ - playbackSpeed: double                              │
-  │ - listenHistory: Map<String, PlaybackProgress>       │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
+  ┌─────────────────────────────────┐      ┌───────────────────────────────────┐      ┌───────────────────────────────────────────┐
+  │           «interface»           │      │              Episode              │      │             PlaybackProgress              │
+  │      PlayerStateController      │      ├───────────────────────────────────┤      ├───────────────────────────────────────────┤
+  ├─────────────────────────────────┤      │ - id, title, audioUrl: String     │      │ - episodeId: String                       │
+  │ + play(ctx, ep, pos)            │      │ - durationSec: int                │      │ - lastPositionSec: int                    │
+  │ + pause(ctx)  + seek(ctx, sec)  │      │ - downloadStatus: DownloadStatus  │      │ - completed: boolean                      │
+  └─────────────────────────────────┘      └───────────────────────────────────┘      ├───────────────────────────────────────────┤
+                                                                                      │ + updatePosition(pos, dur)  «>=90% done»  │
+                                                                                      └───────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Episode                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - title: String                                      │
-  │ - audioUrl: String                                   │
-  │ - durationSec: int                                   │
-  │ - downloadStatus: DownloadStatus                     │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
+                   △
+                     implements
+  ┌─────────────────────────────────┐
+  │            «states»             │
+  │  Idle / Playing / Paused State  │
+  ├─────────────────────────────────┤
+  │ + play/pause/seek  «per-state»  │
+  └─────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   PlaybackProgress                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - episodeId: String                                  │
-  │ - lastPositionSec: int                               │
-  │ - completed: boolean                                 │
-  │ - lastUpdated: long                                  │
-  └──────────────────────────────────────────────────────┘
+  ┌──────────────────────────────┐        ┌──────────────────────────────────────┐
+  │           Podcast            │        │           DownloadManager            │
+  ├──────────────────────────────┤        ├──────────────────────────────────────┤
+  │ - id, title, author: String  │        │ - executor: ExecutorService          │
+  │ - episodes: List<Episode>    │        ├──────────────────────────────────────┤
+  └──────────────────────────────┘        │ + downloadEpisode(ep)  «background»  │
+                                          └──────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   DownloadManager                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - executor: ExecutorService                          │
-  └──────────────────────────────────────────────────────┘
+                  groups Episodes                             fetches Episodes
 
-  ┌──────────────────────────────────────────────────────┐
-  │                PlayerStateController                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: IdleState, PlayingState, PausedState
+  AHA: play/pause/seek are delegated to the CURRENT state object -> 'pause while idle' is a no-op by
+  design, not a conditional. Every position write updates PlaybackProgress so replays resume where you left off.
 
-`
-          } />
+  Legend:   ◆── owns    ──▶ delegates/plays/tracks    △── implements state
+`} />
           <ul>
-            <li><strong>State Trackers</strong>: <code>Player</code> manages current playback states, media speeds, and timestamps.</li>
-            <li><strong>Episode Metadata</strong>: <code>Episode</code> keeps track of download statuses, durations, and audio URLs.</li>
+            <li><strong>State-driven playback</strong>: The player delegates every command to its current <code>PlayerStateController</code>, so illegal actions like pausing while idle are handled per state, not with sprawling if-checks.</li>
+            <li><strong>Resume memory</strong>: <code>PlaybackProgress</code> records the last position and completion per episode, letting playback resume exactly where the listener left off.</li>
+            <li><strong>Background downloads</strong>: <code>DownloadManager</code> uses a worker pool so offline fetches never block playback or the UI thread.</li>
           </ul>
         </div>
       ),
@@ -812,6 +844,27 @@ Domain Class Diagram & Entity Relationships:
               <code>Player</code> handles audio controls; <code>DownloadManager</code> manages offline downloads; <code>PlaybackProgress</code> records listen metrics.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: The Playback State Machine & Resume Logic",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A media player looks simple from the outside but is a classic finite state machine underneath. The same button means different things depending on what the player is currently doing, and getting those transitions right is the whole problem.</p>
+          <h3>Commands Are Interpreted By The Current State</h3>
+          <p>Instead of one giant method full of conditionals, each state (idle, playing, paused) is its own object that knows how to handle play, pause, and seek. The aha moment is that the player delegates every command to its current state object, which performs the action and swaps in the next state. Pressing pause while idle simply does nothing because the idle state defines it that way, so invalid transitions are impossible by construction rather than by defensive checks.</p>
+          <h3>Resume Is A Side Effect Of Position Tracking</h3>
+          <p>Every position update writes to a per-episode progress record. When a listener replays an episode, the player reads that record and starts from the saved offset instead of zero. Once the position crosses a completion threshold, around ninety percent, the episode is flagged finished so the library can mark it played even if the final seconds are skipped.</p>
+          <ol>
+            <li>On play, look up saved progress and resume from the last position.</li>
+            <li>Delegate the command to the current state object.</li>
+            <li>The state performs the action and transitions to the next state.</li>
+            <li>Every position change updates progress and flags completion past the threshold.</li>
+          </ol>
+          <p>Because transitions and progress updates all run under a lock, concurrent commands from multiple devices cannot leave the player in an inconsistent half-transitioned state.</p>
         </div>
       ),
     },
@@ -843,7 +896,7 @@ Domain Class Diagram & Entity Relationships:
             When users stream and manage history across multiple devices concurrently:
           </p>
           <ul>
-            <li><strong>Synchronized State Transitions</strong>: Synchronize player state transitions using thread locks (`ReentrantLock`) to prevent race conditions from concurrent playback commands.</li>
+            <li><strong>Synchronized State Transitions</strong>: Synchronize player state transitions using thread locks (<code>ReentrantLock</code>) to prevent race conditions from concurrent playback commands.</li>
             <li><strong>Thread-Safe Map Storage</strong>: Store user history in thread-safe maps (e.g., <code>ConcurrentHashMap</code>) to allow safe parallel reads and writes.</li>
           </ul>
         </div>
@@ -855,11 +908,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating player state machines in Java and Python:</p>
+          <p>Clean reference designs demonstrating player state machines in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A podcast player is a state machine with background workers and progress tracking, so it connects to other state-driven and media-control designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/07-vending-machine" className="content-internal-link">Vending Machine</Link> is the canonical State-pattern finite state machine.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/38-circuit-breaker" className="content-internal-link">Circuit Breaker</Link> shares explicit state transitions with per-state behavior.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/32-job-scheduler" className="content-internal-link">Job Scheduler</Link> shares background worker-pool execution.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> drives play, pause, and seek behavior per mode.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates playback, downloads, and progress tracking.</li>
+          </ul>
         </div>
       ),
     },

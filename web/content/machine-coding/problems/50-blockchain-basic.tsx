@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Basic Blockchain";
 export const summary = "Design a simplified blockchain data structure supporting block creation with transactions, proof-of-work mining, chain validation, and chain fork resolution.";
@@ -453,6 +454,10 @@ export class Main {
     console.log(\`Validity after tamper: \${blockchain.isChainValid()} (Expected: false)\`);
   }
 }
+
+
+// Run the demo (directly executable).
+Main.run();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -619,50 +624,52 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural blueprint showcasing block linking and transaction storage:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The blockchain holds an ordered list of blocks behind a read-write lock. Each block links to the previous one by hash, carries its transactions, and stores the nonce that satisfied proof-of-work. Each transaction is signed. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Basic Blockchain  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Block                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - index: int                                         │
-  │ - timestamp: long                                    │
-  │ - transactions: List<Transaction>                    │
-  │ - previousHash: String                               │
-  │ - hash: String                                       │
-  │ - nonce: int                                         │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── holds ──► (Many) Transactions
+                      ┌────────────────────────────────────────────────────────┐
+                      │                       Blockchain                       │
+                      ├────────────────────────────────────────────────────────┤
+                      │ - chain: List<Block>                                   │
+                      │ - difficulty: int                                      │
+                      │ - rwLock: ReentrantReadWriteLock                       │
+                      ├────────────────────────────────────────────────────────┤
+                      │ + addBlock(b)  «mines then appends»                    │
+                      │ + isChainValid(): boolean                              │
+                      │ + resolveFork(newChain): boolean  «AHA longest valid»  │
+                      └────────────────────────────────────────────────────────┘
+                                                   │
+                          ┌────────────────────────┴────────────────────────┐
+                          ▼                                                 ▼
+                          contains Blocks                                   carries Transactions
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      Blockchain                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - chain: List<Block>                                 │
-  │ - difficulty: int                                    │
-  │ - rwLock: ReentrantReadWriteLock                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── contains ──► (Many) Blocks
+  ┌──────────────────────────────────────────────┐          ┌───────────────────────────────┐
+  │                    Block                     │          │          Transaction          │
+  ├──────────────────────────────────────────────┤          ├───────────────────────────────┤
+  │ - index: int                                 │          │ - sender, recipient: String   │
+  │ - timestamp: long                            │          │ - amount: double              │
+  │ - transactions: List<Transaction>            │          │ - signature: String           │
+  │ - previousHash, hash: String                 │          │ - timestamp: long             │
+  │ - nonce: int                                 │          ├───────────────────────────────┤
+  ├──────────────────────────────────────────────┤          │ + hashValue(): String         │
+  │ + calculateHash(): String                    │          │ + verifySignature(): boolean  │
+  │ + mineBlock(difficulty)  «PoW nonce search»  │          └───────────────────────────────┘
+  └──────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     Transaction                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - sender: String                                     │
-  │ - recipient: String                                  │
-  │ - amount: double                                     │
-  │ - signature: String                                  │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
+  Block ── holds ──▶ Transaction  (each block packs many signed transactions)
 
-`
-          } />
+  AHA: block.hash = SHA-256(contents + previousHash) -> edit any old block and every forward link breaks.
+  mineBlock brute-forces nonce until hash has N leading zeros (PoW) = expensive to rewrite history.
+  resolveFork adopts the LONGEST VALID chain (most accumulated work) = Nakamoto consensus.
+
+  Legend:   ◆── owns    ──▶ contains/carries/holds    hash links Block[i] → Block[i-1]
+`} />
           <ul>
-            <li><strong>Genesis block</strong>: Formulates the zero-index root of the trust hierarchy with a custom hardcoded previous hash.</li>
-            <li><strong>Previous Hash Pointer</strong>: Binds block sequence; any single bit modification invalidates all forward linkages.</li>
+            <li><strong>Hash chaining</strong>: Each <code>Block</code> stores the previous block&rsquo;s hash, so altering any block breaks every link after it and is instantly detectable.</li>
+            <li><strong>Proof-of-work</strong>: <code>mineBlock</code> brute-forces the nonce until the hash meets the difficulty prefix, making history expensive to rewrite.</li>
+            <li><strong>Longest-chain consensus</strong>: <code>Blockchain</code> resolves forks by adopting the longest valid chain, the heart of Nakamoto consensus.</li>
           </ul>
         </div>
       ),
@@ -676,8 +683,30 @@ Domain Class Diagram & Entity Relationships:
           <ul>
             <li><strong>Chain of Responsibility Pattern</strong>: Inherent in the chain linking model, where blocks validate themselves and delegate forward context checks.</li>
             <li><strong>Strategy Pattern</strong>: Encapsulating difficulty target computation allowing smooth transitions of PoW difficulty values dynamically.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Decoupled transactional models (\`Transaction\`) from storage and computation structures (\`Block\`).</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Decoupled transactional models (<code>Transaction</code>) from storage and computation structures (<code>Block</code>).</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Proof-of-Work Mining & Chain Validation",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A blockchain is a tamper-evident log. Its security does not come from secrecy but from two linked ideas: every block commits to the one before it, and appending a block is made deliberately expensive.</p>
+          <h3>Hash Linking Makes Tampering Detectable</h3>
+          <p>Each block&rsquo;s hash is computed over its contents plus the previous block&rsquo;s hash. The aha moment is that this creates a domino effect: change one transaction in an old block and its hash changes, which no longer matches the next block&rsquo;s stored previous-hash, which breaks every link from there forward. Validation simply recomputes each block&rsquo;s hash and checks it against both the stored value and the next block&rsquo;s pointer, so any edit anywhere in history is caught in a single linear pass.</p>
+          <h3>Proof-of-Work Makes Rewriting Expensive</h3>
+          <p>Mining searches for a nonce such that the block&rsquo;s hash starts with a required number of leading zeros. Because a good hash function is unpredictable, the only way to find such a nonce is to try values until one works, which costs real computation. That cost is the whole point: to rewrite block N an attacker must redo the proof-of-work for N and every block after it, faster than the honest network extends the chain.</p>
+          <h3>Longest Valid Chain Wins</h3>
+          <p>When two valid chains exist, the node adopts the longer one, because the longer chain represents more accumulated work. Fork resolution therefore validates the incoming chain end to end and swaps only if it is both longer and valid, which is exactly how competing histories reconcile without any central authority.</p>
+          <ol>
+            <li>Build a block referencing the latest block&rsquo;s hash.</li>
+            <li>Increment the nonce until the hash meets the difficulty target.</li>
+            <li>Validate by recomputing hashes, checking links, PoW, and signatures.</li>
+            <li>On a fork, adopt the incoming chain only if it is longer and fully valid.</li>
+          </ol>
         </div>
       ),
     },
@@ -691,9 +720,9 @@ Domain Class Diagram & Entity Relationships:
           <ol>
             <li>Transactions are broadcasted to the memory pool.</li>
             <li>A miner packages transactions into a candidate block.</li>
-            <li>The \`MiningService\` runs the computational PoW loop, incrementing \`nonce\` until the block hash starts with N zeros.</li>
+            <li>The mining loop runs the computational PoW loop, incrementing <code>nonce</code> until the block hash starts with N zeros.</li>
             <li>The mined block is added to the local blockchain instance.</li>
-            <li>Upon receiving an alternate chain fork, the \`resolveFork()\` workflow evaluates length and validates cryptographic integrity before executing a hot-swap.</li>
+            <li>Upon receiving an alternate chain fork, the <code>resolveFork()</code> workflow evaluates length and validates cryptographic integrity before executing a hot-swap.</li>
           </ol>
         </div>
       ),
@@ -720,11 +749,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating basic proof-of-work blockchain in Java and Python:</p>
+          <p>Clean reference designs demonstrating basic proof-of-work blockchain in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A blockchain is a hash-linked, append-only ledger with proof-of-work and consensus, so it connects to other ledger and hashing designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/44-crypto-wallet" className="content-internal-link">Crypto Wallet</Link> builds transactions and signatures that ride on a chain like this.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/30-distributed-id-gen" className="content-internal-link">Distributed ID Generator</Link> shares deterministic hashing and collision resistance.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/39-in-memory-db-sql" className="content-internal-link">In-Memory Database with SQL</Link> shares append-only, snapshot-style state and validation.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> mirrors the linked-block validation flow.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> isolates the difficulty and proof-of-work policy.</li>
+          </ul>
         </div>
       ),
     },

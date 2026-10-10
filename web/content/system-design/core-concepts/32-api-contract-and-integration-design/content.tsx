@@ -1,16 +1,17 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "API Contract & Integration Design";
-export const summary = "How to shape the surface between services and clients — structured errors, idempotent mutations, pagination contracts, webhooks, long-running job APIs, auth scopes, and versioning policy — independent of whether you choose REST, GraphQL, or gRPC on the wire.";
+export const summary = "How to shape the surface between services and clients through structured errors, idempotent mutations, pagination contracts, webhooks, long-running job APIs, auth scopes, and versioning policy, independent of whether you choose REST, GraphQL, or gRPC on the wire.";
 
 const tableErrorCodes = [
   {
     status: "400 Bad Request",
     when: "Client sent malformed JSON or violated field constraints",
-    clientAction: "Fix payload; do not retry blindly",
+    clientAction: "Fix the payload and do not retry blindly",
   },
   {
     status: "401 / 403",
@@ -25,31 +26,31 @@ const tableErrorCodes = [
   {
     status: "429 Too Many Requests",
     when: "Rate or quota limit exceeded",
-    clientAction: "Honor Retry-After header; exponential backoff",
+    clientAction: "Honor the Retry-After header with exponential backoff",
   },
   {
     status: "503 Service Unavailable",
-    when: "Overload or dependency outage; may be transient",
-    clientAction: "Retry with jitter; circuit-break after N failures",
+    when: "Overload or dependency outage that may be transient",
+    clientAction: "Retry with jitter and circuit-break after N failures",
   },
 ];
 
 const tableContractTraits = [
   {
     trait: "Structured errors",
-    detail: "Machine-readable codes plus human messages; never expose stack traces publicly.",
+    detail: "Machine-readable codes plus human messages, and never expose stack traces publicly.",
   },
   {
     trait: "Safe retries",
-    detail: "Idempotency keys on POST; GET/PUT/DELETE documented as naturally idempotent where applicable.",
+    detail: "Idempotency keys on POST, with GET, PUT, and DELETE documented as naturally idempotent where applicable.",
   },
   {
     trait: "Stable pagination",
-    detail: "Cursor tokens over deep offset scans; document sort order guarantees.",
+    detail: "Cursor tokens over deep offset scans, with documented sort order guarantees.",
   },
   {
     trait: "Explicit auth scopes",
-    detail: "Least-privilege tokens; separate read vs write vs admin capabilities.",
+    detail: "Least-privilege tokens that separate read, write, and admin capabilities.",
   },
   {
     trait: "Versioned evolution",
@@ -57,17 +58,17 @@ const tableContractTraits = [
   },
   {
     trait: "GraphQL contracts",
-    detail: "Schema-first SDL with nullable vs non-null fields explicit; deprecate fields via @deprecated directive; cap query depth and complexity to prevent N+1 resolver storms.",
+    detail: "Schema-first SDL that makes nullable against non-null fields explicit, deprecates fields via the @deprecated directive, and caps query depth and complexity to prevent N+1 resolver storms.",
   },
 ];
 const tableTradeoffs = [
   {
-    benefit: "**Explicit contracts** — clients and services agree on error shapes, pagination tokens, and webhook signatures before code ships",
-    cost: "**Documentation debt** — contracts drift unless OpenAPI/schema checks run in CI",
+    benefit: "**Explicit contracts** (clients and services agree on error shapes, pagination tokens, and webhook signatures before code ships)",
+    cost: "**Documentation debt** (contracts drift unless OpenAPI and schema checks run in CI)",
   },
   {
-    benefit: "**Integration resilience** — idempotency keys and signed webhooks survive network retries without duplicate side effects",
-    cost: "**Storage overhead** — idempotency records and webhook delivery logs consume Redis/DB capacity",
+    benefit: "**Integration resilience** (idempotency keys and signed webhooks survive network retries without duplicate side effects)",
+    cost: "**Storage overhead** (idempotency records and webhook delivery logs consume Redis and DB capacity)",
   },
 ];
 
@@ -82,11 +83,11 @@ const tableUsage = [
   },
   {
     problem: "Video transcoding job",
-    usage: "202 Accepted + job_id, GET /jobs/{id} polling or callback URL on completion",
+    usage: "202 Accepted with a job_id, then GET /jobs/{id} polling or a callback URL on completion",
   },
   {
     problem: "Bulk user import",
-    usage: "Batch POST with per-row error array; partial success without failing entire upload",
+    usage: "Batch POST with a per-row error array, allowing partial success without failing the entire upload",
   },
 ];
 
@@ -106,11 +107,11 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">The set of conventions that define how callers interact with your system beyond transport choice — request/response shapes, failure semantics, auth boundaries, and evolution rules.</p>
+              <p className="text-sm mt-1">The set of conventions that define how callers interact with your system beyond transport choice, covering request and response shapes, failure semantics, auth boundaries, and evolution rules.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
-              <p className="text-sm mt-1">Make integrations predictable for humans and machines: clients know how to retry, paginate, authenticate, and handle partial failures without tribal knowledge.</p>
+              <p className="text-sm mt-1">Make integrations predictable for humans and machines, so clients know how to retry, paginate, authenticate, and handle partial failures without tribal knowledge.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
@@ -130,20 +131,20 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📡 Transport</p>
-              <p className="text-xs mt-1">HTTP/2, gRPC, WebSocket — how bytes move. Covered in Network Protocols.</p>
+              <p className="text-xs mt-1">HTTP/2, gRPC, and WebSocket describe how bytes move, which is covered in <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">Network Protocols</Link>.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📜 Contract</p>
-              <p className="text-xs mt-1">Resources, fields, error codes, pagination tokens, idempotency rules — what callers may depend on.</p>
+              <p className="text-xs mt-1">Resources, fields, error codes, pagination tokens, and idempotency rules are what callers may depend on.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🔌 Integration</p>
-              <p className="text-xs mt-1">Webhooks, batch imports, OAuth scopes, SLA headers — how external systems stay in sync over time.</p>
+              <p className="text-xs mt-1">Webhooks, batch imports, OAuth scopes, and SLA headers are how external systems stay in sync over time.</p>
             </div>
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Name idempotency keys for POST retries, cursor-based pagination for large lists, and structured error codes (not just 500). Versioning strategy (URL vs header) comes up — pick one and explain migration.</p>
+            <p className="text-sm mt-1">Name idempotency keys for POST retries, cursor-based pagination for large lists, and structured error codes rather than just 500. Versioning strategy, whether URL or header, comes up often, so pick one and explain the migration.</p>
           </div>
         </div>
       ),
@@ -154,7 +155,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">API contracts define how services integrate — versioning, errors, idempotency, and pagination shape reliability. Three lenses:</p>
+          <p className="text-sm mb-2">API contracts define how services integrate, where versioning, errors, idempotency, and pagination shape reliability. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -166,7 +167,7 @@ export const content: ConceptContent = {
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-blue-400">
               <p className="text-xs font-bold mt-1">Optimizes For:</p>
-              <p className="text-xs mt-1">Operability — on-call engineers and partner developers can debug from logs and documented error codes alone.</p>
+              <p className="text-xs mt-1">Operability, so that on-call engineers and partner developers can debug from logs and documented error codes alone.</p>
             </div>
           </div>
         </div>
@@ -178,12 +179,12 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk API design as interview steps. <strong>Step 1 — Resource model:</strong> nouns, IDs, and ownership boundaries. <strong>Step 2 — Endpoints:</strong> key CRUD + action routes with HTTP verbs. <strong>Step 3 — Errors:</strong> structured envelope with code, message, retryable flag. <strong>Step 4 — Idempotency:</strong> Idempotency-Key header on POST/payment. <strong>Step 5 — Pagination:</strong> cursor-based for deep lists; state why not offset.</p>
+          <p className="text-sm">Walk API design as interview steps. <strong>Step 1 (resource model):</strong> nouns, IDs, and ownership boundaries. <strong>Step 2 (endpoints):</strong> the key CRUD and action routes with their HTTP verbs. <strong>Step 3 (errors):</strong> a structured envelope with a code, message, and retryable flag. <strong>Step 4 (idempotency):</strong> an Idempotency-Key header on POST and payment routes. <strong>Step 5 (pagination):</strong> cursor-based for deep lists, and state why not offset.</p>
           <AsciiDiagram diagram={diagram1} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Propose cursor pagination for infinite feeds — offset pagination at page 10,000 is a classic senior signal. Mention idempotency keys on any money-moving POST.</p>
+            <p className="text-sm mt-1">Propose cursor pagination for infinite feeds, because avoiding offset pagination at page 10,000 is a classic senior signal. Mention idempotency keys on any money-moving POST.</p>
           </div>
         </div>
       ),
@@ -194,7 +195,7 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">REST vs GraphQL vs RPC, sync vs webhook, version strategy — we compare contract choices:</p>
+          <p className="text-sm mb-2">REST against GraphQL against RPC, sync against webhook, and the version strategy are the contract choices we compare:</p>
           <ContentTable headers={["Contract Trait", "What to Specify"]} rows={tableContractTraits} />
         </div>
       ),
@@ -205,7 +206,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Strict contracts improve integration but slow iteration — we state both:</p>
+          <p className="text-sm mb-2">Strict contracts improve integration but slow iteration, so we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       ),
@@ -216,23 +217,23 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Breaking changes, N+1 GraphQL, missing idempotency on payments — we name pitfalls:</p>
+          <p className="text-sm mb-2">Breaking changes, N+1 GraphQL queries, and missing idempotency on payments are the usual pitfalls, so we name them:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🔁 Retry Storms Without Idempotency</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A mobile client retries a failed payment POST three times. Without an idempotency key, the gateway creates three charges.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Require Idempotency-Key on mutating endpoints; store key → response mapping in Redis with 24-hour TTL; return cached response on duplicate key.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Require an Idempotency-Key on mutating endpoints, store the key-to-response mapping in Redis with a 24-hour TTL, and return the cached response on a duplicate key.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">📬 Webhook Delivery Gaps</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Partner endpoint is down for 10 minutes; order-shipped events are lost with fire-and-forget POST.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Persist outbound events in a queue; exponential backoff retries; expose GET /events for manual replay; sign payloads with HMAC so partners verify authenticity.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A partner endpoint is down for 10 minutes, so order-shipped events are lost with a fire-and-forget POST.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Persist outbound events in a queue, retry with exponential backoff, expose GET /events for manual replay, and sign payloads with HMAC so partners can verify authenticity.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">📄 Offset Pagination Cliff</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Admin dashboard requests page 5000 with offset=100000; database scans and discards 100k rows per request.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Cursor pagination keyed on indexed columns; document that arbitrary page jumps are unsupported for large datasets.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> An admin dashboard requests page 5000 with offset=100000, so the database scans and discards 100k rows per request.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Use cursor pagination keyed on indexed columns, and document that arbitrary page jumps are unsupported for large datasets.</p>
           </div>
         </div>
       ),
@@ -258,11 +259,11 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Design contract details when:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li><strong>Money or inventory</strong> moves — idempotency and conflict codes are non-negotiable.</li>
-              <li><strong>Third parties integrate</strong> — publish OpenAPI, webhook schemas, and sandbox environments.</li>
-              <li><strong>Jobs exceed 2 seconds</strong> — return 202 + job resource instead of blocking HTTP connection.</li>
-              <li><strong>Lists exceed 10k rows</strong> — cursor pagination and optional export-to-file async endpoints.</li>
-              <li><strong>Breaking changes ship</strong> — version bump, deprecation header, minimum 90-day sunset for public APIs.</li>
+              <li><strong>Money or inventory moves</strong>, where idempotency and conflict codes are non-negotiable.</li>
+              <li><strong>Third parties integrate</strong>, where you publish OpenAPI, webhook schemas, and sandbox environments.</li>
+              <li><strong>Jobs exceed 2 seconds</strong>, where you return a 202 with a job resource instead of blocking the HTTP connection.</li>
+              <li><strong>Lists exceed 10k rows</strong>, where you use cursor pagination and optional export-to-file async endpoints.</li>
+              <li><strong>Breaking changes ship</strong>, where you bump the version, add a deprecation header, and give a minimum 90-day sunset for public APIs.</li>
             </ul>
           </div>
         </div>
@@ -274,14 +275,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">API design complements network protocols (#03), proxy gateways (#15), and idempotency (#34):</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>#03 Network Protocols</strong> — transport beneath the contract layer.</li>
-            <li><strong>#25 Circuit Breaker, Retries &amp; Bulkheads</strong> — client retry policy aligned with error semantics.</li>
-            <li><strong>#31 System Design Interview Patterns</strong> — API surface time budget in 45-min sessions.</li>
-            <li><strong>#24 Payment Gateway</strong> (problem) — idempotency keys and webhook settlement.</li>
-            <li><strong>#110 API Gateway</strong> (problem) — gateway-enforced contracts and rate limits.</li>
-          </ul>
+          <p className="text-sm">API design complements the transport, resilience, and idempotency layers around it. The transport beneath the contract layer is <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">Network Protocols</Link>, and the client retry policy that aligns with your error semantics comes from <Link prefetch={false} href="/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads" className="content-internal-link">Circuit Breakers, Retries, and Bulkheads</Link>. The API-surface time budget in a 45-minute session is covered in <Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">System Design Interview Patterns</Link>, and the exactly-once semantics behind idempotency keys live in <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>. For full builds, the <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link> problem uses idempotency keys and webhook settlement, and the <Link prefetch={false} href="/system-design/problems/110-api-gateway-kong" className="content-internal-link">API Gateway</Link> problem covers gateway-enforced contracts and rate limits.</p>
         </div>
       ),
     },
@@ -301,16 +295,16 @@ export const content: ConceptContent = {
     "details": [{ "field": "amount", "issue": "exceeds_available_balance" }]
   }
 }`} />
-          <p className="text-sm">Map HTTP status to retry semantics explicitly in docs — 4xx generally non-retryable except 429; 5xx and 503 retryable with backoff. Interviewers notice when you distinguish <strong>401</strong> (who are you?) from <strong>403</strong> (I know you, but you cannot do this).</p>
+          <p className="text-sm">Map HTTP status to retry semantics explicitly in the docs. The 4xx codes are generally non-retryable except for 429, while 5xx and 503 are retryable with backoff. Interviewers notice when you distinguish <strong>401</strong> (who are you?) from <strong>403</strong> (I know you, but you cannot do this).</p>
 
           <h3>Long-Running Operations: 202 Accepted Pattern</h3>
           <p className="text-sm">When work exceeds HTTP timeout budgets (video transcode, report generation), accept the request synchronously and process asynchronously:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
-            <li><strong>POST /exports</strong> → <strong>202 Accepted</strong> with <code>Location: /jobs/abc123</code> and body <code>{`{"status":"queued"}`}</code>.</li>
+            <li><strong>POST /exports</strong> returns <strong>202 Accepted</strong> with <code>Location: /jobs/abc123</code> and body <code>{`{"status":"queued"}`}</code>.</li>
             <li>Client polls <strong>GET /jobs/abc123</strong> until status is <code>completed</code> or <code>failed</code>.</li>
-            <li>Alternatively, client supplies <code>callback_url</code>; server POSTs signed webhook on terminal state.</li>
+            <li>Alternatively, the client supplies a <code>callback_url</code>, and the server POSTs a signed webhook on the terminal state.</li>
           </ol>
-          <p className="text-sm">Never hold a TCP connection open for minutes — load balancers and mobile networks will kill it.</p>
+          <p className="text-sm">Never hold a TCP connection open for minutes, because load balancers and mobile networks will kill it.</p>
 
           <h3>Batch APIs with Partial Success</h3>
           <p className="text-sm">Importing 500 users in one request should not fail entirely because row 237 has an invalid email. Return <strong>207 Multi-Status</strong> or 200 with a per-item result array:</p>
@@ -326,9 +320,9 @@ export const content: ConceptContent = {
 
           <h3>Webhook Security &amp; Delivery Guarantees</h3>
           <ul className="list-disc pl-4 text-xs space-y-1">
-            <li><strong>HMAC signature</strong>: Include <code>X-Signature: sha256=...</code> over raw body; partners verify with shared secret.</li>
-            <li><strong>Idempotent delivery</strong>: Each event carries unique <code>event_id</code>; receivers dedupe in a 72-hour window.</li>
-            <li><strong>At-least-once delivery</strong>: Retry with backoff; document that partners must handle duplicates.</li>
+            <li><strong>HMAC signature</strong>: Include <code>X-Signature: sha256=...</code> over the raw body so partners can verify it with the shared secret.</li>
+            <li><strong>Idempotent delivery</strong>: Each event carries a unique <code>event_id</code>, and receivers dedupe within a 72-hour window.</li>
+            <li><strong>At-least-once delivery</strong>: Retry with backoff, and document that partners must handle duplicates.</li>
             <li><strong>Replay endpoint</strong>: GET /webhooks/events?since=timestamp for partners to backfill after outage.</li>
           </ul>
 
@@ -338,7 +332,7 @@ export const content: ConceptContent = {
 X-RateLimit-Remaining: 0
 X-RateLimit-Reset: 1717084800
 Retry-After: 42`} />
-          <p className="text-sm">Differentiate per-API-key quotas from per-IP throttling — B2B partners expect contractual limits, not surprise blocks.</p>
+          <p className="text-sm">Differentiate per-API-key quotas from per-IP throttling, because B2B partners expect contractual limits rather than surprise blocks.</p>
 
           <h3>HTTP Status Quick Reference</h3>
           <ContentTable headers={["Status", "When", "Client Action"]} rows={tableErrorCodes} />

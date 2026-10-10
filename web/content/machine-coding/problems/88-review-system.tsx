@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Review & Rating System";
 export const summary = "Design a product review system supporting rating submission, verified-purchase tagging, spam filtering, weighted average computation, and helpful vote ranking.";
@@ -786,87 +787,59 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Architectural breakdown of submission hooks, spam shields, and aggregate caches:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The review manager runs each submission through a chain of spam filters, stores it, then delegates to an aggregator and a ranker, with two concrete filters implementing the shared interface. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Review & Rating System  ·  UML Class Diagram
+==========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Review                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - reviewId: String                                   │
-  │ - userId: String                                     │
-  │ - productId: String                                  │
-  │ - rating: int                                        │
-  │ - reviewText: String                                 │
-  │ - isVerified: boolean                                │
-  │ - status: ReviewStatus                               │
-  │ - createdAt: long                                    │
-  │ - upvotes: AtomicInteger                             │
-  │ - downvotes: AtomicInteger                           │
-  └──────────────────────────────────────────────────────┘
+                                                                ┌───────────────────────────────────────────────┐
+                                                                │                 ReviewManager                 │
+                                                                ├───────────────────────────────────────────────┤
+                                                                │ - productReviews: Map<String, List<Review>>   │
+                                                                │ - spamFilters: List<SpamFilter>               │
+                                                                │ - aggregator: RatingAggregator                │
+                                                                │ - ranker: ReviewRanker                        │
+                                                                ├───────────────────────────────────────────────┤
+                                                                │ + submitReview(review)  «AHA filter chain»    │
+                                                                │ + getProductRating(id)  getSortedReviews(id)  │
+                                                                └───────────────────────────────────────────────┘
+                                                                                        │
+                          ┌─────────────────────────────────────┬───────────────────────┴─────────────┬────────────────────────────────────────────────┐
+                          ▼                                     ▼                                     ▼                                                ▼
+                          stores                                filters via                           averages                                         ranks
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    ReviewManager                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - productReviews: Map<String, List<Review>>          │
-  │ - spamFilters: List<SpamFilter>                      │
-  │ - aggregator: RatingAggregator                       │
-  │ - ranker: ReviewRanker                               │
-  └──────────────────────────────────────────────────────┘
+  ┌──────────────────────────────────────────────┐    ┌───────────────────┐    ┌────────────────────────────────────────────┐    ┌───────────────────────────────────────────┐
+  │                    Review                    │    │    «interface»    │    │              RatingAggregator              │    │               ReviewRanker                │
+  ├──────────────────────────────────────────────┤    │    SpamFilter     │    ├────────────────────────────────────────────┤    ├───────────────────────────────────────────┤
+  │ - reviewId, userId, productId: String        │    ├───────────────────┤    │ + aggregate(reviews)  «AHA verified 1.5x»  │    │ + sort(reviews)  «helpful, then recency»  │
+  │ - rating: int  reviewText: String            │    │ + isSpam(review)  │    └────────────────────────────────────────────┘    └───────────────────────────────────────────┘
+  │ - isVerified: boolean  status: ReviewStatus  │    └───────────────────┘
+  │ - upvotes, downvotes: AtomicInteger          │
+  ├──────────────────────────────────────────────┤
+  │ + getHelpfulScore()  «up/(up+down)»          │
+  └──────────────────────────────────────────────┘
+                                                                △  implemented by
+                                      ┌─────────────────────────┴─────────────────────────┐
+                                      ▼                                                   ▼
+              ┌───────────────────────────────────────────────┐     ┌──────────────────────────────────────────┐
+              │           ContentDuplicationFilter            │     │           VelocityAbuseFilter            │
+              ├───────────────────────────────────────────────┤     ├──────────────────────────────────────────┤
+              │ - userReviewTexts: Map<String, List<String>>  │     │ - userLastSubmitTime: Map<String, Long>  │
+              ├───────────────────────────────────────────────┤     │ - COOLDOWN_MS: long                      │
+              │ + isSpam(r)  «Jaccard > 0.8»                  │     ├──────────────────────────────────────────┤
+              └───────────────────────────────────────────────┘     │ + isSpam(r)  «cooldown»                  │
+                                                                    └──────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  RatingAggregation                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - weightedAverage: double                            │
-  │ - simpleAverage: double                              │
-  │ - totalCount: int                                    │
-  └──────────────────────────────────────────────────────┘
+  AHA: submitReview() runs an ORDERED filter chain; the FIRST filter to flag short-circuits (velocity cooldown OR Jaccard
+  text overlap > 0.8). Weighted avg = (1.5*sumVerified + sumUnverified) / (1.5*cntVerified + cntUnverified) so verified buyers
+  pull the score; degrades to simple average when none are verified. Ranking: helpful fraction, tie-break by recency, spam sinks.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 VelocityAbuseFilter                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - userLastSubmitTime: Map<String, Long>              │
-  │ - COOLDOWN_MS: final long                            │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements SpamFilter
-
-  ┌──────────────────────────────────────────────────────┐
-  │               ContentDuplicationFilter               │
-  ├──────────────────────────────────────────────────────┤
-  │ - userReviewTexts: Map<String, List<String>>         │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements SpamFilter
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   RatingAggregator                   │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      SpamFilter                      │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: ContentDuplicationFilter, VelocityAbuseFilter
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     ReviewRanker                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    △ implements    «interface» SpamFilter    helpful = upvotes / (upvotes + downvotes)
+`} />
           <ul>
-            <li><strong>Review</strong>: Core entity mapping user comments, star rankings, and upvote states.</li>
-            <li><strong>SpamFilter</strong>: Extensible interface validating user activities prior to persistence.</li>
-            <li><strong>RatingAggregator</strong>: Re-computes complex averages dynamically when databases updates occur.</li>
+            <li><strong>Review</strong>: The core entity with star rating, verified flag, status, and atomic helpful-vote counters.</li>
+            <li><strong>SpamFilter</strong>: An interface implemented by the content-duplication and velocity-abuse filters so new checks plug in without edits.</li>
+            <li><strong>RatingAggregator and ReviewRanker</strong>: Compute the verified-weighted average and order reviews by helpfulness then recency.</li>
           </ul>
         </div>
       ),
@@ -882,6 +855,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Strategy Pattern</strong>: Encapsulates review ranking logic under concrete sorting strategies (Helpful Score strategy, chronological strategy).</li>
             <li><strong>Interface Segregation Principle (ISP)</strong>: Separates voting activities (Helpful Vote registers) from structural submission handlers.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Filter Chain, Verified-Weighted Average & Helpfulness Rank",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A trustworthy review system solves three problems: keeping junk out, computing an average that reflects credibility, and surfacing the reviews that actually help buyers.</p>
+          <h3>Spam As A Short-Circuiting Filter Chain</h3>
+          <p>Each submission runs through an ordered list of independent filters, and the first one to flag it stops the pipeline. One filter checks velocity, rejecting a user who posts faster than a cooldown; another checks content duplication using Jaccard word overlap against that user's past reviews. The aha moment is that each filter is a tiny, single-purpose rule, so adding a new defense such as a profanity or bot check is appending to a list, never editing existing logic.</p>
+          <h3>Verified-Weighted Average</h3>
+          <p>A plain mean treats a drive-by rating the same as a confirmed buyer, which is easy to game. Instead the aggregator weights verified-purchase ratings higher, computing a weighted sum over a weighted count. This pulls the headline score toward people who actually bought the product while still letting unverified voices count partially, and it degrades gracefully to a simple average when every reviewer is unverified.</p>
+          <h3>Helpfulness Ranking With Tie-Breaks</h3>
+          <p>Reviews are ordered by a helpful score, the fraction of votes that were positive, which rewards usefulness rather than raw vote volume. Ties fall back to recency so fresh reviews are not buried, and flagged content sinks below active content regardless of score. The result is a stable, multi-key ordering that keeps the most helpful recent reviews on top.</p>
+          <ol>
+            <li>Run the submission through filters, stopping at the first flag.</li>
+            <li>Split ratings by verified status and weight verified higher.</li>
+            <li>Fall back to a simple average when no verified reviews exist.</li>
+            <li>Rank by helpful fraction, breaking ties by recency and status.</li>
+          </ol>
         </div>
       ),
     },
@@ -933,9 +928,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating duplicate checkers, verified tags, and aggregate calculations:</p>
+          <p>Production reference implementations demonstrating duplicate checkers, verified tags, and aggregate calculations in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -946,6 +942,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A review system chains spam filters, computes weighted aggregates, and ranks by helpfulness, so it connects to other scoring and content designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/83-quora-lld" className="content-internal-link">Quora (LLD)</Link> shares upvote aggregation and quality-weighted scoring.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/89-price-compare" className="content-internal-link">Price Comparison</Link> shares catalog ranking and aggregation.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/84-video-rec-engine" className="content-internal-link">Video Recommendation Engine</Link> shares ranked retrieval with quality signals.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> pipes a review through successive spam filters.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the review ranking formula.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

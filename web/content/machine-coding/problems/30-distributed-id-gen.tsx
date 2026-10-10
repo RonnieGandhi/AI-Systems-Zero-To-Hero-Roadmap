@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Distributed ID Generator";
 export const summary = "Design a highly concurrent distributed ID generation service supporting multiple Strategy-based generation algorithms (Snowflake vs UUID) with mockable Clock Providers and resilient clock-skew backoffs.";
@@ -230,6 +231,10 @@ export function runDriver(): void {
   const generator = new SnowflakeIdStrategy(1n, clock);
   console.log("Generated Snowflake ID:", generator.nextId());
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -363,51 +368,58 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing generator strategies, mockable clock providers, and layouts:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>Generation is a strategy, so Snowflake and UUID implement a common interface and callers stay agnostic. The Snowflake strategy reads time only through a clock provider, which keeps it deterministic under test and lets clock-skew handling live in one place. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Distributed ID Generator  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 SnowflakeIdStrategy                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - machineId: long                                    │
-  │ - clockProvider: ClockProvider                       │
-  │ - epoch: long                                        │
-  │ - machineIdBits: long                                │
-  │ - maxMachineId: long                                 │
-  │ - sequenceBits: long                                 │
-  │ - machineIdShift: long                               │
-  │ - timestampLeftShift: long                           │
-  │ - sequenceMask: long                                 │
-  │ - lastTimestamp: long                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [is-a] implements IdGenerationStrategy
-   └──► [has-a] 1 ── uses ──► (1) ClockProvider
+  ┌──────────────────────┐            ┌──────────────────────────────┐
+  │     «interface»      │            │         «interface»          │
+  │ IdGenerationStrategy │            │        ClockProvider         │
+  ├──────────────────────┤            ├──────────────────────────────┤
+  │ + nextId(): String   │            │ + currentTimeMillis(): long  │
+  └──────────────────────┘            └──────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 IdGenerationStrategy                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: UUIDGenerationStrategy, SnowflakeIdStrategy
+  ┌────────────────────────────────────────────────────┐
+  │                SnowflakeIdStrategy                 │
+  ├────────────────────────────────────────────────────┤
+  │ - machineId: long                                  │
+  │ - clockProvider: ClockProvider                     │
+  │ - epoch, timestampLeftShift: long                  │
+  │ - machineIdShift, sequenceMask: long               │
+  │ - lastTimestamp, sequence: long                    │
+  │ - lock: ReentrantLock                              │
+  ├────────────────────────────────────────────────────┤
+  │ + nextId(): String  «AHA bit-pack + skew backoff»  │
+  │ - waitNextMillis(last): long                       │
+  └────────────────────────────────────────────────────┘
+                             △ implements IdGenerationStrategy    ··▶ uses ClockProvider
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    ClockProvider                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: SystemClockProvider
+  ┌────────────────────────┐
+  │ UUIDGenerationStrategy │
+  ├────────────────────────┤
+  │ + nextId(): String     │
+  └────────────────────────┘
+               △ implements IdGenerationStrategy
 
-`
-          } />
+  ┌──────────────────────────────┐
+  │     SystemClockProvider      │
+  ├──────────────────────────────┤
+  │ + currentTimeMillis(): long  │
+  └──────────────────────────────┘
+                  △ implements ClockProvider
+
+  64-bit id:  [ 1 sign ][ 41 timestamp ][ 10 machineId ][ 12 sequence ]
+
+  AHA: on backward clock drift, sleep the drift and recheck; if it still exceeds the
+  threshold, FAIL rather than risk a duplicate id (correctness over availability).
+
+  Legend:   ──▶ uses    △── implements interface
+`} />
           <ul>
-            <li><strong>Bit Layout Shifts</strong>: <code>SnowflakeIdStrategy</code> houses constant bit lengths and shifts to build compound ID integers.</li>
-            <li><strong>Clock Decoupling</strong>: <code>ClockProvider</code> abstracts system timers for testability.</li>
+            <li><strong>Swappable generators</strong>: <code>IdGenerationStrategy</code> lets the service pick k-sortable Snowflake ids or random UUIDs without touching callers.</li>
+            <li><strong>Injected clock</strong>: <code>SnowflakeIdStrategy</code> depends on <code>ClockProvider</code> rather than the wall clock, so skew tests inject a mock time.</li>
+            <li><strong>Bitwise layout in one class</strong>: the shifts and masks that pack timestamp, machine id, and sequence live entirely inside the Snowflake strategy.</li>
           </ul>
         </div>
       ),
@@ -429,6 +441,27 @@ Domain Class Diagram & Entity Relationships:
               Using direct bitwise shifts ensures maximum speed and memory performance, keeping generator throughput extremely high.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Snowflake Bit Packing & Clock-Skew Backoff",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A Snowflake id is a single 64-bit number that is unique across machines with zero coordination, and roughly sortable by time. The trick is packing three independent counters into one integer with bit shifts.</p>
+          <h3>The 64-Bit Layout</h3>
+          <p>One sign bit stays zero to keep the number positive. The next 41 bits hold milliseconds since a custom epoch, which buys about 69 years of range. The following 10 bits identify the machine, allowing 1024 nodes. The final 12 bits are a per-millisecond sequence, allowing 4096 ids per machine per millisecond. The id is assembled by shifting the timestamp left by 22 bits, the machine id left by 12, and OR-ing in the sequence.</p>
+          <h3>Guaranteeing Uniqueness Within a Millisecond</h3>
+          <ol>
+            <li>Read the current millisecond from the clock provider.</li>
+            <li>If it equals the last timestamp, increment the sequence masked to 12 bits.</li>
+            <li>If that sequence wraps to zero, all 4096 slots for this millisecond are exhausted, so spin-wait until the clock advances to the next millisecond.</li>
+            <li>If the millisecond is new, reset the sequence to zero.</li>
+          </ol>
+          <h3>Clock-Skew Backoff</h3>
+          <p>The dangerous case is the clock moving backwards, which would let a repeated timestamp collide with already-issued ids. If the backward drift is tiny, the generator sleeps for exactly that drift and rechecks. If the drift still exceeds the recovery threshold, it fails fast rather than risk a duplicate. The aha moment is that correctness is defended by refusing to generate rather than by guessing, because a duplicate id is far worse than a brief error.</p>
         </div>
       ),
     },
@@ -482,11 +515,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating Snowflake generators in Java and Python:</p>
+          <p>Clean reference designs demonstrating Snowflake generators with clock-skew backoff in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A distributed id generator is an infrastructure primitive that leans on strategy swapping and dependency injection, so it connects to other infrastructure and concurrency designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> is another concurrent infrastructure component built around clock-driven math.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory Key-Value Store</Link> is a companion infrastructure building block that also prizes lock-efficient throughput.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/32-job-scheduler" className="content-internal-link">Job Scheduler</Link> similarly depends on an injectable clock for deterministic timing.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the id generation algorithm behind one interface.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/dependencyinversion" className="content-internal-link">Dependency Inversion</Link> injects the clock provider so time is mockable.</li>
+          </ul>
         </div>
       ),
     },

@@ -1,25 +1,26 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "Caching Patterns and Invalidation";
-export const summary = "A cache is a copy of hot data in fast memory; the hard part is invalidation — when and how to drop or refresh entries when the database changes.";
+export const summary = "A cache is a copy of hot data in fast memory. The hard part is invalidation, which is knowing when and how to drop or refresh entries when the database changes.";
 
 const tableCachingPatterns = [
   {
     "pattern": "Cache-Aside (Lazy)",
-    "pros": "Cache contains only active hot keys; simple to code; node crash is degraded, not fatal",
-    "cons": "Cache miss penalty on first read; data can fall stale if not proactively deleted"
+    "pros": "Cache contains only active hot keys, stays simple to code, and a node crash is degraded rather than fatal",
+    "cons": "Cache miss penalty on first read, and data can fall stale if not proactively deleted"
   },
   {
     "pattern": "Write-Through",
-    "pros": "Zero cache staleness; highly consistent; ideal for read-heavy key sets",
+    "pros": "Zero cache staleness, highly consistent, and ideal for read-heavy key sets",
     "cons": "Write latency increases (must write synchronously to both cache and database)"
   },
   {
     "pattern": "Write-Behind (Back)",
-    "pros": "Ultra-low write latency; DB write batching offloads high transactional disk I/O",
+    "pros": "Ultra-low write latency, and DB write batching offloads high transactional disk I/O",
     "cons": "Immediate risk of data loss if the in-memory cache nodes crash before syncing to disk"
   }
 ];
@@ -50,7 +51,7 @@ const tableUsage = [
   },
   {
     "strategy": "Event-Driven",
-    "how": "Listen to CDC db change event → publish invalidate command to Redis",
+    "how": "Listen to a CDC database change event, then publish an invalidate command to Redis",
     "best": "Strong consistency"
   },
   {
@@ -72,7 +73,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">Caching is the fastest lever in system design — and the easiest to get wrong. We add a cache when read QPS or latency demands it, then pick an invalidation strategy before drawing the Redis box.</p>
+          <p className="text-sm mb-3">Caching is the fastest lever in system design, and also the easiest to get wrong. We add a cache when read QPS or latency demands it, then pick an invalidation strategy before drawing the Redis box.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -100,7 +101,7 @@ export const content: ConceptContent = {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🔋 Cache is ephemeral</p>
-              <p className="text-xs mt-1">Never store data you cannot recreate. The database (or object store) owns durability; the cache owns speed.</p>
+              <p className="text-xs mt-1">Never store data you cannot recreate. The database or object store owns durability, while the cache owns speed.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🎯 Cache-aside (lazy load)</p>
@@ -113,7 +114,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Saying "we'll cache everything" without an invalidation story is a common stumble. State cache-aside vs write-through, name your TTL, and explain what happens on a write. If they ask about thundering herd, mention singleflight or request coalescing.</p>
+            <p className="text-sm mt-1">Saying "we'll cache everything" without an invalidation story is a common stumble. State cache-aside versus write-through, name your TTL, and explain what happens on a write. If they ask about thundering herd, mention singleflight or request coalescing.</p>
           </div>
         </div>
       )
@@ -124,7 +125,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Caching is the first lever on read-heavy designs — but only if we have an invalidation story. Three lenses:</p>
+          <p className="text-sm mb-2">Caching is the first lever on read-heavy designs, but only if we have an invalidation story. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -148,7 +149,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk the cache stack top-down as interview steps. <strong>Step 1 — Browser/CDN:</strong> cache static and cacheable GETs at the edge. <strong>Step 2 — App check:</strong> read path hits Redis before the database. <strong>Step 3 — Miss path:</strong> load from DB, populate cache with TTL. <strong>Step 4 — Write path:</strong> update DB, then delete or update cache key — state cache-aside vs write-through. <strong>Step 5 — Stampede guard:</strong> mention singleflight or probabilistic early refresh for hot keys.</p>
+          <p className="text-sm">Walk the cache stack top-down as interview steps. <strong>Step 1 (browser and CDN):</strong> cache static and cacheable GETs at the edge. <strong>Step 2 (app check):</strong> the read path hits Redis before the database. <strong>Step 3 (miss path):</strong> load from the DB and populate the cache with a TTL. <strong>Step 4 (write path):</strong> update the DB, then delete or update the cache key, and state whether you use cache-aside or write-through. <strong>Step 5 (stampede guard):</strong> mention singleflight or probabilistic early refresh for hot keys.</p>
           <AsciiDiagram diagram={diagram1} />
           
           <h3>Core Caching Patterns Code Layout</h3>
@@ -163,20 +164,20 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Pattern choice determines staleness vs write latency — we walk the table row by row:</p>
+          <p className="text-sm mb-2">Pattern choice determines the balance between staleness and write latency, so we walk the table row by row:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Lazy vs Aggressive Loading</strong>: Cache-Aside loads on demand; Write-Through preempts misses at the cost of write speeds.</li>
-            <li>Read and write paths differ — cache-aside, write-through, and write-behind each trade staleness against write latency:</li>
+            <li><strong>Lazy versus Aggressive Loading</strong>: Cache-Aside loads on demand, while Write-Through preempts misses at the cost of write speeds.</li>
+            <li>Read and write paths differ, and cache-aside, write-through, and write-behind each trade staleness against write latency:</li>
           </ul>
           <ContentTable headers={["Pattern", "Pros", "Cons"]} rows={tableCachingPatterns} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-4">
-            <li><strong>Eviction policies</strong> — when memory fills, the cache must drop keys:</li>
+            <li><strong>Eviction policies</strong>, because when memory fills, the cache must drop keys:</li>
           </ul>
           <ContentTable headers={["Policy", "Evicts", "Primary Use Case"]} rows={tableEvictions} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">If they ask about thundering herd, say singleflight or XFetch — not "we'll add more Redis." Invalidation strategy matters as much as the cache box on the diagram.</p>
+            <p className="text-sm mt-1">If they ask about thundering herd, say singleflight or XFetch, not "we'll add more Redis." Invalidation strategy matters as much as the cache box on the diagram.</p>
           </div>
         </div>
       )
@@ -187,8 +188,8 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Cache-aside, write-through, and write-behind each optimize a different axis — we compare openly:</p>
-          <p className="text-sm">Cache-aside minimizes wasted memory but allows brief staleness; write-through maximizes consistency at the cost of write latency; write-behind maximizes write throughput but risks loss on crash.</p>
+          <p className="text-sm mb-2">Cache-aside, write-through, and write-behind each optimize a different axis, so we compare them openly:</p>
+          <p className="text-sm">Cache-aside minimizes wasted memory but allows brief staleness. Write-through maximizes consistency at the cost of write latency. Write-behind maximizes write throughput but risks loss on crash.</p>
         </div>
       )
     },
@@ -198,7 +199,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Thundering herd, cache penetration, and avalanche are the classic interview probes — we lead with mitigations:</p>
+          <p className="text-sm mb-2">Thundering herd, cache penetration, and avalanche are the classic interview probes, so we lead with mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐂 The Cache Stampede (Thundering Herd)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A hot key like <code>homepage_feed</code> expires and hundreds of threads miss at once, each querying the database for the same row.</p>
@@ -214,7 +215,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">❄️ Cache Avalanche (Staggered TTLs)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Many keys get the same TTL at boot time and expire together, causing a synchronized DB spike.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Add random jitter to TTLs (e.g. base + random 0–30s) so expirations spread out.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Add random jitter to TTLs (e.g. base plus a random 0 to 30s) so expirations spread out.</p>
           </div>
         </div>
       )
@@ -225,7 +226,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Invalidation strategy follows from how stale the product can tolerate — match strategy to use case:</p>
+          <p className="text-sm mb-2">Invalidation strategy follows from how much staleness the product can tolerate, so match strategy to use case:</p>
           <ContentTable headers={["Invalidation Strategy", "Action Path", "Best Case Use"]} rows={tableUsage} />
         </div>
       )
@@ -254,12 +255,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Caching connects to Bloom filters, CDN edge delivery, and Redis data structures:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Bloom Filter</strong>: Space-efficient checks for non-existent cache keys.</li>
-            <li><strong>CDN & Edge Delivery</strong>: Caching static resources at the geographical network boundary.</li>
-            <li><strong>Redis Patterns</strong>: Specific in-memory data configurations and storage features.</li>
-          </ul>
+          <p className="text-sm">Caching connects to probabilistic membership tests, edge delivery, and in-memory data structures. The space-efficient way to reject lookups for keys that definitely do not exist, which stops cache penetration, is a <Link prefetch={false} href="/system-design/core-concepts/26-bloom-filter" className="content-internal-link">Bloom Filter</Link>. Pushing static resources all the way out to the geographic network boundary is the job of <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN and Edge Delivery</Link>. And the concrete data structures and features that power most distributed caches are covered in <Link prefetch={false} href="/system-design/core-concepts/13-redis-patterns-for-interview-systems" className="content-internal-link">Redis Patterns for Interview Systems</Link>.</p>
         </div>
       )
     },
@@ -277,25 +273,25 @@ export const content: ConceptContent = {
           <h3>Cache Consistency Race Conditions</h3>
           <p className="text-sm">Under high concurrency, the Cache-Aside pattern (write: update DB, delete cache) has a rare but catastrophic race condition:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
-            <li>Cache is empty. Client A queries key $K$; misses; queries DB and gets value $V1$.</li>
-            <li>Client B updates key $K$ in DB to $V2$; deletes cache key (currently empty anyway).</li>
+            <li>Cache is empty. Client A queries key $K$, misses, then queries the DB and gets value $V1$.</li>
+            <li>Client B updates key $K$ in the DB to $V2$, then deletes the cache key, which is currently empty anyway.</li>
             <li>Client A (delayed by CPU scheduling) writes stale value $V1$ back into the cache.</li>
             <li>The cache now stores stale value $V1$ indefinitely until the next TTL or write.</li>
           </ol>
           <p className="text-sm"><strong>Mitigation:</strong> Enforce short TTL values as a safety net, or use transactional locking layers (e.g., MySQL locks or Redis locks) during cache recomputation.</p>
 
           <h3>Multi-Layer Cache Stack</h3>
-          <p className="text-sm">Caching is not only &quot;Redis in front of Postgres.&quot; Production systems stack layers — each with different TTL, invalidation cost, and hit ratio:</p>
+          <p className="text-sm">Caching is not only &quot;Redis in front of Postgres.&quot; Production systems stack several layers, each with a different TTL, invalidation cost, and hit ratio:</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
-            <li><strong>Client / browser cache</strong>: HTTP Cache-Control headers for static assets and idempotent GET responses — zero server load on repeat visits.</li>
-            <li><strong>CDN edge</strong>: Geo-distributed cache for images, video segments, and public API GETs with short TTL — see CDN &amp; Edge Delivery.</li>
-            <li><strong>In-process (local) cache</strong>: Caffeine/Guava map inside each app pod — microsecond reads for config and hot keys; invalidated via pub/sub on change.</li>
-            <li><strong>Distributed cache (Redis/Memcached)</strong>: Shared across pods; survives pod restarts; handles hot keys with replication or key splitting.</li>
-            <li><strong>Database buffer pool</strong>: OS/page cache and InnoDB buffer — last line before disk; not a substitute for application-level design.</li>
+            <li><strong>Client or browser cache</strong>: HTTP Cache-Control headers for static assets and idempotent GET responses, which means zero server load on repeat visits.</li>
+            <li><strong>CDN edge</strong>: Geo-distributed cache for images, video segments, and public API GETs with a short TTL, covered in <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN and Edge Delivery</Link>.</li>
+            <li><strong>In-process (local) cache</strong>: a Caffeine or Guava map inside each app pod gives microsecond reads for config and hot keys, and is invalidated via pub/sub on change.</li>
+            <li><strong>Distributed cache (Redis or Memcached)</strong>: shared across pods, survives pod restarts, and handles hot keys with replication or key splitting.</li>
+            <li><strong>Database buffer pool</strong>: the OS page cache and InnoDB buffer are the last line before disk, and are not a substitute for application-level design.</li>
           </ol>
-          <p className="text-sm">Interview signal: walk the read path top-down — &quot;CDN miss → Redis miss → read replica → primary&quot; — and state where each layer adds value vs complexity.</p>
+          <p className="text-sm">Interview signal: walk the read path top-down, from a CDN miss to a Redis miss to a read replica to the primary, and state where each layer adds value relative to its complexity.</p>
 
-          <p className="text-sm mt-3">Do not cache everything — profile read paths first and cache only keys with high read frequency and tolerable staleness. Caching data that changes every request adds latency without benefit.</p>
+          <p className="text-sm mt-3">Do not cache everything. Profile read paths first and cache only keys with high read frequency and tolerable staleness. Caching data that changes every request adds latency without benefit.</p>
 
           <h3>Hot Key Mitigation</h3>
           <p className="text-sm">A viral post or celebrity profile concentrates reads on one cache key. A single Redis node serving that key becomes a bottleneck. Mitigations: replicate the hot key across Redis nodes with random read selection, local in-process caching on app servers for ultra-hot keys, or pre-warm CDN/edge caches before traffic spikes.</p>

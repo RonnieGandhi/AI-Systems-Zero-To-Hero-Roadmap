@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Food Delivery (Zomato-lite)";
 export const summary = "Design a food delivery system supporting restaurant searches, order placement with dynamic Strategy-based driver matching, order tracking, and Observer-based state notification pipelines.";
@@ -425,6 +426,10 @@ export function runDriver(): void {
   const pizzaLoc = new Location(1.2, 1.2);
   const o1 = service.placeOrder("PIZZA_HUB", pizzaLoc);
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -586,8 +591,8 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Order Status State Machine</strong>: Guarantee logical sequence state transitions: PLACED → CONFIRMED → PREPARING → PICKED_UP → DELIVERED.</li>
-              <li><strong>Driver Proximity Strategies (Strategy Pattern)</strong>: Support switching algorithms (e.g. Nearest-first, Highest Rated Driver) dynamically at runtime.</li>
+              <li><strong>Order Status State Machine</strong>: Guarantee a strict forward lifecycle in which an order moves from placed to confirmed to preparing to picked up and finally delivered, with no skipped or backward steps.</li>
+              <li><strong>Driver Proximity Strategies (Strategy Pattern)</strong>: Support switching algorithms such as nearest driver or highest rated driver dynamically at runtime.</li>
               <li><strong>Observer Notifications</strong>: Enable live subscribers (Customer Alerts, Kitchen Dashboards) to receive event triggers dynamically upon order status transitions.</li>
               <li><strong>Atomic Resource Booking</strong>: Prevent double driver assignments on overlapping concurrent customer orders using atomic checks.</li>
               <li><strong>Real-Time ETA metrics</strong>: Calculate driver distances relative to target kitchens.</li>
@@ -609,77 +614,83 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between restaurant orders, delivery strategies, and drivers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service owns the driver pool and order registry and delegates driver matching to a swappable strategy. Each order advances through a strict status lifecycle and notifies its observers on every change, while each driver guards its own availability flag so it can be claimed by exactly one order. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Food Delivery (Zomato-lite)  ·  UML Class Diagram
+============================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 FoodDeliveryService                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - drivers: List<Driver>                              │
-  │ - orders: Map<String, Order>                         │
-  │ - assignmentStrategy: DeliveryAssignmentStrategy     │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── uses ──► (1) DeliveryAssignmentStrategy
-   ├──► [has-a] 1 ── aggregates ──► (Many) Drivers
-   └──► [has-a] 1 ── registers ──► (Many) Orders
+                                                        ┌───────────────────────────────────────────────────┐
+                                                        │                FoodDeliveryService                │
+                                                        ├───────────────────────────────────────────────────┤
+                                                        │ - drivers: List<Driver>                           │
+                                                        │ - orders: Map<String, Order>                      │
+                                                        │ - assignmentStrategy: DeliveryAssignmentStrategy  │
+                                                        ├───────────────────────────────────────────────────┤
+                                                        │ + placeOrder(restId, loc): Order                  │
+                                                        │ + addDriver(d): void                              │
+                                                        │ + setStrategy(s): void                            │
+                                                        └───────────────────────────────────────────────────┘
+                                                                                  │
+                           ┌──────────────────────────────────────────────────────┼──────────────────────────────────────────────────┐
+                           ▼                                                      ▼                                                  ▼
+                           registers                                              pools                                              matches-via
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Order                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - restaurantId: String                               │
-  │ - restaurantLocation: Location                       │
-  │ - status: OrderStatus                                │
-  │ - assignedDriver: Driver                             │
-  │ - observers: List<OrderObserver>                     │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── possesses ──► (Many) OrderObservers
+  ┌────────────────────────────────────────────────┐        ┌───────────────────────────────────────────┐        ┌───────────────────────────────────────┐
+  │                     Order                      │        │                  Driver                   │        │              «interface»              │
+  ├────────────────────────────────────────────────┤        ├───────────────────────────────────────────┤        │      DeliveryAssignmentStrategy       │
+  │ - id, restaurantId: String                     │        │ - id, name: String                        │        ├───────────────────────────────────────┤
+  │ - restaurantLocation: Location                 │        │ - rating: double                          │        │ + findDriver(order, drivers): Driver  │
+  │ - status: OrderStatus                          │        │ - location: Location                      │        └───────────────────────────────────────┘
+  │ - assignedDriver: Driver                       │        │ - isAvailable: boolean                    │
+  │ - observers: List<OrderObserver>               │        │ - lock: ReentrantLock                     │
+  │ - lock: ReentrantLock                          │        ├───────────────────────────────────────────┤
+  ├────────────────────────────────────────────────┤        │ + acquire(): boolean  «AHA atomic claim»  │
+  │ + updateStatus(next): boolean  «forward-only»  │        │ + release(): void                         │
+  │ + assignDriver(d): void                        │        └───────────────────────────────────────────┘
+  │ + addObserver(o): void                         │
+  └────────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Driver                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - name: String                                       │
-  │ - rating: double                                     │
-  │ - location: Location                                 │
-  │ - isAvailable: boolean                               │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
+                           │ notifies
+                           ▼
+     ┌───────────────────────────────────────────┐
+     │                «interface»                │
+     │               OrderObserver               │
+     ├───────────────────────────────────────────┤
+     │ + onOrderStatusChanged(id, status): void  │
+     └───────────────────────────────────────────┘
+                           △
+                             implements
+  ┌─────────────────────────────┐    ┌─────────────────────────────┐
+  │      CustomerNotifier       │    │     RestaurantNotifier      │
+  ├─────────────────────────────┤    ├─────────────────────────────┤
+  │ + onOrderStatusChanged(..)  │    │ + onOrderStatusChanged(..)  │
+  └─────────────────────────────┘    └─────────────────────────────┘
+                                                                                                                                     △
+                                                                                                                                       implements
+                                                                                                      ┌───────────────────────────┐    ┌────────────────────────────┐
+                                                                                                      │   NearestDriverStrategy   │    │ HighestRatedDriverStrategy │
+                                                                                                      ├───────────────────────────┤    ├────────────────────────────┤
+                                                                                                      │ + findDriver(..): Driver  │    │ + findDriver(..): Driver   │
+                                                                                                      └───────────────────────────┘    └────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Location                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - lat: double                                        │
-  │ - lon: double                                        │
-  └──────────────────────────────────────────────────────┘
+                                                                  ┌──────────────────────────────┐        ┌────────────────────────┐
+                                                                  │           Location           │        │         «enum»         │
+                                                                  ├──────────────────────────────┤        │      OrderStatus       │
+                                                                  │ - lat, lon: double           │        ├────────────────────────┤
+                                                                  ├──────────────────────────────┤        │ PLACED / CONFIRMED     │
+                                                                  │ + distanceTo(other): double  │        │ PREPARING / PICKED_UP  │
+                                                                  └──────────────────────────────┘        │ DELIVERED              │
+                                                                                                          └────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │              DeliveryAssignmentStrategy              │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: NearestDriverStrategy, HighestRatedDriverStrategy
+  AHA: selection (strategy, lock-free) is separate from claim (atomic acquire). Two orders
+  may pick the same driver; only the one that wins acquire() keeps it. Status advances +1 only.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    OrderObserver                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: CustomerNotifier, RestaurantNotifier
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ matches/notifies    △── implements interface    ·· uses enum
+`} />
           <ul>
-            <li><strong>Strategy Encapsulation</strong>: <code>DeliveryAssignmentStrategy</code> isolates vehicle matching logic from the core order operations.</li>
-            <li><strong>Observer updates</strong>: Status changes broadcast notifications immediately to registered customer and restaurant dashboard list subscribers.</li>
+            <li><strong>Swappable matching</strong>: <code>DeliveryAssignmentStrategy</code> isolates geospatial driver selection, so nearest-driver and highest-rated policies are interchangeable at runtime.</li>
+            <li><strong>Observer notifications</strong>: every valid <code>Order</code> status change fans out to customer and restaurant observers without the order knowing who listens.</li>
+            <li><strong>Atomic driver claim</strong>: <code>Driver.acquire</code> flips availability under a lock, so two simultaneous orders can never book the same driver.</li>
           </ul>
         </div>
       ),
@@ -701,6 +712,25 @@ Domain Class Diagram & Entity Relationships:
               <code>Driver</code> handles vehicle availability; <code>Order</code> tracks preparation status; <code>DeliveryAssignmentStrategy</code> resolves geospatial mapping coordinates.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Driver Matching & Atomic Assignment",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Placing an order has two interesting pieces: selecting the best driver by some policy, and claiming that driver without racing other orders. Separating the two is what keeps the design both flexible and correct.</p>
+          <h3>Policy-Driven Selection</h3>
+          <ol>
+            <li>The chosen strategy scans currently available drivers and scores them. The nearest-driver policy minimises Euclidean distance to the restaurant, while the highest-rated policy maximises rating among drivers within a distance cap.</li>
+            <li>Selection is read-only: it picks a candidate but does not reserve anyone, so the scan can stay lock-free and fast.</li>
+          </ol>
+          <h3>Claim-Then-Commit</h3>
+          <p>The aha moment is splitting selection from acquisition. A strategy may hand the same nearby driver to two orders at once, so the winner is decided by an atomic <code>acquire()</code> that flips availability under a lock. Only the order that wins the flag keeps the driver; the loser treats the failed claim as "no driver" and retries or falls back. This check-then-act guarded by the driver&rsquo;s own lock is what makes double-booking impossible even under heavy concurrency.</p>
+          <h3>Forward-Only Status Guard</h3>
+          <p>Order status may only advance by exactly one step. The update compares the requested status against the current ordinal plus one and rejects anything else, so skips and regressions are structurally blocked rather than merely discouraged.</p>
         </div>
       ),
     },
@@ -749,11 +779,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs showing delivery matching flows in Java and Python:</p>
+          <p>Clean reference designs showing strategy-based matching, atomic driver claims, and observer updates in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Food delivery is a marketplace matching problem with a resource-claim race, so it is closely related to ride-hailing and other dispatch systems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/23-cab-sharing" className="content-internal-link">Cab Sharing (Uber Pool)</Link> solves the same driver-matching and atomic-assignment problem for rides.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> generalises the order-update notifications into a multi-channel pipeline.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/21-task-planner" className="content-internal-link">Task Planner (Jira-lite)</Link> shares the forward-only status lifecycle and observer model.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the driver-matching policy swappable.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> broadcasts order status changes to subscribers.</li>
+          </ul>
         </div>
       ),
     },

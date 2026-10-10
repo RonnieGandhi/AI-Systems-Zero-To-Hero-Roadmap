@@ -4,9 +4,10 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Video Recommendation Engine (LLD)";
-export const summary = "Design the LLD of a video recommendation engine — feature extraction, candidate generation, two-stage ranking (retrieval + ranking), and real-time feedback incorporation.";
+export const summary = "Design the LLD of a video recommendation engine covering feature extraction, candidate generation, two-stage ranking (retrieval then ranking), and real-time feedback incorporation.";
 export const category = "ML";
 export const difficulty = 4;
 export const keyFocus = "Feature Serving, Ranking";
@@ -530,7 +531,7 @@ async function runDemo() {
   console.log("Initial recommendations for user-101:");
   recs1.forEach(v => console.log(" - " + v.title + " (" + v.category + ")"));
 
-  console.log("\nUser watches Elden Ring video fully...");
+  console.log("\\nUser watches Elden Ring video fully...");
   service.recordWatchEvent("user-101", v2, 1.0, true);
 
   const recs2 = service.getRecommendations("user-101", 2);
@@ -837,75 +838,58 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Two-stage retrieval and ranking pipeline structure:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The recommendation service drives a three-stage pipeline: a candidate generator retrieves by embedding similarity, a ranking model rescoring the pool, and a diversity filter trims the final list. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Video Recommendation Engine (LLD)  ·  UML Class Diagram
+============================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     VideoFeature                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - videoId: String                                    │
-  │ - title: String                                      │
-  │ - category: String                                   │
-  │ - creatorId: String                                  │
-  │ - embedding: double[]                                │
-  │ - views: int                                         │
-  │ - likes: int                                         │
-  │ - createdAt: long                                    │
-  └──────────────────────────────────────────────────────┘
+                                                                                      ┌──────────────────────────────────────────────────────────────────┐
+                                                                                      │                      RecommendationService                       │
+                                                                                      ├──────────────────────────────────────────────────────────────────┤
+                                                                                      │ - candidateGenerator: CandidateGenerator                         │
+                                                                                      │ - rankingModel: RankingModel                                     │
+                                                                                      │ - userFeatureStore: Map<String, UserFeature>                     │
+                                                                                      ├──────────────────────────────────────────────────────────────────┤
+                                                                                      │ + getRecommendations(userId, targetCount)  «AHA 2-stage funnel»  │
+                                                                                      │ + recordWatchEvent(userId, video, ratio, liked)  «online shift»  │
+                                                                                      └──────────────────────────────────────────────────────────────────┘
+                                                                                                                        │
+                               ┌────────────────────────────────────────────────────────────┬───────────────────────────┴────────────────────────────────────┬───────────────────────────────────────────────────┐
+                               ▼                                                            ▼                                                                ▼                                                   ▼
+                               retrieve                                                     rank                                                             diversify                                           vector math
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     UserFeature                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - userId: String                                     │
-  │ - watchHistory: List<String>                         │
-  │ - categoryPreferences: Map<String, Integer>          │
-  │ - embedding: double[]                                │
-  │ - lastUpdated: long                                  │
-  └──────────────────────────────────────────────────────┘
+  ┌────────────────────────────────────────────────────────┐    ┌──────────────────────────────────────────────────────┐    ┌─────────────────────────────────────────────────────────────────┐    ┌───────────────────────────┐
+  │                   CandidateGenerator                   │    │                     RankingModel                     │    │                            «static»                             │    │         «static»          │
+  ├────────────────────────────────────────────────────────┤    ├──────────────────────────────────────────────────────┤    │                         DiversityFilter                         │    │       EmbeddingMath       │
+  │ - videoCatalog: Map<String, VideoFeature>              │    │ - wSimilarity, wEngagement: double                   │    ├─────────────────────────────────────────────────────────────────┤    ├───────────────────────────┤
+  ├────────────────────────────────────────────────────────┤    │ - wFreshness: double                                 │    │ + applyDiversity(ranked, scores, cap, limit)  «AHA break echo»  │    │ + cosineSimilarity(a, b)  │
+  │ + generateCandidates(user, limit)  «cosine retrieval»  │    ├──────────────────────────────────────────────────────┤    └─────────────────────────────────────────────────────────────────┘    └───────────────────────────┘
+  └────────────────────────────────────────────────────────┘    │ + calculateRankScore(user, video)  «weighted blend»  │
+                                                                └──────────────────────────────────────────────────────┘
+                                                                                                                        scores features · updates user vector
+                                                                                            ┌───────────────────────────┴────────────────────────────┐
+                                                                                            ▼                                                        ▼
+                                                                        ┌───────────────────────────────────────┐        ┌───────────────────────────────────────────────────────┐
+                                                                        │             VideoFeature              │        │                      UserFeature                      │
+                                                                        ├───────────────────────────────────────┤        ├───────────────────────────────────────────────────────┤
+                                                                        │ - videoId, title, category: String    │        │ - userId: String                                      │
+                                                                        │ - creatorId: String                   │        │ - watchHistory: List<String>                          │
+                                                                        │ - embedding: double[]                 │        │ - embedding: double[]                                 │
+                                                                        │ - views, likes: int  createdAt: long  │        │ - categoryPreferences: Map<..>                        │
+                                                                        ├───────────────────────────────────────┤        ├───────────────────────────────────────────────────────┤
+                                                                        │ + getEngagementRate()                 │        │ + shiftEmbeddingTowards(vec, lr)  «AHA online learn»  │
+                                                                        └───────────────────────────────────────┘        └───────────────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     RankingModel                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - wSimilarity: double                                │
-  │ - wEngagement: double                                │
-  │ - wFreshness: double                                 │
-  └──────────────────────────────────────────────────────┘
+  AHA: a FUNNEL keeps latency flat. Stage 1 retrieval is CHEAP (filter watched, sort by cosine sim) and keeps ~3x the target.
+  Stage 2 ranking is HEAVY but runs only on the small pool: score = 0.6*sim + 0.3*engagement + 0.1*freshness (all in [0,1]).
+  Online loop: finishing a video shifts user vector a learning-rate step toward it (then renormalize). Diversity caps per cat/creator.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                RecommendationService                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - candidateGenerator: CandidateGenerator             │
-  │ - rankingModel: RankingModel                         │
-  │ - userFeatureStore: ConcurrentHashMap<String, Us...  │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                  CandidateGenerator                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - videoCatalog: ConcurrentHashMap<String, VideoF...  │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   DiversityFilter                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    EmbeddingMath                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ uses    «static» stateless math/filter    embedding = unit vector    funnel = retrieval -> rank -> diversify
+`} />
           <ul>
-            <li><strong>VideoFeature & UserFeature</strong>: Hold engagement weights, interaction metrics, and normalized vector coordinates.</li>
-            <li><strong>RankingModel</strong>: Weighs contextual factors (semantic matching, popularity, and half-life timestamp decay).</li>
-            <li><strong>DiversityFilter</strong>: Guarantees catalog variation during recommendation sweeps.</li>
+            <li><strong>VideoFeature and UserFeature</strong>: Hold normalized embedding vectors plus engagement counters, where the user vector shifts toward videos they finish.</li>
+            <li><strong>RankingModel</strong>: Blends semantic similarity, engagement rate, and freshness decay into one weighted score.</li>
+            <li><strong>CandidateGenerator and DiversityFilter</strong>: Retrieve a wide pool cheaply, then cap per-category and per-creator output to break echo chambers.</li>
           </ul>
         </div>
       ),
@@ -921,6 +905,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Observer Pattern</strong>: Observes watch telemetry events to trigger async user embedding adjustments.</li>
             <li><strong>Liskov Substitution Principle (LSP)</strong>: Keeps diverse candidate generators (vector matches, trending engines, and fresh models) interchangeable under a shared retrieval contract.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Two-Stage Retrieval, Weighted Ranking & Online Vector Shift",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A recommendation engine cannot score a million videos per request, so it splits the work into a cheap retrieval stage and an expensive ranking stage, then keeps learning from what the user actually watches.</p>
+          <h3>Why Two Stages</h3>
+          <p>Retrieval casts a wide net cheaply: it filters out already-watched videos and ranks the rest by cosine similarity between the user embedding and each video embedding, keeping a pool several times larger than the final target. Ranking then applies a heavier, multi-feature model to just that small pool. The aha moment is this funnel, scoring everything with the light model and only a few hundred with the heavy one keeps latency flat even as the catalog grows.</p>
+          <h3>Weighted Multi-Feature Score</h3>
+          <p>The ranking model combines three signals into one number: semantic similarity rescaled to a zero-to-one range, historical engagement as likes over views, and a freshness term that decays with age. Fixed weights let the blend be tuned without touching the pipeline, and because every feature lands in the same range, no single signal silently dominates.</p>
+          <h3>Online Embedding Shift And Diversity</h3>
+          <p>Feedback closes the loop. When a user finishes a large fraction of a video, their embedding moves a learning-rate step toward that video's vector and is renormalized to unit length, so tomorrow's retrieval leans toward what they enjoyed today. A final diversity pass caps how many results share a category or creator, deliberately sacrificing a little raw score to avoid a monotonous echo chamber.</p>
+          <ol>
+            <li>Retrieve a wide candidate pool by cosine similarity, minus watched items.</li>
+            <li>Rescore the pool with a weighted similarity, engagement, and freshness model.</li>
+            <li>Cap per-category and per-creator counts for diversity.</li>
+            <li>Shift and renormalize the user embedding on high-completion watches.</li>
+          </ol>
         </div>
       ),
     },
@@ -972,9 +978,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating vector distance solvers, multi-stage pipelines, and real-time online updates in Java and Python:</p>
+          <p>Production reference implementations demonstrating vector distance solvers, multi-stage pipelines, and real-time online updates in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -985,6 +992,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>This engine is a multi-stage retrieval-and-ranking pipeline with online feedback, so it connects to other ranking and feed designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/82-tinder-advanced" className="content-internal-link">Tinder Advanced (Elo/Glicko)</Link> shares score-driven candidate ranking.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/83-quora-lld" className="content-internal-link">Quora (LLD)</Link> shares a personalized, scored content feed.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/89-price-compare" className="content-internal-link">Price Comparison</Link> shares ranked retrieval over a catalog.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> chains retrieval, ranking, and diversity stages.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> reacts to watch telemetry to shift user embeddings.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "User Presence System";
 export const summary = "Design a user presence system tracking online/away/offline status via heartbeats, broadcasting status changes to relevant subscribers, and handling network partitions gracefully.";
@@ -486,37 +487,51 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between the heartbeat listener, subscription maps, and sweep threads:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The system keeps a presence record per user, a subscriber map for fan-out, and a sweeper that infers idle states from heartbeat timestamps. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+User Presence System  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    PresenceSystem                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - presenceStore: ConcurrentHashMap<String, UserP...  │
-  │ - subscriberMap: ConcurrentHashMap<String, Set<S...  │
-  │ - broadcastLog: ConcurrentLinkedQueue<String>        │
-  │ - sweeperExecutor: ScheduledExecutorService          │
-  │ - awayThresholdMs: long                              │
-  │ - offlineThresholdMs: long                           │
-  └──────────────────────────────────────────────────────┘
+           ┌────────────────────────────────────────────────┐
+           │                 PresenceSystem                 │
+           ├────────────────────────────────────────────────┤
+           │ - presenceStore: Map<String, UserPresence>     │
+           │ - subscriberMap: Map<String, Set<String>>      │
+           │ - broadcastLog: ConcurrentLinkedQueue<String>  │
+           │ - sweeperExecutor: ScheduledExecutorService    │
+           │ - awayThresholdMs, offlineThresholdMs: long    │
+           ├────────────────────────────────────────────────┤
+           │ + receiveHeartbeat(userId, deviceId)           │
+           │ + subscribe(subId, targetId)                   │
+           │ - sweepPresenceStates()  «AHA idle -> status»  │
+           │ - triggerBroadcast(...)  «AHA edge-triggered»  │
+           └────────────────────────────────────────────────┘
+                                    │
+                  ┌─────────────────┴─────────────────┐
+                  ▼                                   ▼
+                  tracks per user                     status enum
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     UserPresence                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - userId: String                                     │
-  │ - status: PresenceStatus                             │
-  │ - lastHeartbeatMs: long                              │
-  │ - activeDevices: Set<String>                         │
-  └──────────────────────────────────────────────────────┘
+  ┌───────────────────────────────┐          ┌────────────────┐
+  │         UserPresence          │          │     «enum»     │
+  ├───────────────────────────────┤          │ PresenceStatus │
+  │ - userId: String              │          ├────────────────┤
+  │ - status: PresenceStatus      │          │ ONLINE, AWAY   │
+  │ - lastHeartbeatMs: long       │          │ OFFLINE        │
+  │ - activeDevices: Set<String>  │          └────────────────┘
+  └───────────────────────────────┘
 
-`
-          } />
+  subscriberMap: targetUserId ──▶ Set<subscriberId>  (fan-out on change)   ·   UserPresence ── holds PresenceStatus
+
+  AHA: status is INFERRED from silence: now - lastHeartbeat maps to ONLINE / AWAY / OFFLINE, so a crashed client
+  is handled like a graceful one. The sweeper is EDGE-TRIGGERED: it broadcasts only when status actually changes,
+  keeping notifications proportional to transitions. Any live device keeps the user ONLINE (multi-device reconcile).
+
+  Legend:   ──▶ association    «enum» presence states    sweeper infers state from heartbeat gap
+`} />
           <ul>
-            <li><strong>UserPresence Entity</strong>: Tracks user status, timestamp registers, and active devices.</li>
-            <li><strong>SubscriptionManager Map</strong>: Maps users to active subscriber channels.</li>
+            <li><strong>UserPresence</strong>: Holds the current status, the last heartbeat timestamp, and the set of active devices.</li>
+            <li><strong>Subscriber map</strong>: Maps a watched user to the subscribers who receive their status changes.</li>
+            <li><strong>Sweeper</strong>: Compares idle time against thresholds to downgrade status and fan out a broadcast only on change.</li>
           </ul>
         </div>
       ),
@@ -532,6 +547,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>State Pattern</strong>: Represents user connectivity states using structured ONLINE, AWAY, and OFFLINE transition rules.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples heartbeat receivers, subscription managers, and background sweep loops.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Heartbeat Timeouts & Edge-Triggered Broadcasts",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Presence is a timeout problem dressed as a state machine. The design turns a stream of heartbeats into three stable states while avoiding a flood of redundant notifications.</p>
+          <h3>Inferring Status From Idle Time</h3>
+          <p>No client ever says it went away; it simply stops sending heartbeats. The system infers status from the gap between now and the last heartbeat. A short gap means online, a medium gap means away, and a long gap means offline. The aha moment is that absence of signal, not an explicit message, is the trigger, so a crashed or disconnected client is handled the same as a graceful one.</p>
+          <h3>Edge-Triggered, Not Level-Triggered</h3>
+          <p>A sweeper runs frequently and recomputes each user's status, but it broadcasts only when the status actually changes. This edge-triggered approach means a user who stays away for minutes generates one notification, not one per sweep. Comparing the new status against the old before fanning out is what keeps the broadcast volume proportional to real transitions rather than to the sweep frequency.</p>
+          <h3>Multi-Device Reconciliation</h3>
+          <p>A user may be online on a phone and a laptop at once. The record keeps a set of active devices, and any heartbeat refreshes the user to online. Only when all devices fall silent past the offline threshold is the device set cleared and the user marked offline, so closing one tab does not knock someone offline.</p>
+          <ol>
+            <li>Stamp the last heartbeat time on every incoming signal.</li>
+            <li>Let the sweeper map idle duration onto online, away, or offline.</li>
+            <li>Broadcast only when the computed status differs from the stored one.</li>
+            <li>Treat the user as online while any device is still beating.</li>
+          </ol>
         </div>
       ),
     },
@@ -584,11 +621,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating heartbeat processing, idle sweeps, subscription structures, and async broadcasting in Java and Python:</p>
+          <p>Production reference implementations demonstrating heartbeat processing, idle sweeps, subscription structures, and async broadcasting in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>User presence is a heartbeat-driven state machine with fan-out, so it connects to other real-time and pub-sub designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/68-ephemeral-stories" className="content-internal-link">Ephemeral Stories</Link> shares background sweeps over time-bounded state.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/70-follower-system" className="content-internal-link">Follower System</Link> supplies the subscriber graph for fan-out.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> shares time-window bookkeeping under concurrency.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> fans status changes out to subscribers.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> models online, away, and offline transitions.</li>
+          </ul>
         </div>
       ),
     },

@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Bike Sharing System";
 export const summary = "Design a bike-sharing platform supporting dock/dockless bikes, QR/PIN-based unlock, trip lifecycle management, geofenced parking zones, and per-minute billing.";
@@ -877,90 +878,62 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>IoT triggers, trip states, geofence zones, and billing structures:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service orchestrates bikes, docks, and geofenced zones through a trip lifecycle, delegating hardware commands to a lock controller and cost to a billing engine. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Bike Sharing System  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Trip                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - tripId: String                                     │
-  │ - userId: String                                     │
-  │ - bikeId: String                                     │
-  │ - startTimeMs: long                                  │
-  │ - startLocation: Point                               │
-  │ - endTimeMs: long                                    │
-  │ - endLocation: Point                                 │
-  │ - fare: double                                       │
-  │ - status: TripStatus                                 │
-  └──────────────────────────────────────────────────────┘
+                                                        ┌────────────────────────────────────────────────┐
+                                                        │               BikeSharingService               │
+                                                        ├────────────────────────────────────────────────┤
+                                                        │ - bikes: Map<String, Bike>                     │
+                                                        │ - docks: Map<String, Dock>                     │
+                                                        │ - geofences: Map<String, ParkingZone>          │
+                                                        │ - activeTrips: Map<String, Trip>               │
+                                                        │ - lockController: LockController               │
+                                                        ├────────────────────────────────────────────────┤
+                                                        │ + unlockBike(userId, bikeId)  «AHA CAS claim»  │
+                                                        │ + lockBike(userId, returnLocation)             │
+                                                        │ + getUserHistory(userId)                       │
+                                                        └────────────────────────────────────────────────┘
+                                                                                 │
+                    ┌───────────────────────────────────────┬────────────────────┴─────────────────────┬───────────────────────────────────────┐
+                    ▼                                       ▼                                          ▼                                       ▼
+                    manages                                 docks                                      geofences                               IoT proxy
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  BikeSharingService                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - bikes: ConcurrentHashMap<String, Bike>             │
-  │ - docks: ConcurrentHashMap<String, Dock>             │
-  │ - geofences: ConcurrentHashMap<String, ParkingZone>  │
-  │ - activeTrips: ConcurrentHashMap<String, Trip>       │
-  │ - userHistory: ConcurrentHashMap<String, List<Tr...  │
-  │ - lockController: LockController                     │
-  └──────────────────────────────────────────────────────┘
+  ┌──────────────────────────────────┐    ┌──────────────────────────────────┐    ┌────────────────────────────────────────┐    ┌─────────────────────────────┐
+  │               Bike               │    │               Dock               │    │              ParkingZone               │    │       LockController        │
+  ├──────────────────────────────────┤    ├──────────────────────────────────┤    ├────────────────────────────────────────┤    ├─────────────────────────────┤
+  │ - bikeId: String                 │    │ - dockId: String  capacity: int  │    │ - zoneId: String                       │    │ + sendUnlockSignal(bikeId)  │
+  │ - status: AtomicRef<BikeStatus>  │    │ - location: Point                │    │ - center: Point  radiusMeters: double  │    │ + sendLockSignal(bikeId)    │
+  │ - location: Point                │    │ - occupiedSlots: int             │    ├────────────────────────────────────────┤    └─────────────────────────────┘
+  │ - currentDockId: String          │    ├──────────────────────────────────┤    │ + contains(point)  «geofence»          │
+  ├──────────────────────────────────┤    │ + incrementOccupied()  «sync»    │    └────────────────────────────────────────┘
+  │ + compareAndSetStatus(exp, upd)  │    │ + decrementOccupied()            │
+  └──────────────────────────────────┘    └──────────────────────────────────┘
+                                                                                 creates trips · bills · measures distance
+                                  ┌──────────────────────────────────────────────┴─┬────────────────────────────────────────────┐
+                                  ▼                                                ▼                                            ▼
+               ┌─────────────────────────────────────┐      ┌────────────────────────────────────────────┐      ┌───────────────────────────────┐
+               │                Trip                 │      │                  «static»                  │      │             Point             │
+               ├─────────────────────────────────────┤      │               BillingEngine                │      ├───────────────────────────────┤
+               │ - tripId, userId, bikeId: String    │      ├────────────────────────────────────────────┤      │ - lat, lng: double            │
+               │ - startTimeMs, endTimeMs: long      │      │ - BASE_FEE, RATE_PER_MINUTE: double        │      ├───────────────────────────────┤
+               │ - fare: double  status: TripStatus  │      │ - DAILY_MAX_CAP: double                    │      │ + distanceTo(o)  «Haversine»  │
+               ├─────────────────────────────────────┤      ├────────────────────────────────────────────┤      └───────────────────────────────┘
+               │ + completeTrip(endLoc, fare)        │      │ + calculateFare(start, end)  «AHA capped»  │
+               └─────────────────────────────────────┘      └────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Bike                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - bikeId: String                                     │
-  │ - status: AtomicReference<BikeStatus>                │
-  │ - location: Point                                    │
-  │ - currentDockId: String                              │
-  └──────────────────────────────────────────────────────┘
+  AHA: unlockBike wins the bike with a single atomic compare-and-set (available -> in-use); no method-wide lock on the
+  hot path. On hardware failure the status rolls back. Dock slot claim + increment happen together so a full dock refuses a bike.
+  Return is valid in a DOCK (distance threshold) OR a geofence circle (contains); otherwise flagged for surcharge, never rejected.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Dock                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - dockId: String                                     │
-  │ - location: Point                                    │
-  │ - capacity: int                                      │
-  │ - occupiedSlots: int                                 │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     ParkingZone                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - zoneId: String                                     │
-  │ - center: Point                                      │
-  │ - radiusMeters: double                               │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    BillingEngine                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - BASE_FEE: final double                             │
-  │ - RATE_PER_MINUTE: final double                      │
-  │ - DAILY_MAX_CAP: final double                        │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                        Point                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - lat: double                                        │
-  │ - lng: double                                        │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    LockController                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    «static» stateless engine    «sync» synchronized counter    AtomicRef = compare-and-set state
+`} />
           <ul>
-            <li><strong>Bike & Dock</strong>: Tracks location arrays and physical slots.</li>
-            <li><strong>Trip</strong>: Logs coordinates, timestamps, and fees.</li>
-            <li><strong>LockController</strong>: Connects core servers to hardware IoT locks.</li>
+            <li><strong>BikeSharingService</strong>: Coordinates unlock and lock flows, holding the atomic state of every bike, dock, and active trip.</li>
+            <li><strong>Bike</strong>: Uses an atomic status reference so a compare-and-set transition stops two riders from unlocking the same bike.</li>
+            <li><strong>LockController</strong>: Isolates IoT hardware signals behind a proxy so the core logic stays testable.</li>
           </ul>
         </div>
       ),
@@ -976,6 +949,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Proxy Pattern (IoT Hardware Proxy)</strong>: Simulates hardware interactions using a dedicated mock lock controller, decoupled from core business services.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates fare calculations, physical geofence validations, IoT command routing, and trip session storage.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Atomic Unlock, Geofence Parking & Duration Billing",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Three small algorithms carry most of the weight here: winning a bike without a race, deciding whether a return location is legal, and turning elapsed time into a capped fare.</p>
+          <h3>Compare-And-Set Unlock</h3>
+          <p>When two riders scan the same bike within milliseconds, exactly one must win. The bike holds its status in an atomic reference, and the unlock path performs a single compare-and-set from available to in-use. The aha moment is that the winner is decided by the atomic transition itself, not by a lock around the whole method, so the common path stays lock-free. If the hardware signal later fails, the status is rolled back to available so the bike is not stranded.</p>
+          <h3>Dock Then Geofence Parking Check</h3>
+          <p>A return is valid if the bike lands in a physical dock slot or inside a virtual geofenced circle. The system checks docks first using a distance threshold, and only falls back to geofence circles if no dock claims the bike. A dock claim and its slot increment happen together, so a full dock cannot accept a bike. Parking outside every zone is allowed but flagged for a surcharge rather than rejected, because stranding a rider is worse than charging them.</p>
+          <h3>Capped Per-Minute Fare</h3>
+          <p>Fare is a base fee plus elapsed minutes times a per-minute rate, clamped to a daily maximum so a forgotten bike never bills unbounded. Computing duration from stored timestamps keeps the calculation independent of wall-clock drift during the trip.</p>
+          <ol>
+            <li>Claim the bike with one atomic compare-and-set, rolling back on hardware failure.</li>
+            <li>Validate the return against docks first, then geofence zones.</li>
+            <li>Increment a dock slot atomically with the claim to avoid overfilling.</li>
+            <li>Compute a capped fare from stored start and end timestamps.</li>
+          </ol>
         </div>
       ),
     },
@@ -1027,11 +1022,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating IoT lock integrations, geofenced boundaries, and duration billing calculators in Java and Python:</p>
+          <p>Production reference implementations demonstrating IoT lock integrations, geofenced boundaries, and duration billing calculators in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Bike sharing combines geo-location validation, atomic state transitions, and a trip lifecycle, so it connects to other location and marketplace designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/80-eta-calculator" className="content-internal-link">ETA Calculator</Link> shares geo-distance math and trip modeling.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/78-geofencing-lib" className="content-internal-link">Geofencing Library</Link> shares the zone-containment checks used for parking.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/79-foursquare-checkin" className="content-internal-link">Foursquare Check-in</Link> shares proximity search over venues.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> governs the bike lifecycle across available, in-use, and maintenance.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> isolates billing, geofencing, and IoT commands.</li>
+          </ul>
         </div>
       ),
     },

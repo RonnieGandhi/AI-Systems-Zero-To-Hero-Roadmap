@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Library Management System";
 export const summary = "Design a library management system supporting book search, member checkout/return, reservation queue, and overdue penalty calculations under multiple strategies.";
@@ -408,12 +409,16 @@ export function runDriver(): void {
   const overdueTime = Date.now() + 22 * 24 * 60 * 60 * 1000; // 8 days overdue
   service.returnBook("M-101", "978-0134494166", overdueTime);
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
 import time
 from enum import Enum
-from threading import Lock
+from threading import Lock, RLock
 
 class BookStatus(Enum):
     AVAILABLE = 1
@@ -440,7 +445,10 @@ class Book:
         self.author = author
         self.status = BookStatus.AVAILABLE
         self.reservation_queue = []
-        self._lock = Lock()
+        # Reentrant: checkout_book / return_book hold this lock, then call
+        # poll_reservation() / has_reservations() which re-acquire it. Java intrinsic
+        # locks are reentrant; Python's Lock is not, so use RLock to match.
+        self._lock = RLock()
 
     def reserve_member(self, member_id: str):
         with self._lock:
@@ -624,90 +632,81 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural blueprint showing models and lending associations:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service owns the book and member registries and delegates fine maths to a pluggable penalty strategy. A member holds active loans and a running fine balance, a book carries its status and a FIFO reservation queue, and each loan knows how to compute its own overdue fine. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Library Management System  ·  UML Class Diagram
+================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    LibraryService                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - books: Map<String, Book>                           │
-  │ - members: Map<String, Member>                       │
-  │ - penaltyStrategy: PenaltyStrategy                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── maps ──► (Many) Books
-   ├──► [has-a] 1 ── maps ──► (Many) Members
-   └──► [has-a] 1 ── delegates ──► (1) PenaltyStrategy
+                                               ┌──────────────────────────────────────┐
+                                               │            LibraryService            │
+                                               ├──────────────────────────────────────┤
+                                               │ - books: Map<String, Book>           │
+                                               │ - members: Map<String, Member>       │
+                                               │ - penaltyStrategy: PenaltyStrategy   │
+                                               ├──────────────────────────────────────┤
+                                               │ + checkoutBook(member, isbn): bool   │
+                                               │ + reserveBook(member, isbn): void    │
+                                               │ + returnBook(member, isbn, t): void  │
+                                               └──────────────────────────────────────┘
+                                                                   │
+                      ┌────────────────────────────────────────────┼────────────────────────────────────────────┐
+                      ▼                                            ▼                                            ▼
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Member                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - name: String                                       │
-  │ - activeLoans: List<Loan>                            │
-  │ - unpaidFines: double                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── possesses ──► (Many) Loans
+  ┌──────────────────────────────────────┐          ┌────────────────────────────┐          ┌───────────────────────────────────────┐
+  │                 Book                 │          │           Member           │          │              «interface»              │
+  ├──────────────────────────────────────┤          ├────────────────────────────┤          │            PenaltyStrategy            │
+  │ - isbn: String                       │          │ - id: String               │          ├───────────────────────────────────────┤
+  │ - title: String                      │          │ - name: String             │          │ + calculateFine(daysOverdue): double  │
+  │ - author: String                     │          │ - activeLoans: List<Loan>  │          └───────────────────────────────────────┘
+  │ - status: BookStatus                 │          │ - unpaidFines: double      │
+  │ - reservationQueue: Queue<String>    │          ├────────────────────────────┤
+  ├──────────────────────────────────────┤          │ + addLoan(l): void         │
+  │ + reserveMember(id): void  «sync»    │          │ + addFine(amt): void       │
+  │ + pollReservation(): String  «sync»  │          └────────────────────────────┘
+  └──────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Book                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - isbn: String                                       │
-  │ - title: String                                      │
-  │ - author: String                                     │
-  │ - status: BookStatus                                 │
-  │ - reservationQueue: Queue<String>                    │
-  └──────────────────────────────────────────────────────┘
+                                                                                                                △
+                                                                                                                  implements  (Strategy pattern)
+                                                                              ┌─────────────────────────────┐      ┌─────────────────────────────┐
+                                                                              │   StandardPenaltyStrategy   │      │   PremiumPenaltyStrategy    │
+                                                                              ├─────────────────────────────┤      ├─────────────────────────────┤
+                                                                              │ - dailyRate: double         │      │ - dailyRate: double         │
+                                                                              ├─────────────────────────────┤      ├─────────────────────────────┤
+                                                                              │ + calculateFine(d): double  │      │ + calculateFine(d): double  │
+                                                                              └─────────────────────────────┘      └─────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Loan                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - bookIsbn: String                                   │
-  │ - memberId: String                                   │
-  │ - issueDate: long                                    │
-  │ - dueDate: long                                      │
-  │ - returnDate: long                                   │
-  └──────────────────────────────────────────────────────┘
+                                                                   │ has many
+                                                                   ▼
+                                               ┌──────────────────────────────────────┐
+                                               │                 Loan                 │
+                                               ├──────────────────────────────────────┤
+                                               │ - bookIsbn: String                   │
+                                               │ - memberId: String                   │
+                                               │ - dueDate: long                      │
+                                               │ - returnDate: long                   │
+                                               ├──────────────────────────────────────┤
+                                               │ + calculateFine(now, strat): double  │
+                                               └──────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                PremiumPenaltyStrategy                │
-  ├──────────────────────────────────────────────────────┤
-  │ - dailyRate: double                                  │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements PenaltyStrategy
+               ┌────────────┐
+               │   «enum»   │
+               │ BookStatus │
+               ├────────────┤
+               │ AVAILABLE  │
+               │ LOANED     │
+               │ RESERVED   │
+               └────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │               StandardPenaltyStrategy                │
-  ├──────────────────────────────────────────────────────┤
-  │ - dailyRate: double                                  │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements PenaltyStrategy
+  AHA: fines are computed lazily on return (daysOverdue -> strategy), not by a nightly
+  job. Returns hand the book to the FIFO reservation head (RESERVED) before AVAILABLE;
+  members over the fine limit are blocked from new checkouts.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   PenaltyStrategy                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: StandardPenaltyStrategy, PremiumPenaltyStrategy
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    LibraryDriver                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ◆── owns / maps    ┄▶ delegates    △── implements interface    ·· uses enum
+`} />
           <ul>
-            <li><strong>Polymorphic Book Statuses</strong>: <code>BookStatus</code> tracks active book states (AVAILABLE, LOANED, RESERVED) to streamline checkout checks.</li>
-            <li><strong>Self-Contained Loans</strong>: <code>Loan</code> encapsulates borrow parameters (issue date, due date, fine rates) to prevent logical pollution of member files.</li>
+            <li><strong>Book status and reservation queue</strong>: each <code>Book</code> tracks AVAILABLE, LOANED, or RESERVED plus a FIFO queue, so the next waiting member is served in order on return.</li>
+            <li><strong>Self-contained loans</strong>: a <code>Loan</code> holds its own issue, due, and return dates and computes its fine through the strategy, so penalty logic never leaks into the member.</li>
+            <li><strong>Pluggable penalties</strong>: <code>StandardPenaltyStrategy</code> and <code>PremiumPenaltyStrategy</code> share one interface, so tiered or flat fines swap without touching checkout.</li>
           </ul>
         </div>
       ),
@@ -729,6 +728,31 @@ Domain Class Diagram & Entity Relationships:
               <code>Book</code> tracks individual cell parameters. <code>Loan</code> computes overdue date penalties. <code>LibraryService</code> controls checkout operations.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Lazy Overdue Fines & FIFO Reservations",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <h3>Computing fines lazily instead of nightly</h3>
+          <p>
+            A naive library would run a nightly job that bumps every overdue fine by a day. That wastes work on books nobody touches and spreads fine logic across a scheduler. The cleaner approach computes the fine only when it matters, on return. The loan subtracts the due date from the effective end date, converts the gap to whole days overdue, and feeds that into the penalty strategy. One book that is years overdue costs exactly one calculation when it finally comes back.
+          </p>
+          <p>
+            The tiered premium strategy shows why this lives behind an interface. It charges the base rate for the first five days and double after that, so the fine is the base rate times the capped early days plus double the rate times the remaining days. A flat strategy is just the rate times days. Swapping policies never touches the return flow.
+          </p>
+          <h3>Fair hand-off through a FIFO reservation queue</h3>
+          <p>
+            When a loaned book is wanted by others, each requester joins a first-in-first-out queue on that book. On return, if anyone is waiting, the book moves to RESERVED and the head of the queue gets the right to check it out next, which prevents a popular title from being grabbed by whoever happens to poll first. Only when the queue is empty does the book fall back to AVAILABLE.
+          </p>
+          <ol>
+            <li>On return, set the loan&rsquo;s return date and ask its strategy for the fine, then add it to the member&rsquo;s balance.</li>
+            <li>If the book has reservations, mark it RESERVED and hold it for the queue head, otherwise mark it AVAILABLE.</li>
+            <li>Block a member&rsquo;s new checkouts while unpaid fines exceed the configured limit.</li>
+          </ol>
         </div>
       ),
     },
@@ -775,11 +799,36 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Highly robust reference designs in Java and Python:</p>
+          <p>Highly robust reference designs showing lazy fine calculation, FIFO reservations, and per-book locking in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>The library is a lending-and-inventory problem: track availability, queue demand fairly, and price overdue use with a swappable policy. The same shape appears across rental and booking systems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/34-car-rental-system" className="content-internal-link">Car Rental System</Link> is the close cousin: reserve a unit, return it, and bill for the period.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/16-hotel-booking" className="content-internal-link">Hotel Booking System</Link> manages availability and reservations over date ranges.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link> shares the strategy-based pricing and resource allocation model.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the overdue penalty policy swappable.</li>
+          </ul>
+          <h3>Core Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link> helps keep a retried return from charging a fine twice.</li>
+          </ul>
         </div>
       ),
     },

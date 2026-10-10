@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Railway Booking System";
 export const summary = "Design a railway booking system supporting seat allocation with quota categories (general, ladies, tatkal, foreign tourist), waitlist management, PNR generation, and cancellation with fare refund rules.";
@@ -529,6 +530,10 @@ export function runDemoSimulation(): void {
 
   console.log("=== TS RAILWAY SIMULATION COMPLETE ===");
 }
+
+
+// Run the demo (directly executable).
+runDemoSimulation();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -736,7 +741,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Hierarchical Quota Allocation Engine</strong>: Handles General, Tatkal, Ladies, and Foreign Quotas with automatic General pool fallbacks.</li>
               <li><strong>Waitlist/RAC State Machine Management</strong>: Holds waitlisted PNR entities and resolves active promotions automatically upon cancellation.</li>
-              <li><strong>PNR lifecycle Transitioning</strong>: Enforces strict transitions from <code>WAITLISTED</code> ➔ <code>CONFIRMED</code> on cancellations.</li>
+              <li><strong>PNR lifecycle Transitioning</strong>: Enforces strict transitions so a <code>WAITLISTED</code> ticket becomes <code>CONFIRMED</code> when a cancellation frees capacity.</li>
               <li><strong>Dynamic Hourly Refund Engine</strong>: Automatically calculates refunds based on standard cancellation policies.</li>
             </ul>
           </section>
@@ -756,58 +761,53 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Entity structure linking train seats, quotas, and waitlist systems:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The booking system is the coordinator, keyed by train and travel date. For each segment it holds a quota inventory, a pool of free seats, and a waitlist queue, all guarded by a per-segment lock. A PNR records the passengers, assigned seats, status, and the quota it was booked under. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Railway Booking System  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         PNR                          │
-  ├──────────────────────────────────────────────────────┤
-  │ - pnrNumber: String                                  │
-  │ - trainId: String                                    │
-  │ - travelDate: String                                 │
-  │ - passengers: List<Passenger>                        │
-  │ - assignedSeats: List<Seat>                          │
-  │ - status: PNRStatus                                  │
-  │ - farePaid: double                                   │
-  │ - bookedUnderQuota: QuotaType                        │
-  └──────────────────────────────────────────────────────┘
+  ┌───────────────────────────────────────────────────────────────┐
+  │                     RailwayBookingSystem                      │
+  ├───────────────────────────────────────────────────────────────┤
+  │ - segmentLocks: Map<key, ReentrantLock>                       │
+  │ - quotaInventory: Map<train, Map<date, Map<QuotaType, int>>>  │
+  │ - availableSeatsMap: Map<train, Map<date, List<Seat>>>        │
+  │ - waitlistQueues: Map<train, Map<date, List<PNR>>>            │
+  │ - activeBookings: Map<String, PNR>                            │
+  ├───────────────────────────────────────────────────────────────┤
+  │ + bookTicket(..)  «AHA quota fallback»                        │
+  │ + cancelTicket(..)  «AHA promote + refund»                    │
+  │ - processWaitlistPromotions(train, date)                      │
+  └───────────────────────────────────────────────────────────────┘
+                    │
+                    ┼
+                    ▼
+                    creates & tracks
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 RailwayBookingSystem                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - segmentLocks: ConcurrentHashMap<String, Reentr...  │
-  │ - quotaInventory: ConcurrentHashMap<String, Conc...  │
-  │ - availableSeatsMap: ConcurrentHashMap<String, C...  │
-  │ - waitlistQueues: ConcurrentHashMap<String, Conc...  │
-  │ - activeBookings: ConcurrentHashMap<String, PNR>     │
-  │ - baseFare: double                                   │
-  └──────────────────────────────────────────────────────┘
+  ┌───────────────────────────────────┐     ┌────────────────────────┐     ┌───────────────────┐     ┌──────────────────────────┐
+  │                PNR                │     │          Seat          │     │     Passenger     │     │          «enum»          │
+  ├───────────────────────────────────┤     ├────────────────────────┤     ├───────────────────┤     │        QuotaType         │
+  │ - pnrNumber, trainId, travelDate  │     │ - seatId, coachNumber  │     │ - name: String    │     ├──────────────────────────┤
+  │ - passengers: List<Passenger>     │     │ - seatNumber: int      │     │ - age: int        │     │ GENERAL, LADIES          │
+  │ - assignedSeats: List<Seat>       │     │ - berthType: String    │     │ - gender: String  │     │ TATKAL, FOREIGN_TOURIST  │
+  │ - status: PNRStatus               │     └────────────────────────┘     └───────────────────┘     └──────────────────────────┘
+  │ - farePaid: double                │
+  │ - bookedUnderQuota: QuotaType     │
+  └───────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Seat                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - seatId: String                                     │
-  │ - coachNumber: String                                │
-  │ - seatNumber: int                                    │
-  │ - berthType: String                                  │
-  └──────────────────────────────────────────────────────┘
+  PNR ── holds ──▶ Passenger[]  +  Seat[]   ·   booked under one QuotaType
+  GENERAL pool is the overflow buffer when a preferred quota is exhausted
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      Passenger                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - age: int                                           │
-  │ - gender: String                                     │
-  └──────────────────────────────────────────────────────┘
+  AHA: a request tries its PREFERRED quota, then falls back to the shared GENERAL pool, else it WAITLISTS.
+  Promotion is event-driven: a CANCELLATION restores seats+quota, then the waitlist is walked in order and
+  the first PNRs that FIT are confirmed. Refund is a step function of hours-to-departure (slabs), not a formula.
 
-`
-          } />
+  Legend:   ──▶ creates/holds    per-(train,date) segment lock serializes that segment    «enum» quota
+`} />
           <ul>
-            <li><strong>PNR Object</strong>: Tracks complete details including passengers, specific seat rows, current status, and total ticket cost.</li>
-            <li><strong>Seat Record</strong>: Keeps specific layout data (Coach reference, row, seat type upper/lower).</li>
+            <li><strong>PNR</strong>: Tracks passengers, assigned seats, status, fare paid, and the quota it was booked under.</li>
+            <li><strong>Per-segment state</strong>: Quota counts, free seats, and the waitlist are all keyed by train and date so unrelated trains never contend.</li>
+            <li><strong>Seat</strong>: Keeps coach, number, and berth type for the physical layout.</li>
           </ul>
         </div>
       ),
@@ -819,10 +819,32 @@ Domain Class Diagram & Entity Relationships:
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>State Pattern</strong>: Controls transitions inside PNR states (WAITLISTED ➔ CONFIRMED ➔ CANCELLED) cleanly.</li>
+            <li><strong>State Pattern</strong>: Controls PNR transitions cleanly as a ticket moves from waitlisted to confirmed to cancelled.</li>
             <li><strong>Strategy Pattern</strong>: Encapsulates custom refund rules depending on hourly intervals.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates segment seat layouts mapping from ticket pricing and refund pipelines.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Quota Fallback, Waitlist Promotion & Refund Slabs",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Railway booking is a constrained allocation problem with a queue attached. Three rules define its behavior: how a request falls back across quotas, how cancellations promote the waitlist, and how time to departure scales the refund.</p>
+          <h3>Quota Allocation With General Fallback</h3>
+          <p>A request names a preferred quota such as Tatkal or Ladies. If that pool has room, it is deducted and seats are assigned. If not, the engine attempts the shared General pool before giving up. Only when both are exhausted does the request join the waitlist. The aha moment is that quotas are separate counters over one physical seat pool, so the fallback order encodes railway policy directly, and the General pool acts as the overflow buffer for every specialized quota.</p>
+          <h3>Waitlist Promotion Is Event-Driven</h3>
+          <p>Nothing scans the waitlist on a timer. Promotion is triggered by the only event that frees capacity, a cancellation. When a confirmed ticket is cancelled, its seats return to the pool and its quota counter is restored, then the engine walks the waitlist in order and confirms the first entries that now fit. Processing in queue order preserves fairness, and checking group size against freed capacity means a party of four is skipped until four seats actually exist rather than being split.</p>
+          <h3>Refund Slabs By Time To Departure</h3>
+          <p>The refund is a step function of hours between cancellation and departure: the earlier you cancel the more you recover, dropping to nothing inside the final window. Modeling it as explicit slabs rather than a formula matches how real carriers publish their policy and makes the rule trivial to audit or change.</p>
+          <ol>
+            <li>Try the preferred quota, then fall back to the General pool.</li>
+            <li>If both are full, append the PNR to the waitlist queue.</li>
+            <li>On cancellation, restore seats and quota, then promote in queue order.</li>
+            <li>Compute the refund from the hours-to-departure slab.</li>
+          </ol>
         </div>
       ),
     },
@@ -874,11 +896,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating waitlist promotions, quota allocations, and cancellation refunds in Java and Python:</p>
+          <p>Production reference implementations demonstrating waitlist promotions, quota allocations, and cancellation refunds in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Railway booking is a concurrent allocation and queueing problem, so it connects to other reservation and state-driven designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/06-movie-booking-bms" className="content-internal-link">Movie Booking (BookMyShow)</Link> shares seat allocation under high contention.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/60-property-rental-airbnb" className="content-internal-link">Property Rental (Airbnb)</Link> shares striped locks and cancellation with refund rules.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/53-airport-management" className="content-internal-link">Airport Management</Link> shares scarce-resource scheduling and reassignment.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> drives the PNR lifecycle transitions.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> encapsulates the refund slab policy.</li>
+          </ul>
         </div>
       ),
     },

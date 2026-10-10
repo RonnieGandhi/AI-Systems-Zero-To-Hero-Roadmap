@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Foursquare Check-In System";
 export const summary = "Design a location check-in system supporting venue discovery, check-in recording, tip/review creation, badge awards, and mayor (most-recent-check-in leader) tracking.";
@@ -656,70 +657,61 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Venue indexing, check-in flows, and badge triggers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service records check-ins into per-user and per-venue histories, runs Haversine search over venues, and delegates badge rules to a stateless engine. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Foursquare Check-In System  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Venue                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - venueId: String                                    │
-  │ - name: String                                       │
-  │ - category: String                                   │
-  │ - location: Point                                    │
-  │ - tips: List<String>                                 │
-  │ - checkInCount: int                                  │
-  └──────────────────────────────────────────────────────┘
+             ┌─────────────────────────────────────────────────────────┐
+             │                     CheckInService                      │
+             ├─────────────────────────────────────────────────────────┤
+             │ - venues: Map<String, Venue>                            │
+             │ - userHistory: Map<String, List<CheckIn>>               │
+             │ - venueHistory: Map<String, List<CheckIn>>              │
+             │ - userUnlockedBadges: Map<String, Set<String>>          │
+             │ - SIXTY_DAYS_MS: long                                   │
+             ├─────────────────────────────────────────────────────────┤
+             │ + checkIn(user, venue, msg)                             │
+             │ + searchVenues(center, radiusKm)  «AHA Haversine sort»  │
+             │ + resolveMayor(venueId)  «AHA sliding window»           │
+             │ - calculateDistance(p1, p2)                             │
+             └─────────────────────────────────────────────────────────┘
+                                          │
+                     ┌────────────────────┴─────────────────────┬──────────────────────────────────────┬─────────────────────────────────────────────────┐
+                     ▼                                          ▼                                      ▼                                                 ▼
+                     places                                     events                                 rewards                                           rule engine
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       CheckIn                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - checkInId: String                                  │
-  │ - userId: String                                     │
-  │ - venueId: String                                    │
-  │ - timestampMs: long                                  │
-  │ - message: String                                    │
-  └──────────────────────────────────────────────────────┘
+  ┌────────────────────────────────────┐    ┌───────────────────────────────────────┐    ┌──────────────────────────┐    ┌──────────────────────────────────────────────────────────────┐
+  │               Venue                │    │                CheckIn                │    │          Badge           │    │                           «static»                           │
+  ├────────────────────────────────────┤    ├───────────────────────────────────────┤    ├──────────────────────────┤    │                         BadgeEngine                          │
+  │ - venueId, name, category: String  │    │ - checkInId, userId, venueId: String  │    │ - badgeId, name: String  │    ├──────────────────────────────────────────────────────────────┤
+  │ - location: Point                  │    │ - timestampMs: long                   │    │ - description: String    │    │ + evaluateBadges(history, venues)  «AHA rules over history»  │
+  │ - tips: List<String>               │    │ - message: String                     │    └──────────────────────────┘    └──────────────────────────────────────────────────────────────┘
+  │ - checkInCount: int                │    └───────────────────────────────────────┘
+  └────────────────────────────────────┘
+                     located at
+                     │
+                     ▼
+            ┌────────────────┐
+            │     Point      │
+            ├────────────────┤
+            │ - lat: double  │
+            │ - lng: double  │
+            └────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    CheckInService                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - venues: ConcurrentHashMap<String, Venue>           │
-  │ - userHistory: ConcurrentHashMap<String, List<Ch...  │
-  │ - venueHistory: ConcurrentHashMap<String, List<C...  │
-  │ - userUnlockedBadges: ConcurrentHashMap<String, ...  │
-  │ - SIXTY_DAYS_MS: final long                          │
-  └──────────────────────────────────────────────────────┘
+  CheckIn indexed TWICE: userHistory (badges) + venueHistory (mayor)   ·   search = Haversine great-circle distance
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Badge                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - badgeId: String                                    │
-  │ - name: String                                       │
-  │ - description: String                                │
-  └──────────────────────────────────────────────────────┘
+  AHA: lat/lng are angles on a sphere -> use HAVERSINE (not Euclidean); filter by radius then sort by the same
+  distance (computed once). Mayor = windowed mode: filter history newer than now-60d, tally per user, take max --
+  the window SLIDES because the cutoff is computed at query time. Badges are PURE rules re-run over history, awarded
+  via a set so re-evaluation is idempotent (no double awards).
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Point                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - lat: double                                        │
-  │ - lng: double                                        │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     BadgeEngine                      │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    «static» stateless rule engine    sliding window = cutoff at query time
+`} />
           <ul>
-            <li><strong>Venue</strong>: Keeps track of venue positions, categories, total tallies, and user comments.</li>
-            <li><strong>BadgeEngine</strong>: Evaluates user history against a set of unlock criteria.</li>
-            <li><strong>CheckInService</strong>: Links user sessions, updates mayor statuses, and filters geo-coordinates.</li>
+            <li><strong>CheckInService</strong>: Owns venues and the dual histories that power mayor computation and badge evaluation.</li>
+            <li><strong>BadgeEngine</strong>: A stateless rule evaluator that derives unlocked badges from a user's check-in history.</li>
+            <li><strong>CheckIn</strong>: The event record indexed twice, by user and by venue, so both leaderboards and histories stay O(1) to append.</li>
           </ul>
         </div>
       ),
@@ -735,6 +727,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Observer Pattern</strong>: Notifies the badge engine and mayor tracker whenever a new check-in is successfully processed.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples check-in lifecycle storage, badge evaluation, geo-distance calculations, and mayor tracking.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Haversine Search, Sliding-Window Mayor & Rule Badges",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Three independent computations sit behind a check-in: finding nearby venues, crowning a mayor over a moving window, and awarding badges from history.</p>
+          <h3>Distance On A Sphere</h3>
+          <p>Latitude and longitude are angles on a sphere, so plain Euclidean distance is wrong, especially as longitude lines converge near the poles. The Haversine formula computes great-circle distance correctly, and the aha moment for search is to filter by that distance and then sort the survivors by it, so the nearest venue leads the list. Each result's distance is computed once and reused for the sort to avoid recomputing trigonometry.</p>
+          <h3>Mayor As A Windowed Mode</h3>
+          <p>The mayor is whoever checked in most over the last sixty days, so old visits must stop counting. Rather than mutate stored data, the query filters the venue's history to events newer than a cutoff, tallies check-ins per user, and returns the user with the maximum. Because the cutoff is computed at query time, the window slides automatically with no background cleanup.</p>
+          <h3>Badges As Pure Rules Over History</h3>
+          <p>Badge logic is kept entirely separate from check-in recording. On each check-in the engine re-evaluates the user's full history against a set of rules, first visit, ten visits to one venue, five distinct categories, and returns everything currently earned. The service then awards only ids not already granted, using a set to make the award idempotent, so re-evaluating never double awards.</p>
+          <ol>
+            <li>Filter venues by Haversine distance, then sort by that distance.</li>
+            <li>For the mayor, keep check-ins newer than the sliding cutoff.</li>
+            <li>Tally per user and pick the maximum.</li>
+            <li>Re-run badge rules over history and award only new ids.</li>
+          </ol>
         </div>
       ),
     },
@@ -792,11 +806,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating distance math, 60-day window rollups, and rule-based badge awards in Java and Python:</p>
+          <p>Production reference implementations demonstrating distance math, 60-day window rollups, and rule-based badge awards in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A check-in system blends geo search, windowed leaderboards, and rule engines, so it connects to other location and social designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/78-geofencing-lib" className="content-internal-link">Geofencing Library</Link> provides the zone containment behind venue entry.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/60-property-rental-airbnb" className="content-internal-link">Property Rental</Link> shares Haversine geo search and ranking.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/70-follower-system" className="content-internal-link">Follower System</Link> shares social counters and leaderboards.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> frames pluggable badge rules.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> triggers badge and mayor updates on each check-in.</li>
+          </ul>
         </div>
       ),
     },

@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Email Client";
 export const summary = "Design an email client supporting send/receive, folder hierarchy, full-text search, threading, and filter rules for automated sorting.";
@@ -518,6 +519,10 @@ export function runDemoSimulation() {
   console.log("WORK folder emails length: " + matched.length + ", first subject: " + (matched[0] ? matched[0].subject : "none"));
   console.log("=== TS SIMULATION COMPLETE ===");
 }
+
+
+// Run the demo (directly executable).
+runDemoSimulation();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -729,72 +734,57 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Email client and data catalog hierarchy models:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The client is the hub: it stores every email, owns the folder tree, feeds the weighted search index, and runs inbound filter rules. Each filter rule delegates its decision to a pluggable strategy, so routing logic is swappable without touching the client. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Email Client  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     EmailClient                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - emails: Map<String, Email>                         │
-  │ - folders: Map<String, Folder>                       │
-  │ - searchIndex: SearchIndex                           │
-  │ - filterRules: List<FilterRule>                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── manages ──► (Many) Folders
-   └──► [has-a] 1 ── holds ──► (Many) Emails
+                                               ┌───────────────────────────────────────────┐
+                                               │                EmailClient                │
+                                               ├───────────────────────────────────────────┤
+                                               │ - emails: Map<String, Email>              │
+                                               │ - folders: Map<String, Folder>            │
+                                               │ - searchIndex: SearchIndex                │
+                                               │ - filterRules: List<FilterRule>           │
+                                               ├───────────────────────────────────────────┤
+                                               │ + receiveEmail(e)  «AHA thread + route»   │
+                                               │ + search(query)  + moveEmail(id, folder)  │
+                                               │ - resolveThreading(e)                     │
+                                               └───────────────────────────────────────────┘
+                                                                     │
+                ┌──────────────────────────────────┬─────────────────┴─────────────────┬───────────────────────────────────┐
+                ▼                                  ▼                                   ▼                                   ▼
+                owns tree                          stores                              indexes                             routes via
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Folder                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - name: String                                       │
-  │ - parentId: String                                   │
-  │ - emailIds: Set<String>                              │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── contains ──► (Many) Email
+  ┌──────────────────────────┐     ┌──────────────────────────────┐     ┌─────────────────────────────┐     ┌─────────────────────────────┐
+  │          Folder          │     │            Email             │     │         «inverted»          │     │         FilterRule          │
+  ├──────────────────────────┤     ├──────────────────────────────┤     │         SearchIndex         │     ├─────────────────────────────┤
+  │ - id, name: String       │     │ - id, sender, subject, body  │     ├─────────────────────────────┤     │ - strategy: FilterStrategy  │
+  │ - parentId: String       │     │ - messageId, inReplyTo       │     │ - subjectIndex (weight x3)  │     │ - targetFolderId            │
+  │ - emailIds: Set<String>  │     │ - threadId                   │     │ - bodyIndex (weight x1)     │     └─────────────────────────────┘
+  └──────────────────────────┘     │ - read: boolean              │     ├─────────────────────────────┤
+                                   └──────────────────────────────┘     │ + index(e)  + search(q)     │
+                                                                        └─────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     SearchIndex                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - subjectIndex: Map<String, Map<String, Integer>>    │
-  │ - bodyIndex: Map<String, Map<String, Integer>>       │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── indexes ──► (Many) Emails
+                                                                                                                           │
+                                                                                                                           ▽ delegates
+                                                                                                                 ┌───────────────────┐
+                                                                                                                 │    «interface»    │
+                                                                                                                 │  FilterStrategy   │
+                                                                                                                 ├───────────────────┤
+                                                                                                                 │ + matches(email)  │
+                                                                                                                 └───────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Email                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - sender: String                                     │
-  │ - recipients: List<String>                           │
-  │ - subject: String                                    │
-  │ - body: String                                       │
-  │ - attachments: List<String>                          │
-  │ - read: boolean                                      │
-  │ - messageId: String                                  │
-  │ - inReplyTo: String                                  │
-  │ - threadId: String                                   │
-  └──────────────────────────────────────────────────────┘
+  AHA: search inverts mail into token->postings and weights SUBJECT x3 over BODY x1 so title hits rank
+  first. A reply INHERITS its parent's threadId (transitively) so a deep chain collapses to one key.
+  Receipt runs rules first-match-wins -> exactly one folder; unmatched falls through to INBOX.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      FilterRule                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - senderPattern: String                              │
-  │ - subjectKeyword: String                             │
-  │ - targetFolderId: String                             │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ owns/stores/indexes/routes    ▽── strategy delegation    «inverted» token index
+`} />
           <ul>
-            <li><strong>Email</strong>: Immutable record indicating message identities, threading reference headers, bodies, read states, and labels.</li>
-            <li><strong>FilterRule</strong>: Configuration parameters indicating match regex patterns and exclusive destination folder IDs.</li>
+            <li><strong>Email</strong>: Record carrying message identity, threading headers, body, read state, and resolved thread id.</li>
+            <li><strong>Weighted inverted index</strong>: <code>SearchIndex</code> keeps separate subject and body postings so subject hits can score higher than body hits.</li>
+            <li><strong>Pluggable routing</strong>: <code>FilterRule</code> holds a <code>FilterStrategy</code>, so sender, subject, or future rules share one routing loop.</li>
           </ul>
         </div>
       ),
@@ -810,6 +800,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Strategy Pattern</strong>: Enables swappable mail-routing rules and custom search-ranking metrics without editing client structures.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Search index indexing and query ranking logic are kept entirely decoupled from mail receipt systems.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Weighted Search Ranking & Thread Resolution",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Two algorithms give an email client its feel of intelligence: a weighted inverted index that makes search feel relevant, and a reference-chain walk that stitches scattered replies into a single conversation.</p>
+          <h3>The Inverted Index And Field Weighting</h3>
+          <p>Scanning every email for a query would be linear in mailbox size, so the client inverts the data: each token maps to the emails that contain it and how many times. A query then intersects only the tiny posting lists for its tokens. The aha moment is the field weighting. A subject hit counts three times a body hit, so an email whose subject is the query ranks above one that merely mentions it in passing, which matches how people actually search their mail.</p>
+          <h3>Resolving Threads From Reply Headers</h3>
+          <p>Every message carries its own id and optionally the id of the message it replied to. When a new email arrives, the client looks up the parent: if found, the new email inherits the parent&rsquo;s thread id; if not, the email starts a new thread rooted at itself. Because thread id is inherited transitively, an arbitrarily deep reply chain collapses to one stable identifier, so the entire conversation is retrievable with a single key.</p>
+          <h3>Exclusive Routing In One Pass</h3>
+          <p>On receipt the client walks its ordered filter rules and stops at the first match, giving each email exactly one destination folder. First-match-wins makes rule priority explicit and keeps an email from being duplicated across folders, while an unmatched email falls through to the inbox.</p>
+          <ol>
+            <li>Tokenize subject and body into an inverted index with per-field postings.</li>
+            <li>Score a query by summing weighted token counts, subject above body.</li>
+            <li>Resolve thread id by inheriting the parent&rsquo;s or starting fresh.</li>
+            <li>Route by first matching rule, defaulting to the inbox.</li>
+          </ol>
         </div>
       ),
     },
@@ -852,11 +864,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating search token index and routing rules in Java and Python:</p>
+          <p>Clean reference designs demonstrating search token index and routing rules in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>An email client blends full-text search, hierarchy, and rule-based routing, so it connects to other indexing and messaging designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/52-news-feed-ranker" className="content-internal-link">News Feed Ranker</Link> shares weighted multi-signal scoring and ranking.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/49-fraud-detection-rules" className="content-internal-link">Fraud Detection Rules</Link> shares first-match rule evaluation over incoming items.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/43-survey-monkey" className="content-internal-link">Survey Platform</Link> shares strategy-driven, configurable processing pipelines.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> models the nested folder tree.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps filter and ranking rules.</li>
+          </ul>
         </div>
       ),
     },

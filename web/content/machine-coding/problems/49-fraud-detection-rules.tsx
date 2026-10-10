@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Fraud Detection Rules Engine";
 export const summary = "Design a real-time fraud detection rules engine that evaluates incoming transactions against a configurable rule set, computes a risk score, and triggers actions (block, challenge, allow).";
@@ -393,6 +394,46 @@ export class RulesEngine {
     };
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export function runDriver(): void {
+  console.log("=== INITIALIZING FRAUD ENGINE ===");
+  const engine = new RulesEngine();
+
+  const initialRules: RuleWeight[] = [
+    { rule: new HighAmountRule(5000.0), weight: 3.0 },
+    { rule: new LocationAnomalyRule(), weight: 2.0 },
+    { rule: new VelocityAnomalyRule(3, 10000), weight: 4.0 },
+  ];
+  engine.updateRules(initialRules);
+
+  const nowMs = Date.now();
+  const customerContext: Record<string, any> = {
+    last_location: "US",
+    transaction_timestamps: [nowMs - 8000, nowMs - 5000, nowMs - 2000],
+  };
+
+  console.log("\\n=== 1. EVALUATING SUSPICIOUS HIGH-VELOCITY TRANSACTION ===");
+  const txn1 = new Transaction("tx-101", "u-99", 250.0, "US", "d-88", nowMs);
+  const d1 = engine.evaluateTransaction(txn1, customerContext);
+  console.log("Decision Result: " + d1.action + " | Final Risk Score: " + d1.finalRiskScore.toFixed(2));
+  d1.explanations.forEach((exp) =>
+    console.log("  - Rule: " + exp.ruleName + " | Raw Score: " + exp.rawScore + " | Contribution: " + exp.weightedContribution)
+  );
+
+  console.log("\\n=== 2. EVALUATING MASSIVE AMOUNT & LOCATION ANOMALY TRANSACTION ===");
+  customerContext.last_location = "FR";
+  const txn2 = new Transaction("tx-102", "u-99", 7500.0, "US", "d-88", nowMs);
+  const d2 = engine.evaluateTransaction(txn2, customerContext);
+  console.log("Decision Result: " + d2.action + " | Final Risk Score: " + d2.finalRiskScore.toFixed(2));
+
+  console.log("\\n=== 3. HOT-SWAP TO LOOSER RISK TOLERANCE AND RE-EVALUATE ===");
+  engine.updateRules([{ rule: new LocationAnomalyRule(), weight: 2.0 }]);
+  const d2Swapped = engine.evaluateTransaction(txn2, customerContext);
+  console.log("Post hot-swap Decision Result: " + d2Swapped.action + " | Final Risk: " + d2Swapped.finalRiskScore.toFixed(2));
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -598,93 +639,65 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Entity structure delineating the composition of rules inside the active RulesEngine:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The engine holds an atomic reference to the active weighted rules plus two thresholds. Each evaluation runs every rule against the transaction and context, combines weighted scores into one risk number, and emits a decision with per-rule explanations. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Fraud Detection Rules Engine  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     RulesEngine                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - activeRules: AtomicReference<List<RuleWeight>>     │
-  │ - challengeThreshold: double                         │
-  │ - blockThreshold: double                             │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── references ──► (1) AtomicReference
-   └──► [has-a] 1 ── yields ──► (1) Decision
+            ┌────────────────────────────────────────────────────────────────┐
+            │                          RulesEngine                           │
+            ├────────────────────────────────────────────────────────────────┤
+            │ - activeRules: AtomicReference<List<RuleWeight>>               │
+            │ - challengeThreshold: double                                   │
+            │ - blockThreshold: double                                       │
+            ├────────────────────────────────────────────────────────────────┤
+            │ + updateRules(newRules)  «hot-swap»                            │
+            │ + evaluateTransaction(txn, ctx): Decision  «AHA weighted avg»  │
+            └────────────────────────────────────────────────────────────────┘
+                                             │
+            ┌────────────────────────────────┼─────────────────────────────────────────────┐
+            ▼                                ▼                                             ▼
+            weights                          runs                                          yields
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Decision                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - transactionId: String                              │
-  │ - finalRiskScore: double                             │
-  │ - action: FraudAction                                │
-  │ - explanations: List<RuleEvaluationResult>           │
-  │ - evaluatedAt: long                                  │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── owns ──► (Many) RuleEvaluationResults
+  ┌───────────────────┐      ┌───────────────────────────────┐      ┌─────────────────────────────────────────────┐
+  │    RuleWeight     │      │          «interface»          │      │                  Decision                   │
+  ├───────────────────┤      │             Rule              │      ├─────────────────────────────────────────────┤
+  │ - rule: Rule      │      ├───────────────────────────────┤      │ - transactionId: String                     │
+  │ - weight: double  │      │ + getName(): String           │      │ - finalRiskScore: double                    │
+  └───────────────────┘      │ + evaluate(txn, ctx): double  │      │ - action: FraudAction                       │
+                             └───────────────────────────────┘      │ - explanations: List<RuleEvaluationResult>  │
+                                                                    └─────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      RuleWeight                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - rule: Rule                                         │
-  │ - weight: double                                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── holds ──► (1) Rule
+                                             △
+                                               implements
+                         ┌───────────────────────────────────────┐
+                         │                «rules»                │
+                         │ HighAmount / Location / Velocity Rule │
+                         ├───────────────────────────────────────┤
+                         │ + evaluate(txn, ctx): double          │
+                         └───────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     Transaction                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - userId: String                                     │
-  │ - amount: double                                     │
-  │ - location: String                                   │
-  │ - deviceId: String                                   │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
+  ┌─────────────────────────────────┐        ┌─────────────────────────────────┐
+  │           Transaction           │        │      RuleEvaluationResult       │
+  ├─────────────────────────────────┤        ├─────────────────────────────────┤
+  │ - id, userId, location: String  │        │ - ruleName: String              │
+  │ - amount: double                │        │ - rawScore: double              │
+  │ - deviceId: String              │        │ - weightedContribution: double  │
+  │ - timestamp: long               │        └─────────────────────────────────┘
+  └─────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 RuleEvaluationResult                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - ruleName: String                                   │
-  │ - rawScore: double                                   │
-  │ - weightedContribution: double                       │
-  └──────────────────────────────────────────────────────┘
+                   evaluates                                  explains via
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 VelocityAnomalyRule                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - maxCount: int                                      │
-  │ - timeWindowMs: long                                 │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements Rule
+  AHA: finalScore = Σ(rawScore × weight) / Σ(weight), bounded 0..100 -> tune signals by weight, add a
+  rule = one new class. Thresholds map score -> ALLOW / CHALLENGE / BLOCK. activeRules behind an
+  AtomicReference = lock-free hot-swap: in-flight evals keep their snapshot, new requests get new rules.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    HighAmountRule                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - limit: double                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements Rule
-
-  ┌──────────────────────────────────────────────────────┐
-  │                         Rule                         │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: HighAmountRule, LocationAnomalyRule, VelocityAnomalyRule
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ weights/runs/yields    △── implements Rule
+`} />
           <ul>
-            <li><strong>Atomic rule references</strong>: Allows hot-swapping active rules rulesets without stopping current evaluations.</li>
-            <li><strong>Contextual variables</strong>: Auxiliary historical datasets (velocity checks, location histories) are fed from high-speed cached stores.</li>
+            <li><strong>Pluggable rules</strong>: Every check implements the same <code>Rule</code> interface, so new signals are added by writing one class, never editing the engine.</li>
+            <li><strong>Hot-swappable config</strong>: Rules live behind an <code>AtomicReference</code>, so the rule set reloads with no locks and no dropped evaluations.</li>
+            <li><strong>Explainable decisions</strong>: Each <code>Decision</code> carries a list of <code>RuleEvaluationResult</code> entries, making every block or challenge auditable.</li>
           </ul>
         </div>
       ),
@@ -696,10 +709,32 @@ Domain Class Diagram & Entity Relationships:
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern (Stateless Checks)</strong>: Each `Rule` encapsulates a unique rule algorithm, enabling the engine to execute any arbitrary check uniformly, keeping code highly extensible.</li>
+            <li><strong>Strategy Pattern (Stateless Checks)</strong>: Each <code>Rule</code> encapsulates a unique rule algorithm, enabling the engine to execute any arbitrary check uniformly, keeping code highly extensible.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: The scoring math, policy action assignment, and transaction structures are partitioned to support focused testing.</li>
-            <li><strong>Dependency Inversion Principle (DIP)</strong>: The `RulesEngine` depends on the `Rule` interface abstractions rather than concrete rule implementations.</li>
+            <li><strong>Dependency Inversion Principle (DIP)</strong>: The <code>RulesEngine</code> depends on the <code>Rule</code> interface abstractions rather than concrete rule implementations.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Weighted Risk Scoring & Threshold Policy",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A fraud engine must turn many independent, noisy signals into one confident decision, stay explainable enough to satisfy auditors, and let analysts retune it in production without redeploying. It does all three by treating rules as data.</p>
+          <h3>Rules Are Independent, Scoring Is Compositional</h3>
+          <p>Each rule looks at one facet of the transaction, amount, location, velocity, and returns a raw risk score. The engine multiplies each score by that rule&rsquo;s weight, sums the contributions, and divides by the total weight to get a normalized 0 to 100 risk number. The aha moment is that this weighted average decouples detection from decision: analysts tune how much each signal matters just by changing weights, and adding a brand-new signal is a one-class change because the engine never hard-codes which rules exist.</p>
+          <h3>Thresholds Turn A Number Into An Action</h3>
+          <p>The final score is compared against two cutoffs to pick allow, challenge, or block. A low score passes silently, a middling score triggers a step-up challenge like OTP, and a high score blocks outright. Because the policy is just two numbers, the business can trade off friction against fraud loss without any code change.</p>
+          <ol>
+            <li>Run every active rule to get raw scores.</li>
+            <li>Combine them as a weighted average into a bounded 0 to 100 score.</li>
+            <li>Map the score to allow, challenge, or block via thresholds.</li>
+            <li>Attach per-rule contributions so the decision is fully explainable.</li>
+          </ol>
+          <h3>Hot-Swapping Without Stopping Traffic</h3>
+          <p>The active rule set sits behind an atomic reference. Updating it swaps a pointer to a new immutable list, so in-flight evaluations keep using the snapshot they read while new requests pick up the new rules. This gives zero-downtime, lock-free config reloads, which matters when fraud patterns shift by the hour.</p>
         </div>
       ),
     },
@@ -712,11 +747,11 @@ Domain Class Diagram & Entity Relationships:
           <h3>Transaction Evaluation Sequence</h3>
           <ol>
             <li>An incoming transaction hits the checkout API pipeline.</li>
-            <li>The system populates `Transaction` fields and fetches precomputed features from the cache context.</li>
-            <li>The `RulesEngine` fetches the atomic reference copy of currently active rules.</li>
+            <li>The system populates <code>Transaction</code> fields and fetches precomputed features from the cache context.</li>
+            <li>The <code>RulesEngine</code> fetches the atomic reference copy of currently active rules.</li>
             <li>The engine iterates through all active rules in parallel or sequence, evaluating the transaction context.</li>
             <li>Weighted scores are aggregated: <code>Score = Sum(RawScore * Weight) / Sum(Weights)</code>.</li>
-            <li>Resulting scores are mapped against the set thresholds to generate a final `Decision`.</li>
+            <li>Resulting scores are mapped against the set thresholds to generate a final <code>Decision</code>.</li>
             <li>Explanations are appended, the decision is returned, and exposure is logged.</li>
           </ol>
         </div>
@@ -744,11 +779,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating deterministic rules engine in Java and Python:</p>
+          <p>Clean reference designs demonstrating deterministic rules engine in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A fraud engine is a pluggable, weighted rule evaluator with hot-swappable config, so it connects to other rule-engine and policy-driven designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/48-ab-testing-library" className="content-internal-link">A/B Testing Library</Link> shares a pluggable, config-driven evaluation engine.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/36-coupon-management" className="content-internal-link">Coupon Management</Link> shares specification-based rule composition.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> shares velocity and threshold checks over recent events.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> encapsulates each rule as an interchangeable check.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/dependencyinversion" className="content-internal-link">Dependency Inversion</Link> binds the engine to the rule abstraction, not concretes.</li>
+          </ul>
         </div>
       ),
     },

@@ -4,9 +4,10 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Quora (LLD)";
-export const summary = "Design Quora's core Q&A features — question creation, answer submission, topic taxonomy, expertise scoring, and personalized question feed.";
+export const summary = "Design Quora's core Q&A features covering question creation, answer submission, topic taxonomy, expertise scoring, and a personalized question feed.";
 export const category = "Search";
 export const difficulty = 3;
 export const keyFocus = "Topic Graph, Expertise Score";
@@ -916,90 +917,58 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The entity model mapping questions, recursive taxonomy levels, and personalized scores:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>Questions and answers hang off a topic taxonomy, while the expertise and feed services read that graph to score authors and rank questions, and a detector screens for duplicates. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Quora (LLD)  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Question                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - questionId: String                                 │
-  │ - title: String                                      │
-  │ - body: String                                       │
-  │ - authorId: String                                   │
-  │ - topicIds: List<String>                             │
-  │ - views: int                                         │
-  │ - followerCount: int                                 │
-  │ - answers: List<Answer>                              │
-  │ - createdAt: long                                    │
-  │ - duplicateOfId: String                              │
-  └──────────────────────────────────────────────────────┘
+                                  ┌───────────────────────────────────────────┐
+                                  │               TopicTaxonomy               │
+                                  ├───────────────────────────────────────────┤
+                                  │ - topics: Map<String, Topic>              │
+                                  │ - childTopics: Map<String, List<String>>  │
+                                  ├───────────────────────────────────────────┤
+                                  │ + getChildren(topicId)                    │
+                                  │ + getDescendants(topicId)  «AHA DFS»      │
+                                  └───────────────────────────────────────────┘
+                                                        │
+                ┌──────────────────────────────────────┬┴────────────────────────────────────────┐
+                ▼                                      ▼                                         ▼
+                tree of topics                         tagged by                                 holds answers
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Answer                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - answerId: String                                   │
-  │ - questionId: String                                 │
-  │ - authorId: String                                   │
-  │ - content: String                                    │
-  │ - upvotes: int                                       │
-  │ - downvotes: int                                     │
-  │ - status: AnswerStatus                               │
-  │ - createdAt: long                                    │
-  └──────────────────────────────────────────────────────┘
+  ┌──────────────────────────┐      ┌────────────────────────────────────┐      ┌─────────────────────────────────┐
+  │          Topic           │      │              Question              │      │             Answer              │
+  ├──────────────────────────┤      ├────────────────────────────────────┤      ├─────────────────────────────────┤
+  │ - topicId, name: String  │      │ - questionId, title, body: String  │      │ - answerId, questionId: String  │
+  │ - parentTopicId: String  │      │ - topicIds: List<String>           │      │ - authorId, content: String     │
+  └──────────────────────────┘      │ - answers: List<Answer>            │      │ - upvotes, downvotes: int       │
+                                    │ - views, followerCount: int        │      │ - status: AnswerStatus          │
+                                    │ - duplicateOfId: String            │      └─────────────────────────────────┘
+                                    └────────────────────────────────────┘
+                                                        services read the topic graph + Q&A
+                                ┌───────────────────────┴────────────────────────────────────┬────────────────────────────────────────────────────┐
+                                ▼                                                            ▼                                                    ▼
+  ┌──────────────────────────────────────────────────────────┐     ┌──────────────────────────────────────────────────┐     ┌──────────────────────────────────────────┐
+  │                     ExpertiseService                     │     │                   FeedService                    │     │                 «static»                 │
+  ├──────────────────────────────────────────────────────────┤     ├──────────────────────────────────────────────────┤     │        DuplicateQuestionDetector         │
+  │ - taxonomy: TopicTaxonomy                                │     │ - questions: List<Question>                      │     ├──────────────────────────────────────────┤
+  │ - userAnswersByTopic: Map<..>                            │     │ - expertiseService: ExpertiseService             │     │ - SIMILARITY_THRESHOLD: double           │
+  │ - DECAY_FACTOR, SMOOTHING: double                        │     ├──────────────────────────────────────────────────┤     ├──────────────────────────────────────────┤
+  ├──────────────────────────────────────────────────────────┤     │ + getPersonalizedFeed(user, topics)              │     │ + checkDuplicate(q1, q2)  «AHA Jaccard»  │
+  │ + getExpertiseScore(user, topic)  «AHA recursive decay»  │     │ - calculateFeedScore(..)  «expertise + urgency»  │     └──────────────────────────────────────────┘
+  │ - aggregateStatsRecursive(..)                            │     └──────────────────────────────────────────────────┘
+  └──────────────────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   ExpertiseService                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - taxonomy: TopicTaxonomy                            │
-  │ - userAnswersByTopic: Map<String, Map<String, Li...  │
-  │ - DECAY_FACTOR: final double                         │
-  │ - SMOOTHING: final double                            │
-  └──────────────────────────────────────────────────────┘
+  AHA: expertise rolls UP the topic tree: direct upvotes + (child upvotes * DECAY per hop). Final score = upvotes /
+  (answers + SMOOTHING) so one lucky answer cannot fake an expert. Duplicates caught by set Jaccard = |A∩B| / |A∪B|.
+  Feed score = maxExpertise*10 + (followers*3 + views*0.2) / (hours+2)^1.2 ; fresh matching questions rise, stale ones sink.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Topic                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - topicId: String                                    │
-  │ - name: String                                       │
-  │ - parentTopicId: String                              │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                         User                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - userId: String                                     │
-  │ - name: String                                       │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     FeedService                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - questions: List<Question>                          │
-  │ - expertiseService: ExpertiseService                 │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    TopicTaxonomy                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - topics: Map<String, Topic>                         │
-  │ - childTopics: Map<String, List<String>>             │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │              DuplicateQuestionDetector               │
-  ├──────────────────────────────────────────────────────┤
-  │ - SIMILARITY_THRESHOLD: final double                 │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    «static» stateless engine    recursion = parent aggregates children    DFS over taxonomy
+`} />
           <ul>
-            <li><strong>TopicTaxonomy</strong>: Holds hierarchical trees. Children cascade child activity metrics up to parents with a 50% decay modifier.</li>
-            <li><strong>ExpertiseService</strong>: Aggregates direct and recursive upvote counts divided by answers plus smoothing factor.</li>
-            <li><strong>DuplicateQuestionDetector</strong>: Pre-scans matching titles to prevent redundant feed insertions.</li>
+            <li><strong>TopicTaxonomy</strong>: Holds the parent-child tree so expertise on a subtopic cascades up to its parents with a decay factor.</li>
+            <li><strong>ExpertiseService</strong>: Aggregates direct and recursive upvote counts, dividing by answers plus a smoothing term to reward quality over volume.</li>
+            <li><strong>FeedService and DuplicateQuestionDetector</strong>: Rank unanswered questions by expertise and urgency, and screen new titles with Jaccard similarity.</li>
           </ul>
         </div>
       ),
@@ -1015,6 +984,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Strategy Pattern</strong>: Encapsulates title matching similarity algorithms (e.g. Jaccard vs Cosine) behind a clean strategy interface for flexible scoring swaps.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates tokenization, graph hierarchy traversal, upvote calculations, and feed priority logic into separate service modules.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Recursive Expertise Rollup, Jaccard Dedup & Feed Ranking",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Three algorithms define the quality of the experience: how expertise flows through a topic tree, how near-duplicate questions are caught, and how the feed decides what to show first.</p>
+          <h3>Recursive Expertise With Decayed Rollup</h3>
+          <p>Expertise is not isolated to one tag. Answering well on a child topic should count toward the parent, but less than direct evidence. The service aggregates a user's upvotes and answer counts for a topic, then recursively pulls each child's stats in, multiplied by a decay factor per hop. The aha moment is the smoothing term in the final score: dividing upvotes by answers plus a small constant stops a single lucky answer from minting an instant expert, rewarding consistent quality over raw volume.</p>
+          <h3>Jaccard Duplicate Detection</h3>
+          <p>Before a question joins the feed, its title is tokenized into a set of words and compared against existing titles by Jaccard similarity, the size of the intersection over the size of the union. Working on sets makes the check order-independent and cheap, and a threshold decides whether to flag a merge. This keeps the same question from fragmenting answers across near-identical posts.</p>
+          <h3>Blended Feed Ranking</h3>
+          <p>The feed first filters out duplicates, the user's own questions, and anything they already answered, then scores the rest. The score blends the user's maximum expertise across the question's topics with an urgency term built from followers and views divided by an age penalty. Fresh, well-followed questions that match the reader's strengths rise to the top, while stale ones sink as the time factor grows.</p>
+          <ol>
+            <li>Aggregate direct stats, then fold in child stats with per-hop decay.</li>
+            <li>Smooth the ratio so volume alone cannot fake expertise.</li>
+            <li>Screen new titles with set-based Jaccard similarity.</li>
+            <li>Rank the feed by expertise match blended with time-decayed urgency.</li>
+          </ol>
         </div>
       ),
     },
@@ -1068,9 +1059,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating topic hierarchy structures, trickled expertise scores, duplicate detection, and feed ranks in Java and Python:</p>
+          <p>Production reference implementations demonstrating topic hierarchy structures, trickled expertise scores, duplicate detection, and feed ranks in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -1081,6 +1073,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Quora blends a topic hierarchy, recursive expertise scoring, duplicate detection, and a ranked feed, so it connects to other content and ranking designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/82-tinder-advanced" className="content-internal-link">Tinder Advanced (Elo/Glicko)</Link> shares score-driven candidate ranking.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/84-video-rec-engine" className="content-internal-link">Video Recommendation Engine</Link> shares personalized feed generation.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/88-review-system" className="content-internal-link">Review System</Link> shares upvote aggregation and quality scoring.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> treats a topic and its subtree uniformly during expertise rollup.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the title-similarity formula used for duplicate detection.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

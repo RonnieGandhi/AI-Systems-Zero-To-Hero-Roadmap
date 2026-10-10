@@ -1,10 +1,11 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "SQL vs NoSQL Databases";
-export const summary = "Pick SQL when transactions and relationships matter; pick NoSQL when you need horizontal write scale or flexible schemas — most real systems use both (polyglot persistence).";
+export const summary = "Pick SQL when transactions and relationships matter. Pick NoSQL when you need horizontal write scale or flexible schemas. Most real systems use both, which is polyglot persistence.";
 
 const tableDatabaseStyles = [
   {
@@ -64,7 +65,7 @@ const tableTradeoffs = [
   },
   {
     "benefit": "**Scalable Write Concurrency** (wide-column systems bypass locking completely using append-only LSM-trees, scaling linearly)",
-    "cost": "**Limited Query Flexibility** (unable to join tables on-the-fly; must pre-denormalize data schemas per read pattern)"
+    "cost": "**Limited Query Flexibility** (unable to join tables on-the-fly, so you must pre-denormalize data schemas per read pattern)"
   }
 ];
 
@@ -80,11 +81,11 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">The SQL vs NoSQL question comes up in almost every interview where you pick a database. We start from access patterns and consistency needs — one engine rarely fits every workload, and polyglot persistence is normal at scale.</p>
+          <p className="text-sm mb-3">The SQL vs NoSQL question comes up in almost every interview where you pick a database. We start from access patterns and consistency needs, because one engine rarely fits every workload, and polyglot persistence is normal at scale.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
-              <p className="text-sm mt-1">Relational engines (PostgreSQL, MySQL) enforce schemas and ACID transactions; NoSQL families (Cassandra, DynamoDB, MongoDB, Redis) trade flexible or denormalized models for horizontal write scale — most production systems use both.</p>
+              <p className="text-sm mt-1">Relational engines like PostgreSQL and MySQL enforce schemas and ACID transactions, while NoSQL families like Cassandra, DynamoDB, MongoDB, and Redis trade flexible or denormalized models for horizontal write scale. Most production systems use both.</p>
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Primary purpose:</p>
@@ -104,7 +105,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">We start from access patterns and consistency needs — one database rarely fits every workload:</p>
+          <p className="text-sm text-muted mb-2">We start from access patterns and consistency needs, since one database rarely fits every workload:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">💍 Relational Normalization</p>
@@ -121,7 +122,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Saying "we'll use MongoDB because it scales" without naming the access pattern is a red flag. Lead with the query: "Most reads are get-user-by-id, writes are append-only events" — then pick the store. Mentioning PostgreSQL plus Redis plus something else shows maturity.</p>
+            <p className="text-sm mt-1">Saying "we'll use MongoDB because it scales" without naming the access pattern is a red flag. Lead with the query, for example "most reads are get-user-by-id and writes are append-only events", and then pick the store. Mentioning PostgreSQL plus Redis plus something else shows maturity.</p>
           </div>
         </div>
       )
@@ -156,7 +157,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk polyglot persistence as interview steps. <strong>Step 1 — List hot queries:</strong> write each read/write path before drawing schemas. <strong>Step 2 — Match workloads:</strong> route ACID transactions to PostgreSQL, sessions to Redis, write-heavy logs to Cassandra, search to Elasticsearch. <strong>Step 3 — Draw CDC fan-out:</strong> show how change streams keep search indexes eventually consistent without synchronous joins. <strong>Step 4 — State consistency:</strong> name which stores are strong vs eventual for each entity.</p>
+          <p className="text-sm">Walk polyglot persistence as interview steps. <strong>Step 1 (list hot queries):</strong> write out each read and write path before drawing schemas. <strong>Step 2 (match workloads):</strong> route ACID transactions to PostgreSQL, sessions to Redis, write-heavy logs to Cassandra, and search to Elasticsearch. <strong>Step 3 (draw CDC fan-out):</strong> show how change streams keep search indexes eventually consistent without synchronous joins. <strong>Step 4 (state consistency):</strong> name which stores are strong and which are eventual for each entity.</p>
           <AsciiDiagram diagram={diagram1} />
         </div>
       )
@@ -167,15 +168,15 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">We compare engine families by schema model, transaction bounds, and scaling paradigm — one row per talking point:</p>
+          <p className="text-sm mb-2">We compare engine families by schema model, transaction bounds, and scaling paradigm, with one row per talking point:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Storage engine families</strong> span relational, key-value, wide-column, document, and graph — pick by access pattern, not label:</li>
+            <li><strong>Storage engine families</strong> span relational, key-value, wide-column, document, and graph, so pick by access pattern rather than by label:</li>
           </ul>
           <ContentTable headers={["Storage Style", "Schema Model", "Transaction Bound", "Scaling Paradigm"]} rows={tableDatabaseStyles} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Lead with "most reads are get-by-id, writes are append-only events" — then pick the store. Saying MongoDB because it scales, without naming the access pattern, is an immediate credibility hit.</p>
+            <p className="text-sm mt-1">Lead with "most reads are get-by-id and writes are append-only events", and then pick the store. Saying MongoDB because it scales, without naming the access pattern, is an immediate credibility hit.</p>
           </div>
         </div>
       )
@@ -197,7 +198,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">These failure modes appear when we pick the wrong engine for the access pattern — we name them early:</p>
+          <p className="text-sm mb-2">These failure modes appear when we pick the wrong engine for the access pattern, so we name them early:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐌 The Relational Join Collapse</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Executing queries with multiple nested tables `JOIN` statements scales quadratically. As tables hit millions of rows, joins trigger disk table scans, locking the database engine.</p>
@@ -229,7 +230,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Start from query shape and consistency needs — then pick SQL, NoSQL, or both:</p>
+          <p className="text-sm mb-2">Start from query shape and consistency needs, then pick SQL, NoSQL, or both:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Database Selection When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -247,12 +248,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Database choice connects to indexing, sharding, and hash-ring routing — follow these when pushed deeper:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Database Indexing & Query Optimization</strong>: Optimizing point lookup speeds in SQL.</li>
-            <li><strong>Sharding & Database Partitioning</strong>: Spreading SQL databases horizontally.</li>
-            <li><strong>Consistent Hashing</strong>: Hash rings in Cassandra Wide-Column clusters.</li>
-          </ul>
+          <p className="text-sm">Database choice connects to indexing, sharding, and hash-ring routing, so these are the threads to follow when the interviewer pushes deeper. Once you commit to SQL, <Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing and Query Optimization</Link> is what keeps point lookups fast as tables grow. When a single primary can no longer hold the write volume, <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link> spreads the data horizontally. And the hash rings that let a Cassandra wide-column cluster place keys across masterless nodes are the subject of <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>.</p>
         </div>
       )
     },
@@ -279,24 +275,24 @@ export const content: ConceptContent = {
             <li><strong>Soft State</strong>: Node replica values can drift over time without active lock enforcement.</li>
             <li><strong>Eventual Consistency</strong>: Replicas eventually sync to store identical states after update streams stop.</li>
           </ul>
-          <p className="text-sm">Select ACID when consistency is absolute; choose BASE when write availability is the scaling priority.</p>
+          <p className="text-sm">Select ACID when consistency is absolute, and choose BASE when write availability is the scaling priority.</p>
 
           <h3>Access-Pattern-First Data Modeling</h3>
           <p className="text-sm">In SQL interviews, candidates often start with entity diagrams (User, Post, Comment) and hope JOINs will work at scale. In NoSQL and high-scale SQL designs, flip the process: **list every read and write query first**, then design tables around those access paths.</p>
 
           <h4>1. Start from Queries, Not Entities</h4>
-          <p className="text-sm">Write down the hot paths before drawing schemas: &quot;fetch user timeline by user_id sorted by created_at DESC&quot;, &quot;lookup order by order_id&quot;, &quot;list products in category X under $50&quot;. Each distinct query pattern may need its own physical storage layout — one normalized table cannot serve all of them efficiently at billion-row scale.</p>
+          <p className="text-sm">Write down the hot paths before drawing schemas: &quot;fetch user timeline by user_id sorted by created_at DESC&quot;, &quot;lookup order by order_id&quot;, &quot;list products in category X under $50&quot;. Each distinct query pattern may need its own physical storage layout, because one normalized table cannot serve all of them efficiently at billion-row scale.</p>
 
           <h4>2. Denormalize for Read Paths</h4>
-          <p className="text-sm">If a feed query joins Users + Posts + LikeCounts on every page load, precompute and embed like_count and author_name directly into the Post row (or a feed-specific table). You pay extra write amplification on each like, but eliminate a three-table JOIN on every read — the classic read-heavy trade-off.</p>
+          <p className="text-sm">If a feed query joins Users, Posts, and LikeCounts on every page load, precompute and embed like_count and author_name directly into the Post row or a feed-specific table. You pay extra write amplification on each like, but you eliminate a three-table JOIN on every read, which is the classic read-heavy trade-off.</p>
 
           <h4>3. Composite Keys for Wide-Column Stores</h4>
-          <p className="text-sm">In Cassandra or DynamoDB, the partition key determines which node holds the data; the sort key orders rows within that partition. Design the composite key to match your query: <strong>(user_id, created_at)</strong> for a per-user timeline, <strong>(category_id, price)</strong> for category-sorted product browse. A query that does not include the partition key triggers a full cluster scan — a design failure, not a tuning problem.</p>
-          <CodeBlock language="text" code={"# Timeline table — one query, one table\nPRIMARY KEY ((user_id), created_at, post_id)\n→ SELECT * FROM timeline WHERE user_id = ? ORDER BY created_at DESC LIMIT 20\n\n# Separate table for the inverse query (posts by hashtag)\nPRIMARY KEY ((hashtag), created_at, post_id)"} />
+          <p className="text-sm">In Cassandra or DynamoDB, the partition key determines which node holds the data, and the sort key orders rows within that partition. Design the composite key to match your query: <strong>(user_id, created_at)</strong> for a per-user timeline, <strong>(category_id, price)</strong> for category-sorted product browse. A query that does not include the partition key triggers a full cluster scan, which is a design failure rather than a tuning problem.</p>
+          <CodeBlock language="sql" code={"-- Timeline table: one query, one table\nPRIMARY KEY ((user_id), created_at, post_id)\n-- resolves to:\nSELECT * FROM timeline WHERE user_id = ? ORDER BY created_at DESC LIMIT 20;\n\n-- Separate table for the inverse query (posts by hashtag)\nPRIMARY KEY ((hashtag), created_at, post_id)"} />
 
           <h4>4. When to Duplicate Data Across Tables</h4>
           <ul className="list-disc pl-4 text-xs space-y-1">
-            <li><strong>Different partition keys for the same entity</strong>: Store a user&apos;s posts under <strong>user_id</strong> for their profile and under <strong>hashtag</strong> for search — two write paths, zero JOINs at read time.</li>
+            <li><strong>Different partition keys for the same entity</strong>: Store a user&apos;s posts under <strong>user_id</strong> for their profile and under <strong>hashtag</strong> for search, which means two write paths and zero JOINs at read time.</li>
             <li><strong>Read replicas of hot fields</strong>: Copy display_name into every comment row so rendering a thread never hits the Users table.</li>
             <li><strong>Materialized counters</strong>: Maintain a denormalized follower_count column updated asynchronously rather than COUNT(*) on every profile view.</li>
           </ul>

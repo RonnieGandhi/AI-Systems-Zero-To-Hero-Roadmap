@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Email Search Engine";
 export const summary = "Design full-text email search supporting keyword queries, sender/date filters, thread grouping, attachment filtering, and ranked results.";
@@ -451,6 +452,10 @@ export function runDemo(): void {
     console.log("[" + res.document.id + "] Thread: " + res.document.threadId + " | Subject: " + res.document.subject + " | Score: " + res.score.toFixed(3));
   });
 }
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -640,66 +645,78 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Search flow from user query parsing down to index postings comparison:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A query planner owns the inverted index and a document store: it registers emails into the index as posting lists, then scores, filters, and optionally thread-folds matches into ranked results. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Email Search Engine  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    EmailDocument                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - subject: String                                    │
-  │ - body: String                                       │
-  │ - sender: String                                     │
-  │ - threadId: String                                   │
-  │ - timestamp: long                                    │
-  │ - hasAttachment: boolean                             │
-  └──────────────────────────────────────────────────────┘
+                           ┌───────────────────────────────────────────────┐
+                           │                 QueryPlanner                  │
+                           ├───────────────────────────────────────────────┤
+                           │ - index: InvertedIndex                        │
+                           │ - docStore: Map<String, EmailDocument>        │
+                           ├───────────────────────────────────────────────┤
+                           │ + registerDocument(doc)                       │
+                           │ + search(query)  «AHA tf-idf + boost + fold»  │
+                           └───────────────────────────────────────────────┘
+                                                   │
+                       ┌───────────────────────────┴────────────────────────────┐
+                       ▼                                                        ▼
+                       queries index                                            stores docs
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     SearchQuery                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - keywordQuery: String                               │
-  │ - senderFilter: String                               │
-  │ - attachmentFilter: Boolean                          │
-  │ - groupByThread: boolean                             │
-  └──────────────────────────────────────────────────────┘
+  ┌─────────────────────────────────────────┐            ┌────────────────────────────────────────────┐
+  │              InvertedIndex              │            │               EmailDocument                │
+  ├─────────────────────────────────────────┤            ├────────────────────────────────────────────┤
+  │ - index: Map<String, List<Posting>>     │            │ - id, subject, body: String                │
+  │ - stopwords: Set<String>                │            │ - sender, threadId: String                 │
+  ├─────────────────────────────────────────┤            │ - timestamp: long  hasAttachment: boolean  │
+  │ + tokenize(text)  «strip + stopwords»   │            └────────────────────────────────────────────┘
+  │ + addDocument(doc)  getPostings(token)  │
+  └─────────────────────────────────────────┘
+                                                   postings score docs; query in, ranked results out
+                      ┌────────────────────────────┴────────────────┬──────────────────────────────────────────┐
+                      ▼                                             ▼                                          ▼
+  ┌──────────────────────────────────────┐      ┌───────────────────────────────────────┐      ┌──────────────────────────────┐
+  │               Posting                │      │              SearchQuery              │      │         SearchResult         │
+  ├──────────────────────────────────────┤      ├───────────────────────────────────────┤      ├──────────────────────────────┤
+  │ - docId: String  termFrequency: int  │      │ - keywordQuery, senderFilter: String  │      │ - document: EmailDocument    │
+  │ - positions: List<Integer>           │      │ - attachmentFilter: Boolean           │      │ - score: double              │
+  │ - inSubject: boolean  «3x boost»     │      │ - groupByThread: boolean              │      │ - matchedFieldsDesc: String  │
+  └──────────────────────────────────────┘      └───────────────────────────────────────┘      └──────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Posting                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - docId: String                                      │
-  │ - termFrequency: int                                 │
-  │ - positions: List<Integer>                           │
-  │ - inSubject: boolean                                 │
-  └──────────────────────────────────────────────────────┘
+  AHA: INVERT the scan. Don't ask each email 'do you match?'; ask each TERM 'which docs contain you?' -> O(1) map jump.
+  Score = TF × IDF × fieldBoost. TF rewards repetition, IDF kills common words, subject hits get a 3x multiplier.
+  Filters (sender/attachment) apply AFTER scoring; thread folding keeps only the TOP email per threadId so one thread can't flood.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     SearchResult                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - document: EmailDocument                            │
-  │ - score: double                                      │
-  │ - matchedFieldsDesc: String                          │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     QueryPlanner                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - index: InvertedIndex                               │
-  │ - docStore: Map<String, EmailDocument>               │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    InvertedIndex                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - index: Map<String, List<Posting>>                  │
-  │ - stopwords: Set<String>                             │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    TF = term freq    IDF = inverse doc freq    posting = token -> doc entry
+`} />
+          <ul>
+            <li><strong>InvertedIndex and Posting</strong>: Map each token to a posting list carrying term frequency, positions, and a subject flag for boosting.</li>
+            <li><strong>QueryPlanner</strong>: Tokenize the query, aggregate TF-IDF scores across postings, apply metadata filters, and sort.</li>
+            <li><strong>SearchQuery, SearchResult and EmailDocument</strong>: Carry the filters in, and the scored, optionally thread-collapsed documents out.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Inverted Index, TF-IDF With Field Boost & Thread Folding",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Searching a mailbox by scanning every message is hopeless at scale. The design inverts the problem: instead of asking each email whether it matches, it asks each term which emails contain it, then ranks and groups the hits.</p>
+          <h3>The Inverted Index</h3>
+          <p>At ingestion every email is tokenized, lowercased, and stripped of stopwords, and each surviving term records a posting that names the document, its term frequency, its positions, and whether it appeared in the subject. The aha moment is that this flips lookup from linear scan to a direct map read: a query term jumps straight to the small set of documents that contain it. Positions are retained so quoted phrase queries can later check adjacency.</p>
+          <h3>TF-IDF With Subject Boost</h3>
+          <p>Relevance combines two intuitions. Term frequency rewards documents that use a term often, while inverse document frequency downweights common terms that appear almost everywhere. Their product means a rare term that appears several times in one email dominates the ranking. A field boost multiplies the score when the term appears in the subject, since a subject hit is a far stronger signal of relevance than a body hit.</p>
+          <h3>Filter Then Fold</h3>
+          <p>Metadata filters such as sender or attachment are applied after scoring, so the index stays purely about text while filters narrow the candidate set. When thread grouping is on, results are bucketed by thread id and only the highest-scoring email represents each conversation, which prevents one noisy thread from flooding the page. A final descending sort by score produces the ranked list.</p>
+          <ol>
+            <li>Tokenize and index each email into per-term posting lists.</li>
+            <li>For each query term, accumulate TF-IDF scores with a subject boost.</li>
+            <li>Apply sender and attachment filters after scoring.</li>
+            <li>Optionally fold by thread, keeping the top email, then sort by score.</li>
+          </ol>
         </div>
       ),
     },
@@ -738,9 +755,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating inverted indexes, stopword filters, TF-IDF rating math, and thread folding:</p>
+          <p>Production reference implementations demonstrating inverted indexes, stopword filters, TF-IDF rating math, and thread folding in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -751,6 +769,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Email search builds an inverted index, scores with TF-IDF, and folds results by thread, so it connects to other ranking, log search, and text-matching designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/100-search-ranking" className="content-internal-link">Search Ranking</Link> shares inverted-index retrieval and relevance scoring.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/101-log-search-elk" className="content-internal-link">Log Search (ELK)</Link> shares full-text indexing over high-volume documents.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/88-review-system" className="content-internal-link">Review & Rating System</Link> shares tokenized text matching and ranking.</li>
+          </ul>
+          <h3>Design Patterns &amp; Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps scoring between TF-IDF, positional, and recency weighting.</li>
+            <li><Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing & Query Optimization</Link> underpins the inverted index and posting lists.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

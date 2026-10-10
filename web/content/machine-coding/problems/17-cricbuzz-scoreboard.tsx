@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Cricbuzz Scoreboard";
 export const summary = "Design a real-time cricket scoring system supporting live score updates, multiple subscriber dashboards, dynamic final score projections, and historical ball-by-ball commentary.";
@@ -301,7 +302,7 @@ export class MatchScorecard {
       this.ballsBowled++;
     }
 
-    const commentary = \`Over \${over}.\text{\${ball}}: \${bowler} to \text{\${batsman}} -> \${type} (\${runsScored} runs) \${extraCommentary ? "| " + extraCommentary : ""}\`;
+    const commentary = \`Over \${over}.\${ball}: \${bowler} to \${batsman} -> \${type} (\${runsScored} runs) \${extraCommentary ? "| " + extraCommentary : ""}\`;
     const delivery = new Delivery(over, ball, bowler, batsman, runsScored, type, commentary);
     this.deliveries.push(delivery);
 
@@ -335,6 +336,10 @@ export function runDriver(): void {
   scorecard.setProjectionStrategy(new DefensiveMatchProjector());
   scorecard.recordBall(0, 4, "Mitchell Starc", "Shubman Gill", 6, OutcomeType.RUNS, "Pulled over deep square leg! Massive six!");
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -493,63 +498,68 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between match scorecard elements, projection strategies, and score update observers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The scorecard is the single source of truth: it aggregates every delivery, runs a pluggable projection strategy for the forecast, and fans each update out to all registered observers. Projection maths and presentation both sit behind interfaces, so new forecast models and new dashboards slot in without touching the core. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Cricbuzz Scoreboard  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    MatchScorecard                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - matchId: String                                    │
-  │ - totalBalls: int                                    │
-  │ - totalRuns: int                                     │
-  │ - wickets: int                                       │
-  │ - ballsBowled: int                                   │
-  │ - deliveries: List<Delivery>                         │
-  │ - observers: List<ScoreObserver>                     │
-  │ - projectionStrategy: ProjectionStrategy             │
-  │ - lock: ReadWriteLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── maintains ──► (Many) Deliveries
-   ├──► [has-a] 1 ── uses ────── ──► (1) ProjectionStrategy
-   └──► [has-a] 1 ── notifies ─ ──► (Many) ScoreObserver
+                                  ┌─────────────────────────────────────────────────────────────────────────────┐
+                                  │                               MatchScorecard                                │
+                                  ├─────────────────────────────────────────────────────────────────────────────┤
+                                  │ - matchId: String                                                           │
+                                  │ - totalRuns, wickets: int                                                   │
+                                  │ - ballsBowled, totalBalls: int                                              │
+                                  │ - deliveries: List<Delivery>                                                │
+                                  │ - observers: List<ScoreObserver>                                            │
+                                  │ - projectionStrategy: ProjectionStrategy                                    │
+                                  │ - lock: ReadWriteLock                                                       │
+                                  ├─────────────────────────────────────────────────────────────────────────────┤
+                                  │ + recordBall(over, ball, bowler, batsman, runs, type, note): void  «write»  │
+                                  │ + addObserver / removeObserver(o): void                                     │
+                                  │ + setProjectionStrategy(s): void                                            │
+                                  │ - notifyObservers(overs, proj, note): void                                  │
+                                  └─────────────────────────────────────────────────────────────────────────────┘
+                                                                         │
+                 ┌───────────────────────────────────────────────────────┼───────────────────────────────────────────────────────────────────┐
+                 ▼                                                       ▼                                                                   ▼
+                 records                                                 notifies                                                            uses
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Delivery                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - over: int                                          │
-  │ - ball: int                                          │
-  │ - bowler: String                                     │
-  │ - batsman: String                                    │
-  │ - runs: int                                          │
-  │ - type: OutcomeType                                  │
-  │ - commentary: String                                 │
-  └──────────────────────────────────────────────────────┘
+  ┌────────────────────────────┐        ┌────────────────────────────────────────────────────────────────┐        ┌─────────────────────────────────────────────────────┐
+  │        «immutable»         │        │                          «interface»                           │        │                     «interface»                     │
+  │          Delivery          │        │                         ScoreObserver                          │        │                 ProjectionStrategy                  │
+  ├────────────────────────────┤        ├────────────────────────────────────────────────────────────────┤        ├─────────────────────────────────────────────────────┤
+  │ - over, ball: int          │        │ + onScoreUpdate(matchId, runs, wkts, overs, proj, note): void  │        │ + projectFinalScore(runs, balls, total, wkts): int  │
+  │ - bowler, batsman: String  │        └────────────────────────────────────────────────────────────────┘        └─────────────────────────────────────────────────────┘
+  │ - runs: int                │
+  │ - type: OutcomeType        │
+  │ - commentary: String       │
+  └────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    ScoreObserver                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: WebDashboardObserver, FantasySportsObserver
+                                                                         △                                                                   △
+                                                                           implements                                                          implements
+                                         ┌────────────────────────────┐     ┌────────────────────────────┐     ┌───────────────────────────────┐     ┌───────────────────────────────┐
+                                         │    WebDashboardObserver    │     │   FantasySportsObserver    │     │    CurrentRunRateProjector    │     │    DefensiveMatchProjector    │
+                                         ├────────────────────────────┤     ├────────────────────────────┤     ├───────────────────────────────┤     ├───────────────────────────────┤
+                                         │ + onScoreUpdate(..): void  │     │ + onScoreUpdate(..): void  │     │ + projectFinalScore(..): int  │     │ + projectFinalScore(..): int  │
+                                         └────────────────────────────┘     └────────────────────────────┘     └───────────────────────────────┘     └───────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  ProjectionStrategy                  │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: CurrentRunRateProjector, DefensiveMatchProjector
+  ┌─────────────────────────────┐
+  │           «enum»            │
+  │         OutcomeType         │
+  ├─────────────────────────────┤
+  │ RUNS / WICKET / BYE         │
+  │ EXTRA_WIDE / EXTRA_NO_BALL  │
+  └─────────────────────────────┘
 
-`
-          } />
+  AHA: a wide/no-ball adds a run but is NOT a legal ball, so runs and ballsBowled
+  advance independently. Projection is pluggable: linear run-rate vs collapse-aware.
+
+  Legend:   ◆── owns    ──▶ records/notifies    △── implements interface    ·· uses enum
+`} />
           <ul>
-            <li><strong>Polymorphic Observers</strong>: Dashboards and external alert systems register via a unified <code>ScoreObserver</code> contract, letting notifications run smoothly.</li>
-            <li><strong>Strategy Pattern for Projections</strong>: The scorecard calculates projected final scores dynamically using pluggable projection algorithms.</li>
+            <li><strong>Push-based observers</strong>: <code>MatchScorecard</code> notifies each <code>ScoreObserver</code> with a full snapshot, so dashboards never poll or reach back into the scorecard.</li>
+            <li><strong>Swappable forecasts</strong>: <code>ProjectionStrategy</code> isolates the run-rate maths, letting the match switch between aggressive and defensive models at runtime.</li>
+            <li><strong>Read-write separation</strong>: the scorecard guards its counters with a read-write lock so many readers see consistent stats while a ball is recorded exclusively.</li>
           </ul>
         </div>
       ),
@@ -571,6 +581,25 @@ Domain Class Diagram & Entity Relationships:
               Scorecard tracks and aggregates live deliveries; ProjectionStrategy focuses solely on mathematical projection models; Observers process and render live updates.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Delivery Aggregation & Score Projection",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Recording a ball looks trivial but cricket&rsquo;s scoring rules hide a few traps, and the final-score forecast is a small extrapolation problem worth isolating.</p>
+          <h3>Legal-Ball Accounting</h3>
+          <p>The subtle rule is that a wide or no-ball adds a run but does not consume a legal delivery, so runs and the ball counter advance independently. The aha moment is separating the run tally from the legal-ball tally: total runs always increase, but <code>ballsBowled</code> only increments for legitimate deliveries, which keeps the over count and run rate honest.</p>
+          <h3>Projection as a Pluggable Extrapolation</h3>
+          <ol>
+            <li>Compute the current run rate from runs and legal balls faced.</li>
+            <li>The run-rate projector linearly extends that rate across the full innings length.</li>
+            <li>The defensive projector instead weights remaining overs by an expected rate that falls as wickets tumble, modelling a collapsing lower order.</li>
+          </ol>
+          <p>Because each model implements the same contract, the scorecard forecasts a final total without knowing which philosophy produced it, and new models can be added freely.</p>
         </div>
       ),
     },
@@ -618,11 +647,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Thread-safe real-time scoring blueprints in Java and Python:</p>
+          <p>Thread-safe real-time scoring blueprints with observers and pluggable projections in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A live scoreboard is a textbook publish-and-fan-out system, so it shares its backbone with any design that pushes real-time updates to many subscribers.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/11-pub-sub" className="content-internal-link">Publisher-Subscriber System</Link> generalises the same observer fan-out into a durable message broker.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> pushes updates to many channels just as the scorecard pushes to many dashboards.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/15-logger-library" className="content-internal-link">Logger Library</Link> fans a single event out to many sinks with the same decoupling.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> drives the live update push to every dashboard.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the score-projection model interchangeable at runtime.</li>
+          </ul>
         </div>
       ),
     },

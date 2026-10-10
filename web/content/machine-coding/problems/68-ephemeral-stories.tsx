@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Ephemeral Stories";
 export const summary = "Design an ephemeral stories feature (Instagram/Snapchat style) where media posts expire after 24 hours, are visible to followers, support view tracking, and are archived for the creator.";
@@ -574,47 +575,51 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Soft delete indicator triggers, view counts, and follower matrix mapping:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service owns the story registry, the follower graph, a view log, and a background sweeper. Each story carries its own expiry timestamp and soft-delete flag. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Ephemeral Stories  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Story                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - creatorId: String                                  │
-  │ - mediaUrl: String                                   │
-  │ - createdAtMs: long                                  │
-  │ - expiresAtMs: long                                  │
-  │ - isExpired: boolean                                 │
-  │ - viewerIds: Set<String>                             │
-  │ - lock: ReentrantReadWriteLock                       │
-  └──────────────────────────────────────────────────────┘
+              ┌────────────────────────────────────────────────────┐
+              │               EphemeralStoryService                │
+              ├────────────────────────────────────────────────────┤
+              │ - stories: ConcurrentHashMap<String, Story>        │
+              │ - followMatrix: Map<String, Set<String>>           │
+              │ - viewLog: ConcurrentLinkedQueue<ViewRecord>       │
+              │ - sweeperExecutor: ScheduledExecutorService        │
+              ├────────────────────────────────────────────────────┤
+              │ + publishStory(creatorId, url, dur)                │
+              │ + getActiveFeed(userId)  «AHA lazy expiry filter»  │
+              │ + recordView(userId, storyId)                      │
+              │ + purgeExpiredStories()  «AHA soft-delete sweep»   │
+              └────────────────────────────────────────────────────┘
+                                         │
+                     ┌───────────────────┴───────────────────┐
+                     ▼                                       ▼
+                     owns stories                            logs views
 
-  ┌──────────────────────────────────────────────────────┐
-  │                EphemeralStoryService                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - stories: ConcurrentHashMap<String, Story>          │
-  │ - followMatrix: ConcurrentHashMap<String, Set<St...  │
-  │ - viewLog: ConcurrentLinkedQueue<ViewRecord>         │
-  │ - sweeperExecutor: ScheduledExecutorService          │
-  └──────────────────────────────────────────────────────┘
+  ┌────────────────────────────────────┐          ┌─────────────────────┐
+  │               Story                │          │     ViewRecord      │
+  ├────────────────────────────────────┤          ├─────────────────────┤
+  │ - id, creatorId, mediaUrl: String  │          │ - userId: String    │
+  │ - createdAtMs, expiresAtMs: long   │          │ - storyId: String   │
+  │ - isExpired: boolean               │          │ - viewedAtMs: long  │
+  │ - viewerIds: Set<String>           │          └─────────────────────┘
+  │ - lock: ReentrantReadWriteLock     │
+  └────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      ViewRecord                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - userId: String                                     │
-  │ - storyId: String                                    │
-  │ - viewedAtMs: long                                   │
-  └──────────────────────────────────────────────────────┘
+  followMatrix: userId ──▶ Set<creatorId>  (drives feed)   ·   Story ── soft-delete flag reused by archive
 
-`
-          } />
+  AHA: expiry is checked LAZILY at read time (flag OR now > expiresAt) so feeds are always correct,
+  while a background sweeper EAGERLY flips the flag to archive overdue stories. Soft delete keeps the record
+  alive for the creator's private archive; feeds filter it out, archive ignores the flag -> one dataset, two views.
+
+  Legend:   ──▶ association    one service owns many stories    soft-delete = boolean flag, not row removal
+`} />
           <ul>
-            <li><strong>Story Model</strong>: Holds creator IDs, absolute expirations, a soft-delete boolean, and unique viewer sets.</li>
-            <li><strong>Follower Registry</strong>: Maps followers to targets to drive feed generation.</li>
+            <li><strong>Story</strong>: Stores an absolute <code>expiresAtMs</code>, a soft-delete flag, and the unique viewer set behind a read-write lock.</li>
+            <li><strong>Follower matrix</strong>: Maps a user to the creators they follow, which drives active feed assembly.</li>
+            <li><strong>Sweeper</strong>: A scheduled job flips expired stories to archived instead of deleting rows outright.</li>
           </ul>
         </div>
       ),
@@ -630,6 +635,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Filter Pattern</strong>: Separates criteria evaluation (e.g. <code>ActiveFeedFilter</code>, <code>ArchiveFilter</code>) from story queries.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates story feed queries, soft-deletion jobs, and view logging into separate modules.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Lazy Expiry Plus Background Soft-Delete Sweep",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Expiry is the heart of this design, and the key insight is that two mechanisms must cooperate: a lazy check at read time and an eager sweep in the background.</p>
+          <h3>Lazy Expiry At Read Time</h3>
+          <p>Every story stores an absolute <code>expiresAtMs</code> computed once at publish time. A story is considered expired when its flag is set or the current time has passed that timestamp. Checking this at read time means a feed is always correct even if the background sweeper has not run yet, so a viewer never sees a stale story.</p>
+          <h3>Why Soft Delete Instead Of Hard Delete</h3>
+          <p>The aha moment is that expiry and deletion are different events. Hiding a story from public feeds must not destroy it, because the creator still browses it in a private archive. So the sweeper flips a boolean rather than removing the record. Feed queries filter on that boolean, while archive queries ignore it, letting one dataset serve two audiences.</p>
+          <h3>The Background Sweeper</h3>
+          <p>Relying only on lazy checks would leak memory because expired stories would linger untouched. A scheduled sweeper periodically scans and marks the overdue stories, which also emits an archive event exactly once per story. Combining lazy reads for correctness with an eager sweep for housekeeping gives both accuracy and bounded growth.</p>
+          <ol>
+            <li>Stamp each story with an absolute expiry at publish time.</li>
+            <li>At read time, treat it as expired if the flag is set or time has passed.</li>
+            <li>Let the sweeper flip the flag rather than delete the record.</li>
+            <li>Serve feeds and archives from the same data using the flag as a filter.</li>
+          </ol>
         </div>
       ),
     },
@@ -682,11 +709,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating soft-deletes, follower feeds, view tracking logs, and creator archives in Java and Python:</p>
+          <p>Production reference implementations demonstrating soft-deletes, follower feeds, view tracking logs, and creator archives in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Ephemeral stories blend a social graph, expiry sweeps, and feed assembly, so it connects to other social and time-based designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/70-follower-system" className="content-internal-link">Follower System</Link> provides the social graph this feed reads from.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/69-user-presence" className="content-internal-link">User Presence</Link> shares time-windowed state and sweeps.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/65-image-gallery" className="content-internal-link">Image Gallery</Link> shares media collection and view concerns.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> decouples view events from count updates.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates feeds, sweeps, and view logging.</li>
+          </ul>
         </div>
       ),
     },

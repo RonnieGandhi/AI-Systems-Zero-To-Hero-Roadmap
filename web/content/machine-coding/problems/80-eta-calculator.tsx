@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "ETA Calculator";
 export const summary = "Design an ETA calculation service that computes estimated travel time using a road graph with live traffic weights, supports re-computation on route deviation, and handles multiple transport modes.";
@@ -755,84 +756,66 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Adjacency lists, Dijkstra priorities, and deviation monitoring loops:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The engine runs Dijkstra over a road graph whose edge weights combine base time, live traffic, and mode factors, while a monitor watches GPS drift and re-routes on sustained deviation. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+ETA Calculator  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     RouteMonitor                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - graph: RoadGraph                                   │
-  │ - etaEngine: ETAEngine                               │
-  │ - userId: String                                     │
-  │ - activeRoute: Route                                 │
-  │ - activeMode: TransportMode                          │
-  │ - targetNodeId: String                               │
-  │ - deviationStartMs: long                             │
-  │ - maxAllowedDeviationMeters: double                  │
-  │ - deviationThresholdMs: long                         │
-  └──────────────────────────────────────────────────────┘
+                    ┌───────────────────────────────────────────────────────────────┐
+                    │                           ETAEngine                           │
+                    ├───────────────────────────────────────────────────────────────┤
+                    │ - graph: RoadGraph                                            │
+                    ├───────────────────────────────────────────────────────────────┤
+                    │ + calculateFastestRoute(src, dst, mode)  «AHA Dijkstra + PQ»  │
+                    └───────────────────────────────────────────────────────────────┘
+                                                    │
+                          ┌─────────────────────────┴──────────────────────────┬──────────────────────────────────────────────────────┐
+                          ▼                                                    ▼                                                      ▼
+                          searches                                             weighted edges                                         tracks drift
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       RoadEdge                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - edgeId: String                                     │
-  │ - sourceId: String                                   │
-  │ - targetId: String                                   │
-  │ - baseTravelTimeSeconds: double                      │
-  │ - allowedModes: Set<TransportMode>                   │
-  │ - liveMultiplier: double                             │
-  └──────────────────────────────────────────────────────┘
+  ┌───────────────────────────────────────────────┐     ┌────────────────────────────────────────────┐     ┌────────────────────────────────────────────────────┐
+  │                   RoadGraph                   │     │                  RoadEdge                  │     │                    RouteMonitor                    │
+  ├───────────────────────────────────────────────┤     ├────────────────────────────────────────────┤     ├────────────────────────────────────────────────────┤
+  │ - nodes: Map<String, RoadNode>                │     │ - sourceId, targetId: String               │     │ - activeRoute: Route  activeMode: TransportMode    │
+  │ - adjacencyList: Map<String, List<RoadEdge>>  │     │ - baseTravelTimeSeconds: double            │     │ - deviationStartMs: long                           │
+  ├───────────────────────────────────────────────┤     │ - allowedModes: Set<TransportMode>         │     │ - maxAllowedDeviationMeters: double                │
+  │ + addNode(n)  addEdge(e)                      │     │ - liveMultiplier: double                   │     │ - deviationThresholdMs: long                       │
+  │ + getOutgoingEdges(id)                        │     ├────────────────────────────────────────────┤     ├────────────────────────────────────────────────────┤
+  └───────────────────────────────────────────────┘     │ + getWeight(mode)  «AHA base*live*factor»  │     │ + processGPSUpdate(gps)  «AHA debounced re-route»  │
+                                                        └────────────────────────────────────────────┘     └────────────────────────────────────────────────────┘
+                          nodes located by GeoPoint
+              ┌───────────┴──────────────────────┐
+              ▼                                  ▼
+  ┌───────────────────────┐      ┌───────────────────────────────┐
+  │       RoadNode        │      │           GeoPoint            │
+  ├───────────────────────┤      ├───────────────────────────────┤
+  │ - nodeId: String      │      │ - lat, lng: double            │
+  │ - location: GeoPoint  │      ├───────────────────────────────┤
+  └───────────────────────┘      │ + distanceTo(o)  «Haversine»  │
+                                 └───────────────────────────────┘
+                                                                               mode speed factor
+                                                                               │
+                                                                               ▼
+                                                                   ┌──────────────────────┐
+                                                                   │        «enum»        │
+                                                                   │    TransportMode     │
+                                                                   ├──────────────────────┤
+                                                                   │ CAR(1.0), BIKE(2.0)  │
+                                                                   │ WALKING(6.0)         │
+                                                                   └──────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      RoadGraph                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - nodes: ConcurrentHashMap<String, RoadNode>         │
-  │ - adjacencyList: ConcurrentHashMap<String, List<...  │
-  └──────────────────────────────────────────────────────┘
+  Edge weight = baseTime x liveMultiplier x mode.factor  (disallowed mode -> ∞, Dijkstra skips it)
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       RoadNode                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - nodeId: String                                     │
-  │ - location: GeoPoint                                 │
-  └──────────────────────────────────────────────────────┘
+  AHA: travel times are NON-NEGATIVE -> Dijkstra is optimal; a PQ pops the min-time node, so the destination's
+  first pop is final. Weights are computed LAZILY, folding traffic + mode into one relaxation (no per-mode graph).
+  Mode filtering = ∞ weight. Re-routing is DEBOUNCED: drift must exceed threshold for a sustained time, not one blip.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       GeoPoint                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - lat: double                                        │
-  │ - lng: double                                        │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      NodeState                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - nodeId: String                                     │
-  │ - timeAccumulated: double                            │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                        Route                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - nodeIds: List<String>                              │
-  │ - totalTimeSeconds: double                           │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      ETAEngine                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - graph: RoadGraph                                   │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    «enum» modes    ∞ weight = blocked    PQ = priority queue (min accumulated time)
+`} />
           <ul>
-            <li><strong>RoadNode & RoadEdge</strong>: Build the core spatial adjacency maps.</li>
-            <li><strong>ETAEngine</strong>: Computes routes using Dijkstra's shortest-path algorithm.</li>
-            <li><strong>RouteMonitor</strong>: Tracks coordinates, checks limits, and triggers path updates.</li>
+            <li><strong>RoadEdge</strong>: Computes its weight on demand from base time, a live multiplier, and the mode speed factor, returning infinity when a mode is disallowed.</li>
+            <li><strong>ETAEngine</strong>: Runs Dijkstra with a priority queue to find the fastest path for a given transport mode.</li>
+            <li><strong>RouteMonitor</strong>: Tracks distance from the planned route and triggers a re-route when the user drifts past the threshold for long enough.</li>
           </ul>
         </div>
       ),
@@ -848,6 +831,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>State Machine Pattern</strong>: Tracks user deviation states (On-Route, Deviated-Warning, Rerouting).</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates graph generation, Dijkstra search algorithms, speed calculations, and deviation tracking.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Dijkstra With Dynamic Weights & Drift Re-Routing",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>An ETA service is shortest path on a weighted graph, with two twists: the weights are not static, and the route must adapt as the user moves.</p>
+          <h3>Dijkstra Because Weights Are Non-Negative</h3>
+          <p>Travel time along any road segment is always positive, which is exactly the condition that makes Dijkstra optimal and far cheaper than general shortest-path algorithms. A priority queue always expands the node with the smallest accumulated time, so the first time the destination is popped its time is final. The aha moment is that edge weight is computed lazily as base time times live multiplier times the mode factor, so traffic changes and transport mode fold into the same relaxation step without rebuilding the graph.</p>
+          <h3>Mode Filtering As Infinite Weight</h3>
+          <p>A footpath is useless to a car and a highway to a pedestrian. Rather than maintaining separate graphs per mode, a disallowed edge simply returns an infinite weight, which Dijkstra's relaxation naturally skips. One graph serves every mode, and adding a mode is just another factor.</p>
+          <h3>Debounced Deviation Detection</h3>
+          <p>GPS is noisy, so a single stray reading must not trigger a re-route. The monitor measures the distance from the current position to the nearest node on the planned route. Only when that distance exceeds a threshold continuously for a sustained period does it declare a real deviation and recompute from the nearest node to the destination. Debouncing with a timer separates genuine wrong turns from momentary jitter.</p>
+          <ol>
+            <li>Expand nodes in increasing accumulated time with a priority queue.</li>
+            <li>Relax each edge using base time, live multiplier, and mode factor.</li>
+            <li>Skip disallowed modes via an infinite edge weight.</li>
+            <li>Re-route only after sustained drift beyond the distance threshold.</li>
+          </ol>
         </div>
       ),
     },
@@ -900,11 +905,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating Dijkstra pathfinders, live traffic multipliers, and GPS route monitors in Java and Python:</p>
+          <p>Production reference implementations demonstrating Dijkstra pathfinders, live traffic multipliers, and GPS route monitors in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>An ETA calculator is a weighted-graph shortest-path problem with live state, so it connects to other graph and geo designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/81-bike-sharing" className="content-internal-link">Bike Sharing</Link> shares trip routing and transport modeling.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/78-geofencing-lib" className="content-internal-link">Geofencing Library</Link> shares geo-distance math and location tracking.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/51-package-manager" className="content-internal-link">Package Manager</Link> shares graph traversal over a dependency network.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> encapsulates per-mode travel-time formulas.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> models on-route, deviated, and re-routing phases.</li>
+          </ul>
         </div>
       ),
     },

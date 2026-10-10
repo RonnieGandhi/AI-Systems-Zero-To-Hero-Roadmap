@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "A/B Testing Library";
 export const summary = "Design an A/B testing library supporting experiment creation with multiple variants, deterministic user bucketing, traffic allocation, feature flag integration, and experiment result tracking.";
@@ -279,7 +280,7 @@ export class ExposureLogger {
     const logKey = \`\${userId}:\${experimentId}\`;
     if (!this.exposureLogs.has(logKey)) {
       this.exposureLogs.add(logKey);
-      console.log(\`[EXPOSURE LOG] User: \${userId} -> Experiment: \key \${experimentId} -> Variant: \${variantName}\`);
+      console.log(\`[EXPOSURE LOG] User: \${userId} -> Experiment: \${experimentId} -> Variant: \${variantName}\`);
     }
   }
 }
@@ -328,6 +329,50 @@ export class ABTestingEngine {
     return null;
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export function runDriver(): void {
+  console.log("=== INITIALIZING A/B TESTING ENGINE ===");
+  const logger = new ExposureLogger();
+  const engine = new ABTestingEngine(new MD5HashStrategy(), logger);
+
+  const checkoutExp = new Experiment("exp_checkout_button", "New Checkout Button Colors");
+  checkoutExp.addVariant(new Variant("Control", 50, { color: "#CCCCCC" }));
+  checkoutExp.addVariant(new Variant("Treatment_Red", 25, { color: "#FF0000" }));
+  checkoutExp.addVariant(new Variant("Treatment_Blue", 25, { color: "#0000FF" }));
+
+  checkoutExp.addOverride("qa_user_1", "Treatment_Blue");
+  checkoutExp.addOverride("qa_user_2", "Treatment_Red");
+
+  engine.registerExperiment(checkoutExp);
+  checkoutExp.start();
+
+  console.log("\\n=== 2. QA OVERRIDE TESTS ===");
+  const qa1 = engine.evaluate("qa_user_1", "exp_checkout_button");
+  console.log("QA User 1 Variant: " + (qa1 ? qa1.name : "none"));
+
+  console.log("\\n=== 3. DEDUPLICATION PROOF (Lookup again) ===");
+  const qa1Again = engine.evaluate("qa_user_1", "exp_checkout_button");
+  console.log("QA User 1 Second Lookup: " + (qa1Again ? qa1Again.name : "none"));
+
+  console.log("\\n=== 4. MASS POPULATION WEIGHT BALANCING SIMULATION ===");
+  const distribution = new Map<string, number>();
+  const simulationCount = 10000;
+  for (let i = 0; i < simulationCount; i++) {
+    const assigned = engine.evaluate("user_" + i, "exp_checkout_button");
+    if (assigned) {
+      distribution.set(assigned.name, (distribution.get(assigned.name) || 0) + 1);
+    }
+  }
+
+  console.log("\\nSimulation completed for " + simulationCount + " users.");
+  distribution.forEach((count, name) => {
+    const percent = (count / simulationCount) * 100;
+    console.log("  - Variant: " + name + " | Assigned: " + count + " | Ratio: " + percent.toFixed(2) + "%");
+  });
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -504,62 +549,66 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between experiments, variants, bucketing utilities, and logging endpoints:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The engine resolves assignments using a pluggable hash strategy, a registry of experiments, and a deduplicating exposure logger. Each experiment holds weighted variants, QA overrides, and a status. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+A/B Testing Library  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   ABTestingEngine                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - hashStrategy: HashStrategy                         │
-  │ - experiments: Map<String, Experiment>               │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── uses ──► (1) HashStrategy
-   ├──► [has-a] 1 ── resolves ──► (Many) Experiments
-   └──► [has-a] 1 ── reports ──► (1) ExposureLogger
+                               ┌───────────────────────────────────────────────────────┐
+                               │                    ABTestingEngine                    │
+                               ├───────────────────────────────────────────────────────┤
+                               │ - hashStrategy: HashStrategy                          │
+                               │ - logger: ExposureLogger                              │
+                               │ - experiments: Map<String, Experiment>                │
+                               ├───────────────────────────────────────────────────────┤
+                               │ + registerExperiment(exp)                             │
+                               │ + evaluate(userId, expId): Variant  «AHA hash % 100»  │
+                               └───────────────────────────────────────────────────────┘
+                                                           │
+                    ┌──────────────────────────────────────┼──────────────────────────────────────┐
+                    ▼                                      ▼                                      ▼
+                    resolves                               uses                                   reports-to
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      Experiment                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - name: String                                       │
-  │ - variants: List<Variant>                            │
-  │ - overrides: Map<String, String>                     │
-  │ - status: ExperimentStatus                           │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── holds ──► (Many) Variants
+  ┌───────────────────────────────────┐      ┌───────────────────────────┐      ┌──────────────────────────────────┐
+  │            Experiment             │      │        «interface»        │      │          ExposureLogger          │
+  ├───────────────────────────────────┤      │       HashStrategy        │      ├──────────────────────────────────┤
+  │ - id, name: String                │      ├───────────────────────────┤      │ - exposureLogs: Set<String>      │
+  │ - variants: List<Variant>         │      │ + getHashValue(key): int  │      ├──────────────────────────────────┤
+  │ - overrides: Map<String, String>  │      └───────────────────────────┘      │ + logExposure(..)  «dedup once»  │
+  │ - status: ExperimentStatus        │                                         └──────────────────────────────────┘
+  ├───────────────────────────────────┤
+  │ + addVariant(v)                   │
+  │ + start()  «weights sum = 100»    │
+  └───────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Variant                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - weight: int                                        │
-  │ - variables: Map<String, Object>                     │
-  └──────────────────────────────────────────────────────┘
+                    │
+                    ▼ holds
+  ┌───────────────────────────────────┐
+  │              Variant              │
+  ├───────────────────────────────────┤
+  │ - name: String                    │
+  │ - weight: int                     │
+  │ - variables: Map<String, Object>  │
+  └───────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    ExposureLogger                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - exposureLogs: Set<String>                          │
-  └──────────────────────────────────────────────────────┘
+                                                           △
+                                                             implements
+                                            ┌─────────────────────────────┐
+                                            │       MD5HashStrategy       │
+                                            ├─────────────────────────────┤
+                                            │ + getHashValue(key)  «MD5»  │
+                                            └─────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     HashStrategy                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: MD5HashStrategy
+  AHA: bucket = hash('userId:experimentId') % 100 -> deterministic, zero storage, same variant every time.
+  Variant weights (summing to 100) carve 0..99 into ranges; first variant whose cumulative weight > bucket wins.
+  Overrides short-circuit the hash (QA pinning); exposure logged once per user+experiment.
 
-`
-          } />
+  Legend:   ◆── owns    ──▶ resolves/uses/reports    △── implements    ▼── holds
+`} />
           <ul>
-            <li><strong>Polymorphic Variants</strong>: <code>Variant</code> maps experimental configurations and traffic percentages.</li>
-            <li><strong>Audit Logs</strong>: <code>ExposureLogger</code> captures deduplicated exposure events to track user traffic.</li>
+            <li><strong>Deterministic bucketing</strong>: Hashing <code>userId:experimentId</code> gives the same bucket on every call, so a user sees a stable variant without any stored assignment.</li>
+            <li><strong>Pluggable hashing</strong>: <code>HashStrategy</code> isolates the hash so MD5 can be swapped for another function without touching allocation logic.</li>
+            <li><strong>Deduped exposure</strong>: <code>ExposureLogger</code> records each user-experiment pair once, keeping metrics clean under repeated evaluations.</li>
           </ul>
         </div>
       ),
@@ -578,6 +627,27 @@ Domain Class Diagram & Entity Relationships:
               <code>Experiment</code> stores configurations; <code>ExposureLogger</code> filters duplicate hits; <code>ABTestingEngine</code> performs matching.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Deterministic Hashing & Weighted Bucketing",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>An A/B framework must give every user a stable variant, split traffic by exact percentages, and do it all without storing a row per user. The trick is turning a user id into a number and treating that number as a position on a weighted number line.</p>
+          <h3>Hashing Replaces Stored Assignments</h3>
+          <p>Instead of recording which variant each user got, the engine hashes the string <code>userId:experimentId</code> and takes it modulo 100 to produce a bucket from 0 to 99. The aha moment is that this is deterministic: the same user and experiment always hash to the same bucket, so assignment is reproducible across servers and over time with zero storage. Including the experiment id in the key also means a user is bucketed independently per experiment, avoiding correlated assignments across tests.</p>
+          <h3>Weighted Ranges Map Buckets To Variants</h3>
+          <p>Variant weights must sum to 100, and they carve the 0 to 99 line into contiguous ranges. Walking the variants and accumulating their weights, the first variant whose running total exceeds the bucket wins. A fifty-twenty-five-twenty-five split simply means buckets 0 to 49, 50 to 74, and 75 to 99, so over a large population the observed distribution converges to the configured weights.</p>
+          <ol>
+            <li>Return nothing if the experiment is not running.</li>
+            <li>Honor any QA override before hashing.</li>
+            <li>Compute bucket as hash(userId:experimentId) mod 100.</li>
+            <li>Accumulate variant weights and return the first whose cumulative weight exceeds the bucket.</li>
+          </ol>
+          <p>Overrides short-circuit the hash so test accounts can be pinned to a variant, and exposure logging is deduplicated so repeated evaluations of the same user do not inflate metrics.</p>
         </div>
       ),
     },
@@ -615,7 +685,7 @@ Domain Class Diagram & Entity Relationships:
           </p>
           <ul>
             <li><strong>Stateless Hashing Logic</strong>: Keep hashing generation completely stateless to avoid any threading bottlenecks.</li>
-            <li><strong>Thread-Safe Deduplication Store</strong>: Manage exposure tracking using high-performance concurrent tables (e.g. `ConcurrentHashMap.newKeySet()`) to prevent race conditions during heavy concurrent testing.</li>
+            <li><strong>Thread-Safe Deduplication Store</strong>: Manage exposure tracking using high-performance concurrent tables (e.g. <code>ConcurrentHashMap.newKeySet()</code>) to prevent race conditions during heavy concurrent testing.</li>
           </ul>
         </div>
       ),
@@ -626,11 +696,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating deterministic bucketing in Java and Python:</p>
+          <p>Clean reference designs demonstrating deterministic bucketing in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>An A/B library relies on deterministic hashing, pluggable strategies, and weighted distribution, so it connects to other hashing and routing designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/30-distributed-id-gen" className="content-internal-link">Distributed ID Generator</Link> shares deterministic, collision-aware number generation.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> shares per-key bucketing under high concurrency.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/49-fraud-detection-rules" className="content-internal-link">Fraud Detection Rules</Link> shares a pluggable, rule-driven evaluation engine.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the hashing algorithm.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates configuration, allocation, and exposure logging.</li>
+          </ul>
         </div>
       ),
     },

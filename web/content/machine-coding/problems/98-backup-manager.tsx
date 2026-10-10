@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Backup Manager";
 export const summary = "Design a backup management system supporting full and incremental backups, configurable retention policies, restore operations, and RPO/RTO tracking.";
@@ -342,6 +343,10 @@ export function runDemo(): void {
     console.log("File: " + path + " -> Hash: " + hash);
   });
 }
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -484,41 +489,72 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout of manifests, file metadata tracking, and restore handlers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The manager owns a registry and history of manifests, and a backup either copies everything (full) or just the files whose checksum drifted since the parent (incremental). Restore walks the parent chain back to the nearest full and rolls deltas forward. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Backup Manager  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    BackupManifest                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - sourceId: String                                   │
-  │ - type: BackupType                                   │
-  │ - timestamp: long                                    │
-  │ - parentBackupId: String                             │
-  │ - files: Map<String, FileMetadata>                   │
-  └──────────────────────────────────────────────────────┘
+             ┌────────────────────────────────────────────────────────────┐
+             │                       BackupManager                        │
+             ├────────────────────────────────────────────────────────────┤
+             │ - backupRegistry: Map<String, BackupManifest>              │
+             │ - backupHistory: ConcurrentLinkedQueue<BackupManifest>     │
+             │ - rpoThresholdMs: long                                     │
+             ├────────────────────────────────────────────────────────────┤
+             │ + performBackup(sourceId, type, activeFiles)  «AHA delta»  │
+             │ + resolveState(backupId)  «chain replay»                   │
+             │ + applyRetention(keepCount)  «dep-safe prune»              │
+             │ + getRpoStatusMs(sourceId)                                 │
+             └────────────────────────────────────────────────────────────┘
+                                            │
+                      ┌─────────────────────┴─────────────────────┐
+                      ▼                                           ▼
+                      owns history of                             compares checksums
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    BackupManager                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - backupRegistry: Map<String, BackupManifest>        │
-  │ - backupHistory: ConcurrentLinkedQueue<BackupMan...  │
-  │ - rpoThresholdMs: long                               │
-  └──────────────────────────────────────────────────────┘
+  ┌──────────────────────────────────────┐          ┌───────────────────────────┐
+  │            BackupManifest            │          │       FileMetadata        │
+  ├──────────────────────────────────────┤          ├───────────────────────────┤
+  │ - id, sourceId: String               │          │ - path, checksum: String  │
+  │ - type: BackupType  timestamp: long  │          │ - lastModified: long      │
+  │ - parentBackupId: String             │          └───────────────────────────┘
+  │ - files: Map<String, FileMetadata>   │
+  ├──────────────────────────────────────┤
+  │ + addFile(file)  getFiles()          │
+  └──────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     FileMetadata                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - path: String                                       │
-  │ - checksum: String                                   │
-  │ - lastModified: long                                 │
-  └──────────────────────────────────────────────────────┘
+  AHA: incremental copies ONLY files whose checksum drifted - size tracks churn, not total data.
+  Restore walks parentBackupId back to the nearest FULL, then replays the chain forward (latest write wins).
+  Retention marks kept backups PLUS all ancestors; only manifests outside that set are pruned, so chains never break.
 
-`
-          } />
+  Legend:   ──▶ association    FULL = base snapshot    INCREMENTAL = delta vs parent    RPO = time since last backup
+`} />
+          <ul>
+            <li><strong>BackupManager</strong>: Owns the manifest registry and history, drives full and incremental backups, resolves restore chains, and tracks RPO drift.</li>
+            <li><strong>BackupManifest</strong>: A snapshot record holding the files copied plus a pointer to its parent, forming an incremental chain back to a full.</li>
+            <li><strong>FileMetadata</strong>: A path with a checksum; comparing checksums is how the manager isolates the delta for an incremental backup.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Checksum Delta Capture, Chain Resolution & Dependency-Safe Retention",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Backups look like simple file copies until you add incrementals. Then three ideas carry the design: capture only what changed, rebuild state by replaying a chain, and never prune a backup another one still depends on.</p>
+          <h3>Checksum Delta Capture</h3>
+          <p>An incremental backup does not re-copy the world. It resolves the state of the latest backup, then for each active file compares its checksum against the recorded one. A file is captured only when it is new or its checksum differs. The aha moment is that content-addressed comparison turns backup size into a function of churn, not of total data, so a daily incremental over a quiet dataset is nearly empty.</p>
+          <h3>Chain Resolution for Restore</h3>
+          <p>Restoring a point in time walks parent pointers backward until it reaches the nearest full backup, collecting the chain. It then replays that chain forward from the full, letting later deltas overwrite earlier entries. Because a full resets the accumulated map, the replay always starts from a clean base, and the latest write for each path wins.</p>
+          <h3>Dependency-Safe Retention</h3>
+          <p>Naive retention that keeps only the last N backups can silently break a chain by deleting a parent still needed by a kept incremental. The safe version first marks the kept backups, then traces each one's parent links back to its full and marks those too. Only manifests outside this dependency set are pruned, so every surviving backup remains fully restorable.</p>
+          <ol>
+            <li>For an incremental, compare each file's checksum to the resolved parent state and keep only drifts.</li>
+            <li>To restore, walk parents to the nearest full, then replay the chain forward.</li>
+            <li>To prune, mark kept backups plus all their ancestors and delete only the rest.</li>
+            <li>Track RPO as the time since the latest backup and alert past the threshold.</li>
+          </ol>
         </div>
       ),
     },
@@ -557,9 +593,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating incremental comparisons, backup registries, chain recoveries, and dependency retention guards:</p>
+          <p>Production reference implementations demonstrating incremental comparisons, backup registries, chain recoveries, and dependency retention guards in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -570,6 +607,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A backup manager is a versioned, content-addressed store with chain replay, so it connects to version control, deduplicating stores, and scheduling.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/104-git-version-control" className="content-internal-link">Git Version Control</Link> shares content-addressed snapshots and parent chains.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/99-feature-store" className="content-internal-link">Feature Store</Link> shares point-in-time versioned state resolution.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/97-shared-calendar" className="content-internal-link">Shared Calendar</Link> shares recurring, scheduled job expansion.</li>
+          </ul>
+          <h3>Design Patterns &amp; Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/memento" className="content-internal-link">Memento</Link> captures restorable snapshots without exposing internals.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> models the full-then-incremental restore rollup.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

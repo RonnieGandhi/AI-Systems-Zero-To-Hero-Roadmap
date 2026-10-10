@@ -2,9 +2,10 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Tinder Swipe Engine";
-export const summary = "Design the swipe and matching engine for a dating app — user profile serving, swipe recording, mutual match detection, geo-based candidate filtering, and daily swipe cap enforcement.";
+export const summary = "Design the swipe and matching engine for a dating app covering user profile serving, swipe recording, mutual match detection, geo-based candidate filtering, and daily swipe cap enforcement.";
 export const category = "Social";
 export const difficulty = 3;
 export const keyFocus = "Matching Logic, Geo-filter";
@@ -426,6 +427,59 @@ export class SwipeEngine {
     return true;
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export function runDriver(): void {
+  const engine = new SwipeEngine();
+
+  const matchListener: MatchListener = {
+    onMatchCreated: (_match, profileA, profileB) => {
+      console.log("[ALERT] Match Event Triggered!");
+      console.log(
+        "        Mutual Match! " + profileA.name + " (ELO: " + profileA.eloScore + ") <=> " +
+        profileB.name + " (ELO: " + profileB.eloScore + ")"
+      );
+    },
+  };
+  engine.registerMatchListener(matchListener);
+
+  const user1 = new UserProfile("u1", "Alice", "Female", 25, 37.7749, -122.4194, 1000);
+  const user2 = new UserProfile("u2", "Bob", "Male", 26, 37.7849, -122.4094, 1020);
+  const user3 = new UserProfile("u3", "Charlie", "Male", 28, 37.3382, -121.8863, 1500);
+  const user4 = new UserProfile("u4", "Diana", "Female", 24, 37.776, -122.418, 990);
+
+  engine.registerProfile(user1);
+  engine.registerProfile(user2);
+  engine.registerProfile(user3);
+  engine.registerProfile(user4);
+
+  console.log("=== 1. GEOGRAPHIC PROXIMITY CANDIDATES FOR ALICE (MAX 5KM) ===");
+  engine.getCandidates("u1", 5.0).forEach((candidate) => {
+    const distance = GeoUtils.distance(user1.latitude, user1.longitude, candidate.latitude, candidate.longitude);
+    console.log("  - " + candidate.name + " | Distance: " + distance.toFixed(2) + " km | ELO: " + candidate.eloScore);
+  });
+
+  console.log("\\n=== 2. SWIPE AND REAL-TIME MATCH DETECTION ===");
+  engine.recordSwipe("u1", "u2", SwipeDirection.LIKE);
+  engine.recordSwipe("u2", "u1", SwipeDirection.LIKE);
+
+  console.log("\\n=== 3. SEQUENTIAL MUTUAL SWIPES (JS is single-threaded) ===");
+  engine.recordSwipe("u4", "u2", SwipeDirection.LIKE);
+  engine.recordSwipe("u2", "u4", SwipeDirection.LIKE);
+
+  console.log("\\n=== 4. TESTING SWIPE CAP LIMITS ===");
+  const limitUser = new UserProfile("uLimit", "LimitGuy", "Male", 29, 37.7749, -122.4194, 1000);
+  engine.registerProfile(limitUser);
+  for (let i = 0; i < 105; i++) {
+    const status = engine.recordSwipe("uLimit", "u1", SwipeDirection.PASS);
+    if (!status) {
+      console.log("Blocked on swipe attempt number: " + (i + 1));
+      break;
+    }
+  }
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -518,7 +572,7 @@ class SwipeEngine:
     def record_swipe(self, swiper_id: str, swipee_id: str, direction: SwipeDirection) -> bool:
         with self.lock:
             swiper = self.profiles.get(swiper_id)
-            swipee = self.profiles.get(swipeeId) if 'swipeeId' in locals() else self.profiles.get(swipee_id)
+            swipee = self.profiles.get(swipee_id)
             if not swiper or not swipee:
                 return False
 
@@ -635,68 +689,60 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between profile indexes, swipe logs, and match services:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The engine holds profiles, per-user swipe history, received likes, daily caps, and active matches, and notifies listeners on a mutual like. Profiles carry coordinates and an Elo score; a geo utility computes distance. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Tinder Swipe Engine  ·  UML Class Diagram
+==============================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     SwipeEngine                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - profiles: Map<String, UserProfile>                 │
-  │ - swipedProfiles: Map<String, Set<String>>           │
-  │ - likesReceived: Map<String, Set<String>>            │
-  │ - dailySwipeCaps: Map<String, Map<String, Atomic...  │
-  │ - activeMatches: Map<String, Match>                  │
-  │ - listeners: List<MatchListener>                     │
-  │ - matchLock: ReentrantLock                           │
-  │ - DAILY_FREE_SWIPE_LIMIT: final int                  │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── delegates ──► (1) MatchService
-   └──► [has-a] 1 ── records ──► (Many) Swipes
+                          ┌────────────────────────────────────────────────────────────┐
+                          │                        SwipeEngine                         │
+                          ├────────────────────────────────────────────────────────────┤
+                          │ - profiles: Map<String, UserProfile>                       │
+                          │ - swipedProfiles: Map<String, Set<String>>                 │
+                          │ - likesReceived: Map<String, Set<String>>                  │
+                          │ - dailySwipeCaps: Map<String, Map<String, AtomicInteger>>  │
+                          │ - activeMatches: Map<String, Match>                        │
+                          │ - listeners: List<MatchListener>                           │
+                          │ - matchLock: ReentrantLock                                 │
+                          ├────────────────────────────────────────────────────────────┤
+                          │ + getCandidates(userId, maxKm): List  «geo + Elo sort»     │
+                          │ + recordSwipe(swiper, swipee, dir): boolean  «AHA mutual»  │
+                          └────────────────────────────────────────────────────────────┘
+                                                         │
+                   ┌─────────────────────────────────────┼──────────────────────────────────────┐
+                   ▼                                     ▼                                      ▼
+                   ranks                                 creates                                notifies
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    MatchListener                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── listens ──► (1) Match
+  ┌────────────────────────────────┐      ┌─────────────────────────────┐      ┌────────────────────────────────┐
+  │          UserProfile           │      │            Match            │      │          «interface»           │
+  ├────────────────────────────────┤      ├─────────────────────────────┤      │         MatchListener          │
+  │ - id, name, gender: String     │      │ - id: String  «sorted A:B»  │      ├────────────────────────────────┤
+  │ - latitude, longitude: double  │      │ - userA, userB: String      │      │ + onMatchCreated(match, a, b)  │
+  │ - age, eloScore: int           │      │ - timestamp: long           │      └────────────────────────────────┘
+  ├────────────────────────────────┤      └─────────────────────────────┘
+  │ + updateElo(oppElo, dir)       │
+  └────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     UserProfile                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - name: String                                       │
-  │ - gender: String                                     │
-  │ - latitude: double                                   │
-  │ - longitude: double                                  │
-  │ - age: int                                           │
-  │ - eloScore: int                                      │
-  └──────────────────────────────────────────────────────┘
+                   │
+                   ▼ uses
+  ┌──────────────────────────────────────┐
+  │               GeoUtils               │
+  ├──────────────────────────────────────┤
+  │ - EARTH_RADIUS_KM: double            │
+  ├──────────────────────────────────────┤
+  │ + distance(..): double  «Haversine»  │
+  └──────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Match                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - userA: String                                      │
-  │ - userB: String                                      │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
+  AHA: recordSwipe records a LIKE in the swipee's 'likesReceived' set, then checks the swiper's own
+  'likesReceived' for the swipee -> O(1) reciprocity. Match id = sorted(A,B) so A:B == B:A (no duplicates).
+  Match creation runs under matchLock so two simultaneous likes yield exactly one match + one notification.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       GeoUtils                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - EARTH_RADIUS_KM: final double                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ ranks/creates/notifies    ▼── uses utility
+`} />
           <ul>
-            <li><strong>Recommendation Ranks</strong>: <code>UserProfile</code> stores geographic coordinates, active preferences, and Elo score ratings.</li>
-            <li><strong>Swipe Ledger Records</strong>: <code>SwipeRecord</code> captures swipers, swipees, swipe directions, and timestamps.</li>
+            <li><strong>Reciprocity index</strong>: The engine keeps a per-user set of received likes, so detecting a mutual match is an O(1) lookup instead of a scan.</li>
+            <li><strong>Ranked candidates</strong>: <code>UserProfile</code> carries coordinates and an Elo score, letting the engine sort by closeness in both geography and desirability.</li>
+            <li><strong>Event fan-out</strong>: <code>MatchListener</code> decouples match detection from notifications, so push, email, or analytics hooks attach without touching core logic.</li>
           </ul>
         </div>
       ),
@@ -715,6 +761,28 @@ Domain Class Diagram & Entity Relationships:
               <code>UserProfile</code> stores profiles; <code>SwipeLimiter</code> tracks caps; <code>MatchService</code> handles match detection.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Mutual-Match Detection, Geo Filtering & Elo Ranking",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A swipe engine answers two questions fast and correctly: who should I show next, and did these two people just match. Both reduce to the right indexes plus one careful locked section.</p>
+          <h3>Mutual Matches Are A Reverse-Index Lookup</h3>
+          <p>Every like is recorded in a per-user set of likes received. When A likes B, the engine simply asks whether B already likes A by checking A&rsquo;s own received-likes set. The aha moment is that this turns match detection into a single constant-time set lookup rather than scanning B&rsquo;s swipe history, and the match id is built from the two user ids sorted, so A-then-B and B-then-A produce the identical key and never create duplicate matches.</p>
+          <h3>Candidate Ranking Combines Distance And Elo</h3>
+          <p>Candidates are first filtered to those within the requested radius using the Haversine great-circle distance, then excluded if already swiped. The survivors are sorted primarily by how close their Elo rating is to the viewer&rsquo;s, and secondarily by physical distance, which keeps the deck both geographically relevant and competitively balanced.</p>
+          <h3>Correctness Under Simultaneous Swipes</h3>
+          <p>The dangerous case is both users liking each other in the same instant. The match creation step runs under a lock and checks the active-matches map by its canonical key before inserting, so two concurrent likes still yield exactly one match and one notification. Daily caps use atomic counters so a user cannot exceed the free limit by racing requests.</p>
+          <ol>
+            <li>Enforce the daily swipe cap with an atomic counter.</li>
+            <li>Record the swipe; on a like, add to the swipee&rsquo;s received-likes set.</li>
+            <li>Check the viewer&rsquo;s received-likes set for reciprocity.</li>
+            <li>Under a lock, create the match by canonical key if absent and notify listeners.</li>
+          </ol>
         </div>
       ),
     },
@@ -767,11 +835,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating matchmaking engines in Java and Python:</p>
+          <p>Clean reference designs demonstrating matchmaking engines in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A swipe engine blends geo filtering, a reverse-index for reciprocity, rate caps, and event notifications, so it connects to other social-graph and capped-counter designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/28-linkedin-social-graph" className="content-internal-link">LinkedIn Social Graph</Link> shares reciprocal-connection modeling and graph lookups.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> shares the per-user daily swipe cap mechanism.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/37-discord-slack" className="content-internal-link">Discord / Slack</Link> shares real-time event fan-out to listeners.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> dispatches match notifications.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps candidate ranking and filtering rules.</li>
+          </ul>
         </div>
       ),
     },

@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Search Engine with Trie";
 export const summary = "Design a concurrent search engine supporting trie-based autocomplete suggestions, inverted index keyword searches with boolean AND queries, and dynamic Strategy-based document ranking using TF-IDF metric calculations.";
@@ -345,6 +346,10 @@ export function runDriver(): void {
   console.log("Autocomplete for 'typ':", engine.autocomplete("typ"));
   console.log("Search for 'TypeScript':", engine.search("TypeScript"));
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -522,70 +527,74 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between Trie paths, posting registers, and indexes:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The engine holds two complementary indexes: a <code>Trie</code> of nodes that powers prefix autocomplete, and an inverted index of posting lists that powers keyword search. Ranking is delegated to a swappable strategy, so the same posting lists can be scored by TF-IDF or by raw frequency. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Search Engine with Trie  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     SearchEngine                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - autocompleteTrie: Trie                             │
-  │ - invertedIndex: Map<String, List<Posting>>          │
-  │ - registeredDocIds: Set<String>                      │
-  │ - rankingStrategy: RankingStrategy                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── uses ──► (1) RankingStrategy
-   ├──► [has-a] 1 ── possesses ──► (1) Trie
-   └──► [has-a] 1 ── registers ──► (Many) Postings
+                                  ┌──────────────────────────────────────────────┐
+                                  │                 SearchEngine                 │
+                                  ├──────────────────────────────────────────────┤
+                                  │ - autocompleteTrie: Trie                     │
+                                  │ - invertedIndex: Map<String, List<Posting>>  │
+                                  │ - registeredDocIds: Set<String>              │
+                                  │ - rankingStrategy: RankingStrategy           │
+                                  ├──────────────────────────────────────────────┤
+                                  │ + indexDocument(docId, content): void        │
+                                  │ + autocomplete(prefix): List<String>         │
+                                  │ + search(query): List<SearchResult>          │
+                                  │ + setRankingStrategy(s): void                │
+                                  └──────────────────────────────────────────────┘
+                                                          │
+                       ┌──────────────────────────────────┴──────────────────────────────────┐
+                       ▼                                                                     ▼
+                       autocomplete                                                          ranks-via
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       TrieNode                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - children: Map<Character, TrieNode>                 │
-  │ - suggestions: List<String>                          │
-  │ - rwLock: ReentrantReadWriteLock                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── nests ──► (Many) TrieNodes
+  ┌─────────────────────────────────────────┐                    ┌──────────────────────────────────────────────────────┐
+  │                  Trie                   │                    │                     «interface»                      │
+  ├─────────────────────────────────────────┤                    │                   RankingStrategy                    │
+  │ - root: TrieNode                        │                    ├──────────────────────────────────────────────────────┤
+  ├─────────────────────────────────────────┤                    │ + rank(terms, index, totalDocs): List<SearchResult>  │
+  │ + insert(word): void                    │                    └──────────────────────────────────────────────────────┘
+  │ + getSuggestions(prefix): List<String>  │
+  └─────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Trie                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - root: TrieNode                                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── controls ──► (1) TrieNode
+                       │ root / nests
+                       ▼
+  ┌──────────────────────────────────────────────┐
+  │                   TrieNode                   │
+  ├──────────────────────────────────────────────┤
+  │ - children: Map<Character, TrieNode>         │
+  │ - suggestions: List<String>  «cached top-k»  │
+  │ - rwLock: ReentrantReadWriteLock             │
+  ├──────────────────────────────────────────────┤
+  │ + addSuggestion(word): void                  │
+  └──────────────────────────────────────────────┘
+                       ⟲ children: char -> TrieNode (prefix path)
+                                                                                             △
+                                                                                               implements
+                                                        ┌─────────────────────────────────┐    ┌─────────────────────────────────┐
+                                                        │      TFIDFRankingStrategy       │    │ SimpleFrequencyRankingStrategy  │
+                                                        ├─────────────────────────────────┤    ├─────────────────────────────────┤
+                                                        │ + rank(..): List<SearchResult>  │    │ + rank(..): List<SearchResult>  │
+                                                        └─────────────────────────────────┘    └─────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     SearchResult                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - docId: String                                      │
-  │ - score: double                                      │
-  └──────────────────────────────────────────────────────┘
+  ┌───────────────────────┐        ┌──────────────────┐
+  │        Posting        │        │   SearchResult   │
+  ├───────────────────────┤        ├──────────────────┤
+  │ - docId: String       │        │ - docId: String  │
+  │ - termFrequency: int  │        │ - score: double  │
+  └───────────────────────┘        └──────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Posting                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - docId: String                                      │
-  │ - termFrequency: int                                 │
-  └──────────────────────────────────────────────────────┘
+  AHA: cache a top-k suggestion list at EACH TrieNode on insert. Autocomplete is then
+  O(prefix) walk + O(1) read. Posting lists kept in doc order -> AND query is O(N+M) merge.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   RankingStrategy                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: TFIDFRankingStrategy, SimpleFrequencyRankingStrategy
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ ranks    △── implements interface    ⟲ self-nesting (trie)
+`} />
           <ul>
-            <li><strong>Polymorphic Trie Branches</strong>: <code>TrieNode</code> encapsulates suggestions arrays and direct child pointers.</li>
-            <li><strong>Frequency Postings</strong>: <code>Posting</code> stores document identifiers alongside term counts.</li>
+            <li><strong>Two indexes, one engine</strong>: the <code>Trie</code> answers "what words start with this prefix" while the inverted index answers "which documents contain this word".</li>
+            <li><strong>Self-referential trie</strong>: each <code>TrieNode</code> maps characters to child nodes, which is what turns a prefix into a path and makes autocomplete a single walk.</li>
+            <li><strong>Swappable ranking</strong>: <code>RankingStrategy</code> isolates scoring, so TF-IDF and simple-frequency rankers coexist and can be switched at runtime.</li>
           </ul>
         </div>
       ),
@@ -607,6 +616,25 @@ Domain Class Diagram & Entity Relationships:
               <code>Trie</code> manages character mappings. <code>InvertedIndex</code> manages document indices. <code>Ranker</code> calculates TF-IDF scores.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Trie Autocomplete, Inverted Index & TF-IDF",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Three classic information-retrieval algorithms combine here: prefix autocomplete over a trie, keyword lookup over an inverted index, and relevance scoring with TF-IDF.</p>
+          <h3>Trie Autocomplete</h3>
+          <p>Each inserted word walks the trie character by character, and at every node along the way it records the word as a candidate suggestion. The aha moment is caching a small top-k list at each node during insertion: autocomplete then becomes an O(length of prefix) walk to the prefix node followed by an O(1) read of its pre-computed suggestions, instead of a subtree traversal at query time.</p>
+          <h3>Inverted Index and AND Queries</h3>
+          <ol>
+            <li>Indexing tokenises each document and, for every term, appends a posting of document id and term frequency to that term&rsquo;s list.</li>
+            <li>A multi-term query fetches one posting list per term. Because posting lists are kept in document order, an AND query is a linear merge that advances the smaller cursor, intersecting in O(N+M) rather than nested scanning.</li>
+          </ol>
+          <h3>TF-IDF Scoring</h3>
+          <p>Relevance multiplies term frequency by inverse document frequency. A term that appears often in a document scores higher, but a term that appears in nearly every document is down-weighted by the IDF logarithm. Summing TF-IDF across query terms gives each document a score, and sorting descending yields the ranking. Because this maths lives behind the strategy interface, a simpler frequency-count ranker is a drop-in alternative.</p>
         </div>
       ),
     },
@@ -653,11 +681,31 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Robust reference designs demonstrating Trie prefixes and TF-IDF posting in Java and Python:</p>
+          <p>Robust reference designs demonstrating trie autocomplete, inverted indexing, and TF-IDF ranking in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A search engine is a data-structure-heavy design built on tries and indexes, so it links to other lookup and autocomplete problems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory Key-Value Store</Link> is another index-backed lookup structure with concurrent access.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/31-in-memory-cache-lru" className="content-internal-link">In-Memory Cache (LRU)</Link> shares the focus on fast, bounded lookups over large data.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the document-ranking algorithm swappable.</li>
+          </ul>
         </div>
       ),
     },

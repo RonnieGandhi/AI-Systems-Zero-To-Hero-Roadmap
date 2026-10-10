@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Job Scheduler";
 export const summary = "Design a cron-style job scheduler supporting one-time & recurring tasks, priority queues, exponential back-off retries, dynamic cancellations, and observer-based execution telemetry.";
@@ -307,6 +308,41 @@ export class JobScheduler {
     if (this.intervalId) clearInterval(this.intervalId);
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export function runDriver(): void {
+  console.log("=== Job Scheduler Simulation ===");
+  const scheduler = new JobScheduler();
+
+  const observer: JobObserver = {
+    onJobSubmitted: (jobId) => console.log("[Observer] Job " + jobId + " submitted."),
+    onJobCompleted: (jobId) => console.log("[Observer] Job " + jobId + " completed successfully."),
+    onJobFailed: (jobId, attempt, errorMsg) =>
+      console.log("[Observer] Job " + jobId + " failed on attempt " + attempt + ": " + errorMsg),
+    onJobRetried: (jobId, attempt) =>
+      console.log("[Observer] Job " + jobId + " scheduled for retry (Attempt " + attempt + ")."),
+  };
+  scheduler.addObserver(observer);
+
+  const job1 = new Job("Job-Success", () => console.log("Executing Job-Success..."), 1, 2);
+  const job2 = new Job(
+    "Job-Fail",
+    () => {
+      console.log("Executing Job-Fail...");
+      throw new Error("Simulated Execution Failure");
+    },
+    3,
+    2
+  );
+
+  scheduler.schedule(job1, 100);
+  scheduler.schedule(job2, 200);
+
+  // Let the dispatcher process and retry, then stop so the process can exit.
+  setTimeout(() => scheduler.shutdown(), 1500);
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -492,50 +528,68 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Class relationships showing task scheduling, queue sorting, and execution monitoring:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A single dispatcher thread owns a priority queue of scheduled jobs and hands due work to a worker pool. Each job is wrapped in a ScheduledJob that carries its fire time and retry count, and observers are notified at every lifecycle transition. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Job Scheduler  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     JobScheduler                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - queue: PriorityQueue<ScheduledJob>                 │
-  │ - lock: ReentrantLock                                │
-  │ - entryAdded: Condition                              │
-  │ - workerPool: ThreadPoolExecutor                     │
-  │ - observers: List<JobObserver>                       │
-  │ - cancelledJobs: Set<String>                         │
-  │ - dispatcherThread: Thread                           │
-  │ - running: boolean                                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── owns ──► (1) PriorityQueue
-   ├──► [has-a] 1 ── dispatches ──► (Many) Threads
-   └──► [has-a] 1 ── notifies ──► (Many) JobObservers
+                        ┌───────────────────────────────────────────────┐
+                        │                 JobScheduler                  │
+                        ├───────────────────────────────────────────────┤
+                        │ - queue: PriorityQueue<ScheduledJob>          │
+                        │ - lock: ReentrantLock                         │
+                        │ - entryAdded: Condition                       │
+                        │ - workerPool: ThreadPoolExecutor              │
+                        │ - observers: List<JobObserver>                │
+                        │ - cancelledJobs: Set<String>                  │
+                        │ - running: boolean                            │
+                        ├───────────────────────────────────────────────┤
+                        │ + schedule(job, delayMs): void                │
+                        │ + cancel(jobId): void                         │
+                        │ - dispatcherLoop(): void  «sleep-until-due»   │
+                        │ - executeJob(sj): void  «AHA backoff/repeat»  │
+                        └───────────────────────────────────────────────┘
+                                                │
+                       ┌────────────────────────┴─────────────────────────┐
+                       ▼                                                  ▼
+                       queues (ordered)                                   notifies
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Job                          │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - task: Runnable                                     │
-  │ - priority: int                                      │
-  │ - maxRetries: int                                    │
-  │ - intervalMs: long                                   │
-  │ - job: Job                                           │
-  │ - nextFireTime: long                                 │
-  │ - retryCount: int                                    │
-  └──────────────────────────────────────────────────────┘
+  ┌────────────────────────────────────────┐          ┌──────────────────────────────────────┐
+  │              «Comparable»              │          │             «interface»              │
+  │              ScheduledJob              │          │             JobObserver              │
+  ├────────────────────────────────────────┤          ├──────────────────────────────────────┤
+  │ - job: Job                             │          │ + onJobSubmitted(id)                 │
+  │ - nextFireTime: long                   │          │ + onJobCompleted(id)                 │
+  │ - retryCount: int                      │          │ + onJobFailed(id, attempt, err)      │
+  ├────────────────────────────────────────┤          │ + onJobRetried(id, attempt, nextMs)  │
+  │ + delayForRetry(baseMs): void  «x2^n»  │          └──────────────────────────────────────┘
+  │ + scheduleNextExecution(): void        │
+  │ + compareTo(other): int                │
+  └────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     JobObserver                      │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
+                       │
+                       ▼
+                       wraps
+            ┌─────────────────────┐
+            │         Job         │
+            ├─────────────────────┤
+            │ - id: String        │
+            │ - task: Runnable    │
+            │ - priority: int     │
+            │ - maxRetries: int   │
+            │ - intervalMs: long  │
+            └─────────────────────┘
 
-`
-          } />
+  AHA: the dispatcher does a TIMED condition-wait until the head job's fire time;
+  scheduling an earlier job signals the condition so it wakes early (no busy-poll).
+
+  Legend:   ◆── owns    ──▶ queues/notifies    ▼ wraps
+`} />
+          <ul>
+            <li><strong>Time-ordered queue</strong>: <code>ScheduledJob</code> is comparable so the queue head is always the next job to fire, with priority breaking ties.</li>
+            <li><strong>Job as a command</strong>: <code>Job</code> wraps an opaque task, so the scheduler runs anything without knowing what it does.</li>
+            <li><strong>Lifecycle telemetry</strong>: <code>JobObserver</code> receives submit, complete, fail, and retry events without cluttering the dispatch loop.</li>
+          </ul>
         </div>
       ),
     },
@@ -553,6 +607,25 @@ Domain Class Diagram & Entity Relationships:
               Allows logging metrics or alert trackers to hook into execution outcomes seamlessly without cluttering execution thread loops.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Delay-Ordered Dispatch & Exponential Backoff",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A scheduler lives or dies on two decisions: which job runs next, and when a failed job should run again. Both are solved with a min-heap ordered by fire time plus an exponential retry curve.</p>
+          <h3>The Sleep-Until-Due Dispatcher</h3>
+          <p>Jobs are kept in a priority queue ordered by their next fire time, so the head is always the soonest job. Rather than busy-polling, the dispatcher peeks the head and waits on a condition variable for exactly the gap until that fire time. If a new, earlier job arrives, scheduling it signals the condition so the dispatcher wakes early and recomputes. This is the aha moment: a timed condition wait gives millisecond-accurate firing while consuming almost no CPU when idle.</p>
+          <ol>
+            <li>Peek the head of the queue. If empty, wait indefinitely until something is scheduled.</li>
+            <li>If the head is due, poll it, skip it if cancelled, otherwise hand it to the worker pool.</li>
+            <li>If the head is in the future, wait on the condition for exactly that many milliseconds, or until signalled.</li>
+          </ol>
+          <h3>Exponential Backoff on Failure</h3>
+          <p>When a task throws, the scheduler does not retry immediately, which would hammer a struggling dependency. Instead it computes a delay of base times two raised to the attempt number, so successive retries wait 2, 4, 8 and so on multiples of the base. The job is re-enqueued with that future fire time and flows through the same dispatcher. A recurring job, by contrast, resets its retry count and re-enqueues at now plus its interval, which keeps one-time retries and periodic repetition in a single code path.</p>
         </div>
       ),
     },
@@ -603,11 +676,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating prioritized dispatch loops in Java and Python:</p>
+          <p>Clean reference designs demonstrating prioritized dispatch loops with exponential backoff in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A job scheduler is a priority-queue engine with command execution and lifecycle events, so it shares its backbone with other queueing and task-oriented designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/29-stock-brokerage" className="content-internal-link">Stock Brokerage System</Link> is another priority-queue engine that orders work deterministically.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/21-task-planner" className="content-internal-link">Task Planner</Link> is the dependency-aware cousin that sequences work by prerequisites.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> shares the retry-and-dispatch pipeline over unreliable work.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> wraps each job as an opaque executable unit.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> streams scheduling and execution telemetry.</li>
+          </ul>
         </div>
       ),
     },

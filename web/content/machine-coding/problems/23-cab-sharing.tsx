@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Cab Sharing (Uber-lite)";
 export const summary = "Design a ride-hailing platform supporting ride matching by proximity, Strategy-based dynamic/surge pricing, atomic state CAS modifications, and Observer-based trip status tracking.";
@@ -396,6 +397,10 @@ export function runDriver(): void {
     service.completeTrip(trip.id);
   }
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -548,7 +553,6 @@ if __name__ == "__main__":
     trip = service.request_ride("RIDER-A", Location(1.2, 1.2), Location(8.0, 8.0), 10)
     if trip:
         service.complete_trip(trip.id)
-Loc: file:///C:/Users/Ronnie%20R%20Gandhi/.gemini/antigravity-ide/brain/498eae8e-33c9-4e08-becf-df0783caf368/.system_generated/tasks/task-1973.log
 `;
 
 export const content: ProblemContent = {
@@ -588,76 +592,81 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between riders, drivers, pricing models, and active trips:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service owns the driver pool and active trips and delegates fare computation to a pricing strategy. A trip holds its driver and advances through a lifecycle while notifying rider and driver observers, and each driver carries an atomic status flag so it is claimed exactly once. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Cab Sharing (Uber-lite)  ·  UML Class Diagram
+============================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Trip                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - riderId: String                                    │
-  │ - driver: Driver                                     │
-  │ - pickup: Location                                   │
-  │ - drop: Location                                     │
-  │ - fare: double                                       │
-  │ - status: TripStatus                                 │
-  │ - observers: List<TripObserver>                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── contains ──► (1) Driver
-   └──► [has-a] 1 ── notifies ──► (Many) TripObservers
+                                                     ┌─────────────────────────────────────────────────────┐
+                                                     │                  CabSharingService                  │
+                                                     ├─────────────────────────────────────────────────────┤
+                                                     │ - drivers: List<Driver>                             │
+                                                     │ - activeTrips: Map<String, Trip>                    │
+                                                     │ - pricingStrategy: PricingStrategy                  │
+                                                     ├─────────────────────────────────────────────────────┤
+                                                     │ + requestRide(riderId, pickup, drop, demand): Trip  │
+                                                     │ + completeTrip(tripId): void                        │
+                                                     │ + setPricingStrategy(s): void                       │
+                                                     └─────────────────────────────────────────────────────┘
+                                                                                │
+                       ┌────────────────────────────────────────────────────────┼──────────────────────────────────────────────────────────────┐
+                       ▼                                                        ▼                                                              ▼
+                       tracks                                                   pools                                                          prices-via
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  CabSharingService                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - drivers: List<Driver>                              │
-  │ - activeTrips: Map<String, Trip>                     │
-  │ - pricingStrategy: PricingStrategy                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── uses ──► (1) PricingStrategy
-   └──► [has-a] 1 ── maps ──► (Many) Drivers
+  ┌────────────────────────────────────────┐        ┌──────────────────────────────────────────────────────┐        ┌─────────────────────────────────────────────────────┐
+  │                  Trip                  │        │                        Driver                        │        │                     «interface»                     │
+  ├────────────────────────────────────────┤        ├──────────────────────────────────────────────────────┤        │                   PricingStrategy                   │
+  │ - id, riderId: String                  │        │ - id, name: String                                   │        ├─────────────────────────────────────────────────────┤
+  │ - driver: Driver                       │        │ - status: AtomicReference<DriverStatus>              │        │ + calculateFare(start, end, demand, avail): double  │
+  │ - pickup, drop: Location               │        │ - location: Location                                 │        └─────────────────────────────────────────────────────┘
+  │ - fare: double                         │        ├──────────────────────────────────────────────────────┤
+  │ - status: TripStatus                   │        │ + compareAndSetStatus(exp, upd): boolean  «AHA CAS»  │
+  │ - observers: List<TripObserver>        │        └──────────────────────────────────────────────────────┘
+  ├────────────────────────────────────────┤
+  │ + transitionTo(next): boolean  «sync»  │
+  │ + addObserver(o): void                 │
+  └────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Driver                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - name: String                                       │
-  │ - status: AtomicReference<DriverStatus>              │
-  │ - location: Location                                 │
-  └──────────────────────────────────────────────────────┘
+                       │ notifies
+                       ▼
+  ┌──────────────────────────────────────────────┐
+  │                 «interface»                  │
+  │                 TripObserver                 │
+  ├──────────────────────────────────────────────┤
+  │ + onTripStatusChanged(tripId, status): void  │
+  └──────────────────────────────────────────────┘
+                       △
+                         implements
+  ┌────────────────────────────┐    ┌────────────────────────────┐
+  │       RiderNotifier        │    │       DriverNotifier       │
+  ├────────────────────────────┤    ├────────────────────────────┤
+  │ + onTripStatusChanged(..)  │    │ + onTripStatusChanged(..)  │
+  └────────────────────────────┘    └────────────────────────────┘
+                                                                                                                                               △
+                                                                                                                                                 implements
+                                                                                                             ┌──────────────────────────────┐    ┌──────────────────────────────┐
+                                                                                                             │   StandardPricingStrategy    │    │     SurgePricingStrategy     │
+                                                                                                             ├──────────────────────────────┤    ├──────────────────────────────┤
+                                                                                                             │ + calculateFare(..): double  │    │ + calculateFare(..): double  │
+                                                                                                             └──────────────────────────────┘    └──────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Location                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - lat: double                                        │
-  │ - lon: double                                        │
-  └──────────────────────────────────────────────────────┘
+                                                                ┌──────────────────────────────┐     ┌────────────────────────────────┐     ┌────────────────────────┐
+                                                                │           Location           │     │             «enum»             │     │         «enum»         │
+                                                                ├──────────────────────────────┤     │          DriverStatus          │     │       TripStatus       │
+                                                                │ - lat, lon: double           │     ├────────────────────────────────┤     ├────────────────────────┤
+                                                                ├──────────────────────────────┤     │ AVAILABLE / ON_TRIP / OFFLINE  │     │ REQUESTED / ONGOING    │
+                                                                │ + distanceTo(other): double  │     └────────────────────────────────┘     │ COMPLETED / CANCELLED  │
+                                                                └──────────────────────────────┘                                            └────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   PricingStrategy                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: StandardPricingStrategy, SurgePricingStrategy
+  AHA: compare-and-swap collapses check-then-act into one atomic op. No lock on the
+  driver pool, yet a driver is claimed by exactly one trip even under a request stampede.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     TripObserver                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: RiderNotifier, DriverNotifier
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ prices/notifies    △── implements interface    ·· uses enum
+`} />
           <ul>
-            <li><strong>Strategy Pricing Polymorphism</strong>: <code>PricingStrategy</code> enables modular surge and dynamic base rate definitions.</li>
-            <li><strong>Trip Observer Pipelines</strong>: Enforces decoupled notification flows to keep interfaces independent.</li>
+            <li><strong>Swappable pricing</strong>: <code>PricingStrategy</code> isolates surge and standard fare maths, so monetisation changes never touch matching.</li>
+            <li><strong>Observer trip updates</strong>: each <code>Trip</code> transition pushes to rider and driver notifiers without the trip knowing who listens.</li>
+            <li><strong>Atomic driver claim</strong>: the driver status is a compare-and-swap register, so two concurrent ride requests can never both grab the same car.</li>
           </ul>
         </div>
       ),
@@ -679,6 +688,25 @@ Domain Class Diagram & Entity Relationships:
               Utilizing thread-safe Atomic registers (like Java's <code>AtomicReference</code>) guarantees that two ride allocations can never claim the same driver.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Compare-And-Swap Matching & Surge Pricing",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Two ideas carry this design: claiming a driver without a blocking lock, and pricing a trip from live supply and demand. The first is the concurrency core, the second is a small, swappable formula.</p>
+          <h3>Lock-Free Driver Claim</h3>
+          <ol>
+            <li>Scan available drivers and pick the one closest to the pickup point. This scan is read-only and holds no lock.</li>
+            <li>Attempt a compare-and-swap on the chosen driver&rsquo;s status, flipping AVAILABLE to ON_TRIP in a single atomic step.</li>
+            <li>If the swap succeeds this request owns the driver; if it fails another request won the race, so this one reports no match.</li>
+          </ol>
+          <p>The aha moment is that compare-and-swap collapses check-then-act into one indivisible operation. No mutex guards the driver pool, yet a driver can be handed to exactly one trip even under a stampede of simultaneous requests, which is far cheaper than locking the whole list.</p>
+          <h3>Supply-Demand Surge</h3>
+          <p>Fare is delegated to a strategy. The standard policy is distance times a base rate, while the surge policy multiplies that rate when the ratio of active demand to available drivers crosses a threshold. Because availability is counted at the moment of matching, the multiplier reflects real-time scarcity rather than a static schedule, and swapping strategies changes pricing behaviour without touching the matching path.</p>
         </div>
       ),
     },
@@ -725,11 +753,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs detailing dynamic pricing and trip observers in Java and Python:</p>
+          <p>Clean reference designs detailing compare-and-swap matching, dynamic pricing, and trip observers in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Cab sharing is a geospatial dispatch system with a resource-claim race and dynamic pricing, so it links to other matching and pricing designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/22-food-delivery" className="content-internal-link">Food Delivery (Zomato-lite)</Link> solves the same proximity matching and atomic assignment for couriers.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/03-elevator-system" className="content-internal-link">Elevator System</Link> shares the dispatch-and-cost model for assigning a mobile resource to a request.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> is another system where surge and throttling respond to live load.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the fare policy swappable between standard and surge.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> pushes trip status changes to rider and driver apps.</li>
+          </ul>
         </div>
       ),
     },

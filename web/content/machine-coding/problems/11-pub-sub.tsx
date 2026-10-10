@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Pub-Sub System (Kafka-lite)";
 export const summary = "Design an in-process pub-sub message broker supporting topics, multiple consumer groups, at-least-once delivery, and backpressure.";
@@ -280,6 +281,10 @@ export function runDriver(): void {
     console.log("Fraud Alert Group read: " + m.payload + " (Offset: " + m.offset + ")");
   });
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -421,67 +426,68 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between brokers, partitions, and consumers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The broker owns the topic registry and the consumer groups. A topic fans out into partitions, each partition is an append-only log of messages with monotonic offsets, and every consumer group tracks its own read position per partition. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
+================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     PubSubBroker                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - topics: Map<String, Topic>                         │
-  │ - groups: Map<String, ConsumerGroup>                 │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── maps ──► (Many) Topics
-   └──► [has-a] 1 ── maps ──► (Many) ConsumerGroups
+                       ┌────────────────────────────────────────────┐
+                       │                PubSubBroker                │
+                       ├────────────────────────────────────────────┤
+                       │ - topics: Map<String, Topic>               │
+                       │ - groups: Map<String, ConsumerGroup>       │
+                       ├────────────────────────────────────────────┤
+                       │ + createTopic(name, parts): void           │
+                       │ + registerConsumerGroup(id): void          │
+                       │ + publish(topic, part, payload): Message   │
+                       │ + poll(topic, part, group): List<Message>  │
+                       └────────────────────────────────────────────┘
+                                              │
+                   ┌──────────────────────────┴──────────────────────────┐
+                   ▼                                                     ▼
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      Partition                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: int                                            │
-  │ - messages: List<Message>                            │
-  │ - offsetGenerator: AtomicInteger                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── possesses ──► (Many) Messages
+  ┌────────────────────────────────┐                ┌─────────────────────────────────────────┐
+  │             Topic              │                │              ConsumerGroup              │
+  ├────────────────────────────────┤                ├─────────────────────────────────────────┤
+  │ - name: String                 │                │ - id: String                            │
+  │ - partitions: List<Partition>  │                │ - partitionOffsets: Map<Integer, Long>  │
+  └────────────────────────────────┘                ├─────────────────────────────────────────┤
+                                                    │ + getOffset(part): long                 │
+                                                    │ + commit(part, offset): void            │
+                                                    └─────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Topic                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - partitions: List<Partition>                        │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── contains ──► (Many) Partitions
+                   │ contains many
+                   ▼
+  ┌───────────────────────────────────────────┐
+  │                 Partition                 │
+  ├───────────────────────────────────────────┤
+  │ - id: int                                 │
+  │ - messages: List<Message>                 │
+  │ - offsetGenerator: AtomicInteger          │
+  ├───────────────────────────────────────────┤
+  │ + append(payload): Message  «sync»        │
+  │ + getMessagesFrom(offset): List<Message>  │
+  └───────────────────────────────────────────┘
+                   │ holds many
+                   ▼
+        ┌────────────────────┐
+        │      Message       │
+        ├────────────────────┤
+        │ - id: String       │
+        │ - payload: String  │
+        │ - offset: long     │
+        └────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Message                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - payload: String                                    │
-  │ - offset: long                                       │
-  └──────────────────────────────────────────────────────┘
+  AHA: a Partition is an append-only log with monotonic offsets; the broker never
+  deletes on read. Each ConsumerGroup stores its own next-offset per partition, so
+  many readers share one log. Offset commits AFTER delivery  =>  at-least-once.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    ConsumerGroup                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - partitionOffsets: Map<Integer, Long>               │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     PubSubDriver                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ◆── owns / contains    ┄▶ reads via offset
+`} />
           <ul>
-            <li><strong>Decoupled Offset Managers</strong>: <code>ConsumerGroup</code> houses distinct offset maps mapping partition IDs to read indices, preventing cross-group interference.</li>
-            <li><strong>Thread-Safe Partition Logs</strong>: <code>Partition</code> wraps structural message append pipelines under synchronized mutex guards.</li>
+            <li><strong>Partition as an append-only log</strong>: each <code>Partition</code> assigns a monotonically increasing offset on append, which is what makes replay and ordered reads possible.</li>
+            <li><strong>Independent group offsets</strong>: a <code>ConsumerGroup</code> stores a per-partition offset, so billing and analytics read the same log at their own pace without interfering.</li>
+            <li><strong>At-least-once commit</strong>: the broker advances a group&rsquo;s offset only after messages are handed out, so a crash mid-poll re-delivers rather than drops.</li>
           </ul>
         </div>
       ),
@@ -500,6 +506,32 @@ Domain Class Diagram & Entity Relationships:
               By maintaining thread-safe immutable structures (<code>CopyOnWriteArrayList</code>) inside partition data streams, reader processes poll message records cleanly without locking writer channels.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Offset-Based Delivery & At-Least-Once Semantics",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <h3>The log plus an offset per reader</h3>
+          <p>
+            The core trick that makes this scale is separating storage from consumption. A partition is a simple append-only log where every message gets the next integer offset. The broker never deletes a message when it is read. Instead each consumer group remembers a single number per partition, the offset of the next message it wants, so many independent readers share one copy of the log and nobody blocks anybody else.
+          </p>
+          <ol>
+            <li>Publish appends the payload and stamps it with the next offset for that partition.</li>
+            <li>Poll reads the group&rsquo;s stored offset, returns every message at or after it, and advances the stored offset past the last one handed out.</li>
+            <li>Rewinding is just writing a smaller offset back, which replays history for free.</li>
+          </ol>
+          <h3>At-least-once versus at-most-once</h3>
+          <p>
+            When the offset is committed decides the delivery guarantee. Committing after the consumer has processed the batch gives at-least-once: if the consumer crashes before committing, the same messages come back on the next poll, so nothing is lost but a duplicate is possible. Committing before processing would instead give at-most-once, where a crash loses the in-flight batch. This design commits after delivery, so downstream handlers must be idempotent to absorb the occasional repeat.
+          </p>
+          <h3>Why partitions exist</h3>
+          <p>
+            Ordering is only guaranteed within a partition, never across them. By hashing a key to a partition, all events for one entity stay ordered while unrelated entities spread across partitions for parallel throughput. This is the fundamental trade that lets the system scale horizontally while still preserving per-key order.
+          </p>
         </div>
       ),
     },
@@ -553,11 +585,36 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Highly scalable production blueprints in Java and Python:</p>
+          <p>Highly scalable production blueprints showing partitioned logs, independent group offsets, and at-least-once delivery in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>The pub-sub broker is the backbone of event-driven design: a durable log, many independent readers, and ordered partitions. Its ideas feed directly into notification, logging, and queueing systems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> is a natural consumer of this broker, fanning events out to email, SMS, and push channels.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/15-logger-library" className="content-internal-link">Logger Library</Link> shares the append-only log and asynchronous consumer model.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/32-job-scheduler" className="content-internal-link">Job Scheduler</Link> also pulls work items from a queue and tracks progress per worker.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> decouples publishers from the subscribers that react to events.</li>
+          </ul>
+          <h3>Core Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link> explains how consumers absorb the duplicates that at-least-once delivery can produce.</li>
+          </ul>
         </div>
       ),
     },

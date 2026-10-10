@@ -1,22 +1,23 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "Replication, Failover, & Leader Election";
-export const summary = "Replication adds read capacity and failover, but sync vs async replication and leader election determine how much data you might lose or how stale reads can get.";
+export const summary = "Replication adds read capacity and failover, but the choice between synchronous and asynchronous replication, plus how leader election works, determines how much data you might lose or how stale reads can get.";
 
 const tableReplication = [
   {
     "type": "Synchronous",
     "behavior": "Primary blocks write acknowledgments until secondaries write to disk.",
     "pros": "Zero data loss window during primary crashes.",
-    "cons": "Write latencies increase; if a secondary node fails, all writes block."
+    "cons": "Write latencies increase, and if a secondary node fails, all writes block."
   },
   {
     "type": "Asynchronous",
-    "behavior": "Primary acknowledges write instantly; syncs secondaries in background.",
-    "pros": "Ultra-low write latency; highly available.",
+    "behavior": "Primary acknowledges write instantly, then syncs secondaries in the background.",
+    "pros": "Ultra-low write latency and highly available.",
     "cons": "Data loss window if primary crashes before secondaries sync."
   },
   {
@@ -63,7 +64,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">When you need the database to survive a node crash, replication and failover are the first tools you reach for. One leader accepts writes; replicas catch up; election picks a new leader when heartbeats stop.</p>
+          <p className="text-sm mb-3">When you need the database to survive a node crash, replication and failover are the first tools you reach for. One leader accepts writes, replicas catch up behind it, and an election picks a new leader when heartbeats stop.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -87,11 +88,11 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">We picture one leader accepting writes while replicas catch up — sync or async — and failover promoting a replica when the leader disappears:</p>
+          <p className="text-sm text-muted mb-2">We picture one leader accepting writes while replicas catch up, either synchronously or asynchronously, and failover promoting a replica when the leader disappears:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🚦 Replication Latency Bounds</p>
-              <p className="text-xs mt-1">Balance consistency: pick Synchronous for financials; choose Asynchronous for read-heavy social profiles.</p>
+              <p className="text-xs mt-1">Balance consistency: pick Synchronous for financials, and choose Asynchronous for read-heavy social profiles.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🗳️ Majority Quorum (N/2 + 1)</p>
@@ -104,7 +105,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Candidates often say "read replicas" without naming sync vs async. State your RPO: synchronous replication means RPO ≈ 0 but higher write latency; async is faster but readers may see stale data. If they ask about split-brain, mention quorum (N/2 + 1) and fencing.</p>
+            <p className="text-sm mt-1">Candidates often say "read replicas" without naming synchronous versus asynchronous. State your RPO: synchronous replication means RPO is roughly 0 but higher write latency, while async is faster but readers may see stale data. If they ask about split-brain, mention quorum (N/2 + 1) and fencing.</p>
           </div>
         </div>
       )
@@ -139,7 +140,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Narrate the replication path as interview steps. <strong>Step 1 — Write path:</strong> client sends mutation to the primary leader. <strong>Step 2 — Replicate:</strong> leader streams WAL entries to followers — sync waits for quorum, async acks immediately. <strong>Step 3 — Read path:</strong> route analytics to replicas; state whether stale reads are acceptable. <strong>Step 4 — Heartbeat loss:</strong> followers miss leader heartbeats and start election. <strong>Step 5 — Failover:</strong> new leader promoted; proxy or DNS cuts traffic to the survivor.</p>
+          <p className="text-sm">Narrate the replication path as interview steps. <strong>Step 1 (write path):</strong> the client sends a mutation to the primary leader. <strong>Step 2 (replicate):</strong> the leader streams WAL entries to followers, where sync waits for quorum and async acknowledges immediately. <strong>Step 3 (read path):</strong> route analytics to replicas and state whether stale reads are acceptable. <strong>Step 4 (heartbeat loss):</strong> followers miss leader heartbeats and start an election. <strong>Step 5 (failover):</strong> a new leader is promoted, and a proxy or DNS cuts traffic over to the survivor.</p>
           <AsciiDiagram diagram={diagram1} />
         </div>
       )
@@ -150,20 +151,20 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Sync vs async replication and Raft vs Bully are the two tables we walk through on the whiteboard:</p>
+          <p className="text-sm mb-2">Synchronous versus asynchronous replication, and Raft versus Bully, are the two tables we walk through on the whiteboard:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li>Sync replication blocks until replicas persist; async acknowledges immediately — your RPO/RTO follows from this choice:</li>
+            <li>Sync replication blocks until replicas persist, while async acknowledges immediately, so your RPO and RTO follow from this choice:</li>
           </ul>
           <ContentTable headers={["Type Model", "Behavioral Mechanic", "Durability Benefit", "Latency Cost"]} rows={tableReplication} />
 
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
-            <li>Production clusters use Raft or Paxos for leader election — Bully is textbook-only and rarely deployed at scale:</li>
+            <li>Production clusters use Raft or Paxos for leader election, while Bully is textbook-only and rarely deployed at scale:</li>
           </ul>
           <ContentTable headers={["Consensus Algorithm", "Liveness Heartbeat", "Safety Validation"]} rows={tableElectionAlgorithms} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">State your RPO out loud: synchronous replication means RPO ≈ 0 but higher write latency; async is faster but readers may lag. If they ask about split-brain, mention quorum and fencing.</p>
+            <p className="text-sm mt-1">State your RPO out loud: synchronous replication means RPO is roughly 0 but higher write latency, while async is faster but readers may lag. If they ask about split-brain, mention quorum and fencing.</p>
           </div>
         </div>
       )
@@ -174,7 +175,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Read scaling and write durability trade off — we name both sides:</p>
+          <p className="text-sm mb-2">Read scaling and write durability trade off against each other, so we name both sides:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -185,11 +186,11 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Failover interviews pivot to RPO/RTO, split-brain, and flapping — we bring these up first:</p>
+          <p className="text-sm mb-2">Failover interviews pivot to RPO and RTO, split-brain, and flapping, so we bring these up first:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">⏱️ RPO &amp; RTO Framing</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>RPO (Recovery Point Objective):</strong> How much data you can lose in a failure. Synchronous replication → RPO ≈ 0; async replication → RPO equals unreplicated WAL (seconds to minutes).</p>
-            <p className="text-xs"><strong>RTO (Recovery Time Objective):</strong> How fast you must restore service. Leader election + DNS/proxy cutover + replica catch-up set the floor — state why your replication mode matches the product SLA.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>RPO (Recovery Point Objective):</strong> How much data you can lose in a failure. Synchronous replication gives an RPO of roughly 0, while async replication gives an RPO equal to the unreplicated WAL (seconds to minutes).</p>
+            <p className="text-xs"><strong>RTO (Recovery Time Objective):</strong> How fast you must restore service. Leader election, DNS or proxy cutover, and replica catch-up together set the floor, so state why your replication mode matches the product SLA.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
@@ -200,7 +201,7 @@ export const content: ConceptContent = {
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ Split-Brain (Dual Masters)</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> After a partition, the minority side may promote a new leader while the old leader still accepts writes — both paths corrupt shared state.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> After a partition, the minority side may promote a new leader while the old leader still accepts writes, and both paths corrupt shared state.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Leaders must hold quorum (N/2 + 1). A leader in a minority partition steps down when it cannot reach a majority.</p>
           </div>
 
@@ -250,12 +251,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Replication connects to WAL durability, CAP trade-offs, and gossip-based failure detection:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Write-Ahead Logging (WAL) & Data Durability</strong>: Streaming WAL segments to secondary replicas.</li>
-            <li><strong>CAP Theorem & Consistency Models</strong>: Trading write latencies against read staleness.</li>
-            <li><strong>Gossip Membership Protocol</strong>: Discovering crashed node statuses decentralized.</li>
-          </ul>
+          <p className="text-sm">Replication connects to durability, consistency trade-offs, and failure detection. The segments that a leader streams to its secondaries are exactly the records described in <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">WAL and Data Durability</Link>. The decision of whether a read may lag or must be fresh is the write-latency-versus-read-staleness trade covered by <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and Consistency Models</Link>. And the decentralized way a cluster notices that a node has crashed, which triggers the election in the first place, is the job of the <Link prefetch={false} href="/system-design/core-concepts/28-gossip-protocol" className="content-internal-link">Gossip Protocol</Link>.</p>
         </div>
       )
     },

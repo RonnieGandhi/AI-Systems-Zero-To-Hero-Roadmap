@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "In-Memory SQL Database";
 export const summary = "Design an in-memory relational database supporting CREATE TABLE, INSERT, SELECT (with WHERE, ORDER BY, LIMIT), DELETE, and basic transactions.";
@@ -193,7 +194,7 @@ class Table {
         rwLock.writeLock().lock();
         try {
             rows.clear();
-            for (Map<String, Object> indexMap : indexes.values()) {
+            for (Map<Object, List<Map<String, Object>>> indexMap : indexes.values()) {
                 indexMap.clear();
             }
             for (Map<String, Object> r : backup) {
@@ -493,6 +494,46 @@ export class Database {
     return Array.from(this.tables.keys());
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export function runDriver(): void {
+  const db = new Database();
+
+  db.createTable("Users");
+  const users = db.getTable("Users")!;
+  users.addColumn("id", ColumnType.INTEGER, true);
+  users.addColumn("name", ColumnType.STRING, false);
+  users.addColumn("age", ColumnType.INTEGER, false);
+
+  users.insert({ id: 1, name: "Alice", age: 25 });
+  users.insert({ id: 2, name: "Bob", age: 30 });
+  users.insert({ id: 3, name: "Charlie", age: 22 });
+
+  console.log("--- Querying Users: age >= 24 (ordered by age desc) ---");
+  const result = users.select(
+    ["id", "name", "age"],
+    (row) => (row.age ?? 0) >= 24,
+    (a, b) => (b.age ?? 0) - (a.age ?? 0),
+    10
+  );
+  result.forEach((row) => console.log(JSON.stringify(row)));
+
+  const tx = new Transaction(db);
+  tx.begin();
+  try {
+    users.insert({ id: 4, name: "David", age: 28 });
+    console.log("Inserted row inside transaction.");
+    console.log("Current count: " + users.getRawRows().length);
+    throw new Error("Simulating checkout cancellation");
+  } catch (e: any) {
+    console.log("Encountered exception: " + e.message + ". Performing rollback.");
+    tx.rollback();
+  }
+
+  console.log("Count after rollback: " + users.getRawRows().length);
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -726,58 +767,64 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between schemas, query builders, and row lists:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The database owns named tables, each table holds its schema, rows, and indexes under a read-write lock, and a transaction captures per-table snapshots so it can roll back. Columns are typed value objects. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+In-Memory SQL Database  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Table                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - schema: Map<String, Column>                        │
-  │ - rows: List<Map<String, Object>>                    │
-  │ - indexes: Map<String, Map<Object, List<Map<Stri...  │
-  │ - rwLock: ReentrantReadWriteLock                     │
-  │ - primaryKeyColumn: String                           │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── maintains ──► (1) Schema
-   ├──► [has-a] 1 ── stores ──► (Many) Column
-   └──► [has-a] 1 ── retains ──► (Many) Index
+                                         ┌─────────────────────────────────┐
+                                         │            Database             │
+                                         ├─────────────────────────────────┤
+                                         │ - tables: Map<String, Table>    │
+                                         ├─────────────────────────────────┤
+                                         │ + createTable(name): void       │
+                                         │ + getTable(name): Table         │
+                                         │ + getTableNames(): Set<String>  │
+                                         └─────────────────────────────────┘
+                                                          │
+                              ┌───────────────────────────┴────────────────────────────┐
+                              ▼                                                        ▼
+                              owns tables                                              guarded-by
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     Transaction                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - db: Database                                       │
-  │ - snapshots: Map<String, List<Map<String, Object>>>  │
-  │ - active: boolean                                    │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── operates ──► (1) Database
-
-  ┌──────────────────────────────────────────────────────┐
-  │                       Database                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - tables: Map<String, Table>                         │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── contains ──► (Many) Table
-
-  ┌──────────────────────────────────────────────────────┐
-  │                        Column                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - type: ColumnType                                   │
-  │ - isPrimaryKey: boolean                              │
+  ┌──────────────────────────────────────────────────────┐          ┌─────────────────────────────────────┐
+  │                        Table                         │          │             Transaction             │
+  ├──────────────────────────────────────────────────────┤          ├─────────────────────────────────────┤
+  │ - name: String                                       │          │ - db: Database                      │
+  │ - schema: Map<String, Column>                        │          │ - snapshots: Map<String, List<..>>  │
+  │ - rows: List<Map<String, Object>>                    │          │ - active: boolean                   │
+  │ - indexes: Map<String, Map<Object, List<..>>>        │          ├─────────────────────────────────────┤
+  │ - rwLock: ReentrantReadWriteLock                     │          │ + begin(): void  «snapshot all»     │
+  │ - primaryKeyColumn: String                           │          │ + commit(): void                    │
+  ├──────────────────────────────────────────────────────┤          │ + rollback(): void  «restore»       │
+  │ + insert(row): void  «PK uniqueness»                 │          └─────────────────────────────────────┘
+  │ + select(proj, where, order, limit)  «AHA pipeline»  │
+  │ + delete(predicate): void                            │
+  │ + getRawRows()/restoreRows(backup)                   │
   └──────────────────────────────────────────────────────┘
 
-`
-          } />
+                              │
+                              ▼
+                              schema of
+                ┌──────────────────────────┐
+                │         «value»          │
+                │          Column          │
+                ├──────────────────────────┤
+                │ - name: String           │
+                │ - type: ColumnType       │
+                │ - isPrimaryKey: boolean  │
+                └──────────────────────────┘
+
+  ·· Transaction snapshots every Table's rows on begin(); rollback() restores them (Memento)
+
+  AHA: SELECT = filter(WHERE) -> sort(ORDER BY) -> limit -> project, each a plain function;
+  hash indexes turn equality lookups + PK uniqueness checks into O(1) probes.
+
+  Legend:   ◆── owns    ──▶ owns/guarded    ▼ schema
+`} />
           <ul>
-            <li><strong>Polymorphic Schemas</strong>: <code>Table</code> stores row records and maps column definitions.</li>
-            <li><strong>Row Documents</strong>: Rows are stored as fast primitive maps matching column names to values.</li>
+            <li><strong>Table as the engine</strong>: <code>Table</code> validates, stores, indexes, and queries rows behind a <code>ReentrantReadWriteLock</code>.</li>
+            <li><strong>Snapshot transactions</strong>: <code>Transaction</code> copies every table&rsquo;s rows on begin and restores them on rollback.</li>
+            <li><strong>Typed schema</strong>: <code>Column</code> carries name, type, and primary-key flag, driving type-checked inserts.</li>
           </ul>
         </div>
       ),
@@ -796,6 +843,28 @@ Domain Class Diagram & Entity Relationships:
               <code>Table</code> manages row storage; <code>Transaction</code> tracks catalog states; <code>Database</code> manages table registers.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Query Pipeline, Indexing & Snapshot Transactions",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Three mechanisms make this a real database rather than a list of maps: a composable query pipeline, hash indexes for fast lookups and uniqueness, and snapshot isolation for transactions.</p>
+          <h3>SELECT As A Filter, Sort, Project, Limit Pipeline</h3>
+          <p>A query is expressed as four independent stages rather than one monolithic method. The WHERE clause is a predicate that filters rows, ORDER BY is a comparator that sorts the survivors, LIMIT truncates, and the projection picks the requested columns. Modelling each clause as a plain function makes the query engine trivially extensible and mirrors how real planners compose operators.</p>
+          <ol>
+            <li>Scan rows and keep those satisfying the WHERE predicate.</li>
+            <li>Sort the matches with the ORDER BY comparator if present.</li>
+            <li>Truncate to the LIMIT.</li>
+            <li>Project only the requested columns into fresh rows.</li>
+          </ol>
+          <h3>Hash Indexes For Lookups And Primary Keys</h3>
+          <p>Each indexed column maintains a map from value to the list of rows holding that value. This turns an equality lookup from an O(n) scan into an O(1) probe, and it is also how primary-key uniqueness is enforced cheaply: an insert checks the primary-key index for the incoming value before committing the row. Indexes are maintained incrementally on every insert and delete so they never drift from the data.</p>
+          <h3>Transactions By Snapshot And Restore</h3>
+          <p>The aha moment for transactions is choosing simplicity over a write-ahead log. On begin, the transaction copies every table&rsquo;s rows into a snapshot. Commit simply discards the snapshot, while rollback restores each table from its snapshot, rebuilding indexes in the process. This gives clean all-or-nothing semantics for an in-memory engine without the machinery of per-operation undo records, trading extra memory for a dramatically simpler and less error-prone rollback.</p>
         </div>
       ),
     },
@@ -848,11 +917,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating SQL executors in Java and Python:</p>
+          <p>Clean reference designs demonstrating the query pipeline, indexing, and snapshot transactions in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>An in-memory SQL database is a storage engine with indexing, querying, and transactions, so it connects to other infrastructure and data-structure designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory Key-Value Store</Link> is the simpler storage engine this generalises with schema and queries.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/31-in-memory-cache-lru" className="content-internal-link">In-Memory Cache (LRU/LFU)</Link> shares the concurrent in-memory store with its own eviction twist.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/25-search-engine-trie" className="content-internal-link">Search Engine with Trie</Link> is another indexing-heavy query engine.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/interpreter" className="content-internal-link">Interpreter</Link> frames each SQL clause as a composable operator.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/memento" className="content-internal-link">Memento</Link> captures table snapshots for transactional rollback.</li>
+          </ul>
         </div>
       ),
     },

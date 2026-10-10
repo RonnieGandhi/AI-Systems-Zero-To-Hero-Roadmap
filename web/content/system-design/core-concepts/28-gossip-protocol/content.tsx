@@ -1,16 +1,17 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "Gossip Protocol";
-export const summary = "Gossip protocols spread cluster membership and health state peer-to-peer without a central coordinator — eventual consistency in exchange for partition tolerance at scale.";
+export const summary = "Gossip protocols spread cluster membership and health state peer-to-peer without a central coordinator, trading eventual consistency for partition tolerance at scale.";
 
 const tableAccrualValues = [
   {
     "threshold": "phi = 1",
     "probability": "10% probability that the heartbeat is merely late (due to transient network lag).",
-    "action": "Increase heartbeat monitoring frequency; prepare fallback routes."
+    "action": "Increase heartbeat monitoring frequency and prepare fallback routes."
   },
   {
     "threshold": "phi = 3",
@@ -60,7 +61,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">When you can't afford a central coordinator for membership and health, nodes gossip state to random peers until the cluster converges. We see this in Cassandra, Consul, and Dynamo-style systems.</p>
+          <p className="text-sm mb-3">When you can't afford a central coordinator for membership and health, nodes gossip state to random peers until the cluster converges. We see this pattern in Cassandra, Consul, and Dynamo-style systems.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -84,7 +85,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">Gossip spreads metadata peer-to-peer without a central coordinator — eventual consistency by design. Pair with concept <strong>#27 Merkle Tree</strong> for anti-entropy data repair and <strong>#08 Replication</strong> for contrasting leader-based vs decentralized membership.</p>
+          <p className="text-sm text-muted mb-2">Gossip spreads metadata peer-to-peer without a central coordinator, which makes it eventually consistent by design. Pair it with <Link prefetch={false} href="/system-design/core-concepts/27-merkle-tree" className="content-internal-link">Merkle Tree</Link> for anti-entropy data repair and with <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link> for contrasting leader-based against decentralized membership.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🦠 Epidemic Dissemination</p>
@@ -101,7 +102,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Gossip is eventually consistent — don't use it for strong consistency requirements. Good for failure detection and cluster membership. Mention phi accrual failure detector if they push on how you avoid false positives.</p>
+            <p className="text-sm mt-1">Gossip is eventually consistent, so don't use it for strong consistency requirements. It is good for failure detection and cluster membership. Mention the phi accrual failure detector if they push on how you avoid false positives.</p>
           </div>
         </div>
       )
@@ -112,7 +113,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Gossip spreads membership and failure state without a central coordinator — epidemic protocols for large clusters. Three lenses:</p>
+          <p className="text-sm mb-2">Gossip spreads membership and failure state without a central coordinator, using epidemic protocols for large clusters. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -136,12 +137,12 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk gossip round as interview steps. <strong>Step 1 — Seed:</strong> node picks random peer every T seconds. <strong>Step 2 — Exchange:</strong> swap membership/failure state vectors. <strong>Step 3 — Merge:</strong> union state, increment version counters. <strong>Step 4 — Converge:</strong> after O(log N) rounds, all nodes share consistent view. <strong>Step 5 — Failure mark:</strong> node absent for suspect threshold → marked dead.</p>
+          <p className="text-sm">Walk a gossip round as interview steps. <strong>Step 1 (seed):</strong> a node picks a random peer every T seconds. <strong>Step 2 (exchange):</strong> the two swap membership and failure state vectors. <strong>Step 3 (merge):</strong> each unions the state and increments version counters. <strong>Step 4 (converge):</strong> after O(log N) rounds, all nodes share a consistent view. <strong>Step 5 (failure mark):</strong> a node that stays absent past the suspect threshold is marked dead.</p>
           <AsciiDiagram diagram={diagram1} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Say convergence is eventual — during partition, different nodes may disagree briefly. Pair gossip with quorum for decisions that must not split.</p>
+            <p className="text-sm mt-1">Say convergence is eventual, because during a partition different nodes may disagree briefly. Pair gossip with quorum for decisions that must not split.</p>
           </div>
         </div>
       )
@@ -152,10 +153,7 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Fanout, round interval, and suspicion threshold tune convergence vs bandwidth — we compare:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Phi accrual thresholds</strong> — interpreting heartbeat delay as suspicion, not binary failure:</li>
-          </ul>
+          <p className="text-sm mb-2">Fanout, round interval, and suspicion threshold tune convergence against bandwidth, which we compare by interpreting heartbeat delay as graded suspicion rather than binary failure:</p>
           <ContentTable headers={["Suspicion Level (phi)", "Heartbeat Lateness Probability", "System Action Policy"]} rows={tableAccrualValues} />
         </div>
       )
@@ -166,7 +164,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Decentralized scalability trades eventual consistency and message overhead — we state both:</p>
+          <p className="text-sm mb-2">Decentralized scalability trades against eventual consistency and message overhead, so we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -177,7 +175,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Split views during partition, gossip storm on large clusters — we name mitigations:</p>
+          <p className="text-sm mb-2">Split views during a partition and gossip storms on large clusters are the main failure modes, so we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ The False Positive Node Ejection Storm</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Under severe cross-datacenter network congestion, heartbeat delays spike. If the cluster uses a static heartbeat timeout, nodes mistake network lag for crashes, ejecting healthy nodes from the cluster. This triggers massive data re-replication loops that worsen network congestion, melting the cluster.</p>
@@ -227,14 +225,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Gossip connects to consistent hashing rings, CAP eventual consistency, and Merkle repair:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>#07 CAP Theorem</strong> — gossip is an AP membership pattern.</li>
-            <li><strong>#08 Replication &amp; Leader Election</strong> — Raft/etcd for CP metadata vs gossip for AP membership.</li>
-            <li><strong>#27 Merkle Tree</strong> — anti-entropy sync during gossip rounds.</li>
-            <li><strong>#88 Service Discovery</strong> (problem) — Consul/etcd health checks and registration.</li>
-            <li><strong>#106 ZooKeeper Coordination</strong> (problem) — CP alternative to gossip membership.</li>
-          </ul>
+          <p className="text-sm">Gossip connects to CAP tradeoffs, leader-based replication, and Merkle repair. It is an AP membership pattern that sits on the availability side of the <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem</Link>, and it contrasts with the Raft and etcd CP metadata path in <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>. The anti-entropy sync that runs during gossip rounds uses the <Link prefetch={false} href="/system-design/core-concepts/27-merkle-tree" className="content-internal-link">Merkle Tree</Link>. For full builds, the <Link prefetch={false} href="/system-design/problems/88-service-discovery" className="content-internal-link">Service Discovery</Link> problem covers Consul and etcd health checks and registration, while the <Link prefetch={false} href="/system-design/problems/106-distributed-coordination-zookeeper" className="content-internal-link">Distributed Coordination (ZooKeeper)</Link> problem is the CP alternative to gossip membership.</p>
         </div>
       )
     },
@@ -247,12 +238,12 @@ export const content: ConceptContent = {
           <h3>SWIM Protocol Mechanics</h3>
           <p className="text-sm">Modern implementations (Consul Serf, memberlist) follow <strong>SWIM</strong> (Scalable Weakly-consistent Infection-style Membership):</p>
           <ol className="list-decimal pl-4 text-xs space-y-1">
-            <li><strong>Ping</strong> — node A selects random node B and sends a direct ping.</li>
-            <li><strong>Indirect probe</strong> — if B does not ack within timeout, A asks k other nodes to ping B on A&apos;s behalf (handles A→B network partition vs B crash).</li>
-            <li><strong>Suspicion</strong> — if indirect probes also fail, A marks B as suspect and gossips the suspicion (not immediate ejection).</li>
-            <li><strong>Refutation</strong> — if B is alive, it refutes the suspicion; phi accrual delays ejection until confidence is high.</li>
+            <li><strong>Ping</strong>: Node A selects a random node B and sends a direct ping.</li>
+            <li><strong>Indirect probe</strong>: If B does not ack within the timeout, A asks k other nodes to ping B on A&apos;s behalf, which distinguishes an A-to-B network partition from a real B crash.</li>
+            <li><strong>Suspicion</strong>: If the indirect probes also fail, A marks B as suspect and gossips the suspicion rather than ejecting immediately.</li>
+            <li><strong>Refutation</strong>: If B is alive, it refutes the suspicion, and phi accrual delays ejection until confidence is high.</li>
           </ol>
-          <p className="text-sm">This indirect-probe step is what separates SWIM from naive heartbeat timeouts — a single network blip between A and B does not falsely eject B.</p>
+          <p className="text-sm">This indirect-probe step is what separates SWIM from naive heartbeat timeouts, because a single network blip between A and B does not falsely eject B.</p>
 
           <h3>Decentralized Consensus vs Gossip Dissemination</h3>
           <p className="text-sm">System designers often confuse **Consensus Protocols** (e.g., Raft, Paxos) with **Gossip Protocols** (e.g., SWIM). While both orchestrate cluster states, they target opposite priorities on the CAP spectrum:</p>
@@ -262,7 +253,7 @@ export const content: ConceptContent = {
           <p className="text-xs font-semibold mb-2">Workload: distributed locks, schema registry, strongly consistent metadata (ZooKeeper, etcd).</p>
 
           <h4>2. Gossip Protocols (AP Focus)</h4>
-          <p className="text-xs text-muted mb-2">Prioritize high availability and fast propagation. There are no elected leaders; all nodes are peers. State updates are broadcast asynchronously, accepting temporary inconsistencies (eventual consistency) in exchange for partition resilience.</p>
+          <p className="text-xs text-muted mb-2">Prioritize high availability and fast propagation. There are no elected leaders, and all nodes are peers. State updates are broadcast asynchronously, accepting temporary inconsistencies (eventual consistency) in exchange for partition resilience.</p>
           <p className="text-xs font-semibold mb-2">Workload: cluster metadata, token rings, service discovery (Cassandra, Consul Serf).</p>
         </div>
       )

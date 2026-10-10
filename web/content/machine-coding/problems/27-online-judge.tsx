@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Online Judge (LeetCode-lite)";
 export const summary = "Design an online judge platform featuring Strategy-based sandbox execution runners, asynchronous thread pools for code evaluation, and Observer-based leaderboard/user profile updates.";
@@ -376,6 +377,10 @@ export function runDriver(): void {
   const sub = new Submission("S-101", "User-TS", "P-1", "a+b", "python");
   engine.submit(sub);
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -632,99 +637,79 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between runners, test cases, evaluation engines, and observers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The judge engine owns the problem catalogue, a map of language runners, and a thread pool that evaluates submissions asynchronously. Each language sits behind a <code>CodeRunner</code> strategy, and results fan out to observers that update the leaderboard and user stats. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Online Judge (LeetCode-lite)  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     JudgeEngine                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - problems: Map<String, Problem>                     │
-  │ - runners: Map<String, CodeRunner>                   │
-  │ - observers: List<SubmissionObserver>                │
-  │ - evaluationExecutor: ExecutorService                │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── uses ──► (1) CodeRunner
-   ├──► [has-a] 1 ── possesses ──► (Many) Problems
-   └──► [has-a] 1 ── notifies ──► (Many) SubmissionObservers
+                                      ┌─────────────────────────────────────────────────┐
+                                      │                   JudgeEngine                   │
+                                      ├─────────────────────────────────────────────────┤
+                                      │ - problems: Map<String, Problem>                │
+                                      │ - runners: Map<String, CodeRunner>              │
+                                      │ - observers: List<SubmissionObserver>           │
+                                      │ - evaluationExecutor: ExecutorService           │
+                                      ├─────────────────────────────────────────────────┤
+                                      │ + submit(submission): void  «async»             │
+                                      │ - evaluate(submission): void  «AHA first-fail»  │
+                                      │ + addObserver(o): void                          │
+                                      └─────────────────────────────────────────────────┘
+                                                               │
+                            ┌──────────────────────────────────┴──────────────────────────────────┐
+                            ▼                                                                     ▼
+                            runs-via                                                              notifies
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Problem                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - title: String                                      │
-  │ - testCases: List<TestCase>                          │
-  │ - timeLimitMs: long                                  │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── contains ──► (Many) TestCases
+  ┌───────────────────────────────────────────────────┐                      ┌─────────────────────────────────────────┐
+  │                    «interface»                    │                      │               «interface»               │
+  │                    CodeRunner                     │                      │           SubmissionObserver            │
+  ├───────────────────────────────────────────────────┤                      ├─────────────────────────────────────────┤
+  │ + execute(code, input, timeout): ExecutionResult  │                      │ + onSubmissionJudged(submission): void  │
+  └───────────────────────────────────────────────────┘                      └─────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      Submission                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - userId: String                                     │
-  │ - problemId: String                                  │
-  │ - code: String                                       │
-  │ - language: String                                   │
-  │ - result: JudgeResult                                │
-  └──────────────────────────────────────────────────────┘
+                            △
+                              implements
+  ┌─────────────────────────────────┐    ┌─────────────────────────────────┐
+  │          PythonRunner           │    │           JavaRunner            │
+  ├─────────────────────────────────┤    ├─────────────────────────────────┤
+  │ + execute(..): ExecutionResult  │    │ + execute(..): ExecutionResult  │
+  └─────────────────────────────────┘    └─────────────────────────────────┘
+                                                                                                  △
+                                                                                                    implements
+                                                         ┌─────────────────────────────────────┐    ┌─────────────────────────────────────────────────┐
+                                                         │         LeaderboardUpdater          │    │                 UserStatManager                 │
+                                                         ├─────────────────────────────────────┤    ├─────────────────────────────────────────────────┤
+                                                         │ - userPoints: Map<String, Integer>  │    │ - userSolvedProblems: Map<String, Set<String>>  │
+                                                         ├─────────────────────────────────────┤    ├─────────────────────────────────────────────────┤
+                                                         │ + onSubmissionJudged(..)            │    │ + onSubmissionJudged(..)                        │
+                                                         └─────────────────────────────────────┘    └─────────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   ExecutionResult                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - output: String                                     │
-  │ - isSuccess: boolean                                 │
-  │ - timeUsedMs: long                                   │
-  └──────────────────────────────────────────────────────┘
+  ── Data model ─────────────────────────────────────────────────────────────
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       TestCase                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - input: String                                      │
-  │ - expectedOutput: String                             │
-  └──────────────────────────────────────────────────────┘
+  ┌──────────────────────────────┐     ┌──────────────────────────────────┐     ┌───────────────────────┐
+  │           Problem            │     │            Submission            │     │    ExecutionResult    │
+  ├──────────────────────────────┤     ├──────────────────────────────────┤     ├───────────────────────┤
+  │ - id, title: String          │     │ - id, userId, problemId: String  │     │ - output: String      │
+  │ - testCases: List<TestCase>  │     │ - code, language: String         │     │ - isSuccess: boolean  │
+  │ - timeLimitMs: long          │     │ - result: JudgeResult            │     │ - timeUsedMs: long    │
+  └──────────────────────────────┘     └──────────────────────────────────┘     └───────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   UserStatManager                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - userSolvedProblems: Map<String, Set<String>>       │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements SubmissionObserver
+  ┌───────────────────────────┐        ┌────────────────┐
+  │         TestCase          │        │     «enum»     │
+  ├───────────────────────────┤        │  JudgeResult   │
+  │ - input: String           │        ├────────────────┤
+  │ - expectedOutput: String  │        │ AC / WA / TLE  │
+  └───────────────────────────┘        │ MLE / RE       │
+                                       └────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  LeaderboardUpdater                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - userPoints: Map<String, Integer>                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements SubmissionObserver
+  AHA: verdict = FIRST failing test case (short-circuit), not an aggregate. Submit only
+  enqueues onto a bounded pool; pool size caps concurrent sandboxes (back-pressure).
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  SubmissionObserver                  │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: LeaderboardUpdater, UserStatManager
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      CodeRunner                      │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: PythonRunner, JavaRunner
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ runs/notifies    △── implements interface    ·· uses enum
+`} />
           <ul>
-            <li><strong>Polymorphic Code Runners</strong>: <code>CodeRunner</code> abstracts sandbox executions away from submission managers.</li>
-            <li><strong>Test Case Validators</strong>: <code>TestCase</code> pairs input matrices with exact target expected outputs.</li>
+            <li><strong>Pluggable runners</strong>: <code>CodeRunner</code> isolates sandbox execution per language, so adding a new language is a new runner and a map entry.</li>
+            <li><strong>Async evaluation</strong>: submissions are judged on a bounded thread pool, so a slow or looping program never blocks the submission path.</li>
+            <li><strong>Observer fan-out</strong>: a judged submission notifies <code>SubmissionObserver</code> implementations, decoupling scoring and stats from the judging loop.</li>
           </ul>
         </div>
       ),
@@ -746,6 +731,25 @@ Domain Class Diagram & Entity Relationships:
               Isolating output comparison math from execution sandboxes protects test validators from system process anomalies and thread termination issues.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Verdict Resolution & Async Judging",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The heart of a judge is turning many test-case executions into a single verdict, done off the request thread so the platform stays responsive under contest load.</p>
+          <h3>Short-Circuit Verdict</h3>
+          <ol>
+            <li>Start optimistically assuming Accepted.</li>
+            <li>Run each test case in order. A crash yields Runtime Error, exceeding the time limit yields Time Limit Exceeded, and an output mismatch yields Wrong Answer.</li>
+            <li>The instant any test case produces a non-accepting result, stop and report it.</li>
+          </ol>
+          <p>The aha moment is that the verdict is the first failing test case, not an aggregate. Short-circuiting on first failure both matches real judge semantics and saves compute, since there is no point running later cases once a submission is known to be wrong.</p>
+          <h3>Asynchronous Evaluation</h3>
+          <p>Submitting only enqueues work onto a bounded thread pool and returns immediately, so the caller never waits for sandboxed execution. The pool size caps concurrent sandboxes, which is the back-pressure that protects the machine from a submission storm. When judging finishes, the result is pushed to observers, so leaderboard points and solved-problem sets update without the judge loop knowing who consumes them.</p>
         </div>
       ),
     },
@@ -796,11 +800,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating sandbox runner abstractions in Java and Python:</p>
+          <p>Clean reference designs demonstrating sandbox runner strategies, async judging, and observer updates in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>An online judge is an async worker-pool system with pluggable executors and observer-driven stats, so it connects to scheduling, notification, and task-lifecycle designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/32-job-scheduler" className="content-internal-link">Job Scheduler</Link> generalises the async worker-pool execution model used here.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/21-task-planner" className="content-internal-link">Task Planner (Jira-lite)</Link> shares the observer-driven updates on unit-of-work completion.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/15-logger-library" className="content-internal-link">Logger Library</Link> is another async producer-consumer pipeline with a bounded worker.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes each language runner an interchangeable sandbox.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> pushes judged results to leaderboard and stats.</li>
+          </ul>
         </div>
       ),
     },

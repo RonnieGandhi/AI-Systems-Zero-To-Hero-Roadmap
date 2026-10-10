@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "E-commerce Cart & Checkout";
 export const summary = "Design a shopping cart and checkout system supporting item management, promo code application, tax calculation by jurisdiction, shipping cost estimation, and order placement.";
@@ -579,6 +580,10 @@ export function runDemoSimulation(): void {
   console.log("Placed Order! Details: " + receipt);
   console.log("=== TS CART SIMULATION COMPLETE ===");
 }
+
+
+// Run the demo (directly executable).
+runDemoSimulation();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -804,100 +809,57 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural blueprint tracking carts, orders, taxes, and promotional workflows:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The order service is the checkout coordinator: it guards inventory with per-product locks and leans on three collaborators, a promotion family, a jurisdiction-aware tax calculator, and a shipping estimator. A cart holds items that each freeze their price at insertion. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+E-commerce Cart & Checkout  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     OrderService                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - inventory: ConcurrentHashMap<String, AtomicInt...  │
-  │ - productLocks: ConcurrentHashMap<String, Reentr...  │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── queries ──► (1) TaxCalculator
-   └──► [has-a] 1 ── applies ──► (1) Promotion
+                                        ┌────────────────────────────────────────────────────────────────────────────┐
+                                        │                                OrderService                                │
+                                        ├────────────────────────────────────────────────────────────────────────────┤
+                                        │ - inventory: Map<String, AtomicInteger>                                    │
+                                        │ - productLocks: Map<String, ReentrantLock>                                 │
+                                        ├────────────────────────────────────────────────────────────────────────────┤
+                                        │ + placeOrder(cart, jurisdiction, promo, ..)  «AHA sorted-lock + prop tax»  │
+                                        │ + mergeCarts(guest, user)                                                  │
+                                        │ + addInventory(id, qty)                                                    │
+                                        └────────────────────────────────────────────────────────────────────────────┘
+                                                                               │
+                   ┌────────────────────────────────────┬──────────────────────┴───────────────────────┬─────────────────────────────────────────────────┐
+                   ▼                                    ▼                                              ▼                                                 ▼
+                   checks out                           applies                                        queries                                           estimates
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Cart                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - cartId: String                                     │
-  │ - userId: String                                     │
-  │ - items: Map<String, CartItem>                       │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── contains ──► (Many) CartItems
+  ┌─────────────────────────────────┐     ┌───────────────────────────┐     ┌────────────────────────────────────────────────────┐     ┌──────────────────────────────────┐
+  │              Cart               │     │        «interface»        │     │                   TaxCalculator                    │     │        ShippingEstimator         │
+  ├─────────────────────────────────┤     │         Promotion         │     ├────────────────────────────────────────────────────┤     ├──────────────────────────────────┤
+  │ - cartId, userId: String        │     ├───────────────────────────┤     │ - taxRules: Map<String, Map<TaxCategory, Double>>  │     │ + estimateShipping(zip, weight)  │
+  │ - items: Map<String, CartItem>  │     │ + getPriority()           │     ├────────────────────────────────────────────────────┤     └──────────────────────────────────┘
+  ├─────────────────────────────────┤     │ + apply(subtotal, items)  │     │ + calculateTax(j, cat, amt)                        │
+  │ + addItem(product, qty)         │     └───────────────────────────┘     └────────────────────────────────────────────────────┘
+  └─────────────────────────────────┘
+                   │
+                   ▼ contains
+  ┌────────────────────────────────────┐
+  │              CartItem              │
+  ├────────────────────────────────────┤
+  │ - productId: String                │
+  │ - quantity: int                    │
+  │ - snapshotPrice: double  «frozen»  │
+  └────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       CartItem                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - productId: String                                  │
-  │ - quantity: int                                      │
-  │ - snapshotPrice: double                              │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── locks in price ──► (1) Snapshot
+  Cart ── contains ──▶ CartItem (snapshotPrice frozen at add-to-cart)
+  Promotion ◁── implemented by: PercentagePromo, BulkDiscountPromo (sorted by priority)
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Product                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - productId: String                                  │
-  │ - name: String                                       │
-  │ - weightKg: double                                   │
-  │ - basePrice: double                                  │
-  │ - livePrice: double                                  │
-  │ - taxCategory: TaxCategory                           │
-  └──────────────────────────────────────────────────────┘
+  AHA: promos apply in PRIORITY order (discounts don't commute). A cart-wide coupon is split per item
+  PROPORTIONALLY then taxed by each item's category, so tax-free food stays untaxed beside a taxed TV.
+  Multi-item checkout sorts productIds and locks in that global order -> no deadlock; re-check + deduct atomically.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  BulkDiscountPromo                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - code: String                                       │
-  │ - targetProductId: String                            │
-  │ - minQty: int                                        │
-  │ - discountPerItem: double                            │
-  │ - priority: int                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements Promotion
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   PercentagePromo                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - code: String                                       │
-  │ - discountPercentage: double                         │
-  │ - priority: int                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements Promotion
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    TaxCalculator                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - taxRules: Map<String, Map<TaxCategory, Double>>    │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      Promotion                       │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: PercentagePromo, BulkDiscountPromo
-
-  ┌──────────────────────────────────────────────────────┐
-  │                  ShippingEstimator                   │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ checks out/applies/queries    ▼── contains    ◁── implements    «frozen» snapshot price
+`} />
           <ul>
-            <li><strong>CartItem Instance</strong>: Stores immutable price snapshots explicitly, avoiding reliance on catalog queries during payment.</li>
-            <li><strong>TaxCalculator Module</strong>: Maintains tax code structures and applies appropriate percentage factors dynamically.</li>
+            <li><strong>CartItem</strong>: Stores an immutable price snapshot so payment never depends on a live catalog lookup.</li>
+            <li><strong>Promotion family</strong>: <code>PercentagePromo</code> and <code>BulkDiscountPromo</code> implement one interface, so new discount types plug in without touching checkout.</li>
+            <li><strong>Pluggable tax and shipping</strong>: <code>TaxCalculator</code> and <code>ShippingEstimator</code> isolate jurisdiction rules and freight math from the order flow.</li>
           </ul>
         </div>
       ),
@@ -913,6 +875,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Command Pattern</strong>: Treats cart updates and coupons addition as discrete operations to facilitate rolling back checkout pipelines.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples shipping weight estimation from tax rules.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Promotion Ordering, Proportional Tax & Deadlock-Free Checkout",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Checkout looks like simple arithmetic but hides three traps: the order discounts apply in, how a cart-level discount splits across differently taxed items, and how to deduct stock for many products at once without deadlocking.</p>
+          <h3>Snapshot Pricing And Promotion Priority</h3>
+          <p>Each line item freezes its unit price when added to the cart, so a mid-session price change never surprises the shopper at payment. Promotions then apply in a defined priority order because discounts do not commute: ten percent off followed by a flat five dollars off is not the same total as the reverse. Sorting by priority makes the final price deterministic and auditable, which is the aha moment that turns a pile of coupons into a predictable pipeline.</p>
+          <h3>Splitting A Cart Discount Across Tax Categories</h3>
+          <p>Tax cannot be charged on the pre-discount price, but a cart-wide coupon does not belong to any single item. The engine solves this by giving each item a share of the discounted subtotal proportional to its own contribution, then taxing that share at its category rate. This keeps a tax-free grocery item untaxed even when it shares a cart with a fully taxed electronic, which naive flat-rate tax would get wrong.</p>
+          <h3>Deadlock-Free Multi-Item Inventory</h3>
+          <p>Buying several products means locking several inventory rows. If two shoppers lock the same rows in opposite orders they deadlock forever. The fix is a global ordering: sort the product ids and always acquire locks in that order, so a cycle of waits can never form. Stock is re-checked under the lock, then deducted atomically, so limited stock is never oversold under a concurrent rush.</p>
+          <ol>
+            <li>Freeze each item price at add-to-cart time.</li>
+            <li>Apply promotions in priority order for a deterministic total.</li>
+            <li>Allocate the discount per item, then tax each by its category.</li>
+            <li>Sort product ids, lock in that order, re-check and deduct atomically.</li>
+          </ol>
         </div>
       ),
     },
@@ -965,11 +949,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating snapshot pricing, promotions, and atomic inventory checkout in Java and Python:</p>
+          <p>Production reference implementations demonstrating snapshot pricing, promotions, and atomic inventory checkout in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A cart and checkout is a pricing pipeline over contended inventory, so it connects to other transaction and rules designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/06-movie-booking-bms" className="content-internal-link">Movie Booking (BookMyShow)</Link> shares atomic reservation of limited inventory.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/60-property-rental-airbnb" className="content-internal-link">Property Rental (Airbnb)</Link> shares striped locking and multi-step order placement.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/49-fraud-detection-rules" className="content-internal-link">Fraud Detection Rules</Link> shares prioritized rule evaluation over a transaction.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps promotion and tax rules.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> frames cart operations for rollback.</li>
+          </ul>
         </div>
       ),
     },

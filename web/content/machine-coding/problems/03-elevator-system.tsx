@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Elevator System";
 export const summary = "Design an elevator control system for a building with N floors and M elevators, handling concurrent floor requests and minimizing wait time.";
@@ -484,56 +485,62 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Model layout showcasing state representation and strategy abstraction:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The controller sits at the top and fans out to the cabin, the pluggable dispatch strategy, and the request value object. Each field and method below mirrors the code blueprint, so the model and the implementation stay in sync.</p>
+          <AsciiDiagram diagram={`
+Elevator System  ·  UML Class Diagram
+====================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  ElevatorController                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - elevators: List<Elevator>                          │
-  │ - strategy: DispatchStrategy                         │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── controls ──► (Many) Elevators
-   └──► [has-a] 1 ── delegates ──► (1) DispatchStrategy
+                                               ┌──────────────────────────────────┐
+                                               │        ElevatorController        │
+                                               ├──────────────────────────────────┤
+                                               │ - elevators: List<Elevator>      │
+                                               │ - strategy: DispatchStrategy     │
+                                               ├──────────────────────────────────┤
+                                               │ + requestElevator(f, dir): void  │
+                                               │ + step(): void                   │
+                                               │ + hasActiveRequests(): bool      │
+                                               └──────────────────────────────────┘
+                                                                 │
+                   ┌─────────────────────────────────────────────┼─────────────────────────────────────────┐
+                   ▼                                             ▼                                         ▼
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Elevator                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: int                                            │
-  │ - currentFloor: int                                  │
-  │ - direction: Direction                               │
-  │ - upRequests: TreeSet<Integer>                       │
-  │ - downRequests: TreeSet<Integer>                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── maintains ──► (Many) CabinRequests
+  ┌────────────────────────────────┐          ┌────────────────────────────────────┐          ┌─────────────────────────┐
+  │            Elevator            │          │            «interface»             │          │         Request         │
+  ├────────────────────────────────┤          │          DispatchStrategy          │          ├─────────────────────────┤
+  │ - id: int                      │          ├────────────────────────────────────┤          │ - targetFloor: int      │
+  │ - currentFloor: int            │          │ + selectElevator(es, r): Elevator  │          │ - direction: Direction  │
+  │ - direction: Direction         │          └────────────────────────────────────┘          └─────────────────────────┘
+  │ - upRequests: TreeSet<int>     │
+  │ - downRequests: TreeSet<int>   │
+  ├────────────────────────────────┤
+  │ + addRequest(f): void  «sync»  │
+  │ + step(): void  «sync»         │
+  │ + hasRequests(): bool          │
+  └────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Request                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - targetFloor: int                                   │
-  │ - direction: Direction                               │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── represents ──► (1) HallCall
+                                                                 △
+                                                                   implements
+                                              ┌────────────────────────────────────┐                 ┌───────────┐
+                                              │      OptimalDispatchStrategy       │                 │  «enum»   │
+                                              ├────────────────────────────────────┤                 │ Direction │
+                                              │ + selectElevator(es, r): Elevator  │                 ├───────────┤
+                                              │ - calculateCost(e, r): int         │                 │ UP        │
+                                              └────────────────────────────────────┘                 │ DOWN      │
+                                                                                                     │ IDLE      │
+                                                                                                     └───────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   DispatchStrategy                   │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: OptimalDispatchStrategy
+  AHA: each cabin sweeps one direction fully (SCAN) using two sorted sets,
+  and the controller dispatches by a cost score so an on-the-way cabin wins
+  over an idle-but-far or wrong-direction cabin.
 
-`
-          } />
+  Legend:   ◆── composition / controls    ┄▶ uses (strategy)    △── implements
+
+  Direction «enum» is referenced by both Elevator (travel) and Request (hall-call intent).
+`} />
           <ul>
-            <li><strong>Encapsulated State Machine</strong>: Each <code>Elevator</code> cabin encapsulates its internal state (IDLE, MOVING_UP, MOVING_DOWN) and private request sorting collections.</li>
-            <li><strong>Strategy Separation</strong>: The <code>DispatchStrategy</code> interface is isolated, letting the controller swap dispatch algorithms at runtime.</li>
+            <li><strong>Encapsulated state machine</strong>: each <code>Elevator</code> owns its direction and its two sorted request sets, so the SCAN logic reads and mutates one cabin&rsquo;s state behind a lock.</li>
+            <li><strong>Strategy seam</strong>: the <code>DispatchStrategy</code> interface lets the controller swap Nearest-Idle, FCFS, or SCAN-optimised selection at runtime without edits to cabin code.</li>
+            <li><strong>Shared direction enum</strong>: both <code>Elevator</code> and <code>Request</code> depend on <code>Direction</code>, which keeps hall-call intent and cabin travel direction in the same vocabulary.</li>
           </ul>
         </div>
       ),
@@ -552,6 +559,36 @@ Domain Class Diagram & Entity Relationships:
               Dispatching algorithms (Nearest-Idle, FCFS, or SCAN-Optimized) implement a single interface, making the allocation logic completely pluggable.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: SCAN Scheduling & Dispatch Cost",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <h3>Cabin movement: the SCAN (elevator) algorithm</h3>
+          <p>
+            Each cabin keeps two sorted sets, one for floors above the current position and one for floors below. The cabin sweeps all the way in its current direction, stopping at every requested floor in order, and only reverses when nothing remains ahead. This is the classic SCAN, or LOOK, disk-scheduling idea applied to floors, and it beats first-come-first-served because it serves everything on the path before turning around, which lowers average wait time.
+          </p>
+          <ol>
+            <li>While moving up, pop the smallest floor from <code>upRequests</code> that is at or above the current floor and stop there.</li>
+            <li>When <code>upRequests</code> empties, switch to <code>downRequests</code> if any remain, otherwise go idle.</li>
+            <li>A new request simply drops into the matching set, so it is picked up automatically on the current or next sweep.</li>
+          </ol>
+          <h3>Cabin selection: the dispatch cost function</h3>
+          <p>
+            When a hall call arrives, the controller scores every cabin and picks the cheapest. An idle cabin costs the raw floor distance. A cabin already heading toward the caller in the same direction also costs the plain distance, because the stop is on its way. A cabin moving the wrong way, or past the caller, is penalised with a large constant so it is chosen only when nothing better exists.
+          </p>
+          <ul>
+            <li><strong>Idle cabin</strong>: <code>cost = abs(currentFloor - targetFloor)</code>.</li>
+            <li><strong>Same-direction and on the path</strong>: <code>cost = distance</code>.</li>
+            <li><strong>Opposite direction or already passed</strong>: <code>cost = distance + PENALTY</code>.</li>
+          </ul>
+          <p>
+            Swapping this scoring function is exactly what the strategy seam enables, so a variant that balances load across cabins or favours express zones changes only the cost rule rather than the cabin or controller code.
+          </p>
         </div>
       ),
     },
@@ -602,11 +639,37 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs showcasing operational patterns and thread-safety in Java and Python:</p>
+          <p>Clean reference designs showcasing the SCAN sweep, the dispatch cost function, and per-cabin thread safety in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>The elevator pairs a per-resource state machine with a pluggable dispatch strategy. That combination shows up anywhere a limited fleet must be matched to incoming demand.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link> is the sibling allocation problem where a compatibility matrix replaces the dispatch cost function.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/23-cab-sharing" className="content-internal-link">Cab Sharing (Uber-lite)</Link> matches drivers to riders by proximity, the same nearest-resource scoring at city scale.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/32-job-scheduler" className="content-internal-link">Job Scheduler</Link> reuses priority ordering and a dispatch loop to run queued work.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the dispatch algorithm swappable at runtime.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> captures the idle, moving-up, and moving-down transitions of a cabin.</li>
+          </ul>
+          <h3>Core Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/system-design/core-concepts/14-load-balancing-algorithms" className="content-internal-link">Load Balancing Algorithms</Link> generalises the dispatch cost function into fleet-wide request distribution.</li>
+          </ul>
         </div>
       ),
     },

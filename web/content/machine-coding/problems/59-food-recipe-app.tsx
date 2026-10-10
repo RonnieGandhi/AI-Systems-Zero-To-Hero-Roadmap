@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Food Recipe App";
 export const summary = "Design a recipe management app supporting recipe creation with structured ingredients, unit conversion, dietary filter search, and serving-size scaling.";
@@ -378,6 +379,10 @@ export function runDemoSimulation() {
   scaled.forEach(x => console.log("  " + x.quantity + " " + x.unit + " of " + x.name));
   console.log("=== TS RECIPE APP RUN COMPLETE ===");
 }
+
+
+// Run the demo (directly executable).
+runDemoSimulation();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -544,56 +549,56 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between recipes, ingredient measurements, and conversions:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service owns recipes, scales their ingredients, and ranks them against a pantry. Each recipe is a bag of typed ingredients, and the converter bridges weight and volume using an ingredient density table. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Food Recipe App  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Recipe                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - recipeId: String                                   │
-  │ - title: String                                      │
-  │ - baseServings: int                                  │
-  │ - ingredients: List<Ingredient>                      │
-  │ - instructions: List<String>                         │
-  │ - dietaryTags: Set<DietaryTag>                       │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── contains ──► (Many) Ingredient
+  ┌──────────────────────────────────────────────────────────────┐
+  │                        RecipeService                         │
+  ├──────────────────────────────────────────────────────────────┤
+  │ - recipes: List<Recipe>                                      │
+  ├──────────────────────────────────────────────────────────────┤
+  │ + scaleRecipe(recipe, servings)                              │
+  │ + findRecipesByIngredients(pantry, tags)  «AHA match score»  │
+  │ - getMatchScore(recipe, pantry)                              │
+  └──────────────────────────────────────────────────────────────┘
+                    │
+                    ┼
+                    ▼
+                    owns & ranks
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      Ingredient                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - quantity: double                                   │
-  │ - unit: Unit                                         │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── typed with ──► (1) Unit
+  ┌──────────────────────────────────┐      ┌──────────────────────────────────────────────────────────┐      ┌──────────────────────┐
+  │              Recipe              │      │                         «static»                         │      │        «enum»        │
+  ├──────────────────────────────────┤      │                      UnitConverter                       │      │         Unit         │
+  │ - recipeId, title: String        │      ├──────────────────────────────────────────────────────────┤      ├──────────────────────┤
+  │ - baseServings: int              │      │ - densities: Map<String, Double>                         │      │ type: Weight|Volume  │
+  │ - ingredients: List<Ingredient>  │      ├──────────────────────────────────────────────────────────┤      │ baseFactor: double   │
+  │ - dietaryTags: Set<DietaryTag>   │      │ + convert(ingredient, targetUnit)  «AHA density bridge»  │      └──────────────────────┘
+  └──────────────────────────────────┘      └──────────────────────────────────────────────────────────┘
+                    │
+                    ▼ contains
+         ┌─────────────────────┐
+         │     Ingredient      │
+         ├─────────────────────┤
+         │ - name: String      │
+         │ - quantity: double  │
+         │ - unit: Unit        │
+         └─────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    UnitConverter                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - densities: final Map<String, Double>               │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── evaluates conversions ──► (1) Density
+  Recipe ── contains ──▶ Ingredient ── typed with ──▶ Unit
+  UnitConverter ── reads ──▶ Unit.baseFactor  +  densities[name] (cross-family bridge)
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    RecipeService                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - recipes: List<Recipe>                              │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── searches ──► (1) Recipe
+  AHA: same-family convert is a pure ratio via a base unit; CROSS-family needs DENSITY (weight/density
+  = volume, volume*density = weight). Pantry ranking filters by dietary tags then scores by MATCHED/TOTAL
+  ingredients so a small makeable recipe outranks a big one that merely shares staples.
 
-`
-          } />
+  Legend:   ──▶ owns/contains/typed    «static» stateless converter    «enum» Unit metadata
+`} />
           <ul>
-            <li><strong>Ingredient Class</strong>: Encapsulates compound metrics (quantity, specific unit type, name reference).</li>
-            <li><strong>UnitConverter Service</strong>: Static translation matrix evaluating cross-family volumes and weights dynamically.</li>
+            <li><strong>Ingredient</strong>: Encapsulates quantity, a typed <code>Unit</code>, and a name reference.</li>
+            <li><strong>Density-aware conversion</strong>: <code>UnitConverter</code> uses an ingredient density table to cross between weight and volume families.</li>
+            <li><strong>Service as coordinator</strong>: <code>RecipeService</code> handles scaling and pantry ranking without touching individual unit math.</li>
           </ul>
         </div>
       ),
@@ -609,6 +614,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Open/Closed Principle (OCP)</strong>: The system permits extending unit conversions or introducing new ingredient types without modifying the core parsing routines.</li>
             <li><strong>Dependency Inversion Principle (DIP)</strong>: The recipe matchmaking processor relies on high-level set operations rather than low-level database structural details.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Density Conversion & Pantry Match Scoring",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Two computations carry this app: converting between units that do not share a dimension, and ranking recipes by how well they fit what a user already owns.</p>
+          <h3>Converting Across Dimensions Needs Density</h3>
+          <p>Within one family the conversion is a pure ratio: normalize the source to a base unit, then divide into the target. Cross-family is the interesting case because a cup of flour and a cup of lead do not weigh the same. The aha moment is that density is the bridge: weight divided by density gives volume, and volume multiplied by density gives weight. Routing every conversion through a single base unit per family means adding a new unit only requires one factor, never a new pairwise rule.</p>
+          <h3>Scaling Is A Single Ratio</h3>
+          <p>Serving size scaling multiplies every quantity by target over base servings and rounds to a sensible fraction. Returning fresh ingredient objects rather than mutating the recipe keeps the original definition reusable and makes the operation safe to run concurrently.</p>
+          <h3>Pantry Matching As A Normalized Score</h3>
+          <p>To recommend recipes, the engine first filters out any recipe missing a required dietary tag, then scores the rest by the fraction of ingredients the user already has. Normalizing by ingredient count is the key idea: it prevents a large recipe that happens to share many staples from outranking a small recipe the user can make right now, so the ranking rewards completeness rather than raw overlap.</p>
+          <ol>
+            <li>Same family: normalize to base unit, then divide into target.</li>
+            <li>Cross family: use density to move between weight and volume.</li>
+            <li>Scale by target over base servings into fresh ingredient objects.</li>
+            <li>Filter by dietary tags, then rank by matched fraction of ingredients.</li>
+          </ol>
         </div>
       ),
     },
@@ -661,11 +688,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating ingredient density translations and recipe scaling in Java and Python:</p>
+          <p>Production reference implementations demonstrating ingredient density translations and recipe scaling in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A recipe app blends unit conversion, filtering, and ranked search, so it connects to other catalog and scoring designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/52-news-feed-ranker" className="content-internal-link">News Feed Ranker</Link> shares filter-then-score-then-sort ranking.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/57-email-client" className="content-internal-link">Email Client</Link> shares tag filtering and relevance ordering.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/45-tinder-swipe-engine" className="content-internal-link">Tinder Swipe Engine</Link> shares attribute-based candidate ranking.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> separates intra-family ratio from cross-family density conversion.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open/Closed</Link> lets new units and tags extend without edits.</li>
+          </ul>
         </div>
       ),
     },

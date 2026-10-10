@@ -1,6 +1,7 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "Stream Processing Basics";
@@ -41,12 +42,12 @@ const tableEngines = [
   {
     "engine": "Apache Flink",
     "strength": "Stateful stream processing with event-time windows, watermarks, and checkpoint-based exactly-once semantics across failures.",
-    "tradeoff": "Separate cluster to operate; best for complex joins, CEP, and sub-second analytics at scale."
+    "tradeoff": "A separate cluster to operate, and best for complex joins, CEP, and sub-second analytics at scale."
   },
   {
     "engine": "Kafka Streams",
-    "strength": "Library embedded in your JVM service — no extra cluster. Reads/writes Kafka topics directly; EOS via idempotent producer + transactional commits.",
-    "tradeoff": "Tied to Kafka as source/sink; less suited to multi-source joins or heavy stateful CEP than Flink."
+    "strength": "A library embedded in your JVM service with no extra cluster. It reads and writes Kafka topics directly, with EOS via idempotent producer and transactional commits.",
+    "tradeoff": "Tied to Kafka as source and sink, and less suited to multi-source joins or heavy stateful CEP than Flink."
   }
 ];
 
@@ -73,7 +74,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">Stream processing turns unbounded event flows into real-time aggregates — windowed counts, joins, and alerts. We pick tumbling, sliding, or session windows based on what "current" means for the product.</p>
+          <p className="text-sm mb-3">Stream processing turns unbounded event flows into real-time aggregates such as windowed counts, joins, and alerts. We pick tumbling, sliding, or session windows based on what "current" means for the product.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -97,7 +98,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">Batch jobs answer &quot;what happened yesterday?&quot; Stream processors answer &quot;what is happening <em>now</em>?&quot; The hard part is not throughput — it is <strong>correctness under delay</strong>: events arrive out of order, clocks lie, and state must survive crashes. Problem <strong>#16 Distributed Stream Processing</strong> is the full Flink HLD; this concept covers the primitives both Flink and Kafka Streams share.</p>
+          <p className="text-sm text-muted mb-2">Batch jobs answer &quot;what happened yesterday?&quot; Stream processors answer &quot;what is happening <em>now</em>?&quot; The hard part is not throughput, it is <strong>correctness under delay</strong>: events arrive out of order, clocks lie, and state must survive crashes. The <Link prefetch={false} href="/system-design/problems/16-distributed-stream-processing" className="content-internal-link">Distributed Stream Processing</Link> problem is the full Flink HLD, while this concept covers the primitives both Flink and Kafka Streams share.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🕰️ Event vs Processing Time</p>
@@ -114,7 +115,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Candidates confuse stream processing with batch. Say whether you need sub-second latency (Flink/Spark Streaming) or minute-level is fine. Watermarks and late-arriving events trip people up — mention allowed lateness if ordering matters.</p>
+            <p className="text-sm mt-1">Candidates confuse stream processing with batch. Say whether you need sub-second latency (Flink or Spark Streaming) or minute-level is fine. Watermarks and late-arriving events trip people up, so mention allowed lateness if ordering matters.</p>
           </div>
         </div>
       )
@@ -125,7 +126,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Stream processing turns unbounded event logs into real-time aggregates and alerts — Flink, Kafka Streams, Spark Streaming. Three lenses:</p>
+          <p className="text-sm mb-2">Stream processing turns unbounded event logs into real-time aggregates and alerts using Flink, Kafka Streams, or Spark Streaming. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -149,7 +150,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk a streaming topology as interview steps. <strong>Step 1 — Source:</strong> consume from Kafka partition with offset tracking. <strong>Step 2 — Parse/transform:</strong> map, filter, enrich with join to reference data. <strong>Step 3 — Window:</strong> tumbling/sliding/session window for aggregates. <strong>Step 4 — Sink:</strong> write results to DB, cache, or downstream topic. <strong>Step 5 — Checkpoint:</strong> state backend snapshots for exactly-once recovery.</p>
+          <p className="text-sm">Walk a streaming topology as interview steps. <strong>Step 1 (source):</strong> consume from a Kafka partition with offset tracking. <strong>Step 2 (parse and transform):</strong> map, filter, and enrich with a join to reference data. <strong>Step 3 (window):</strong> a tumbling, sliding, or session window for aggregates. <strong>Step 4 (sink):</strong> write results to a DB, cache, or downstream topic. <strong>Step 5 (checkpoint):</strong> state backend snapshots for exactly-once recovery.</p>
           <AsciiDiagram diagram={diagram1} />
         </div>
       )
@@ -160,20 +161,20 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Event time vs processing time, window types, and stateful operators — we compare:</p>
+          <p className="text-sm mb-2">Event time versus processing time, window types, and stateful operators are what we compare:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Window types</strong> — how infinite streams are bounded for aggregation:</li>
+            <li><strong>Window types</strong>, meaning how infinite streams are bounded for aggregation:</li>
           </ul>
           <ContentTable headers={["Window Strategy", "Operational Mechanic", "Primary Use Case"]} rows={tableWindows} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
-            <li><strong>Flink vs Kafka Streams</strong> — when to name which in an interview:</li>
+            <li><strong>Flink versus Kafka Streams</strong>, meaning when to name which in an interview:</li>
           </ul>
           <ContentTable headers={["Engine", "Strength", "Tradeoff"]} rows={tableEngines} />
-          <p className="text-sm mt-3"><strong>Exactly-once processing (EOS) summary:</strong> At-least-once delivery + idempotent sinks is often enough. True EOS requires atomic checkpoint of operator state <em>and</em> output offsets together — Flink injects checkpoint barriers and replays from the last consistent snapshot on failure; Kafka Streams uses transactional writes with <code>processing.guarantee=exactly_once_v2</code>. Mention EOS when money or billing aggregates are at stake; at-least-once + idempotent counters suffices for dashboards.</p>
+          <p className="text-sm mt-3"><strong>Exactly-once processing (EOS) summary:</strong> At-least-once delivery plus idempotent sinks is often enough. True EOS requires an atomic checkpoint of operator state <em>and</em> output offsets together. Flink injects checkpoint barriers and replays from the last consistent snapshot on failure, while Kafka Streams uses transactional writes with <code>processing.guarantee=exactly_once_v2</code>. Mention EOS when money or billing aggregates are at stake, since at-least-once plus idempotent counters suffices for dashboards.</p>
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Say event time vs processing time when discussing windows — interviewers probe whether you understand skewed clocks and late arrivals.</p>
+            <p className="text-sm mt-1">Say event time versus processing time when discussing windows, because interviewers probe whether you understand skewed clocks and late arrivals.</p>
           </div>
         </div>
       )
@@ -184,7 +185,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Real-time insight trades late-data handling and operational complexity — we state both:</p>
+          <p className="text-sm mb-2">Real-time insight trades against late-data handling and operational complexity, so we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -195,7 +196,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Late events, state explosion, and duplicate processing — we name mitigations:</p>
+          <p className="text-sm mb-2">Late events, state explosion, and duplicate processing are the usual failures, so we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ The Late-Event Window Closed Starvation</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A mobile client goes offline inside a subway. When it reconnects 1 hour later, it uploads coordinates. Because the event-time watermark advanced past that window, the streaming engine drops the late-arriving events, losing data.</p>
@@ -245,14 +246,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Stream processing sits on Kafka, event sourcing, and time-series storage:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>#18 Kafka Architecture &amp; Guarantees</strong> — append-only event source for stream processors.</li>
-            <li><strong>#19 Event Sourcing &amp; CQRS</strong> — projection workers are a form of stream consumption.</li>
-            <li><strong>#33 Time-Series &amp; Metrics Storage</strong> — downstream sink for aggregated counters.</li>
-            <li><strong>#16 Distributed Stream Processing</strong> (problem) — Flink windows, watermarks, and EOS in a full HLD.</li>
-            <li><strong>#75 Fraud Detection</strong> (problem) — sliding-window velocity checks on payment events.</li>
-          </ul>
+          <p className="text-sm">Stream processing sits on durable logs, event projections, and time-series sinks. The append-only event source that feeds most stream processors is <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>. The projection workers that rebuild read models are themselves a form of stream consumption, as described in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>. Aggregated counters usually land in a <Link prefetch={false} href="/system-design/core-concepts/33-time-series-and-metrics-storage" className="content-internal-link">Time-Series and Metrics Storage</Link> backend. For full end-to-end builds, the <Link prefetch={false} href="/system-design/problems/16-distributed-stream-processing" className="content-internal-link">Distributed Stream Processing</Link> problem walks Flink windows, watermarks, and EOS, and the <Link prefetch={false} href="/system-design/problems/75-fraud-detection-system" className="content-internal-link">Fraud Detection System</Link> problem applies sliding-window velocity checks to payment events.</p>
         </div>
       )
     },

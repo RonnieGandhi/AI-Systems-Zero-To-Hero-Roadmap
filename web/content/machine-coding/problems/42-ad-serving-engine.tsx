@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Ad-Serving Engine";
 export const summary = "Design a real-time ad serving engine supporting advertiser bid management, second-price auction for slot allocation, targeting filters (geo, device, audience), and impression/click tracking.";
@@ -195,28 +196,28 @@ class AdServingEngine {
             eligibleCampaigns.add(campaign);
         }
 
-        if (eligibleCampaigns.isEmpty()) {
-            return "creative_fallback.jpg"; // Default fallback creative
-        }
+        // 4 & 5. Run the second-price Vickrey auction, then try an atomic budget deduction.
+        // If the winner lost its budget to a concurrent checkout, exclude it and re-run the
+        // auction among the remaining campaigns. This loop terminates (unlike naive recursion).
+        while (!eligibleCampaigns.isEmpty()) {
+            AuctionResult result = auctionStrategy.runAuction(eligibleCampaigns);
+            if (result == null) return "creative_fallback.jpg";
 
-        // 4. Run second-price Vickrey auction
-        AuctionResult result = auctionStrategy.runAuction(eligibleCampaigns);
-        if (result == null) return "creative_fallback.jpg";
+            AdCampaign winner = result.getWinner();
+            double cost = result.getCost();
 
-        AdCampaign winner = result.getWinner();
-        double cost = result.getCost();
+            if (winner.tryDeductBudget(cost)) {
+                frequencyCapper.recordImpression(context.getUserId(), winner.getId());
+                System.out.println("Served Ad: " + winner.getId() + " to " + context.getUserId() 
+                                   + ". Winner bid: $" + winner.getBidAmount() + ". Final Price Paid: $" + String.format("%.2f", cost));
+                return winner.getCreativeUrl();
+            }
 
-        // 5. Try atomic budget deduction
-        if (winner.tryDeductBudget(cost)) {
-            frequencyCapper.recordImpression(context.getUserId(), winner.getId());
-            System.out.println("Served Ad: " + winner.getId() + " to " + context.getUserId() 
-                               + ". Winner bid: $" + winner.getBidAmount() + ". Final Price Paid: $" + String.format("%.2f", cost));
-            return winner.getCreativeUrl();
-        } else {
-            // Recurse / fallback if winner ran out of budget in a race condition
+            // Winner ran out of budget in a race condition: drop it and retry the auction.
             System.out.println("Winner " + winner.getId() + " failed budget check due to concurrent checkout. Retrying...");
-            return serveAd(context);
+            eligibleCampaigns.remove(winner);
         }
+        return "creative_fallback.jpg";
     }
 }
 
@@ -404,24 +405,66 @@ export class AdServingEngine {
       return true;
     });
 
-    if (eligibleCampaigns.length === 0) {
-      return "creative_fallback.jpg";
+    // Run the auction, then try an atomic budget deduction. If the winner lost its budget to a
+    // concurrent checkout, exclude it and re-run the auction among the rest (this loop terminates).
+    while (eligibleCampaigns.length > 0) {
+      const result = this.auctionStrategy.runAuction(eligibleCampaigns);
+      if (!result) return "creative_fallback.jpg";
+
+      const { winner, cost } = result;
+
+      if (winner.tryDeductBudget(cost)) {
+        this.frequencyCapper.recordImpression(context.userId, winner.id);
+        console.log(\`Served Ad: \${winner.id} to \${context.userId}. Bid: \$\${winner.bidAmount}. Price Paid: \$\${cost.toFixed(2)}\`);
+        return winner.creativeUrl;
+      }
+
+      const idx = eligibleCampaigns.indexOf(winner);
+      if (idx >= 0) eligibleCampaigns.splice(idx, 1);
     }
-
-    const result = this.auctionStrategy.runAuction(eligibleCampaigns);
-    if (!result) return "creative_fallback.jpg";
-
-    const { winner, cost } = result;
-
-    if (winner.tryDeductBudget(cost)) {
-      this.frequencyCapper.recordImpression(context.userId, winner.id);
-      console.log(\`Served Ad: \${winner.id} to \${context.userId}. Bid: \$\${winner.bidAmount}. Price Paid: \$\${cost.toFixed(2)}\`);
-      return winner.creativeUrl;
-    } else {
-      return this.serveAd(context);
-    }
+    return "creative_fallback.jpg";
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export function runDriver(): void {
+  console.log("=== Real-Time Ad Serving Engine Simulation ===");
+
+  const engine = new AdServingEngine(new SecondPriceVickreyAuction(), 2);
+
+  const nike = new AdCampaign("C-NIKE", 2.5, 10.0, "nike_shoes.jpg");
+  nike.addSpecification(new GeoTargetingSpecification("US", "CA"));
+  nike.addSpecification(new DeviceTargetingSpecification(DeviceType.MOBILE));
+
+  const adidas = new AdCampaign("C-ADIDAS", 1.8, 15.0, "adidas_boost.jpg");
+  adidas.addSpecification(new GeoTargetingSpecification("US"));
+
+  const puma = new AdCampaign("C-PUMA", 3.0, 3.0, "puma_wild.jpg"); // high bid, tight budget
+  puma.addSpecification(new GeoTargetingSpecification("US"));
+
+  engine.registerCampaign(nike);
+  engine.registerCampaign(adidas);
+  engine.registerCampaign(puma);
+
+  const user = new UserContext("U-Mark", "US", DeviceType.MOBILE, new Set(["sports", "running"]));
+
+  const budgetSnapshot = (): void =>
+    console.log(
+      "  Budgets -> PUMA $" + puma.getRemainingBudget().toFixed(2) +
+      ", NIKE $" + nike.getRemainingBudget().toFixed(2) +
+      ", ADIDAS $" + adidas.getRemainingBudget().toFixed(2)
+    );
+
+  for (let req = 1; req <= 4; req++) {
+    console.log("\\n--- Ad Request " + req + " ---");
+    engine.serveAd(user);
+    budgetSnapshot();
+  }
+
+  console.log("\\n[Simulation Completed Successfully]");
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -601,7 +644,7 @@ if __name__ == "__main__":
     c2 = AdCampaign("C-ADIDAS", 1.80, 15.00, "adidas_boost.jpg")
     c2.add_specification(GeoTargetingSpecification("US"))
 
-    print(f"\n[Campaign Registered] {c2.id}")
+    print(f"\\n[Campaign Registered] {c2.id}")
     print(f"  Bid Amount       : \${c2.bid_amount}")
     print(f"  Remaining Budget : \${c2.get_remaining_budget():.2f}")
     print(f"  Targeting        : GEO(US)")
@@ -733,96 +776,79 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between targeting engines, auctions, and campaign budgets:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The engine holds campaigns, a frequency capper, and a pluggable auction strategy. Each campaign carries its bid, an atomic budget, and a list of targeting specifications. A request builds a user context, filters eligible campaigns, runs the auction, and charges the winner. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Ad-Serving Engine  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   AdServingEngine                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - campaigns: List<AdCampaign>                        │
-  │ - frequencyCapper: FrequencyCapper                   │
-  │ - auctionStrategy: AuctionStrategy                   │
-  │ - dailyCapLimit: int                                 │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── retains ──► (Many) AdCampaign
-   ├──► [has-a] 1 ── uses ──► (1) FrequencyCapper
-   └──► [has-a] 1 ── delegates ──► (1) AuctionStrategy
+                                                         ┌─────────────────────────────────────────────────────┐
+                                                         │                   AdServingEngine                   │
+                                                         ├─────────────────────────────────────────────────────┤
+                                                         │ - campaigns: List<AdCampaign>                       │
+                                                         │ - frequencyCapper: FrequencyCapper                  │
+                                                         │ - auctionStrategy: AuctionStrategy                  │
+                                                         │ - dailyCapLimit: int                                │
+                                                         ├─────────────────────────────────────────────────────┤
+                                                         │ + registerCampaign(c): void                         │
+                                                         │ + serveAd(context): String  «AHA filter + auction»  │
+                                                         └─────────────────────────────────────────────────────┘
+                                                                                    │
+                          ┌─────────────────────────────────────────────────────────┼───────────────────────────────────────────────────────┐
+                          ▼                                                         ▼                                                       ▼
+                          auctions                                                  caps-via                                                prices-via
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      AdCampaign                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - bidAmount: double                                  │
-  │ - budgetMicroCents: AtomicLong                       │
-  │ - targetSpecs: List<TargetingSpecification>          │
-  │ - creativeUrl: String                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── uses ──► (Many) TargetingSpecification
+  ┌──────────────────────────────────────────────┐      ┌───────────────────────────────────────────────────────┐      ┌─────────────────────────────────────────┐
+  │                  AdCampaign                  │      │                    FrequencyCapper                    │      │               «interface»               │
+  ├──────────────────────────────────────────────┤      ├───────────────────────────────────────────────────────┤      │             AuctionStrategy             │
+  │ - id, creativeUrl: String                    │      │ - userImpressions: Map<String, Map<String, Integer>>  │      ├─────────────────────────────────────────┤
+  │ - bidAmount: double                          │      ├───────────────────────────────────────────────────────┤      │ + runAuction(campaigns): AuctionResult  │
+  │ - budgetMicroCents: AtomicLong               │      │ + isCapReached(..)                                    │      └─────────────────────────────────────────┘
+  │ - targetSpecs: List<TargetingSpecification>  │      │ + recordImpression(..)                                │
+  ├──────────────────────────────────────────────┤      └───────────────────────────────────────────────────────┘
+  │ + matchesTarget(ctx): boolean                │
+  │ + tryDeductBudget(cost): boolean  «CAS»      │
+  └──────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     UserContext                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - userId: String                                     │
-  │ - geo: String                                        │
-  │ - deviceType: DeviceType                             │
-  │ - interests: Set<String>                             │
-  └──────────────────────────────────────────────────────┘
+                          │
+                          ▼
+                          targeted-by
+         ┌────────────────────────────────┐
+         │          «interface»           │
+         │     TargetingSpecification     │
+         ├────────────────────────────────┤
+         │ + isSatisfiedBy(ctx): boolean  │
+         └────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    AuctionResult                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - winner: AdCampaign                                 │
-  │ - cost: double                                       │
-  └──────────────────────────────────────────────────────┘
+                          △
+                            implements
+             ┌─────────────────────────┐
+             │         «specs»         │
+             │      Geo / Device       │
+             ├─────────────────────────┤
+             │ TargetingSpecification  │
+             ├─────────────────────────┤
+             │ + isSatisfiedBy(ctx)    │
+             └─────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │             DeviceTargetingSpecification             │
-  ├──────────────────────────────────────────────────────┤
-  │ - allowedDevices: Set<DeviceType>                    │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements TargetingSpecification
+                                                                                                                                            △
+                                                                                                                                              implements
+                                                                                                                       ┌────────────────────────────────────────┐
+                                                                                                                       │       SecondPriceVickreyAuction        │
+                                                                                                                       ├────────────────────────────────────────┤
+                                                                                                                       │ + runAuction(..)  «2nd price + $0.01»  │
+                                                                                                                       └────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   FrequencyCapper                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - userImpressions: Map<String, Map<String, Integ...  │
-  └──────────────────────────────────────────────────────┘
+  ·· serveAd builds a UserContext (geo/device/interests) that TargetingSpecifications test
 
-  ┌──────────────────────────────────────────────────────┐
-  │              GeoTargetingSpecification               │
-  ├──────────────────────────────────────────────────────┤
-  │ - allowedGeos: Set<String>                           │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements TargetingSpecification
+  AHA: winner pays the SECOND-highest bid + $0.01 (Vickrey), making honest bidding optimal;
+  budgets in micro-cents + CAS deduction mean an ad is never served that can't be charged.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   AuctionStrategy                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: SecondPriceVickreyAuction
-
-  ┌──────────────────────────────────────────────────────┐
-  │                TargetingSpecification                │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: GeoTargetingSpecification, DeviceTargetingSpecification
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ auctions/caps/prices    △── implements interface
+`} />
           <ul>
-            <li><strong>Targeting Filters</strong>: <code>TargetingSpecification</code> filters campaigns using composite boolean predicates.</li>
-            <li><strong>Auction Solvers</strong>: <code>AuctionStrategy</code> runs second-price auction mechanics over candidate bids.</li>
+            <li><strong>Composable targeting</strong>: <code>TargetingSpecification</code> lets geo, device, and future filters combine so a campaign matches only the right user.</li>
+            <li><strong>Atomic budgets</strong>: <code>AdCampaign</code> holds its budget in micro-cents and deducts via compare-and-set, avoiding overspend and rounding drift.</li>
+            <li><strong>Swappable auction</strong>: <code>AuctionStrategy</code> isolates the second-price rule, so first-price or other models drop in cleanly.</li>
           </ul>
         </div>
       ),
@@ -841,6 +867,28 @@ Domain Class Diagram & Entity Relationships:
               Encapsulating bid models (First-price vs Second-price auctions) makes it easy to switch or compare different auction systems, satisfying Open-Closed Principle.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Eligibility Filtering & Second-Price Auction",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Serving an ad in milliseconds is a two-stage algorithm: narrow thousands of campaigns down to the few that are eligible, then run an auction whose pricing rule is deliberately counterintuitive.</p>
+          <h3>Eligibility Is A Gauntlet Of Cheap Filters</h3>
+          <p>Each campaign must clear three gates before it can bid. Its targeting specifications must all be satisfied by the user context, it must not have hit the per-user frequency cap, and it must have budget remaining. These checks are ordered cheapest-first so most campaigns fall out early, leaving only a small eligible set for the auction.</p>
+          <h3>Why Second Price Is The Smart Rule</h3>
+          <p>The winner is the highest bidder, but it pays only the second-highest bid plus a penny, not its own bid. The aha moment is that this Vickrey rule makes honest bidding the optimal strategy: because you never pay your own number, there is no incentive to shade your bid downward to avoid overpaying. Advertisers can bid their true value, which makes the whole marketplace more efficient and stable.</p>
+          <ol>
+            <li>Filter campaigns by targeting, frequency cap, and remaining budget.</li>
+            <li>Sort the survivors by bid and take the top as the winner.</li>
+            <li>Charge the second-highest bid plus one cent, or a reserve floor if only one bidder remains.</li>
+            <li>Atomically deduct the price; if a concurrent charge emptied the budget, drop that winner and re-run.</li>
+          </ol>
+          <h3>Correctness Under Concurrency</h3>
+          <p>Budgets live in micro-cents so fractional cents never round away money, and deductions use compare-and-set. If the winner&rsquo;s budget was drained by a parallel request between selection and charging, the deduction fails, the engine removes that campaign and re-auctions among the rest, guaranteeing it never serves an ad it cannot charge for.</p>
         </div>
       ),
     },
@@ -878,7 +926,7 @@ Domain Class Diagram & Entity Relationships:
           </p>
           <ul>
             <li><strong>Atomic Budget Deductions</strong>: Manage budgets using atomic variables (e.g., Java's <code>AtomicLong</code>) in micro-cents to prevent race conditions during parallel checkout events.</li>
-            <li><strong>Thread-Safe Impressions Store</strong>: Use `ConcurrentHashMap` structures to avoid corruption when tracking overlapping click telemetry.</li>
+            <li><strong>Thread-Safe Impressions Store</strong>: Use <code>ConcurrentHashMap</code> structures to avoid corruption when tracking overlapping click telemetry.</li>
           </ul>
         </div>
       ),
@@ -889,11 +937,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating second-price auctions in Java and Python:</p>
+          <p>Clean reference designs demonstrating eligibility filtering and second-price auctions in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>An ad server is an auction engine with specification-based targeting and atomic budgets, so it connects to other auction, rule-engine, and capped-counter designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/29-stock-brokerage" className="content-internal-link">Stock Brokerage System</Link> is another real-time bid-matching engine.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/36-coupon-management" className="content-internal-link">Coupon Management</Link> shares the specification-based rule engine with atomic caps.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> shares the per-user capped-counter pattern behind frequency capping.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the auction pricing model.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> combines targeting specifications into one predicate.</li>
+          </ul>
         </div>
       ),
     },

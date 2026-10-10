@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Circuit Breaker";
 export const summary = "Design a circuit breaker component that wraps remote service calls, tracks failure rates in a sliding window, transitions through CLOSED/OPEN/HALF_OPEN states, and auto-recovers.";
@@ -445,6 +446,47 @@ export class CircuitBreaker {
     }
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function runDriver(): Promise<void> {
+  const config = new CircuitBreakerConfig(50.0, 1000, 4, 2, 6);
+  const cb = new CircuitBreaker(config);
+
+  const successCall = (): string => "Successful response";
+  const failedCall = (): string => {
+    throw new Error("Connection Timeout");
+  };
+  const fallback = (): string => "Fallback value";
+
+  console.log("--- Starting Normal Operations (CLOSED) ---");
+  for (let i = 0; i < 3; i++) {
+    console.log("Result: " + cb.execute(successCall, fallback));
+  }
+
+  console.log("\\n--- Sending Failures to Trip Circuit ---");
+  for (let i = 0; i < 4; i++) {
+    console.log("Result: " + cb.execute(failedCall, fallback));
+  }
+
+  console.log("\\n--- Verifying short-circuiting while OPEN ---");
+  console.log("Result: " + cb.execute(successCall, fallback));
+  console.log("Current State: " + cb.getStateName());
+
+  console.log("\\n--- Cooldown wait... ---");
+  await sleep(1100);
+
+  console.log("State: " + cb.getStateName() + " - Attempting probe 1");
+  console.log("Result: " + cb.execute(successCall, fallback));
+
+  console.log("State: " + cb.getStateName() + " - Attempting probe 2");
+  console.log("Result: " + cb.execute(successCall, fallback));
+
+  console.log("Final Circuit State: " + cb.getStateName());
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -690,74 +732,72 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between the circuit state, configuration, and sliding window monitors:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The breaker holds the current state behind a reference and delegates every decision to it. Each state is a class implementing the same interface, and the closed state owns the sliding window that decides when to trip. Config holds the tunable thresholds. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Circuit Breaker  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    CircuitBreaker                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - config: CircuitBreakerConfig                       │
-  │ - lock: ReentrantLock                                │
-  │ - state: CircuitBreakerState                         │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── retains ──► (1) CircuitBreakerConfig
-   ├──► [has-a] 1 ── updates ──► (1) SlidingWindowCounter
-   └──► [has-a] 1 ── transitions ──► (1) CircuitBreakerState
+       ┌────────────────────────────────────────────────────────────┐
+       │                       CircuitBreaker                       │
+       ├────────────────────────────────────────────────────────────┤
+       │ - config: CircuitBreakerConfig                             │
+       │ - lock: ReentrantLock                                      │
+       │ - state: CircuitBreakerState                               │
+       ├────────────────────────────────────────────────────────────┤
+       │ + execute(supplier, fallback): T  «AHA delegate to state»  │
+       │ + changeState(newState): void                              │
+       │ + getStateName(): StateName                                │
+       └────────────────────────────────────────────────────────────┘
+                                      │
+                 ┌────────────────────┴────────────────────┐
+                 ▼                                         ▼
+                 delegates-to                              tuned-by
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 SlidingWindowCounter                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - windowSize: int                                    │
-  │ - outcomes: Deque<CallOutcome>                       │
-  └──────────────────────────────────────────────────────┘
+  ┌────────────────────────────┐          ┌─────────────────────────────────┐
+  │        «interface»         │          │      CircuitBreakerConfig       │
+  │    CircuitBreakerState     │          ├─────────────────────────────────┤
+  ├────────────────────────────┤          │ - failureRateThreshold: double  │
+  │ + allowCall(cb): boolean   │          │ - waitDurationMs: long          │
+  │ + recordSuccess(cb): void  │          │ - minCallsForEvaluation: int    │
+  │ + recordFailure(cb): void  │          │ - halfOpenMaxSuccesses: int     │
+  │ + getName(): StateName     │          │ - slidingWindowSize: int        │
+  └────────────────────────────┘          └─────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     ClosedState                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - counter: SlidingWindowCounter                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements CircuitBreakerState
+                         △                                                   △                                                △
+                           impl                                                impl                                             impl
+  ┌────────────────────────────────────────────┐     ┌───────────────────────────────────────────────┐     ┌────────────────────────────────────┐
+  │                ClosedState                 │     │                   OpenState                   │     │           HalfOpenState            │
+  ├────────────────────────────────────────────┤     ├───────────────────────────────────────────────┤     ├────────────────────────────────────┤
+  │ - counter: SlidingWindowCounter            │     │ - openTimeMs: long                            │     │ - successes: AtomicInteger         │
+  ├────────────────────────────────────────────┤     ├───────────────────────────────────────────────┤     ├────────────────────────────────────┤
+  │ + recordSuccess/Failure()  «trip if rate»  │     │ + allowCall()  «-> HALF_OPEN after cooldown»  │     │ + recordSuccess()/recordFailure()  │
+  └────────────────────────────────────────────┘     └───────────────────────────────────────────────┘     └────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    HalfOpenState                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - successes: AtomicInteger                           │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements CircuitBreakerState
+                         │
+                         ▼
+                         owns
+        ┌─────────────────────────────────┐
+        │      SlidingWindowCounter       │
+        ├─────────────────────────────────┤
+        │ - windowSize: int               │
+        │ - outcomes: Deque<CallOutcome>  │
+        ├─────────────────────────────────┤
+        │ + record(outcome)               │
+        │ + getFailureRate(): double      │
+        └─────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      OpenState                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - openTimeMs: long                                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements CircuitBreakerState
+  State cycle:  CLOSED ──(failure rate ≥ threshold)──▶ OPEN ──(cooldown elapsed)──▶ HALF_OPEN
+                HALF_OPEN ──(N probe successes)──▶ CLOSED   |   HALF_OPEN ──(any failure)──▶ OPEN
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 CircuitBreakerConfig                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
+  AHA: each state is its own class answering allowCall/recordSuccess/recordFailure; the breaker
+  holds NO branching and trips on a sliding-window failure RATE, not a raw consecutive count.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 CircuitBreakerState                  │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: ClosedState, OpenState, HalfOpenState
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ delegates/tuned    △── implements interface
+`} />
           <ul>
-            <li><strong>Thread-Safe States</strong>: <code>CircuitBreaker</code> encapsulates success/failure atomic registers alongside transition logs.</li>
-            <li><strong>Resilience Rules</strong>: <code>CircuitBreakerConfig</code> defines failure thresholds, wait periods, and probe call counts.</li>
+            <li><strong>State drives behavior</strong>: <code>CircuitBreaker</code> forwards <code>allowCall</code>, <code>recordSuccess</code>, and <code>recordFailure</code> to the current <code>CircuitBreakerState</code>.</li>
+            <li><strong>Window inside closed</strong>: <code>ClosedState</code> owns a <code>SlidingWindowCounter</code> and trips to open when the recent failure rate crosses the threshold.</li>
+            <li><strong>Tunable policy</strong>: <code>CircuitBreakerConfig</code> captures threshold, cooldown, probe count, and window size in one value object.</li>
           </ul>
         </div>
       ),
@@ -776,6 +816,28 @@ Domain Class Diagram & Entity Relationships:
               Replacing remote client calls with fallback suppliers when the circuit is open ensures that callers receive expected interface structures even during failures.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: The Three-State Machine & Sliding-Window Trip",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A circuit breaker is a textbook finite state machine with three states, and its intelligence lives in two places: when to trip open, and how to probe for recovery. Modelling each state as its own class keeps that logic clean.</p>
+          <h3>Closed, Open, Half-Open</h3>
+          <p>In the closed state calls flow freely and every outcome is recorded. In the open state calls are short-circuited straight to the fallback, protecting the struggling dependency. In the half-open state a limited number of probe calls are allowed through to test the waters. The aha moment is giving each state its own class that answers the same three questions, so the breaker itself holds no branching logic; it just forwards to whichever state object is current, and states swap themselves out by calling changeState.</p>
+          <h3>Tripping On A Sliding Window, Not A Raw Count</h3>
+          <p>A naive breaker trips after N consecutive failures, which is fragile. This design instead tracks the last K outcomes in a bounded deque and computes a failure rate. It only evaluates once a minimum number of calls has accumulated, so a single early failure cannot trip it, and it trips when the rate crosses the configured percentage. The sliding window means old outcomes age out, so a service that recovers naturally stops tripping without any manual reset.</p>
+          <h3>Timed Recovery</h3>
+          <ol>
+            <li>Closed records each outcome; crossing the failure-rate threshold moves it to open.</li>
+            <li>Open rejects calls until the cooldown elapses, then flips to half-open and lets one probe through.</li>
+            <li>Half-open closes the circuit after enough consecutive probe successes.</li>
+            <li>A single failure in half-open trips straight back to open, restarting the cooldown.</li>
+          </ol>
+          <p>This half-open gate is what prevents a thundering herd: instead of dumping full traffic onto a service the instant the timer expires, only a trickle of probes decides whether to fully reopen.</p>
         </div>
       ),
     },
@@ -833,11 +895,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating state transitions in Java and Python:</p>
+          <p>Clean reference designs demonstrating the three-state machine and sliding-window tripping in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A circuit breaker is a resilience state machine wrapping unreliable calls, so it connects to other state-driven and reliability-focused designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> is the complementary resilience guard that throttles rather than trips.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> shares the retry-and-fallback mindset over flaky dependencies.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/21-task-planner" className="content-internal-link">Task Planner</Link> is another explicit state-machine design.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> models closed, open, and half-open as swappable behaviors.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/proxy" className="content-internal-link">Proxy</Link> frames the breaker as a protective stand-in for the real call.</li>
+          </ul>
         </div>
       ),
     },

@@ -1,29 +1,30 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "Data Serialization & Schema Evolution";
-export const summary = "How bytes move between services — JSON, Protobuf, Avro — and how backward/forward compatibility rules plus a schema registry let you deploy producers and consumers independently without breaking the pipeline.";
+export const summary = "Bytes move between services as JSON, Protobuf, or Avro, and backward and forward compatibility rules plus a schema registry let you deploy producers and consumers independently without breaking the pipeline.";
 
 const tableFormats = [
   {
     format: "JSON",
-    encoding: "Human-readable text; UTF-8",
-    pros: "Universal debugging; schema-less flexibility; browser-native",
-    cons: "Verbose; no enforced schema; slow parse; float/key ordering ambiguities",
+    encoding: "Human-readable UTF-8 text",
+    pros: "Universal debugging, schema-less flexibility, and browser-native",
+    cons: "Verbose, has no enforced schema, parses slowly, and has float and key ordering ambiguities",
   },
   {
     format: "Protobuf (Protocol Buffers)",
-    encoding: "Binary; field-tagged wire format",
-    pros: "Compact; fast; strong codegen; gRPC native",
-    cons: "Not human-readable; breaking changes if field numbers reused",
+    encoding: "Binary field-tagged wire format",
+    pros: "Compact, fast, strong codegen, and gRPC native",
+    cons: "Not human-readable, with breaking changes if field numbers are reused",
   },
   {
     format: "Avro",
-    encoding: "Binary; schema embedded or via registry ID",
-    pros: "Schema-in-payload or registry ref; excellent for Kafka data lakes",
-    cons: "Reader/writer schema resolution rules must be understood",
+    encoding: "Binary, with the schema embedded or referenced via a registry ID",
+    pros: "Schema in the payload or by registry reference, and excellent for Kafka data lakes",
+    cons: "Reader and writer schema resolution rules must be understood",
   },
 ];
 
@@ -31,28 +32,28 @@ const tableCompatibility = [
   {
     mode: "Backward compatible",
     rule: "New schema can read old data",
-    example: "Add optional field with default — old writers omit it, new readers default it",
+    example: "Add an optional field with a default, so old writers omit it and new readers default it",
   },
   {
     mode: "Forward compatible",
     rule: "Old schema can read new data",
-    example: "Old reader ignores unknown fields — new writers add fields old consumers skip",
+    example: "Old readers ignore unknown fields, so new writers can add fields old consumers skip",
   },
   {
     mode: "Full compatible",
     rule: "Both directions",
-    example: "Only add optional fields with defaults; never remove or retype",
+    example: "Only add optional fields with defaults, and never remove or retype",
   },
 ];
 
 const tableTradeoffs = [
   {
-    benefit: "**Independent deploys** — roll out new producer fields without coordinated consumer releases",
-    cost: "**Governance overhead** — schema registry, compatibility CI checks, and deprecation policies",
+    benefit: "**Independent deploys** (roll out new producer fields without coordinated consumer releases)",
+    cost: "**Governance overhead** (schema registry, compatibility CI checks, and deprecation policies)",
   },
   {
-    benefit: "**Compact wire format** — Protobuf/Avro cut bandwidth and storage 3–10x vs JSON on high-volume Kafka topics",
-    cost: "**Operational tooling** — cannot `curl` and read payloads; need schema-aware debuggers",
+    benefit: "**Compact wire format** (Protobuf and Avro cut bandwidth and storage 3 to 10x versus JSON on high-volume Kafka topics)",
+    cost: "**Operational tooling** (you cannot `curl` and read payloads, so you need schema-aware debuggers)",
   },
 ];
 
@@ -60,17 +61,17 @@ const tableUsage = [
   {
     system: "Kafka + Confluent Schema Registry",
     format: "Avro with BACKWARD_TRANSITIVE",
-    rationale: "Consumers always read latest registered schema; producers auto-register on publish.",
+    rationale: "Consumers always read the latest registered schema, and producers auto-register on publish.",
   },
   {
     system: "gRPC microservices",
     format: "Protobuf .proto contracts",
-    rationale: "Codegen in Go/Java/TS; breaking changes caught at compile time if field numbers respected.",
+    rationale: "Codegen in Go, Java, or TS, with breaking changes caught at compile time when field numbers are respected.",
   },
   {
     system: "Public REST APIs",
-    format: "JSON + OpenAPI spec",
-    rationale: "Human debuggable; versioning via URL prefix or Accept header (concept #32).",
+    format: "JSON with an OpenAPI spec",
+    rationale: "Human debuggable, with versioning via a URL prefix or Accept header.",
   },
 ];
 
@@ -86,7 +87,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">Every RPC and event carries a serialization format — JSON, Protobuf, Avro. We pick based on schema evolution needs, payload size, and whether consumers can change independently.</p>
+          <p className="text-sm mb-3">Every RPC and event carries a serialization format such as JSON, Protobuf, or Avro. We pick based on schema evolution needs, payload size, and whether consumers can change independently.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -110,24 +111,24 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">Pick format by <strong>consumer diversity</strong> and <strong>volume</strong>. Public APIs → JSON + OpenAPI. Internal high-throughput pipes → Protobuf or Avro + schema registry. The hard part is not encoding — it is <strong>schema evolution without breaking old readers</strong>.</p>
+          <p className="text-sm text-muted mb-2">Pick the format by <strong>consumer diversity</strong> and <strong>volume</strong>. Public APIs use JSON with OpenAPI, while internal high-throughput pipes use Protobuf or Avro with a schema registry. The hard part is not encoding but <strong>schema evolution without breaking old readers</strong>.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📜 Schema contract</p>
-              <p className="text-xs mt-1">The agreed shape of data — .proto file, Avro JSON schema, or OpenAPI component. Versioned and reviewed like code.</p>
+              <p className="text-xs mt-1">The agreed shape of data, whether a .proto file, an Avro JSON schema, or an OpenAPI component. It is versioned and reviewed like code.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⬅️ Backward compat</p>
-              <p className="text-xs mt-1">New consumer reads old data — safe to deploy consumers first.</p>
+              <p className="text-xs mt-1">A new consumer reads old data, so it is safe to deploy consumers first.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">➡️ Forward compat</p>
-              <p className="text-xs mt-1">Old consumer reads new data — safe to deploy producers first (ignores unknown fields).</p>
+              <p className="text-xs mt-1">An old consumer reads new data, so it is safe to deploy producers first since it ignores unknown fields.</p>
             </div>
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Protobuf/Avro for internal services (compact, typed, evolvable); JSON at the public API boundary. Forward and backward compatibility rules matter — never remove a field without a deprecation window; add optional fields with defaults.</p>
+            <p className="text-sm mt-1">Use Protobuf or Avro for internal services because they are compact, typed, and evolvable, and use JSON at the public API boundary. Forward and backward compatibility rules matter, so never remove a field without a deprecation window and always add optional fields with defaults.</p>
           </div>
         </div>
       ),
@@ -138,7 +139,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Serialization format choice affects compatibility, performance, and schema migration — plan evolution before production traffic. Three lenses:</p>
+          <p className="text-sm mb-2">Serialization format choice affects compatibility, performance, and schema migration, so plan evolution before production traffic. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -162,16 +163,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk schema evolution as interview steps. <strong>Step 1 — Choose format:</strong> JSON for public APIs, Protobuf/Avro for internal high-throughput. <strong>Step 2 — Define schema:</strong> required fields, optional fields, defaults. <strong>Step 3 — Forward compat:</strong> new consumers read old data (add optional fields). <strong>Step 4 — Backward compat:</strong> old consumers read new data (never remove required fields). <strong>Step 5 — Registry:</strong> schema registry validates compatibility on publish (Confluent model).</p>
+          <p className="text-sm">Walk schema evolution as interview steps. <strong>Step 1 (choose format):</strong> JSON for public APIs and Protobuf or Avro for internal high-throughput. <strong>Step 2 (define schema):</strong> required fields, optional fields, and defaults. <strong>Step 3 (forward compat):</strong> new consumers read old data by adding optional fields. <strong>Step 4 (backward compat):</strong> old consumers read new data by never removing required fields. <strong>Step 5 (registry):</strong> the schema registry validates compatibility on publish (the Confluent model).</p>
           <AsciiDiagram diagram={diagram1} />
           <h3>Protobuf safe evolution example</h3>
-          <CodeBlock language="protobuf" code={`// v1 — original
+          <CodeBlock language="protobuf" code={`// v1 original
 message OrderEvent {
   int32 order_id = 1;
   string status = 2;
 }
 
-// v2 — backward + forward compatible add
+// v2 backward and forward compatible add
 message OrderEvent {
   int32 order_id = 1;
   string status = 2;
@@ -182,7 +183,7 @@ message OrderEvent {
 
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Say "add optional fields with defaults, never rename in place" — Avro/Protobuf schema registry is the production answer; JSON schema for public APIs with explicit versioning.</p>
+            <p className="text-sm mt-1">Say "add optional fields with defaults, never rename in place." An Avro or Protobuf schema registry is the production answer, with JSON schema for public APIs and explicit versioning.</p>
           </div>
         </div>
       ),
@@ -193,18 +194,18 @@ message OrderEvent {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">JSON vs Protobuf vs Avro — schema enforcement, size, and evolution rules we compare:</p>
+          <p className="text-sm mb-2">We compare JSON, Protobuf, and Avro across schema enforcement, size, and evolution rules:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Format comparison</strong> — trade readability against wire efficiency and schema enforcement:</li>
+            <li><strong>Format comparison</strong>: trade readability against wire efficiency and schema enforcement:</li>
           </ul>
           <ContentTable headers={["Format", "Encoding", "Pros", "Cons"]} rows={tableFormats} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
-            <li><strong>Compatibility modes</strong> — registry enforces one of these on every schema registration:</li>
+            <li><strong>Compatibility modes</strong>: the registry enforces one of these on every schema registration:</li>
           </ul>
           <ContentTable headers={["Mode", "Rule", "Safe Change Example"]} rows={tableCompatibility} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
-            <li><strong>Breaking changes</strong> (avoid): remove field without <code>reserved</code>, change field type, rename field number, change field number assignment.</li>
-            <li><strong>Schema registry</strong>: central store (Confluent, AWS Glue); assigns monotonic schema IDs; runs compatibility check before accept; consumers fetch schema by ID at deserialize time.</li>
+            <li><strong>Breaking changes</strong> (avoid): removing a field without <code>reserved</code>, changing a field type, renaming a field number, or changing a field number assignment.</li>
+            <li><strong>Schema registry</strong>: a central store such as Confluent or AWS Glue assigns monotonic schema IDs, runs a compatibility check before accepting, and lets consumers fetch the schema by ID at deserialize time.</li>
           </ul>
         </div>
       ),
@@ -215,9 +216,9 @@ message OrderEvent {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Binary efficiency trades human readability and debugging ease — we articulate both:</p>
+          <p className="text-sm mb-2">Binary efficiency trades human readability and debugging ease, so we articulate both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
-          <p className="text-sm mt-3"><strong>JSON at the edge, binary on the bus</strong> is a common pattern: REST/GraphQL APIs expose JSON for client debuggability; internal Kafka topics use Avro/Protobuf for throughput. Concept <strong>#32 API Contract</strong> governs the JSON surface; this concept governs the pipeline bytes underneath.</p>
+          <p className="text-sm mt-3"><strong>JSON at the edge, binary on the bus</strong> is a common pattern: REST and GraphQL APIs expose JSON for client debuggability, while internal Kafka topics use Avro or Protobuf for throughput. <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract &amp; Integration Design</Link> governs the JSON surface, while this concept governs the pipeline bytes underneath.</p>
         </div>
       ),
     },
@@ -227,21 +228,21 @@ message OrderEvent {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Breaking schema changes, unknown field drops, and double serialization — we volunteer:</p>
+          <p className="text-sm mb-2">Breaking schema changes, unknown field drops, and double serialization all need mitigations we volunteer:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">💥 Schema Registry Rejection at Deploy</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Engineer retypes <code>int32 amount</code> to <code>string amount</code> — registry rejects; producer cannot publish; pipeline stalls.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> CI compatibility check against registry; add new field <code>amount_v2</code> as string, deprecate old field; never change types in place.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> An engineer retypes <code>int32 amount</code> to <code>string amount</code>, so the registry rejects it, the producer cannot publish, and the pipeline stalls.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Run a CI compatibility check against the registry, add a new field <code>amount_v2</code> as a string and deprecate the old field, and never change types in place.</p>
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🗄️ Tombstone Field Number Reuse</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Field 3 removed in v2; engineer reassigns field 3 to a new meaning in v3 — old data deserializes into wrong semantics.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Protobuf <code>reserved 3;</code> permanently; Avro aliases for renames; document deprecation in schema comments.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Field 3 is removed in v2, then an engineer reassigns field 3 to a new meaning in v3, so old data deserializes into the wrong semantics.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Mark Protobuf <code>reserved 3;</code> permanently, use Avro aliases for renames, and document the deprecation in schema comments.</p>
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐢 JSON Hot Path Bottleneck</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> 50K events/sec Kafka topic with JSON payloads — CPU spent in parse/serialize dominates consumer lag.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Migrate to Avro with schema registry; or Protobuf for gRPC-native services; keep JSON only on low-volume control planes.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A 50K events/sec Kafka topic with JSON payloads spends so much CPU in parse and serialize that it dominates consumer lag.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Migrate to Avro with a schema registry, use Protobuf for gRPC-native services, and keep JSON only on low-volume control planes.</p>
           </div>
         </div>
       ),
@@ -267,18 +268,18 @@ message OrderEvent {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Use schema registry + Avro/Protobuf when:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li><strong>Kafka topic</strong> has multiple consumer teams and retained history (concept <strong>#18</strong>).</li>
-              <li><strong>Deploy order</strong> cannot be synchronized — consumers and producers roll independently.</li>
-              <li><strong>Payload size</strong> at MB/sec scale — binary encoding saves broker disk and network.</li>
-              <li><strong>Data lake ingestion</strong> — Avro + schema evolution feeds Spark/Presto with stable column mapping.</li>
+              <li><strong>Kafka topic</strong> has multiple consumer teams and retained history (see <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture &amp; Guarantees</Link>).</li>
+              <li><strong>Deploy order</strong> cannot be synchronized, so consumers and producers roll independently.</li>
+              <li><strong>Payload size</strong> at MB/sec scale, where binary encoding saves broker disk and network.</li>
+              <li><strong>Data lake ingestion</strong>, where Avro plus schema evolution feeds Spark or Presto with stable column mapping.</li>
             </ul>
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel mt-3">
             <span className="text-sm font-bold text-accent block mb-2">⏭️ JSON is fine when:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>Public REST API with human debugging needs (pair with OpenAPI — concept <strong>#32</strong>).</li>
+              <li>Public REST API with human debugging needs (pair with OpenAPI from <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract &amp; Integration Design</Link>).</li>
               <li>Low-volume internal APIs where schema flexibility outweighs wire cost.</li>
-              <li>Prototyping — migrate to Protobuf before production Kafka load.</li>
+              <li>Prototyping, where you migrate to Protobuf before production Kafka load.</li>
             </ul>
           </div>
         </div>
@@ -290,15 +291,8 @@ message OrderEvent {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Serialization connects to Kafka guarantees, API contracts, and event sourcing:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>#18 Kafka Architecture &amp; Guarantees</strong> — Avro payloads, schema ID in message header, consumer deserialization flow.</li>
-            <li><strong>#32 API Contract &amp; Integration Design</strong> — JSON/OpenAPI versioning, error envelopes, and public API evolution policy.</li>
-            <li><strong>#03 Network Protocols (HTTP/gRPC)</strong> — gRPC uses Protobuf on the wire; REST typically uses JSON.</li>
-            <li><strong>#19 Event Sourcing &amp; CQRS</strong> — event schema versioning across replayed event logs.</li>
-            <li><strong>#32 Distributed Message Broker</strong> (problem) — schema-governed topic contracts between producer fleets.</li>
-            <li><strong>#102 CDC Pipeline</strong> (problem) — Debezium emits Avro/JSON change events with schema registry.</li>
-          </ul>
+          <p className="text-sm mb-2">Serialization connects to Kafka guarantees, API contracts, and event sourcing. <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture &amp; Guarantees</Link> carries Avro payloads with a schema ID in the message header and drives the consumer deserialization flow, <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract &amp; Integration Design</Link> covers JSON and OpenAPI versioning, error envelopes, and public API evolution policy, and <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">Network Protocols (HTTP/gRPC)</Link> explains how gRPC uses Protobuf on the wire while REST typically uses JSON. <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing &amp; CQRS</Link> depends on event schema versioning across replayed event logs.</p>
+          <p className="text-sm mb-2">On the problem side, the <Link prefetch={false} href="/system-design/problems/32-distributed-message-broker" className="content-internal-link">Distributed Message Broker</Link> enforces schema-governed topic contracts between producer fleets, and the <Link prefetch={false} href="/system-design/problems/102-cdc-pipeline" className="content-internal-link">CDC Pipeline</Link> has Debezium emit Avro or JSON change events backed by a schema registry.</p>
         </div>
       ),
     },
@@ -309,7 +303,7 @@ message OrderEvent {
       content: (
         <div className="stack-md">
           <h3>Avro Reader/Writer Schema Resolution</h3>
-          <p className="text-sm">Avro separates <strong>writer schema</strong> (embedded in each message or referenced by ID) from <strong>reader schema</strong> (what the consumer expects). On deserialize, Avro resolves differences: missing fields get defaults; extra fields are skipped; field aliases map renames. This is why Avro dominates Kafka data lakes — Spark jobs written against schema v1 still read v5 data if evolution rules were followed.</p>
+          <p className="text-sm">Avro separates the <strong>writer schema</strong> (embedded in each message or referenced by ID) from the <strong>reader schema</strong> (what the consumer expects). On deserialize, Avro resolves differences so that missing fields get defaults, extra fields are skipped, and field aliases map renames. This is why Avro dominates Kafka data lakes, since Spark jobs written against schema v1 still read v5 data when evolution rules were followed.</p>
 
           <h3>Confluent Schema Registry Compatibility Levels</h3>
           <ContentTable
@@ -324,18 +318,18 @@ message OrderEvent {
 
           <h3>Protobuf vs JSON Size Example</h3>
           <CodeBlock language="text" code={`// Same logical message:
-JSON:   {"order_id":12345,"status":"SHIPPED","items":[{"sku":"ABC","qty":2}]}  → ~72 bytes
-Proto:  [field tags + varint encoding]                                         → ~18 bytes
+JSON:   {"order_id":12345,"status":"SHIPPED","items":[{"sku":"ABC","qty":2}]}  ~72 bytes
+Proto:  [field tags + varint encoding]                                         ~18 bytes
 
 // At 100K events/sec:
-JSON:   ~7.2 MB/s wire + parse CPU
-Proto:  ~1.8 MB/s wire + faster zero-copy decode`} />
+JSON:   ~7.2 MB/s wire plus parse CPU
+Proto:  ~1.8 MB/s wire plus faster zero-copy decode`} />
 
           <h3>JSON Schema Evolution (Weaker Guarantees)</h3>
-          <p className="text-sm">Without a registry, JSON evolution relies on convention: only add optional keys, never remove keys consumers depend on, use <code>null</code> for absent vs missing distinction carefully. OpenAPI <code>additionalProperties: false</code> catches unexpected fields in strict mode but breaks forward compatibility. For public APIs (concept <strong>#32</strong>), version via <code>/v1/</code> URL prefix when breaking changes are unavoidable.</p>
+          <p className="text-sm">Without a registry, JSON evolution relies on convention: only add optional keys, never remove keys consumers depend on, and handle the absent-versus-missing distinction carefully with <code>null</code>. OpenAPI <code>additionalProperties: false</code> catches unexpected fields in strict mode but breaks forward compatibility. For public APIs (see <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract &amp; Integration Design</Link>), version via a <code>/v1/</code> URL prefix when breaking changes are unavoidable.</p>
 
           <h3>CDC + Schema Registry Pipeline</h3>
-          <p className="text-sm">Debezium captures row changes from Postgres/MySQL WAL, converts to Avro with a schema derived from table DDL. Schema registry stores one schema per table topic. Downstream Spark Structured Streaming reads by schema ID — column adds in the source DB propagate as compatible schema bumps without stopping the pipeline. Ties directly to concept <strong>#18</strong> retention and consumer group offset management.</p>
+          <p className="text-sm">Debezium captures row changes from the Postgres or MySQL WAL and converts them to Avro with a schema derived from the table DDL. The schema registry stores one schema per table topic. Downstream Spark Structured Streaming reads by schema ID, so column adds in the source DB propagate as compatible schema bumps without stopping the pipeline. This ties directly to the retention and consumer group offset management in <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture &amp; Guarantees</Link>.</p>
 
           <h3>Interview Checklist</h3>
           <ol className="list-decimal pl-4 text-xs space-y-1">

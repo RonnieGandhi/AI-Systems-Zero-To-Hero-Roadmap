@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Log Search (ELK-style)";
 export const summary = "Design an ELK-style log ingestion and search system with time-based index rotation, hot-warm-cold tier management, full-text log search, and aggregation queries.";
@@ -328,6 +329,10 @@ export function runDemo(): void {
     console.log("[" + log.level + "] " + log.service + ": " + log.message);
   });
 }
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -461,7 +466,7 @@ export const content: ProblemContent = {
             <h3>Functional Specifications</h3>
             <ul>
               <li><strong>Time-based Index Rotation</strong>: Seal indices and launch fresh segments dynamically as query timelines progress.</li>
-              <li><strong>Hot-Warm-Cold Storage tiers</strong>: Move older segments across storage mediums (Fast SSD → HDD → Cloud Object S3 bucket) based on index age.</li>
+              <li><strong>Hot, Warm, and Cold storage tiers</strong>: Move older segments across storage mediums, from fast SSD to HDD and then to cloud object storage, based on index age.</li>
               <li><strong>Inverted Index Keyword Search</strong>: Parse and tokenize incoming messages to build fast index references for text searching.</li>
               <li><strong>Unified Query routing</strong>: Route query requests only to index segments overlapping with the target range.</li>
             </ul>
@@ -475,43 +480,73 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout detailing segment directories, index maps, and rotation triggers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The engine appends logs to a current hot segment and, when the time boundary is crossed, seals it and opens a fresh one while migrating older segments across storage tiers. A query prunes to the segments whose time range overlaps the window, then hits each segment's inverted index. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Log Search (ELK-style)  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     IndexSegment                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - startTime: long                                    │
-  │ - endTime: long                                      │
-  │ - tier: StorageTier                                  │
-  │ - logs: List<LogEvent>                               │
-  │ - invertedIndex: ConcurrentHashMap<String, List<...  │
-  └──────────────────────────────────────────────────────┘
+                                           ┌───────────────────────────────────────────────┐
+                                           │                LogSearchEngine                │
+                                           ├───────────────────────────────────────────────┤
+                                           │ - segments: List<IndexSegment>                │
+                                           │ - currentHotSegment: IndexSegment             │
+                                           │ - rotationIntervalMs: long                    │
+                                           ├───────────────────────────────────────────────┤
+                                           │ + ingest(log)  «AHA rotate on boundary»       │
+                                           │ + rotate()  seal + open new hot               │
+                                           │ + manageTiers()  ages hot/warm/cold/purged    │
+                                           │ + query(keyword, start, end)  «range-pruned»  │
+                                           └───────────────────────────────────────────────┘
+                                                                   │
+                          ┌────────────────────────────────────────┴────────┬────────────────────────────────┐
+                          ▼                                                 ▼                                ▼
+                          owns segments                                     indexes                          tier state
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       LogEvent                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - timestamp: long                                    │
-  │ - level: String                                      │
-  │ - message: String                                    │
-  │ - service: String                                    │
-  └──────────────────────────────────────────────────────┘
+  ┌───────────────────────────────────────────────┐      ┌────────────────────────────────────┐      ┌───────────────┐
+  │                 IndexSegment                  │      │              LogEvent              │      │     enum      │
+  ├───────────────────────────────────────────────┤      ├────────────────────────────────────┤      │  StorageTier  │
+  │ - id: String  startTime, endTime: long        │      │ - id: String  timestamp: long      │      ├───────────────┤
+  │ - tier: StorageTier                           │      │ - level, message, service: String  │      │ HOT  WARM     │
+  │ - logs: List<LogEvent>                        │      └────────────────────────────────────┘      │ COLD  PURGED  │
+  │ - invertedIndex: Map<String, List<LogEvent>>  │                                                  └───────────────┘
+  ├───────────────────────────────────────────────┤
+  │ + index(log)  search(keyword)                 │
+  │ + getTier()  setTier(tier)                    │
+  └───────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   LogSearchEngine                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - segments: List<IndexSegment>                       │
-  │ - currentHotSegment: IndexSegment                    │
-  │ - rotationIntervalMs: long                           │
-  └──────────────────────────────────────────────────────┘
+  AHA: all writes hit ONE hot segment; crossing its time boundary seals it (immutable) and opens a fresh one - unbounded stream becomes bounded shards.
+  Aging is a cheap per-segment state move (hot, then warm, then cold, then purged), never a per-record op. Segment = unit of migration AND deletion.
+  Query prunes segments by time-window overlap FIRST, then runs inverted-index lookup only on survivors, and merges hits.
 
-`
-          } />
+  Legend:   ──▶ association    «enum» StorageTier    hot = fast reads    cold = cheap storage    inverted index = term to logs
+`} />
+          <ul>
+            <li><strong>LogSearchEngine</strong>: Routes ingests to the hot segment, rotates on the time boundary, ages segments across tiers, and runs time-pruned queries.</li>
+            <li><strong>IndexSegment</strong>: A time-bounded shard holding its own logs and inverted index; its tier controls read and write behavior.</li>
+            <li><strong>LogEvent and StorageTier</strong>: The record being indexed and the lifecycle state that drives hot, warm, cold, and purged handling.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Time-Based Rotation, Tier Aging & Range-Pruned Inverted Search",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A log store must ingest a firehose, keep recent data fast, let old data get cheap, and still answer full-text queries quickly. Three mechanisms cooperate.</p>
+          <h3>Time-Based Index Rotation</h3>
+          <p>All writes go to a single hot segment that covers a fixed time window. When an incoming log's timestamp crosses the segment's end boundary, the segment is sealed and a new hot segment opens. The aha moment is that sealing by time turns an unbounded stream into immutable, bounded shards, which makes aging, deletion, and query pruning trivial because each shard has a known time range.</p>
+          <h3>Tier Aging</h3>
+          <p>Sealed segments move through hot, warm, cold, and finally purged as they age. Newer data stays on fast storage for low-latency reads while older data drifts to cheaper tiers, and segments past retention are dropped whole. Because a segment is the unit of migration, aging is a cheap state transition rather than a per-record operation.</p>
+          <h3>Range-Pruned Inverted Search</h3>
+          <p>A query carries a keyword plus a time window. The engine first discards every segment whose range does not overlap the window, so a query for the last hour never touches last year's shards. Only the surviving segments run their inverted-index lookup, and the partial results are merged. This two-level filter, prune by time then lookup by term, is what keeps search fast as total data grows.</p>
+          <ol>
+            <li>Append each log to the hot segment, rotating when its time boundary is crossed.</li>
+            <li>Age sealed segments hot to warm to cold, purging past retention.</li>
+            <li>On query, keep only segments overlapping the time window.</li>
+            <li>Run each surviving segment's inverted index and merge the hits.</li>
+          </ol>
         </div>
       ),
     },
@@ -550,9 +585,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating index rotations, inverted keyword maps, tier shifts, and query range intersections:</p>
+          <p>Production reference implementations demonstrating index rotations, inverted keyword maps, tier shifts, and query range intersections in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -563,6 +599,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A log search engine is a time-partitioned inverted index with tiered storage, so it connects to text search, metrics time series, and caching tiers.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/94-email-search" className="content-internal-link">Email Search</Link> shares inverted-index full-text retrieval.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/75-metrics-aggregator" className="content-internal-link">Metrics Aggregator</Link> shares time-windowed ingestion and range queries.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/100-search-ranking" className="content-internal-link">Search Ranking</Link> shares candidate retrieval over an index.</li>
+          </ul>
+          <h3>Design Patterns &amp; Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> drives per-segment behavior across hot, warm, and cold tiers.</li>
+            <li><Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing &amp; Query Optimization</Link> explains time pruning plus inverted lookup.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

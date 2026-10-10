@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "API Rate Limiter";
 export const summary = "Design a thread-safe API rate limiter supporting multiple algorithms (token bucket, sliding window) configurable per client, with fail-open and fail-closed modes.";
@@ -290,6 +291,10 @@ export function runDriver(): void {
     console.log("Req after 1.2 seconds:", service.isAllowed("ClientA") ? "ALLOWED" : "BLOCKED"); // allowed
   }, 1200);
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -415,77 +420,57 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural blueprint showing Strategy abstractions and client limit containers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service maps each client to a limiter and routes every request through the shared <code>RateLimiter</code> interface, so the three algorithms are interchangeable. Each concrete limiter owns its own counters and a lock that serialises checks for that one client. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+API Rate Limiter  ·  UML Class Diagram
+============================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     RateLimiter                      │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [is-a] inherited by: TokenBucketLimiter, SlidingWindowLogLimiter, LeakyBucketLimiter
-   ├──► [has-a] 1 ── holds ──► (1) ReentrantLock
-   └──► [has-a] 1 ── holds ──► (1) lastRefillTime
+                              ┌──────────────────────────────────────────┐
+                              │            RateLimiterService            │
+                              ├──────────────────────────────────────────┤
+                              │ - limiters: Map<String, RateLimiter>     │
+                              │ - failOpen: boolean                      │
+                              ├──────────────────────────────────────────┤
+                              │ + registerClient(id, type, limit, rate)  │
+                              │ + isAllowed(id): bool                    │
+                              │ + setFailOpen(b): void                   │
+                              └──────────────────────────────────────────┘
+                                                    │
+                                                      maps clientId to limiter
+                                          ┌──────────────────┐
+                                          │   «interface»    │
+                                          │   RateLimiter    │
+                                          ├──────────────────┤
+                                          │ + allow(): bool  │
+                                          └──────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  RateLimiterService                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - limiters: Map<String, RateLimiter>                 │
-  │ - failOpen: boolean                                  │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── maps ──► (Many) RateLimiter
+                                                      implements  (Strategy pattern)
+                ┌───────────────────────────────────┼────────────────────────────────────┐
+                △                                   △                                    △
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  TokenBucketLimiter                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - capacity: double                                   │
-  │ - refillRateMs: double                               │
-  │ - tokens: double                                     │
-  │ - lastRefillTime: long                               │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements RateLimiter
+  ┌──────────────────────────┐        ┌───────────────────────────┐        ┌──────────────────────────┐
+  │    TokenBucketLimiter    │        │  SlidingWindowLogLimiter  │        │    LeakyBucketLimiter    │
+  ├──────────────────────────┤        ├───────────────────────────┤        ├──────────────────────────┤
+  │ - capacity: double       │        │ - limit: int              │        │ - capacity: double       │
+  │ - refillRateMs: double   │        │ - windowSizeMs: long      │        │ - leakRateMs: double     │
+  │ - tokens: double         │        │ - requestLog: List<Long>  │        │ - waterLevel: double     │
+  │ - lastRefillTime: long   │        │ - lock: ReentrantLock     │        │ - lastLeakTime: long     │
+  │ - lock: ReentrantLock    │        ├───────────────────────────┤        │ - lock: ReentrantLock    │
+  ├──────────────────────────┤        │ + allow(): bool  «sync»   │        ├──────────────────────────┤
+  │ + allow(): bool  «sync»  │        └───────────────────────────┘        │ + allow(): bool  «sync»  │
+  │ - refill(): void         │                                             │ - leak(): void           │
+  └──────────────────────────┘                                             └──────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  LeakyBucketLimiter                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - capacity: double                                   │
-  │ - leakRateMs: double                                 │
-  │ - waterLevel: double                                 │
-  │ - lastLeakTime: long                                 │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements RateLimiter
+  AHA: isAllowed() routes to one RateLimiter via allow(); token bucket refills
+  lazily (elapsed × rate, capped) so bursts pass but the average holds. Sliding
+  window log is exact but memory-heavy; leaky bucket enforces a smooth outflow.
 
-  ┌──────────────────────────────────────────────────────┐
-  │               SlidingWindowLogLimiter                │
-  ├──────────────────────────────────────────────────────┤
-  │ - limit: int                                         │
-  │ - windowSizeMs: long                                 │
-  │ - requestLog: List<Long>                             │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements RateLimiter
-
-  ┌──────────────────────────────────────────────────────┐
-  │                  RateLimiterDriver                   │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ◆── maps / owns    △── implements interface
+`} />
           <ul>
-            <li><strong>Polymorphic Limiters</strong>: Different limiting rules implement a common <code>RateLimiter</code> interface, letting the service orchestrate algorithms transparently.</li>
-            <li><strong>Fail-Safe Controller</strong>: <code>RateLimiterService</code> routes incoming calls to the registered strategy, falling back on custom safety parameters.</li>
+            <li><strong>Polymorphic limiters</strong>: token bucket, sliding window log, and leaky bucket all implement <code>allow()</code>, so the service never branches on algorithm at request time.</li>
+            <li><strong>Per-client locking</strong>: each limiter carries its own <code>ReentrantLock</code>, so one noisy client&rsquo;s contention never blocks another&rsquo;s requests.</li>
+            <li><strong>Fail-safe fallback</strong>: the service decides fail-open or fail-closed for unregistered clients, keeping that policy out of the algorithms.</li>
           </ul>
         </div>
       ),
@@ -506,6 +491,35 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Single Responsibility Principle (SRP)</strong>:
               Each concrete limiter class is only responsible for calculating its algorithmic metrics. The service is responsible for mapping client IDs and failover behavior.
             </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Token Bucket, Sliding Window & Leaky Bucket",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <h3>Token bucket: allow bursts, cap the average</h3>
+          <p>
+            A bucket holds up to a fixed number of tokens and refills at a steady rate. Each request removes one token, and a request with no token to take is rejected. Because a full bucket lets several requests through at once, this method tolerates short bursts while still holding the long-run rate to the refill speed, which is why it is the most common choice for public APIs.
+          </p>
+          <p>
+            The refill is computed lazily. Instead of a background timer dripping tokens, each request multiplies the elapsed time since the last check by the refill rate and adds that many tokens, capped at capacity. This removes all timer threads and makes the limiter cheap and exact.
+          </p>
+          <h3>Sliding window log: precise but memory heavy</h3>
+          <p>
+            The sliding window log keeps a timestamp for every recent request. On each call it drops timestamps older than the window and admits the request only if the remaining count is under the limit. This is the most accurate method because it counts exactly the requests in the trailing window, but its memory grows with traffic, so very high rates favour the token bucket or a counting approximation.
+          </p>
+          <h3>Leaky bucket: smooth the output</h3>
+          <p>
+            The leaky bucket models a queue that drains at a constant rate. Each request adds a unit of water, which leaks away over time, and a request that would overflow the bucket is dropped. Where the token bucket permits bursts, the leaky bucket enforces a steady outflow, which suits downstream systems that need an even load.
+          </p>
+          <ul>
+            <li><strong>Token bucket</strong>: O(1) per request, allows bursts up to capacity.</li>
+            <li><strong>Sliding window log</strong>: O(1) amortised per request, O(requests in window) memory, exact.</li>
+            <li><strong>Leaky bucket</strong>: O(1) per request, enforces a smooth constant rate.</li>
           </ul>
         </div>
       ),
@@ -561,11 +575,36 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs showing thread-safe token bucket and sliding window log limits in Java and Python:</p>
+          <p>Clean reference designs showing thread-safe token bucket, sliding window log, and leaky bucket limiters in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>The rate limiter is a pluggable-policy problem that guards shared infrastructure. Its strategy seam and lazy counters reappear across caching, scheduling, and traffic-shaping designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory Key-Value Store</Link> pairs with rate limiting as the per-client state backend and shares TTL-style expiry.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/32-job-scheduler" className="content-internal-link">Job Scheduler</Link> also meters work over time using rate and priority controls.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/03-elevator-system" className="content-internal-link">Elevator System</Link> shows the same strategy seam applied to dispatch policy.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the limiting algorithm swappable per client.</li>
+          </ul>
+          <h3>Core Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/system-design/core-concepts/14-load-balancing-algorithms" className="content-internal-link">Load Balancing Algorithms</Link> sits alongside rate limiting in the gateway traffic-management layer.</li>
+          </ul>
         </div>
       ),
     },

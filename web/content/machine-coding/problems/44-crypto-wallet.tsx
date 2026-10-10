@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Crypto Wallet";
 export const summary = "Design a non-custodial crypto wallet supporting key-pair generation, transaction signing, UTXO-based balance calculation, multi-address management, and immutable transaction log.";
@@ -1013,85 +1014,57 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between transactions, inputs, outputs, and the unspent transaction set:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A wallet owns key pairs and builds transactions; the ledger keeps the chain of blocks, the live UTXO pool, and registered public keys behind a read-write lock. Each transaction consumes inputs that reference prior UTXOs and creates new outputs. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Crypto Wallet  ·  UML Class Diagram
+==============================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     Transaction                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - inputs: List<TransactionInput>                     │
-  │ - outputs: List<TransactionOutput>                   │
-  │ - fee: double                                        │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── consumes ──► (Many) TransactionInput
-   └──► [has-a] 1 ── creates ──► (Many) TransactionOutput
+  ┌───────────────────────────────────────────────────────────────────────┐        ┌────────────────────────────────────────────────────────┐
+  │                                Wallet                                 │        │                    BlockchainLedger                    │
+  ├───────────────────────────────────────────────────────────────────────┤        ├────────────────────────────────────────────────────────┤
+  │ - name: String                                                        │        │ - chain: List<Block>                                   │
+  │ - keys: Map<String, KeyPair>                                          │        │ - utxoPool: Map<String, UTXO>                          │
+  │ - ledger: BlockchainLedger                                            │        │ - addressKeys: Map<String, PublicKey>                  │
+  ├───────────────────────────────────────────────────────────────────────┤        │ - lock: ReentrantReadWriteLock                         │
+  │ + generateNewAddress(): String                                        │        ├────────────────────────────────────────────────────────┤
+  │ + getBalance(): double                                                │        │ + submitTransaction(tx): boolean  «AHA atomic verify»  │
+  │ + createTransaction(to, amt, fee): Transaction  «coin select + sign»  │        │ + getBalance(addr): double                             │
+  └───────────────────────────────────────────────────────────────────────┘        └────────────────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   BlockchainLedger                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - chain: List<Block>                                 │
-  │ - utxoPool: Map<String, UTXO>                        │
-  │ - addressKeys: Map<String, PublicKey>                │
-  │ - lock: ReentrantReadWriteLock                       │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── validates & maintains ──► (1) UTXOPool
+                                      │ builds                                                                  │ maintains
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Wallet                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - keys: Map<String, KeyPair>                         │
-  │ - ledger: BlockchainLedger                           │
-  │ - pubBytes: key as readable address
-        byte[]   │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── owns ──► (Many) KeyPairs
+  ┌─────────────────────────────────────┐      ┌────────────────────────────────────┐      ┌─────────────────────────┐
+  │             Transaction             │      │               Block                │      │          UTXO           │
+  ├─────────────────────────────────────┤      ├────────────────────────────────────┤      ├─────────────────────────┤
+  │ - id: String  «SHA-256 hash»        │      │ - hash, previousHash: String       │      │ - txId: String          │
+  │ - inputs: List<TransactionInput>    │      │ - transactions: List<Transaction>  │      │ - outputIndex: int      │
+  │ - outputs: List<TransactionOutput>  │      │ - timestamp: long                  │      │ - amount: double        │
+  │ - fee: double                       │      └────────────────────────────────────┘      │ - ownerAddress: String  │
+  ├─────────────────────────────────────┤                                                  └─────────────────────────┘
+  │ + sign(privKey)                     │
+  │ + verify(keys, pool): boolean       │
+  └─────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Block                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - hash: String                                       │
-  │ - previousHash: String                               │
-  │ - transactions: List<Transaction>                    │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
+              ▼ consumes                         ▼ creates
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         UTXO                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - txId: String                                       │
-  │ - outputIndex: int                                   │
-  │ - amount: double                                     │
-  │ - ownerAddress: String                               │
-  └──────────────────────────────────────────────────────┘
+  ┌──────────────────────┐        ┌─────────────────────────────┐
+  │   TransactionInput   │        │      TransactionOutput      │
+  ├──────────────────────┤        ├─────────────────────────────┤
+  │ - txId: String       │        │ - recipientAddress: String  │
+  │ - outputIndex: int   │        │ - amount: double            │
+  │ - signature: byte[]  │        └─────────────────────────────┘
+  └──────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   TransactionInput                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - txId: String                                       │
-  │ - outputIndex: int                                   │
-  │ - signature: byte[]                                  │
-  └──────────────────────────────────────────────────────┘
+  AHA: submitTransaction verifies signatures, checks every input is STILL in the UTXO pool,
+  then atomically removes spent UTXOs + adds new ones under one lock -> re-submitting = double-spend rejected.
+  Balance = SUM of UTXOs you own; spends consume whole outputs and return 'change' to yourself.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  TransactionOutput                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - recipientAddress: String                           │
-  │ - amount: double                                     │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ builds/maintains/consumes/creates
+`} />
           <ul>
-            <li><strong>Polymorphic Transactions</strong>: <code>Transaction</code> links consumed inputs to newly created outputs.</li>
-            <li><strong>Immutable Inputs</strong>: <code>UTXO</code> maps unspent transaction amounts to their specific owner addresses.</li>
+            <li><strong>UTXO accounting</strong>: Balance is not a stored number; it is the sum of <code>UTXO</code> entries an address owns, so every spend consumes whole outputs and mints change.</li>
+            <li><strong>Immutable transactions</strong>: <code>Transaction</code> derives its id from a hash of its inputs and outputs, so any tampering changes the id and breaks signatures.</li>
+            <li><strong>Atomic ledger</strong>: <code>BlockchainLedger</code> verifies, removes spent UTXOs, and appends a block under one lock, making double-spends impossible.</li>
           </ul>
         </div>
       ),
@@ -1110,6 +1083,28 @@ Domain Class Diagram & Entity Relationships:
               Encapsulating signature verification under clear cryptographic verification algorithms allows the system to easily support multiple signature schemes (ECDSA, Ed25519) without modifying core transaction models.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Coin Selection, Signing & Double-Spend Prevention",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A crypto wallet never edits a balance. It spends whole unspent outputs and proves ownership with a signature, while the ledger guarantees the same coin can never be spent twice.</p>
+          <h3>Coin Selection Builds A Transaction From Whole Coins</h3>
+          <p>To send an amount plus a fee, the wallet gathers its UTXOs and accumulates them until their sum covers the target. Because UTXOs are indivisible, the selected total almost always overshoots, so the wallet adds a second output, the change, sending the remainder back to an address it controls. Inputs minus outputs must equal the fee exactly.</p>
+          <h3>Signing Proves Ownership Without Revealing The Key</h3>
+          <p>Each transaction is hashed into a deterministic id, then signed with the private key of every input&rsquo;s owning address. Validators verify those signatures against the registered public keys. The aha moment is that the signature covers the transaction hash, so changing even one output invalidates every signature, making transactions tamper-evident by construction.</p>
+          <h3>Double-Spend Prevention Is An Atomic Pool Mutation</h3>
+          <p>The real correctness guarantee lives in the ledger. Under a single write lock it verifies signatures, confirms every referenced UTXO is still in the pool, checks the value balance, then atomically removes the spent UTXOs and inserts the new ones before appending a block. If the same transaction is submitted twice, its inputs are already gone from the pool on the second attempt, so it is rejected.</p>
+          <ol>
+            <li>Select UTXOs until their sum covers amount plus fee.</li>
+            <li>Create recipient and change outputs, then hash and sign the transaction.</li>
+            <li>Under the write lock, verify signatures, inputs, and value balance.</li>
+            <li>Atomically remove spent UTXOs, add new ones, and append the block.</li>
+          </ol>
         </div>
       ),
     },
@@ -1146,7 +1141,7 @@ Domain Class Diagram & Entity Relationships:
             When multiple threads construct or broadcast transactions simultaneously using shared wallets:
           </p>
           <ul>
-            <li><strong>Thread-Safe UTXO Isolation</strong>: Use a read-write lock (`ReentrantReadWriteLock`) on the ledger to ensure atomic verification and transaction validation, preventing race conditions from double-spend transactions.</li>
+            <li><strong>Thread-Safe UTXO Isolation</strong>: Use a read-write lock (<code>ReentrantReadWriteLock</code>) on the ledger to ensure atomic verification and transaction validation, preventing race conditions from double-spend transactions.</li>
             <li><strong>Stateless Sign Workflows</strong>: Make signature generation entirely stateless to allow safe parallel execution across thread pools.</li>
           </ul>
         </div>
@@ -1158,11 +1153,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating UTXO-based balance calculations in Java and Python:</p>
+          <p>Clean reference designs demonstrating UTXO-based balance calculations in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A crypto wallet is a concurrent ledger with an append-only transaction log and atomic balance mutations, so it connects to other ledger and transactional designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/29-stock-brokerage" className="content-internal-link">Stock Brokerage System</Link> shares atomic matching and order-ledger guarantees.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link> shares balance derivation from an immutable transaction history.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/39-in-memory-db-sql" className="content-internal-link">In-Memory Database with SQL</Link> shares transactional, snapshot-style state updates.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps coin-selection and signature schemes.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates key management, transaction assembly, and ledger validation.</li>
+          </ul>
         </div>
       ),
     },

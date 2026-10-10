@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Digital Wallet (Advanced)";
 export const summary = "Design a digital wallet with serialized, strongly consistent balance updates, optimistic concurrency control, double-entry ledger, and real-time fraud hold.";
@@ -430,6 +431,10 @@ export function runDemo(): void {
   const aliceReconciled = reconciler.reconcile(alice, walletService.getLedger(), 500.0);
   console.log("Alice Reconciled: " + aliceReconciled);
 }
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -621,57 +626,80 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>System components map for balance mutators, fraud services, and reconciling engines:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A wallet service drives transfers over versioned wallets, writing one double-entry ledger record per move, while a fraud service places holds and a reconciler audits balances against the ledger. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Digital Wallet (Advanced)  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Wallet                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - walletId: String                                   │
-  │ - ownerName: String                                  │
-  │ - currency: String                                   │
-  │ - balance: double                                    │
-  │ - heldAmount: double                                 │
-  │ - version: int                                       │
-  │ - status: WalletStatus                               │
-  └──────────────────────────────────────────────────────┘
+                                                               ┌─────────────────────────────────────────────────────────┐
+                                                               │                      WalletService                      │
+                                                               ├─────────────────────────────────────────────────────────┤
+                                                               │ - wallets: Map<String, Wallet>                          │
+                                                               │ - ledger: List<LedgerEntry>                             │
+                                                               │ - MAX_OCC_RETRIES: final int                            │
+                                                               ├─────────────────────────────────────────────────────────┤
+                                                               │ + transfer(fromId, toId, amount, ref)  «AHA CAS retry»  │
+                                                               │ + getLedger()                                           │
+                                                               └─────────────────────────────────────────────────────────┘
+                                                                                            │
+                                 ┌──────────────────────────────────────────────────────────┴──┬───────────────────────────────────────────────────────┐
+                                 ▼                                                             ▼                                                       ▼
+                                 mutates (OCC)                                                 holds funds                                             audits
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     LedgerEntry                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - entryId: String                                    │
-  │ - debitWalletId: String                              │
-  │ - creditWalletId: String                             │
-  │ - amount: double                                     │
-  │ - referenceId: String                                │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
+  ┌─────────────────────────────────────────────────────────────┐      ┌───────────────────────────────────────────────┐      ┌────────────────────────────────────────────────┐
+  │                           Wallet                            │      │               FraudHoldService                │      │               BalanceReconciler                │
+  ├─────────────────────────────────────────────────────────────┤      ├───────────────────────────────────────────────┤      ├────────────────────────────────────────────────┤
+  │ - walletId, ownerName, currency: String                     │      │ + placeHold(wallet, amount)  «hold != spend»  │      │ + reconcile(wallet, ledger, initial)  «audit»  │
+  │ - balance, heldAmount: double                               │      │ + releaseHold(wallet, amount)                 │      └────────────────────────────────────────────────┘
+  │ - version: int  status: WalletStatus                        │      └───────────────────────────────────────────────┘
+  ├─────────────────────────────────────────────────────────────┤
+  │ + compareAndSwapBalance(old, new, ver)  «AHA OCC»           │
+  │ + compareAndSwapHold(old, new, ver)  getAvailableBalance()  │
+  └─────────────────────────────────────────────────────────────┘
+                                                                                            one debit/credit record per transfer; status gates activity
+                                                                   ┌────────────────────────┴────────────────────────┐
+                                                                   ▼                                                 ▼
+                                             ┌──────────────────────────────────────────┐          ┌──────────────────────────────────┐
+                                             │               LedgerEntry                │          │               enum               │
+                                             ├──────────────────────────────────────────┤          │           WalletStatus           │
+                                             │ - entryId, referenceId: String           │          ├──────────────────────────────────┤
+                                             │ - debitWalletId, creditWalletId: String  │          │ ACTIVE  SUSPENDED  UNDER_REVIEW  │
+                                             │ - amount: double  timestamp: long        │          └──────────────────────────────────┘
+                                             └──────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    WalletService                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - wallets: Map<String, Wallet>                       │
-  │ - ledger: List<LedgerEntry>                          │
-  │ - MAX_OCC_RETRIES: final int                         │
-  └──────────────────────────────────────────────────────┘
+  AHA: OCC over locking. Read {balance, version}, compute, then CAS commit ONLY if version unchanged; else retry (bounded).
+  Lock wallets in a consistent id order to avoid the classic two-transfer deadlock, then append ONE double-entry record.
+  HOLD != SPEND: availableBalance = balance - heldAmount. Transfers check available; total + ledger stay untouched until release.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   FraudHoldService                   │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                  BalanceReconciler                   │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    CAS = compare-and-set    OCC = optimistic concurrency    «enum» = value set
+`} />
+          <ul>
+            <li><strong>Wallet</strong>: Carries balance, held amount, status, and a version used for optimistic concurrency via compare-and-swap.</li>
+            <li><strong>WalletService and LedgerEntry</strong>: Run the retrying CAS transfer and append an immutable debit/credit record per transfer.</li>
+            <li><strong>FraudHoldService and BalanceReconciler</strong>: Quarantine funds without changing the balance, and verify each balance equals initial plus credits minus debits.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Optimistic Concurrency, Double-Entry & Hold Accounting",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A wallet must never lose or invent money under concurrent transfers. The design leans on three ideas: version-checked writes, a double-entry ledger, and a separation between total balance and available balance.</p>
+          <h3>Optimistic Concurrency Control</h3>
+          <p>Rather than locking a hot wallet for the duration of a transfer, each wallet carries a version number. A transfer reads balances and versions, computes the new balances, then commits with compare-and-swap that only succeeds if the version is unchanged. The aha moment is that conflicts are detected rather than prevented: if another transaction slipped in first, the version moved, the CAS fails, and the operation simply retries with fresh reads up to a bounded number of attempts. Under low contention this is far cheaper than pessimistic locking.</p>
+          <h3>Deadlock-Free Ordering And Double Entry</h3>
+          <p>A transfer touches two wallets, so a consistent lock ordering by wallet id prevents the classic deadlock where two transfers grab the same pair in opposite order. On success the engine appends exactly one ledger entry naming the debit and credit wallets, which keeps the books balanced by construction and makes every movement auditable.</p>
+          <h3>Holds Versus Balance</h3>
+          <p>Fraud holds quarantine funds without moving them. The wallet tracks a held amount separately, and available balance is total minus held. A transfer validates against available balance, so quarantined money cannot be spent, yet the total and the ledger stay untouched until a hold is explicitly released. Reconciliation then proves integrity by recomputing each balance from the ledger and comparing within a tiny epsilon.</p>
+          <ol>
+            <li>Read balances and versions for both wallets.</li>
+            <li>Validate the debit against available balance, not total.</li>
+            <li>Commit both sides with compare-and-swap, retrying on version conflict.</li>
+            <li>Append one double-entry ledger record, and reconcile on demand.</li>
+          </ol>
         </div>
       ),
     },
@@ -710,9 +738,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating retry loops, CAS, double entry ledger logs, and reconciliation audits:</p>
+          <p>Production reference implementations demonstrating retry loops, CAS, double entry ledger logs, and reconciliation audits in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -723,6 +752,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>An advanced wallet couples optimistic concurrency, a double-entry ledger, and fund holds, so it connects to payment, ledger, and splitting designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/103-banking-ledger" className="content-internal-link">Banking Ledger</Link> shares the double-entry invariant and reconciliation.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/93-multi-currency" className="content-internal-link">Multi-Currency Accounts</Link> extends wallets across currencies and conversion.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link> shares balance bookkeeping across accounts.</li>
+          </ul>
+          <h3>Design Patterns &amp; Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates transfer, hold, and reconciliation services.</li>
+            <li><Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem & Consistency Models</Link> underpins optimistic concurrency control with versions.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

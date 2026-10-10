@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Tic-Tac-Toe";
 export const summary = "Design an NxN Tic-Tac-Toe game supporting two or more players, win detection in O(1) per move, and extensible win check strategies.";
@@ -437,6 +438,10 @@ export function runDriver(): void {
   game.makeMove(2, 0); // Bob
   game.makeMove(2, 2); // Alice wins!
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -621,83 +626,69 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing clean separation of active game orchestrators, stateful boards, and win check strategies:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The game orchestrator owns the board, the player list, and a pluggable win strategy, and it serialises every move behind one lock. The board only stores the grid, while the win strategies keep their own accumulators so detection is constant time. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Tic-Tac-Toe  ·  UML Class Diagram
+================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    TicTacToeGame                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - board: Board                                       │
-  │ - players: List<Player>                              │
-  │ - winStrategy: WinStrategy                           │
-  │ - gameLock: ReentrantLock                            │
-  │ - currentPlayerIndex: int                            │
-  │ - isGameOver: boolean                                │
-  │ - winner: Player                                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── controls ──► (1) Board
-   ├──► [has-a] 1 ── keeps ──► (Many) Players
-   └──► [has-a] 1 ── delegates ──► (1) WinStrategy
+                                               ┌─────────────────────────────────┐
+                                               │          TicTacToeGame          │
+                                               ├─────────────────────────────────┤
+                                               │ - board: Board                  │
+                                               │ - players: List<Player>         │
+                                               │ - winStrategy: WinStrategy      │
+                                               │ - gameLock: ReentrantLock       │
+                                               │ - currentPlayerIndex: int       │
+                                               │ - isGameOver: boolean           │
+                                               │ - winner: Player                │
+                                               ├─────────────────────────────────┤
+                                               │ + makeMove(r, c): bool  «sync»  │
+                                               │ + isGameOver(): bool            │
+                                               │ + getWinner(): Player           │
+                                               └─────────────────────────────────┘
+                                                                │
+                  ┌─────────────────────────────────────────────┼──────────────────────────────────────┐
+                  ▼                                             ▼                                      ▼
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 StandardWinStrategy                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - size: int                                          │
-  │ - rowCounts: Map<Character, int[]>                   │
-  │ - colCounts: Map<Character, int[]>                   │
-  │ - diagCounts: Map<Character, Integer>                │
-  │ - antiDiagCounts: Map<Character, Integer>            │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements WinStrategy
+  ┌───────────────────────────────┐          ┌─────────────────────────────────────┐          ┌─────────────────┐
+  │             Board             │          │             «interface»             │          │     Player      │
+  ├───────────────────────────────┤          │             WinStrategy             │          ├─────────────────┤
+  │ - size: int                   │          ├─────────────────────────────────────┤          │ - name: String  │
+  │ - grid: char[][]              │          │ + init(size): void                  │          │ - symbol: char  │
+  │ - movesCount: int             │          │ + onMove(r, c, sym): void           │          └─────────────────┘
+  ├───────────────────────────────┤          │ + checkWin(board, r, c, sym): bool  │
+  │ + placeMove(r, c, sym): bool  │          └─────────────────────────────────────┘
+  │ + isFull(): bool              │
+  │ + getSymbolAt(r, c): char     │
+  └───────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Board                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - size: int                                          │
-  │ - grid: char[][]                                     │
-  │ - movesCount: int                                    │
-  └──────────────────────────────────────────────────────┘
+                                                                △
+                                                                  implements  (Strategy pattern)
+                        ┌────────────────────────────────────────────┐        ┌────────────────────────┐
+                        │            StandardWinStrategy             │        │ FourCornersWinStrategy │
+                        ├────────────────────────────────────────────┤        ├────────────────────────┤
+                        │ - size: int                                │        │ - size: int            │
+                        │ - rowCounts: Map<Character, int[]>         │        ├────────────────────────┤
+                        │ - colCounts: Map<Character, int[]>         │        │ + checkWin(..): bool   │
+                        │ - diagCounts: Map<Character, Integer>      │        └────────────────────────┘
+                        │ - antiDiagCounts: Map<Character, Integer>  │
+                        ├────────────────────────────────────────────┤
+                        │ + onMove(r, c, sym): void                  │
+                        │ + checkWin(..): bool                       │
+                        └────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Player                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - symbol: char                                       │
-  └──────────────────────────────────────────────────────┘
+  AHA: each symbol keeps row/col/diag/anti-diag counters; a move bumps only the
+  lines it touches and wins the instant a counter hits N  so win detection is O(1),
+  not an O(N^2) board sweep. The same counters power any line-based win rule.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                FourCornersWinStrategy                │
-  ├──────────────────────────────────────────────────────┤
-  │ - size: int                                          │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements WinStrategy
+  Legend:   ◆── owns / controls    ┄▶ delegates    △── implements interface
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     WinStrategy                      │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: StandardWinStrategy, FourCornersWinStrategy
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   TicTacToeDriver                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  TicTacToeGame controls one Board, keeps many Players, delegates to one WinStrategy.
+`} />
           <ul>
-            <li><strong>Stateful Board</strong>: <code>Board</code> houses the atomic move placements, coordinates grid queries, and encapsulates moves count.</li>
-            <li><strong>Decoupled Win strategies</strong>: <code>WinStrategy</code> abstracts different winning configurations, separating state tracking from grid representation.</li>
-            <li><strong>Game Orchestrator</strong>: <code>TicTacToeGame</code> manages thread-safe turn synchronization, transitions, and play sequences.</li>
+            <li><strong>Stateful board</strong>: <code>Board</code> places symbols and tracks the move count, nothing more, so win logic never leaks into it.</li>
+            <li><strong>Pluggable win strategies</strong>: <code>StandardWinStrategy</code> and <code>FourCornersWinStrategy</code> implement the same contract, so new win rules drop in without touching the game loop.</li>
+            <li><strong>Constant-time detection</strong>: the standard strategy keeps per-symbol row, column, and diagonal counters, so a win check is a few comparisons rather than a board sweep.</li>
           </ul>
         </div>
       ),
@@ -719,6 +710,31 @@ Domain Class Diagram & Entity Relationships:
               By maintaining player-specific accumulator vectors for rows, columns, and diagonals, <code>StandardWinStrategy</code> computes victory instantly on-the-fly in constant time rather than performing $O(N^2)$ board sweeps on every turn.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: O(1) Win Detection with Counters",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <h3>The naive check and why it wastes work</h3>
+          <p>
+            The obvious way to detect a win is to scan the whole row, the whole column, and both diagonals after every move, which costs work proportional to the board side on each turn. On a large N by N board that re-reads the same cells again and again, even though only one cell changed. The key insight is that a single move can only ever complete the one row, the one column, and at most the two diagonals it sits on.
+          </p>
+          <h3>Keeping running counters per symbol</h3>
+          <p>
+            So instead of scanning, each symbol keeps a counter for every row, every column, the main diagonal, and the anti-diagonal. A move at row r and column c increments that symbol&rsquo;s counter for row r and column c, plus the diagonal counter when r equals c and the anti-diagonal counter when r plus c equals N minus one. The player wins the instant any of those counters reaches N. This makes each move and its win check constant time regardless of board size.
+          </p>
+          <ol>
+            <li>On a move, increment the symbol&rsquo;s row and column counters, and the diagonal counters when the cell lies on them.</li>
+            <li>Declare a win if any touched counter equals the board side N.</li>
+            <li>Declare a draw when the total move count fills the board with no winner.</li>
+          </ol>
+          <p>
+            The same counter trick powers the four-corners variant and any other line-based rule, which is exactly why win detection lives behind a strategy interface rather than inside the board.
+          </p>
         </div>
       ),
     },
@@ -777,11 +793,32 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical, high-performance reference implementations in Java and Python:</p>
+          <p>Practical, high-performance reference implementations showing O(1) win detection and pluggable strategies in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Tic-Tac-Toe is the starter board-game design: a grid, turn management, and pluggable win rules. The same skeleton scales up to richer games and turn-based systems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/14-chess-game" className="content-internal-link">Chess Game</Link> extends the grid-and-turns model with per-piece move rules and check detection.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/02-snake-and-ladder" className="content-internal-link">Snake and Ladder</Link> shares board modelling and round-robin turn rotation.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/07-vending-machine" className="content-internal-link">Vending Machine</Link> is another compact state-and-transition design.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the win rule swappable per game.</li>
+          </ul>
         </div>
       ),
     },

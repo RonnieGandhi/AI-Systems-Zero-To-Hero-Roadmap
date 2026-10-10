@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Git Version Control";
 export const summary = "Design an in-memory version control system simulating Git. Implement Objects (Blob, Tree, Commit), hashing, branches, index (staging area), and commit history.";
@@ -120,7 +121,8 @@ class Repository {
     private volatile String head = "main"; // current branch
 
     public Repository() {
-        branches.put("main", null);
+        // "main" starts with no commit. ConcurrentHashMap forbids null values, so we leave
+        // the key absent; branches.get(head) returns null until the first commit is made.
     }
 
     public synchronized void add(String path, String content) {
@@ -176,6 +178,147 @@ public class GitRunner {
 }
 `;
 
+const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
+import { createHash } from "crypto";
+
+// 1. Core Git Objects (Composite Pattern)
+abstract class GitObject {
+  protected hash: string = "";
+  public getHash(): string { return this.hash; }
+  public abstract type(): string;
+  public abstract serialize(): string;
+
+  protected computeHash(): void {
+    // Identity = content: the SHA-1 of the serialized bytes IS the key.
+    this.hash = createHash("sha1").update(this.serialize()).digest("hex");
+  }
+}
+
+class Blob extends GitObject {
+  constructor(private readonly content: string) {
+    super();
+    this.computeHash();
+  }
+  public type(): string { return "blob"; }
+  public serialize(): string { return \`blob \${this.content.length}\\0\${this.content}\`; }
+  public getContent(): string { return this.content; }
+}
+
+class TreeEntry {
+  constructor(
+    public readonly mode: string,
+    public readonly name: string,
+    public readonly hash: string
+  ) {}
+}
+
+class Tree extends GitObject {
+  private readonly entries: TreeEntry[];
+  constructor(entries: TreeEntry[]) {
+    super();
+    // Canonical sort so identical directories hash identically.
+    this.entries = [...entries].sort((a, b) => a.name.localeCompare(b.name));
+    this.computeHash();
+  }
+  public type(): string { return "tree"; }
+  public serialize(): string {
+    const body = this.entries.map(e => \`\${e.mode} \${e.name}\\0\${e.hash}\`).join("");
+    return \`tree \${body.length}\\0\${body}\`;
+  }
+}
+
+class Commit extends GitObject {
+  private readonly timestamp: number;
+  constructor(
+    private readonly treeHash: string,
+    private readonly parentHash: string | null,
+    private readonly author: string,
+    private readonly message: string
+  ) {
+    super();
+    this.timestamp = Date.now();
+    this.computeHash();
+  }
+  public type(): string { return "commit"; }
+  public serialize(): string {
+    const content =
+      \`tree \${this.treeHash}\\n\` +
+      (this.parentHash ? \`parent \${this.parentHash}\\n\` : "") +
+      \`author \${this.author} \${this.timestamp}\\n\\n\` +
+      \`\${this.message}\\n\`;
+    return \`commit \${content.length}\\0\${content}\`;
+  }
+  public getParentHash(): string | null { return this.parentHash; }
+}
+
+// 2. Object Database (content-addressed, immutable, dedupe-by-hash)
+class ObjectDatabase {
+  private readonly store = new Map<string, GitObject>();
+  public put(obj: GitObject): void { this.store.set(obj.getHash(), obj); }
+  public get(hash: string): GitObject | undefined { return this.store.get(hash); }
+}
+
+// 3. The Repository Facade
+class Repository {
+  private readonly odb = new ObjectDatabase();
+  private readonly index = new Map<string, string>();   // path -> blob hash
+  private readonly branches = new Map<string, string | null>(); // branch -> commit hash
+  private head = "main";
+
+  constructor() {
+    this.branches.set("main", null);
+  }
+
+  public add(path: string, content: string): void {
+    const blob = new Blob(content);
+    this.odb.put(blob);
+    this.index.set(path, blob.getHash());
+  }
+
+  public commit(author: string, message: string): string {
+    const entries: TreeEntry[] = [];
+    for (const [path, blobHash] of this.index.entries()) {
+      entries.push(new TreeEntry("100644", path, blobHash));
+    }
+    const tree = new Tree(entries);
+    this.odb.put(tree);
+
+    const parentCommitHash = this.branches.get(this.head) ?? null;
+    const commit = new Commit(tree.getHash(), parentCommitHash, author, message);
+    this.odb.put(commit);
+
+    this.branches.set(this.head, commit.getHash());
+    return commit.getHash();
+  }
+
+  public log(): void {
+    let curr = this.branches.get(this.head) ?? null;
+    while (curr) {
+      const c = this.odb.get(curr) as Commit;
+      console.log("commit " + c.getHash());
+      curr = c.getParentHash();
+    }
+  }
+}
+
+// 4. Driver
+function runDemo(): void {
+  const repo = new Repository();
+
+  console.log("--- Adding and Committing First File ---");
+  repo.add("hello.txt", "Hello World!");
+  repo.commit("Alice <alice@example.com>", "Initial commit: added hello.txt");
+
+  console.log("--- Adding and Committing Second File ---");
+  repo.add("main.ts", "export class Main {}");
+  repo.commit("Bob <bob@example.com>", "Added main.ts class");
+
+  console.log("--- Git Log ---");
+  repo.log();
+}
+
+runDemo();
+`;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ───────────────────────────────────────────────────────────
 import hashlib
@@ -270,14 +413,14 @@ class Repository:
                 break
             print(f"commit {c.hash}")
             decoded = c.serialize().decode('utf-8', errors='ignore')
-            lines = decoded.split('\n')
+            lines = decoded.split('\\n')
             for line in lines:
                 if line.startswith('author '):
                     print(f"Author: {line[7:]}")
                     break
-            parts = decoded.split('\n\n')
+            parts = decoded.split('\\n\\n')
             if len(parts) > 1:
-                print(f"\n    {parts[1].strip()}\n")
+                print(f"\\n    {parts[1].strip()}\\n")
             curr = getattr(c, 'parent_hash', None)
 
 # 4. Main Driver Class
@@ -288,11 +431,11 @@ if __name__ == "__main__":
     repo.add("hello.txt", "Hello World!")
     repo.commit("Alice <alice@example.com>", "Initial commit: added hello.txt")
     
-    print("\n--- Adding and Committing Second File ---")
+    print("\\n--- Adding and Committing Second File ---")
     repo.add("main.py", "def main(): pass")
     repo.commit("Bob <bob@example.com>", "Added main.py")
     
-    print("\n--- Git Log ---")
+    print("\\n--- Git Log ---")
     repo.log()
 `;
 
@@ -358,68 +501,89 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing clean encapsulation of state and the DAG-based object model:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A repository owns an object database plus a staging index and branch pointers. Blob, Tree, and Commit all extend an abstract GitObject keyed by the SHA-1 of their own content, so identical content deduplicates and commits chain into a DAG through parent hashes. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Git Version Control  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     Repository                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - odb: ObjectDatabase                                │
-  │ - index: Map<String, String>                         │
-  │ - branches: Map<String, String>                      │
-  │ - head: String                                       │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── owns ──► (1) ObjectDatabase
+                              ┌────────────────────────────────────────────────────┐
+                              │                     Repository                     │
+                              ├────────────────────────────────────────────────────┤
+                              │ - odb: ObjectDatabase                              │
+                              │ - index: Map<String, String>  (path to blob hash)  │
+                              │ - branches: Map<String, String>  head: String      │
+                              ├────────────────────────────────────────────────────┤
+                              │ + add(path, content)  «hash blob + stage»          │
+                              │ + commit(author, message)  «AHA tree + DAG»        │
+                              │ + log()  walk parent links                         │
+                              └────────────────────────────────────────────────────┘
+                                                         │
+                                                         ▼ owns
+                                       ┌──────────────────────────────────┐
+                                       │          ObjectDatabase          │
+                                       ├──────────────────────────────────┤
+                                       │ - store: Map<String, GitObject>  │
+                                       ├──────────────────────────────────┤
+                                       │ + store(obj)  get(hash)          │
+                                       └──────────────────────────────────┘
+                                                         │
+                                                         ▼ stores (content-addressed)
+                                   ┌──────────────────────────────────────────┐
+                                   │                 abstract                 │
+                                   │                GitObject                 │
+                                   ├──────────────────────────────────────────┤
+                                   │ - hash: String                           │
+                                   ├──────────────────────────────────────────┤
+                                   │ + type()  serialize()                    │
+                                   │ # computeHash()  «AHA SHA-1 of content»  │
+                                   └──────────────────────────────────────────┘
+                   ┌─────────────────────────────────────┼──────────────────────────────────────┐
+                   △                                     △                                      △
+                   is-a                                  is-a                                   is-a
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   ObjectDatabase                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - store: Map<String, GitObject>                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── stores ──► (Many) GitObject
+  ┌────────────────────────────────┐      ┌─────────────────────────────┐      ┌─────────────────────────────────┐
+  │              Blob              │      │            Tree             │      │             Commit              │
+  ├────────────────────────────────┤      ├─────────────────────────────┤      ├─────────────────────────────────┤
+  │ - content: String              │      │ - entries: List<TreeEntry>  │      │ - treeHash, parentHash: String  │
+  ├────────────────────────────────┤      ├─────────────────────────────┤      │ - author, message: String       │
+  │ + serialize(): blob + content  │      │ + serialize(): dir listing  │      │ - timestamp: long               │
+  └────────────────────────────────┘      └─────────────────────────────┘      ├─────────────────────────────────┤
+                                                                               │ + getParentHash()               │
+                                                                               └─────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      GitObject                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - hash: String                                       │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [is-a] inherited by: Blob
-   ├──► [is-a] inherited by: Tree
-   └──► [is-a] inherited by: Commit
+  AHA: identity = content. Each object is keyed by the SHA-1 of its serialized bytes, so identical files collapse to ONE object and any corruption changes the hash.
+  add() hashes a Blob and stages path to hash; commit() snapshots the index into a hashed Tree, then a Commit referencing (tree, parent).
+  Commits form a DAG via parentHash. Branches are just mutable pointers to a commit hash; shared history is literally shared immutable objects.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Blob                          │
-  ├──────────────────────────────────────────────────────┤
-  │ - content: byte[] / String                           │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                        Tree                          │
-  ├──────────────────────────────────────────────────────┤
-  │ - entries: List<TreeEntry>                           │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                       Commit                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - treeHash: String                                   │
-  │ - parentHash: String                                 │
-  │ - author: String                                     │
-  │ - message: String                                    │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
-`
-          } />
+  Legend:   ▼ owns/stores    △ inheritance (is-a)    ──▶ association    content-addressed = key is SHA-1 of content
+`} />
           <ul>
-            <li><strong>Polymorphic Git Objects</strong>: All core version-controlled entities (Blob, Tree, Commit) inherit from the abstract <code>GitObject</code> base, enabling them to be stored uniformly in the <code>ObjectDatabase</code> key-value map.</li>
-            <li><strong>Encapsulated Repo State</strong>: <code>Repository</code> isolates the staging `index` and active `branches` pointers from the immutable object store (<code>odb</code>).</li>
+            <li><strong>Repository</strong>: Holds the object database, staging index, and branch map, and drives add, commit, and log over the content-addressed store.</li>
+            <li><strong>GitObject hierarchy</strong>: Blob (content), Tree (directory entries), and Commit (tree plus parent) all hash their own serialized form, giving content-addressable, immutable storage.</li>
+            <li><strong>ObjectDatabase</strong>: A hash-to-object map; because every object is immutable and self-named, reads are naturally safe and duplicates collapse.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Content-Addressable Hashing, Tree Snapshots & the Commit DAG",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Git looks like magic until you see its one idea repeated three ways: name everything by the hash of its content. That single choice gives deduplication, integrity, and cheap history.</p>
+          <h3>Content-Addressable Hashing</h3>
+          <p>Every object is serialized and its SHA-1 becomes its key in the object database. The aha moment is that identity equals content: two files with the same bytes produce the same hash and therefore occupy one slot, and any corruption changes the hash and is instantly detectable. Objects are immutable, so the store is append-only and safe to read without locks.</p>
+          <h3>Tree Snapshots and Staging</h3>
+          <p>Adding a file creates a blob, stores it, and records the path to blob-hash mapping in the index. Committing turns that index into a tree object, a directory listing of name-to-hash entries, which is itself hashed and stored. Because a tree references blobs by hash and can reference sub-trees, it captures a whole directory as one recursive, content-addressed snapshot.</p>
+          <h3>The Commit DAG</h3>
+          <p>A commit points to one tree (the snapshot) and to its parent commit, forming a directed acyclic graph of history. Branches are just mutable pointers to a commit hash, and committing advances the current branch to the new commit. Walking parent links replays history, and the immutable hashes make branching and later merging cheap because shared history is literally shared objects.</p>
+          <ol>
+            <li>Serialize each object and key it by the SHA-1 of its content.</li>
+            <li>Add stores a blob and maps the path to its hash in the index.</li>
+            <li>Commit snapshots the index into a hashed tree, then a commit referencing tree and parent.</li>
+            <li>Advance the branch pointer; traverse parents to replay history.</li>
+          </ol>
         </div>
       ),
     },
@@ -486,9 +650,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Below is a clean, multi-language codebase blueprint showcasing our design patterns and thread-safety strategies in Java and Python:</p>
+          <p>Below is a clean, multi-language codebase blueprint showcasing our design patterns and thread-safety strategies in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -500,6 +665,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A version control system is a content-addressed, immutable object store with a commit DAG, so it connects to backups, in-memory stores, and consistency concerns.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/98-backup-manager" className="content-internal-link">Backup Manager</Link> shares content-addressed snapshots and parent chains.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory KV Store</Link> shares the hash-keyed object store foundation.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/99-feature-store" className="content-internal-link">Feature Store</Link> shares versioned, point-in-time state retrieval.</li>
+          </ul>
+          <h3>Design Patterns &amp; Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> models trees that nest blobs and sub-trees recursively.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/flyweight" className="content-internal-link">Flyweight</Link> deduplicates identical content under one shared hash.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

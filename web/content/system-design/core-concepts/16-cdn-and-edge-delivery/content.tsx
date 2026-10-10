@@ -1,6 +1,7 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1, diagram2, diagram3 } from "./ascii";
 
 export const title = "CDN, Edge Caching, and Content Delivery";
@@ -56,7 +57,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">When egress bandwidth or global latency is the bottleneck, we push static and cacheable content to a CDN edge. Origin servers stay authoritative; edges serve the long tail of reads close to users.</p>
+          <p className="text-sm mb-3">When egress bandwidth or global latency is the bottleneck, we push static and cacheable content to a CDN edge. Origin servers stay authoritative, while edges serve the long tail of reads close to users.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -108,7 +109,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">CDN moves bytes closer to users — essential when egress bandwidth or global latency dominates. Three lenses:</p>
+          <p className="text-sm mb-2">A CDN moves bytes closer to users, which is essential when egress bandwidth or global latency dominates. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -132,7 +133,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk a cache miss and hit as interview steps. <strong>Step 1 — DNS:</strong> geo-DNS or Anycast resolves to nearest edge PoP. <strong>Step 2 — Edge lookup:</strong> PoP checks local cache for the object key. <strong>Step 3 — Cache hit:</strong> serve from edge — origin never touched. <strong>Step 4 — Cache miss:</strong> edge fetches from origin shield or origin directly, stores with TTL. <strong>Step 5 — Invalidation:</strong> purge API or versioned URLs when content changes.</p>
+          <p className="text-sm">Walk a cache miss and hit as interview steps. <strong>Step 1 (DNS):</strong> geo-DNS or Anycast resolves to the nearest edge PoP. <strong>Step 2 (edge lookup):</strong> the PoP checks its local cache for the object key. <strong>Step 3 (cache hit):</strong> serve from the edge, so the origin is never touched. <strong>Step 4 (cache miss):</strong> the edge fetches from an origin shield or the origin directly, then stores with a TTL. <strong>Step 5 (invalidation):</strong> use a purge API or versioned URLs when content changes.</p>
           <AsciiDiagram diagram={diagram1} />
           
           <h3>The Request Flow</h3>
@@ -152,15 +153,15 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Cache TTL, cache key design, and dynamic vs static content determine CDN effectiveness — we compare:</p>
+          <p className="text-sm mb-2">Cache TTL, cache key design, and the split between dynamic and static content determine CDN effectiveness, so we compare:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Edge PoPs</strong>: Highly distributed small data centers globally situated inside Internet Service Providers (ISPs).</li>
             <li><strong>Anycast Routing</strong>: Routes users to the topologically nearest Edge PoP automatically using the same shared IP address.</li>
             <li><strong>Origin Shields</strong>: A high-capacity centralized cache tier protecting the primary backend API from thundering herds.</li>
             <li><strong>Optimized Cache Keys</strong>: Defining unique cache identifiers (e.g. omitting tracking tokens) to maximize hit ratios.</li>
             <li><strong>TCP Edge Termination</strong>: Ends client connection handshakes close to the user, speeding up subsequent TLS connections.</li>
-            <li><strong>Dynamic API caching</strong>: Short-TTL edge cache on public GET endpoints (product catalog, config) when responses are identical across users — never cache personalized or auth-gated payloads without key normalization.</li>
-            <li><strong>Pull vs push origins</strong>: Pull CDNs fetch on first miss (simple, lazy); push CDNs pre-upload assets before traffic arrives (live events, app releases) — pick push when you know the catalog ahead of a spike.</li>
+            <li><strong>Dynamic API caching</strong>: Short-TTL edge cache on public GET endpoints like product catalog or config, used when responses are identical across users. Never cache personalized or auth-gated payloads without key normalization.</li>
+            <li><strong>Pull versus push origins</strong>: Pull CDNs fetch on first miss, which is simple and lazy, while push CDNs pre-upload assets before traffic arrives for live events and app releases. Pick push when you know the catalog ahead of a spike.</li>
           </ul>
         </div>
       )
@@ -171,7 +172,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Global latency and origin offload cost cache staleness and invalidation complexity — we state both:</p>
+          <p className="text-sm mb-2">Global latency and origin offload cost cache staleness and invalidation complexity, so we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -182,7 +183,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Cache stampede on origin, stale content after deploy, and dynamic API misuse — we volunteer fixes:</p>
+          <p className="text-sm mb-2">Cache stampede on the origin, stale content after deploy, and dynamic API misuse are the usual problems, so we volunteer fixes:</p>
           <div className="stack-md">
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">⏰ Cache Invalidation / Stale Content</span>
@@ -243,14 +244,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">CDN connects to caching patterns, DNS routing, and object storage for origin:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Consistent Hashing</strong> (distributing cache targets across nodes)</li>
-            <li><strong>Reverse Proxy</strong> (origin-facing request forwarding and balancing)</li>
-            <li><strong>HTTP Caching Headers</strong> (controlling browser and proxy behavior with Cache-Control)</li>
-            <li><strong>Anycast Routing</strong> (topological DNS and IP routing algorithms)</li>
-            <li><strong>Cache Stampede Prevention</strong> (distributed locking and prefetching)</li>
-          </ul>
+          <p className="text-sm">A CDN connects to caching patterns, hash-based placement, and proxy routing. The way edges distribute cache targets across many nodes without reshuffling everything on a change is <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>. Each edge PoP is itself an origin-facing cache that forwards and balances misses, which is exactly the role described in <Link prefetch={false} href="/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns" className="content-internal-link">Proxy and Reverse Proxy Patterns</Link>. And the TTL, stampede-prevention, and invalidation strategies that decide what the edge keeps come straight from <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link>. Beyond those, HTTP Cache-Control headers and Anycast routing round out how browser, proxy, and network layers cooperate.</p>
         </div>
       )
     },

@@ -1,10 +1,11 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "Proxy & Reverse Proxy Patterns";
-export const summary = "Forward proxies control outbound client traffic; reverse proxies sit in front of your servers to terminate TLS, route paths, and enforce rate limits at the edge.";
+export const summary = "Forward proxies control outbound client traffic, while reverse proxies sit in front of your servers to terminate TLS, route paths, and enforce rate limits at the edge.";
 
 const tableDataComparison = [
   {
@@ -60,7 +61,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">Proxies sit between clients and your services — handling TLS termination, routing, rate limiting, and auth. We distinguish forward proxies (client-side) from reverse proxies (server-side gateway).</p>
+          <p className="text-sm mb-3">Proxies sit between clients and your services, handling TLS termination, routing, rate limiting, and auth. We distinguish forward proxies (client-side) from reverse proxies (server-side gateway).</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -84,11 +85,11 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">Forward proxy sits with the client; reverse proxy sits with your servers — same intermediary idea, opposite direction:</p>
+          <p className="text-sm text-muted mb-2">A forward proxy sits with the client, while a reverse proxy sits with your servers. It is the same intermediary idea in opposite directions:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🛡️ Forward Client Shield (rare in HLD)</p>
-              <p className="text-xs mt-1">Sits between clients and the open internet for egress filtering — mention briefly; most interview designs focus on reverse proxies at the server edge.</p>
+              <p className="text-xs mt-1">Sits between clients and the open internet for egress filtering. Mention it briefly, since most interview designs focus on reverse proxies at the server edge.</p>
             </div>
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🧱 Reverse Server Shield</p>
@@ -112,7 +113,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Proxies terminate TLS, route traffic, and enforce policy at the edge — before requests hit your services. Three lenses:</p>
+          <p className="text-sm mb-2">Proxies terminate TLS, route traffic, and enforce policy at the edge, before requests hit your services. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -136,12 +137,12 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk reverse-proxy flow as interview steps. <strong>Step 1 — Client TLS:</strong> HTTPS terminates at the proxy (nginx, Envoy, API gateway). <strong>Step 2 — Auth/rate limit:</strong> validate JWT, apply WAF rules, throttle abusive clients. <strong>Step 3 — Route:</strong> path-based routing to internal service pools. <strong>Step 4 — Protocol translate:</strong> public REST to internal gRPC if needed. <strong>Step 5 — Observability:</strong> inject trace headers before upstream hop.</p>
+          <p className="text-sm">Walk reverse-proxy flow as interview steps. <strong>Step 1 (client TLS):</strong> HTTPS terminates at the proxy (nginx, Envoy, API gateway). <strong>Step 2 (auth and rate limit):</strong> validate the JWT, apply WAF rules, and throttle abusive clients. <strong>Step 3 (route):</strong> path-based routing to internal service pools. <strong>Step 4 (protocol translate):</strong> public REST to internal gRPC if needed. <strong>Step 5 (observability):</strong> inject trace headers before the upstream hop.</p>
           <AsciiDiagram diagram={diagram1} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Draw one gateway box that terminates TLS and routes /v1/users to the user service — interviewers want to see where auth and rate limiting live, not scattered across every microservice.</p>
+            <p className="text-sm mt-1">Draw one gateway box that terminates TLS and routes /v1/users to the user service, because interviewers want to see where auth and rate limiting live, not scattered across every microservice.</p>
           </div>
         </div>
       )
@@ -152,9 +153,9 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Forward vs reverse proxy, sidecar vs centralized gateway — we compare roles:</p>
+          <p className="text-sm mb-2">Forward versus reverse proxy, and sidecar versus centralized gateway, are the role comparisons we make here:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li>Forward proxies govern client egress; reverse proxies protect server ingress — most HLD discussions focus on the latter:</li>
+            <li>Forward proxies govern client egress while reverse proxies protect server ingress, and most HLD discussions focus on the latter:</li>
           </ul>
           <ContentTable headers={["Dimension", "Forward Proxy (Client Shield)", "Reverse Proxy (Server Shield)"]} rows={tableDataComparison} />
         </div>
@@ -166,7 +167,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Centralized policy enforcement trades latency and single-point complexity for security — we state both:</p>
+          <p className="text-sm mb-2">Centralized policy enforcement trades latency and single-point complexity for security, so we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -177,16 +178,16 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Proxy as bottleneck, misconfigured timeouts, and SSL termination CPU — we name mitigations:</p>
+          <p className="text-sm mb-2">The proxy as a bottleneck, misconfigured timeouts, and SSL termination CPU are the usual failure modes, so we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ Gateway SPOF</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A single reverse proxy or API gateway fronts all inbound traffic — OOM or CPU saturation on that tier drops every client connection.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A single reverse proxy or API gateway fronts all inbound traffic, so OOM or CPU saturation on that tier drops every client connection.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Run a pool of proxy nodes behind an L4 load balancer (HAProxy, AWS NLB).</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐢 TLS Termination CPU</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Decrypting TLS at the gateway is CPU-heavy; at very high QPS the proxy tier can become the latency bottleneck.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Decrypting TLS at the gateway is CPU-heavy, and at very high QPS the proxy tier can become the latency bottleneck.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Hardware SSL offload, or terminate TLS at CDN edge PoPs closer to users.</p>
           </div>
         </div>
@@ -227,12 +228,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Proxies sit in front of load balancers, CDN origins, and gRPC service meshes:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Load Balancing Algorithms</strong>: Steering proxy connections across node fleets.</li>
-            <li><strong>CDN & Edge Delivery</strong>: Edge reverse proxy caches routing customer streams.</li>
-            <li><strong>Network Protocols: HTTP, gRPC, WebSocket, DNS</strong>: Application layer protocol translation inside reverse proxies.</li>
-          </ul>
+          <p className="text-sm">Proxies sit in front of load balancers, CDN origins, and service meshes. Once a proxy decides which backend to hit, the algorithm it uses to spread connections across the fleet is covered in <Link prefetch={false} href="/system-design/core-concepts/14-load-balancing-algorithms" className="content-internal-link">Load Balancing Algorithms</Link>. The same reverse-proxy pattern, pushed out to geographic edge PoPs that also cache content, is <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN and Edge Delivery</Link>. And the application-layer translation a gateway performs, such as turning public REST into internal gRPC, draws directly on <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">Network Protocols: HTTP, gRPC, WebSocket, DNS</Link>.</p>
         </div>
       )
     },
@@ -254,15 +250,15 @@ export const content: ConceptContent = {
           <p className="text-xs font-semibold">**Advantage**: Zero plaintext leakage, strict corporate compliance (e.g. PCI-DSS), preventing packet interception on internal service networks.</p>
 
           <h3>API Gateway Responsibilities (Beyond TLS)</h3>
-          <p className="text-sm">In microservice interviews, &quot;reverse proxy&quot; often means a full <strong>API gateway</strong> — Kong, Envoy, AWS API Gateway, or NGINX with plugins. Core duties beyond TLS termination:</p>
+          <p className="text-sm">In microservice interviews, &quot;reverse proxy&quot; often means a full <strong>API gateway</strong> such as Kong, Envoy, AWS API Gateway, or NGINX with plugins. Core duties beyond TLS termination:</p>
           <ul className="list-disc pl-4 text-xs space-y-1">
-            <li><strong>Authentication &amp; authorization</strong>: Validate JWT/OAuth tokens once at the edge; forward trusted identity headers to internal services.</li>
-            <li><strong>Rate limiting &amp; quotas</strong>: Per API key, per IP, per tenant — return 429 with Retry-After before traffic hits fragile backends.</li>
-            <li><strong>Request routing &amp; versioning</strong>: Route <code>/v1/*</code> to legacy cluster, <code>/v2/*</code> to new deployment; A/B traffic splits by header or percentage.</li>
-            <li><strong>Protocol translation</strong>: Terminate public REST/JSON and fan in to internal gRPC — browsers cannot speak gRPC natively without gRPC-Web.</li>
+            <li><strong>Authentication and authorization</strong>: Validate JWT or OAuth tokens once at the edge, then forward trusted identity headers to internal services.</li>
+            <li><strong>Rate limiting and quotas</strong>: Per API key, per IP, and per tenant, returning 429 with Retry-After before traffic hits fragile backends.</li>
+            <li><strong>Request routing and versioning</strong>: Route <code>/v1/*</code> to the legacy cluster and <code>/v2/*</code> to the new deployment, with A/B traffic splits by header or percentage.</li>
+            <li><strong>Protocol translation</strong>: Terminate public REST or JSON and fan in to internal gRPC, since browsers cannot speak gRPC natively without gRPC-Web.</li>
             <li><strong>Observability injection</strong>: Attach trace IDs, emit access logs, and aggregate latency metrics at the edge.</li>
           </ul>
-          <p className="text-sm">Keep business logic out of the gateway — it should enforce cross-cutting policies, not implement domain rules. See <strong>API Contract &amp; Integration Design</strong> for error and versioning conventions the gateway exposes.</p>
+          <p className="text-sm">Keep business logic out of the gateway, because it should enforce cross-cutting policies rather than implement domain rules. See <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract and Integration Design</Link> for the error and versioning conventions the gateway exposes.</p>
         </div>
       )
     }

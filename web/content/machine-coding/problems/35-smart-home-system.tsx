@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Smart Home System";
 export const summary = "Design a smart home controller utilizing the Command Pattern for executable remote commands, the Composite Pattern for scene macro configurations, thread-safe device states, and Observer-based state logs.";
@@ -464,6 +465,10 @@ export function runDriver(): void {
   remote.executeCommand(new LockCommand(smartLock));
   remote.undoLastCommand();
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -700,115 +705,81 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Class relations showing remote slots, scene commands, and observers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The remote executes commands and keeps a bounded undo history. Concrete commands wrap device actions, and a macro command is itself a command that holds a list of commands, which is the composite that lets a scene behave like a single operation. Devices notify observers on every state change. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Smart Home System  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    RemoteControl                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - history: Deque<Command>                            │
-  │ - maxHistorySize: int                                │
-  │ - historyLock: ReentrantLock                         │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── retains ──► (Many) Commands
+  ┌────────────────────┐
+  │    «interface»     │
+  │      Command       │
+  ├────────────────────┤
+  │ + execute(): void  │
+  │ + undo(): void     │
+  └────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     MacroCommand                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - commands: List<Command>                            │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [is-a] implements Command
-   └──► [has-a] 1 ── composes ──► (Many) Commands
+  ┌──────────────────────────────────────────────┐
+  │                RemoteControl                 │
+  ├──────────────────────────────────────────────┤
+  │ - history: Deque<Command>                    │
+  │ - maxHistorySize: int                        │
+  │ - historyLock: ReentrantLock                 │
+  ├──────────────────────────────────────────────┤
+  │ + executeCommand(cmd): void                  │
+  │ + undoLastCommand(): void  «reverse replay»  │
+  └──────────────────────────────────────────────┘
+                          │
+                          ▼
+                          queues & replays
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     SmartDevice                      │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [is-a] inherited by: SmartLight, SmartLock
-   └──► [has-a] 1 ── notifies ──► (Many) DeviceObservers
+                      △                                     △                              △
+                        impl                                  impl                           impl
+  ┌──────────────────────────────────────┐     ┌────────────────────────┐     ┌─────────────────────────┐
+  │             «composite»              │     │     LightOnCommand     │     │       LockCommand       │
+  │             MacroCommand             │     ├────────────────────────┤     ├─────────────────────────┤
+  ├──────────────────────────────────────┤     │ - light: SmartLight    │     │ - smartLock: SmartLock  │
+  │ - commands: List<Command>            │     │ - prevBrightness: int  │     │ - wasLocked: boolean    │
+  ├──────────────────────────────────────┤     ├────────────────────────┤     ├─────────────────────────┤
+  │ + execute(): void  «forward»         │     │ + execute()/undo()     │     │ + execute()/undo()      │
+  │ + undo(): void  «AHA reverse order»  │     └────────────────────────┘     └─────────────────────────┘
+  └──────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      SmartLight                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - isOn: boolean                                      │
-  │ - brightness: int                                    │
-  │ - lock: ReentrantLock                                │
-  │ - observers: List<DeviceObserver>                    │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements SmartDevice
+  ·· MacroCommand composes child Commands (Composite); children act on SmartDevices
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      SmartLock                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - isLocked: boolean                                  │
-  │ - lock: ReentrantLock                                │
-  │ - observers: List<DeviceObserver>                    │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements SmartDevice
+                              ┌────────────────────────┐
+                              │      «interface»       │
+                              │      SmartDevice       │
+                              ├────────────────────────┤
+                              │ + getName(): String    │
+                              │ + getStatus(): String  │
+                              └────────────────────────┘
+                                           │
+                     ┌─────────────────────┴─────────────────────┐
+                     △                                           △
+                     implements                                  implements                                   ◀ notifies
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     LockCommand                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - smartLock: SmartLock                               │
-  │ - wasLocked: boolean                                 │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements Command
+  ┌────────────────────────────────────┐      ┌────────────────────────────────────┐      ┌──────────────────────────────────────┐
+  │             SmartLight             │      │             SmartLock              │      │             «interface»              │
+  ├────────────────────────────────────┤      ├────────────────────────────────────┤      │            DeviceObserver            │
+  │ - name: String                     │      │ - name: String                     │      ├──────────────────────────────────────┤
+  │ - isOn: boolean                    │      │ - isLocked: boolean                │      │ + onDeviceStateChanged(name, state)  │
+  │ - brightness: int                  │      │ - observers: List<DeviceObserver>  │      └──────────────────────────────────────┘
+  │ - observers: List<DeviceObserver>  │      ├────────────────────────────────────┤
+  ├────────────────────────────────────┤      │ + lock()/unlock()                  │
+  │ + turnOn/turnOff()                 │      └────────────────────────────────────┘
+  │ + setBrightness(level)             │
+  └────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    LightOnCommand                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - light: SmartLight                                  │
-  │ - prevBrightness: int                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements Command
+  AHA: each command snapshots prior device state on execute(), so undo() restores the exact
+  'before' (e.g. previous brightness). A macro undoes its children in REVERSE order.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    UnlockCommand                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - smartLock: SmartLock                               │
-  │ - wasLocked: boolean                                 │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements Command
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   LightOffCommand                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - light: SmartLight                                  │
-  │ - wasOn: boolean                                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements Command
-
-  ┌──────────────────────────────────────────────────────┐
-  │                       Command                        │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: LightOnCommand, LightOffCommand, LockCommand, UnlockCommand
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    DeviceObserver                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ queues/notifies    △── implements interface
+`} />
+          <ul>
+            <li><strong>Reversible commands</strong>: each <code>Command</code> captures the prior state in <code>execute</code> so <code>undo</code> can restore it exactly.</li>
+            <li><strong>Composite scenes</strong>: <code>MacroCommand</code> implements <code>Command</code> and holds other commands, undoing them in reverse order.</li>
+            <li><strong>Device telemetry</strong>: <code>SmartLight</code> and <code>SmartLock</code> guard their own state and push updates to every <code>DeviceObserver</code>.</li>
+          </ul>
         </div>
       ),
     },
@@ -826,6 +797,27 @@ Domain Class Diagram & Entity Relationships:
               Allows multiple commands to bundle into a single <code>MacroCommand</code> that behaves exactly like a single unit.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Reversible Commands & Composite Scene Undo",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The interesting logic here is not device control but reversibility: every action must be undoable, and a whole scene must undo as cleanly as a single tap. Two ideas make that work, state capture and reverse-order composite undo.</p>
+          <h3>Capture Before You Change</h3>
+          <p>A naive undo would just invert the action, but that loses information. Turning a light off and then undoing should restore its previous brightness, not a default. So each command snapshots the relevant prior state when it executes, for example the old brightness or whether a lock was already locked, and its undo replays that snapshot. The aha moment is that the command, not the device, is the right place to remember history, because only the command knows the exact before-and-after of its own action.</p>
+          <h3>Macros Are Commands Too</h3>
+          <p>A scene like Good Night is a macro command that holds a list of child commands and implements the same execute and undo interface. Executing runs the children in order. Undoing runs them in strict reverse order, which matters whenever actions interact: if a scene dims then locks, undo must unlock then restore brightness. Because the macro is itself a command, the remote stores it in history as a single entry, so one undo rolls back the entire scene.</p>
+          <ol>
+            <li>Each command captures prior device state on execute.</li>
+            <li>A macro executes its children in forward order and pushes itself to history.</li>
+            <li>Undo pops the last history entry and calls its undo.</li>
+            <li>A macro&rsquo;s undo walks its children backwards so interacting effects unwind safely.</li>
+          </ol>
+          <p>The history itself is a bounded deque: once it reaches its cap the oldest entry is dropped, which keeps memory flat while preserving a useful recent undo depth.</p>
         </div>
       ),
     },
@@ -868,11 +860,34 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating Command patterns in Java and Python:</p>
+          <p>Clean reference designs demonstrating reversible commands and composite scene macros in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A smart home controller is a command-and-composite design with device telemetry, so it connects to other command-driven and tree-structured problems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/20-file-system" className="content-internal-link">In-Memory File System</Link> is another composite-tree design where a group behaves like a leaf.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/19-digital-wallet" className="content-internal-link">Digital Wallet</Link> shares the reversible-command and audit-history mechanics.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/14-chess-game" className="content-internal-link">Chess Game</Link> uses the same capture-and-undo move pattern.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> makes each device action executable and reversible.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> lets a scene macro behave like a single command.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> streams device state changes to telemetry.</li>
+          </ul>
         </div>
       ),
     },

@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Chess Game";
 export const summary = "Design a two-player chess game with piece movement, move validation, check/checkmate detection, and move history for undo.";
@@ -460,6 +461,10 @@ export function runDriver() {
   game.playMove(7, 2, 5, 0); // Bishop moves
   console.log("TS Simulation completed successfully.");
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -676,54 +681,77 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing pieces and board configurations:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The game owns the board, the move history stack, and the turn color. The board holds an eight by eight grid of pieces and can test whether a king is attacked. Each piece subclass carries its own movement rule, and each move knows how to apply and reverse itself. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Chess Game  ·  UML Class Diagram
+==================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      ChessGame                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - board: Board                                       │
-  │ - history: Stack<Move>                               │
-  │ - activeTurn: Color                                  │
-  │ - gameLock: ReentrantLock                            │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── controls ──► (1) Board
-   └──► [has-a] 1 ── possesses ──► (Many) Moves
+                    ┌───────────────────────────────────────────┐
+                    │                 ChessGame                 │
+                    ├───────────────────────────────────────────┤
+                    │ - board: Board                            │
+                    │ - history: Stack<Move>                    │
+                    │ - activeTurn: Color                       │
+                    │ - gameLock: ReentrantLock                 │
+                    ├───────────────────────────────────────────┤
+                    │ + playMove(sr, sc, er, ec): bool  «sync»  │
+                    │ + undo(): void  «sync»                    │
+                    └───────────────────────────────────────────┘
+                                          │
+                  ┌───────────────────────┴───────────────────────┐
+                  ▼                                               ▼
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Board                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - grid: Piece[][]                                    │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── maps ──► (8x8 Grid) Pieces
+  ┌───────────────────────────────┐                ┌────────────────────────────┐
+  │             Board             │                │            Move            │
+  ├───────────────────────────────┤                ├────────────────────────────┤
+  │ - grid: Piece[8][8]           │                │ - startRow, startCol: int  │
+  ├───────────────────────────────┤                │ - endRow, endCol: int      │
+  │ + getPiece(r, c): Piece       │                │ - movedPiece: Piece        │
+  │ + setPiece(r, c, p): void     │                │ - capturedPiece: Piece     │
+  │ + isKingInCheck(color): bool  │                ├────────────────────────────┤
+  └───────────────────────────────┘                │ + execute(board): void     │
+                                                   │ + undo(board): void        │
+                                                   └────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Piece                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - color: Color                                       │
-  │ - row: int                                           │
-  │ - col: int                                           │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: Rook, Bishop, Knight, King
+                  │ 8x8 grid of
+                  ▼
+  ┌────────────────────────────────────────────────┐
+  │                   «abstract»                   │
+  │                     Piece                      │
+  ├────────────────────────────────────────────────┤
+  │ # color: Color                                 │
+  │ # row: int                                     │
+  │ # col: int                                     │
+  ├────────────────────────────────────────────────┤
+  │ + isValidMove(tr, tc, grid): bool  «abstract»  │
+  │ + setPosition(r, c): void                      │
+  └────────────────────────────────────────────────┘
+                  △
+                    extends  (polymorphic move rules)
+    ┌──────────────────────────┐     ┌──────────────────────────┐     ┌──────────────────────────┐     ┌──────────────────────────┐
+    │           Rook           │     │          Bishop          │     │          Knight          │     │           King           │
+    ├──────────────────────────┤     ├──────────────────────────┤     ├──────────────────────────┤     ├──────────────────────────┤
+    │ + isValidMove(..): bool  │     │ + isValidMove(..): bool  │     │ + isValidMove(..): bool  │     │ + isValidMove(..): bool  │
+    └──────────────────────────┘     └──────────────────────────┘     └──────────────────────────┘     └──────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Move                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - endCol: int startRow, startCol, endRow,            │
-  │ - capturedPiece: Piece movedPiece,                   │
-  └──────────────────────────────────────────────────────┘
+                                                             ┌────────┐
+                                                             │ «enum» │
+                                                             │ Color  │
+                                                             ├────────┤
+                                                             │ WHITE  │
+                                                             │ BLACK  │
+                                                             └────────┘
 
-`
-          } />
+  AHA: a move is legal in 2 layers  piece geometry (clear path) AND it must not leave
+  your own king in check. Enforced by make-test-unmake: apply the move, test
+  isKingInCheck, undo if exposed. Check detection reuses the same per-piece isValidMove.
+
+  Legend:   ◆── owns / controls    ┄▶ records    △── extends abstract    ·· uses enum
+`} />
           <ul>
-            <li><strong>Polymorphic Chess Piece Abstraction</strong>: <code>Piece</code> declares abstract movement signatures, letting pieces override move behaviors independently.</li>
-            <li><strong>Transactional Moves Stack</strong>: <code>Move</code> encapsulates start, target, and captured piece states to enable flawless step rollbacks.</li>
+            <li><strong>Polymorphic pieces</strong>: <code>Piece</code> declares one abstract <code>isValidMove</code>, and each concrete piece encodes its own geometry, so the game loop never switches on piece type.</li>
+            <li><strong>Reversible moves</strong>: a <code>Move</code> records the captured piece and can undo itself, which powers both the legality simulation and the undo history.</li>
+            <li><strong>Check detection in the board</strong>: the board can ask whether a given color&rsquo;s king is attacked, which is the test every candidate move must pass.</li>
           </ul>
         </div>
       ),
@@ -742,6 +770,32 @@ Domain Class Diagram & Entity Relationships:
               Each player action is encapsulated within a <code>Move</code> object, enabling robust structural undo/redo operations simply.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Legal Move Validation & Check Detection",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <h3>Two layers of legality</h3>
+          <p>
+            A chess move is legal in two steps. First it must match the moving piece&rsquo;s geometry: a rook along a clear rank or file, a bishop along a clear diagonal, a knight in its L jump, a king one square. Each piece answers that question itself, scanning the squares between start and target for blockers. Second, and easy to forget, the move must not leave the mover&rsquo;s own king in check. A move that is geometrically fine but exposes the king is still illegal.
+          </p>
+          <h3>Simulate, test, then keep or roll back</h3>
+          <p>
+            The clean way to enforce the second rule is make-test-unmake. The engine applies the candidate move on the real board, asks whether its own king is now attacked, and if so reverses the move and rejects it. Because every move remembers the piece it captured, the reversal is exact, restoring both squares perfectly. This avoids cloning the whole board on every attempt.
+          </p>
+          <ol>
+            <li>Reject the move if the piece&rsquo;s own geometry rule fails or the path is blocked.</li>
+            <li>Apply the move, then scan for any enemy piece that can now reach the king.</li>
+            <li>If the king is exposed, undo the move and reject, otherwise commit it and push it onto history.</li>
+          </ol>
+          <h3>Detecting check</h3>
+          <p>
+            Check detection reuses the very same per-piece move validation. Find the king&rsquo;s square, then ask every enemy piece whether a move to that square would be valid. If any says yes, the king is in check. Checkmate is then the natural extension: the side to move is in check and no legal move, tested by the same simulate-and-unmake loop, escapes it. One movement rule thus drives legality, check, and mate.
+          </p>
         </div>
       ),
     },
@@ -785,11 +839,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Robust reference designs in Java and Python:</p>
+          <p>Robust reference designs showing polymorphic piece rules, make-test-unmake validation, and reversible moves in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Chess is the heavyweight board-game design: a grid, polymorphic move rules, reversible actions, and turn management. It builds directly on the lighter board games and the undo-centric designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/09-tic-tac-toe" className="content-internal-link">Tic-Tac-Toe</Link> is the simpler grid-and-turns game that this generalises with per-piece rules.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/02-snake-and-ladder" className="content-internal-link">Snake and Ladder</Link> shares board modelling and round-robin turns.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory Key-Value Store</Link> uses the same Command-based undo through reversible operations.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> expresses each piece&rsquo;s movement rule as its own polymorphic behaviour.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> captures each move so it can be applied and reversed.</li>
+          </ul>
         </div>
       ),
     },

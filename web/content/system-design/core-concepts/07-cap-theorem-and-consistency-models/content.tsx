@@ -1,10 +1,11 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1, diagram2 } from "./ascii";
 
 export const title = "CAP Theorem & Consistency Models";
-export const summary = "During a network partition you trade consistency for availability (or the reverse); PACELC extends that tradeoff to latency vs consistency in normal operation.";
+export const summary = "During a network partition you trade consistency for availability (or the reverse). PACELC extends that tradeoff to latency versus consistency in normal operation.";
 
 const tableCapOptions = [
   {
@@ -14,7 +15,7 @@ const tableCapOptions = [
   },
   {
     "option": "AP (Availability + Partition)",
-    "partition_behavior": "Accept write updates on active node; sync later asynchronously.",
+    "partition_behavior": "Accept write updates on active node, then sync later asynchronously.",
     "use": "Social timeline updates, chat histories, shopping carts (DynamoDB)."
   }
 ];
@@ -27,7 +28,7 @@ const tableConsistencyModels = [
   },
   {
     "model": "Eventual Consistency",
-    "behavior": "Reads can return stale data temporarily; replicas eventually sync.",
+    "behavior": "Reads can return stale data temporarily, and replicas eventually sync.",
     "overhead": "Minimal (zero blocking, asynchronous updates)"
   },
   {
@@ -60,7 +61,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">CAP comes up the moment you draw more than one database box. During a network partition you must choose consistency or availability — and PACELC reminds us that even without a partition, latency and consistency still trade off.</p>
+          <p className="text-sm mb-3">CAP comes up the moment you draw more than one database box. During a network partition you must choose consistency or availability, and PACELC reminds us that even without a partition, latency and consistency still trade off.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -84,7 +85,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">Partitions are inevitable — your design must state what happens to reads and writes when the network splits:</p>
+          <p className="text-sm text-muted mb-2">Partitions are inevitable, so your design must state what happens to reads and writes when the network splits:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">⚡ PACELC Extension</p>
@@ -101,7 +102,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Don't recite "pick two of three" and stop. Interviewers want to hear which operations are CP vs AP in your design — a shopping cart can be AP while the payment ledger stays CP. Mention PACELC if they push on normal-operation latency.</p>
+            <p className="text-sm mt-1">Don't recite "pick two of three" and stop. Interviewers want to hear which operations are CP versus AP in your design. A shopping cart can be AP while the payment ledger stays CP. Mention PACELC if they push on normal-operation latency.</p>
           </div>
         </div>
       )
@@ -112,7 +113,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">CAP is not a trivia question — it forces us to state what happens to reads and writes during a partition. We use three lenses:</p>
+          <p className="text-sm mb-2">CAP is not a trivia question, because it forces us to state what happens to reads and writes during a partition. We use three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -136,11 +137,11 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk quorum overlap as interview steps. <strong>Step 1 — Normal path:</strong> client writes to W nodes, reads from R nodes; when R + W &gt; N, reads see the latest write. <strong>Step 2 — Partition hits:</strong> network splits replicas into minority and majority camps. <strong>Step 3 — CP choice:</strong> minority-side writes fail; clients get errors but no stale commits. <strong>Step 4 — AP choice:</strong> both sides accept writes; reconciliation happens after heal. <strong>Step 5 — Name per operation:</strong> cart is AP, payment ledger is CP — mixed models in one system.</p>
+          <p className="text-sm">Walk quorum overlap as interview steps. <strong>Step 1 (normal path):</strong> the client writes to W nodes and reads from R nodes, and when R + W &gt; N, reads see the latest write. <strong>Step 2 (partition hits):</strong> the network splits replicas into minority and majority camps. <strong>Step 3 (CP choice):</strong> minority-side writes fail, so clients get errors but no stale commits. <strong>Step 4 (AP choice):</strong> both sides accept writes, and reconciliation happens after the heal. <strong>Step 5 (name per operation):</strong> the cart is AP and the payment ledger is CP, which gives mixed models in one system.</p>
           <AsciiDiagram diagram={diagram1} />
 
           <h3>CAP Under Network Partition</h3>
-          <p className="text-sm">When the network splits, replicas cannot talk — the system must choose whether minority-side writes fail (CP) or continue with later reconciliation (AP):</p>
+          <p className="text-sm">When the network splits, replicas cannot talk, so the system must choose whether minority-side writes fail (CP) or continue with later reconciliation (AP):</p>
           <AsciiDiagram diagram={diagram2} />
         </div>
       )
@@ -151,20 +152,20 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">We place the design on the CAP and consistency spectrum — weakest level that satisfies the product invariant:</p>
+          <p className="text-sm mb-2">We place the design on the CAP and consistency spectrum, choosing the weakest level that satisfies the product invariant:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li>During a partition, CP systems reject minority writes; AP systems accept and reconcile later:</li>
+            <li>During a partition, CP systems reject minority writes, while AP systems accept and reconcile later:</li>
           </ul>
           <ContentTable headers={["Option Profile", "Partition Behavior", "Primary Use Case"]} rows={tableCapOptions} />
           
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
-            <li>Consistency models sit on a spectrum from linearizable to eventual — name the weakest level that satisfies your invariant:</li>
+            <li>Consistency models sit on a spectrum from linearizable to eventual, so name the weakest level that satisfies your invariant:</li>
           </ul>
           <ContentTable headers={["Consistency Model", "Behavioral Contract", "Performance Overhead"]} rows={tableConsistencyModels} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Do not recite "pick two of three" and stop. Say which operations are CP vs AP in your design — that single move separates memorization from engineering judgment.</p>
+            <p className="text-sm mt-1">Do not recite "pick two of three" and stop. Say which operations are CP versus AP in your design, because that single move separates memorization from engineering judgment.</p>
           </div>
         </div>
       )
@@ -186,12 +187,12 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">CAP misunderstandings are common interview traps — we dispel them and name real failure modes:</p>
+          <p className="text-sm mb-2">CAP misunderstandings are common interview traps, so we dispel them and name real failure modes:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">📚 Common CAP Misinterpretations</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Myth:</strong> &quot;Pick CP or AP once for the whole system.&quot; <strong>Reality:</strong> CAP applies per operation during a partition — a shopping cart can be AP while the payment ledger stays CP.</p>
-            <p className="text-xs text-muted mb-2"><strong>Myth:</strong> &quot;NoSQL is always AP; SQL is always CP.&quot; <strong>Reality:</strong> PostgreSQL with synchronous replicas is CP; Cassandra with QUORUM reads can be tuned toward stronger consistency.</p>
-            <p className="text-xs"><strong>Myth:</strong> &quot;CAP means you abandon consistency or availability forever.&quot; <strong>Reality:</strong> The tradeoff binds only while the partition persists — once the network heals, both can return.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Myth:</strong> &quot;Pick CP or AP once for the whole system.&quot; <strong>Reality:</strong> CAP applies per operation during a partition, so a shopping cart can be AP while the payment ledger stays CP.</p>
+            <p className="text-xs text-muted mb-2"><strong>Myth:</strong> &quot;NoSQL is always AP and SQL is always CP.&quot; <strong>Reality:</strong> PostgreSQL with synchronous replicas is CP, while Cassandra with QUORUM reads can be tuned toward stronger consistency.</p>
+            <p className="text-xs"><strong>Myth:</strong> &quot;CAP means you abandon consistency or availability forever.&quot; <strong>Reality:</strong> The tradeoff binds only while the partition persists, and once the network heals, both can return.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
@@ -214,8 +215,7 @@ export const content: ConceptContent = {
       icon: "💼",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Production systems mix CP and AP by domain — we cite these patterns to show nuance:</p>
-          <p className="text-sm">Real designs mix consistency models by domain — coordination stores stay CP while user-facing writes may accept eventual convergence:</p>
+          <p className="text-sm mb-2">Production systems mix CP and AP by domain, and we cite these patterns to show nuance. Real designs keep coordination stores CP while user-facing writes may accept eventual convergence:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Distributed Locking (CP)</strong>: Systems like ZooKeeper or Raft consensus engines reject updates if quorum fails, protecting critical single-owner locks.</li>
             <li><strong>Dynamic Shopping Carts (AP)</strong>: Retail carts (e.g. Amazon Dynamo) accept all offline additions to prioritize sales, resolving item counts later at checkout via CRDT merging.</li>
@@ -247,12 +247,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Consistency choices tie to WAL durability, gossip membership, and hash-ring sharding:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Write-Ahead Logging (WAL) & Data Durability</strong>: Ensuring local node persistence before replica consensus.</li>
-            <li><strong>Gossip Membership Protocol</strong>: Managing membership inside eventual AP rings.</li>
-            <li><strong>Consistent Hashing</strong>: Ring sharding inside AP wide-column databases.</li>
-          </ul>
+          <p className="text-sm">Consistency choices tie to durability, membership, and sharding. Before a write can be acknowledged by a quorum, each node has to persist it locally, which is the job of <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">WAL and Data Durability</Link>. Deciding which nodes are even alive to form that quorum during a partition depends on the membership view spread by the <Link prefetch={false} href="/system-design/core-concepts/28-gossip-protocol" className="content-internal-link">Gossip Protocol</Link>. And the ring that places keys across the masterless nodes of an AP wide-column database is built on <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>.</p>
         </div>
       )
     },
@@ -262,7 +257,7 @@ export const content: ConceptContent = {
       icon: "🤿",
       content: (
         <div className="stack-md">
-          <p className="text-sm">In interviews, default to eventual consistency unless the problem involves money, inventory counts, or booking finite resources (seats, tickets). Many systems mix models: product copy can lag; stock and payments cannot.</p>
+          <p className="text-sm">In interviews, default to eventual consistency unless the problem involves money, inventory counts, or booking finite resources like seats and tickets. Many systems mix models, because product copy can lag while stock and payments cannot.</p>
 
           <h3>Sloppy Quorums vs Strict Quorums</h3>
           <p className="text-sm">To maximize availability, AP wide-column databases (Cassandra, DynamoDB) deploy **Sloppy Quorums** combined with **Hinted Handoffs**:</p>
@@ -275,17 +270,17 @@ export const content: ConceptContent = {
           <p className="text-sm">This boosts system write availability under high partition degradation, at the cost of temporary read staleness.</p>
 
           <h3>PACELC: Beyond the Binary CAP Choice</h3>
-          <p className="text-sm">CAP only describes behavior <strong>during a network partition</strong>. PACELC extends the lens to normal operation: if there is a <strong>P</strong>artition, choose <strong>A</strong> or <strong>C</strong>; <strong>E</strong>lse (no partition), choose <strong>L</strong>atency or <strong>C</strong>onsistency. DynamoDB and Cassandra bias toward low latency even when the network is healthy — reads may return slightly stale replicas to avoid cross-region round trips.</p>
+          <p className="text-sm">CAP only describes behavior <strong>during a network partition</strong>. PACELC extends the lens to normal operation: if there is a <strong>P</strong>artition, choose <strong>A</strong> or <strong>C</strong>, and <strong>E</strong>lse (no partition), choose <strong>L</strong>atency or <strong>C</strong>onsistency. DynamoDB and Cassandra bias toward low latency even when the network is healthy, so reads may return slightly stale replicas to avoid cross-region round trips.</p>
 
           <h3>Consistency Levels on a Spectrum</h3>
           <p className="text-sm">Interviewers rarely want a single word answer. Place your design on this ladder and justify the trade-off:</p>
           <ul className="list-disc pl-4 text-xs space-y-1">
             <li><strong>Strong / linearizable</strong>: Reads reflect the latest successful write globally. Needed for bank balances, inventory locks. Cost: higher latency, lower availability under partition.</li>
             <li><strong>Causal</strong>: If operation A happened before B, all readers see that order. Good for social comments and collaborative docs without paying for global linearizability on every read.</li>
-            <li><strong>Read-your-writes</strong>: A user always sees their own updates immediately; other users may lag. Session stickiness or routing reads to the write leader achieves this cheaply.</li>
-            <li><strong>Eventual</strong>: Replicas converge after writes stop; acceptable for like counts, view counters, and CDN cache propagation when product tolerates seconds of skew.</li>
+            <li><strong>Read-your-writes</strong>: A user always sees their own updates immediately, while other users may lag. Session stickiness or routing reads to the write leader achieves this cheaply.</li>
+            <li><strong>Eventual</strong>: Replicas converge after writes stop, which is acceptable for like counts, view counters, and CDN cache propagation when product tolerates seconds of skew.</li>
           </ul>
-          <p className="text-sm">Strong signal: name the <strong>weakest consistency level that still satisfies the product invariant</strong> — not the strongest level you know how to spell.</p>
+          <p className="text-sm">Strong signal: name the <strong>weakest consistency level that still satisfies the product invariant</strong>, not the strongest level you know how to spell.</p>
         </div>
       )
     }

@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Discount Engine";
 export const summary = "Design a discount engine that applies multiple promotion types (percentage off, flat off, free shipping, BOGO) to an order, enforces stacking rules, and atomically tracks usage limits.";
@@ -651,7 +652,11 @@ export function runDemo() {
   console.log("Checkout status: " + (checkoutSuccess ? "SUCCESS" : "FAILED"));
   console.log("Remaining limits: P1=" + promos[0].getRemainingLimit() + ", P2=" + promos[1].getRemainingLimit());
   console.log("=== END OF TYPESCRIPT SIMULATION ===");
-}`;
+}
+
+// Run the demo (directly executable).
+runDemo();
+`;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
 from enum import Enum
@@ -911,78 +916,62 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Object model mapping strategies, stacking guards, and concurrency limits:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The engine resolves a promotion type to a discount strategy, scores every eligible promotion against the order context, applies the stacking policy, then guards redemption through atomic usage counters. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Discount Engine  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      Promotion                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - code: String                                       │
-  │ - type: PromotionType                                │
-  │ - value: double                                      │
-  │ - targetCategory: String                             │
-  │ - minSpendRequirement: double                        │
-  │ - stackingGroup: StackingGroup                       │
-  │ - isExclusive: boolean                               │
-  │ - globalUsageLimit: AtomicInteger                    │
-  └──────────────────────────────────────────────────────┘
+                                             ┌──────────────────────────────────────────────────────────────────────────┐
+                                             │                              DiscountEngine                              │
+                                             ├──────────────────────────────────────────────────────────────────────────┤
+                                             │ - strategies: Map<PromotionType, DiscountStrategy>                       │
+                                             │ - usageGuard: UsageGuard                                                 │
+                                             ├──────────────────────────────────────────────────────────────────────────┤
+                                             │ + calculateBestDiscounts(order, promos, policy)  «AHA score then stack»  │
+                                             │ + checkout(order, applied)  «AHA saga rollback»                          │
+                                             └──────────────────────────────────────────────────────────────────────────┘
+                                                                                   │
+                          ┌───────────────────────────────────────────────────────┬┴────────────────────────────────────────────────────────┐
+                          ▼                                                       ▼                                                         ▼
+                          delegates                                               guards                                                    acquires
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     OrderContext                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - orderId: String                                    │
-  │ - userId: String                                     │
-  │ - items: List<OrderItem>                             │
-  │ - shippingCost: double                               │
-  └──────────────────────────────────────────────────────┘
+  ┌──────────────────────────────────────────────┐      ┌───────────────────────────────────────────────────┐      ┌─────────────────────────────────────────────────┐
+  │                  interface                   │      │                    UsageGuard                     │      │                    Promotion                    │
+  │               DiscountStrategy               │      ├───────────────────────────────────────────────────┤      ├─────────────────────────────────────────────────┤
+  ├──────────────────────────────────────────────┤      │ - userPromoRedemptions: Map<String, Set<String>>  │      │ - id, code: String  type: PromotionType         │
+  │ + calculateDiscount(order, promo, subtotal)  │      ├───────────────────────────────────────────────────┤      │ - value, minSpendRequirement: double            │
+  └──────────────────────────────────────────────┘      │ + checkAndTrackUserLimit(userId, promoId)         │      │ - isExclusive: boolean                          │
+                                                        └───────────────────────────────────────────────────┘      │ - globalUsageLimit: AtomicInteger               │
+                                                                                                                   ├─────────────────────────────────────────────────┤
+                                                                                                                   │ + tryAcquireUsage()  «AHA CAS»  releaseUsage()  │
+                                                                                                                   └─────────────────────────────────────────────────┘
+                          △ implements
+                 ┌────────┴─────────────────────┬───────────────────────────┬───────────────────────┐
+                 ▲                              ▲                           ▲                       ▲
+  ┌────────────────────────────┐    ┌──────────────────────┐    ┌──────────────────────┐    ┌──────────────┐
+  │ PercentageDiscountStrategy │    │ FlatDiscountStrategy │    │ FreeShippingStrategy │    │ BogoStrategy │
+  ├────────────────────────────┤    ├──────────────────────┤    ├──────────────────────┤    ├──────────────┤
+  └────────────────────────────┘    └──────────────────────┘    └──────────────────────┘    └──────────────┘
+                                                                                   order context + line items -> priced DiscountResult
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      OrderItem                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - itemId: String                                     │
-  │ - category: String                                   │
-  │ - unitPrice: double                                  │
-  │ - quantity: int                                      │
-  └──────────────────────────────────────────────────────┘
+┌────────────────────────────┐      ┌─────────────────────────────────────┐      ┌───────────────────────────┐
+│        OrderContext        │      │              OrderItem              │      │      DiscountResult       │
+├────────────────────────────┤      ├─────────────────────────────────────┤      ├───────────────────────────┤
+│ - orderId, userId: String  │      │ - itemId, category: String          │      │ - promotion: Promotion    │
+│ - items: List<OrderItem>   │      │ - unitPrice: double  quantity: int  │      │ - discountAmount: double  │
+│ - shippingCost: double     │      └─────────────────────────────────────┘      │ - description: String     │
+└────────────────────────────┘                                                   └───────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    DiscountResult                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - promotion: Promotion                               │
-  │ - discountAmount: double                             │
-  │ - description: String                                │
-  └──────────────────────────────────────────────────────┘
+  AHA: scoring and selection are SEPARATE. Each promotion is priced by its own strategy, THEN a policy keeps the winners.
+  BEST_DEAL compares the best single EXCLUSIVE vs the SUM of non-exclusives and keeps the larger = true max saving.
+  Redemption is atomic: tryAcquireUsage() CAS-decrements a global limit; any failure triggers a Saga rollback of every claim.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    DiscountEngine                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - strategies: Map<PromotionType, DiscountStrategy>   │
-  │ - usageGuard: UsageGuard                             │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      UsageGuard                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - userPromoRedemptions: Map<String, Set<String>>     │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   DiscountStrategy                   │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: PercentageDiscountStrategy, FlatDiscountStrategy, FreeShippingStrategy, BogoStrategy
-
-`
-          } />
+  Legend:   ──▶ association    △ implements    CAS = compare-and-set    «interface» = contract
+`} />
           <ul>
-            <li><strong>DiscountStrategy</strong>: Interface encapsulating target category checks and value computations.</li>
-            <li><strong>UsageGuard</strong>: Atomic double-check-and-decrement layer to lock campaign capacities securely.</li>
+            <li><strong>DiscountEngine</strong>: Orchestrates scoring, stacking resolution, and transactional checkout with rollback.</li>
+            <li><strong>DiscountStrategy</strong>: Interface implemented by one calculator per promotion type (percentage, flat, free shipping, BOGO).</li>
+            <li><strong>UsageGuard and Promotion</strong>: Enforce per-user redemption and global limits via atomic compare-and-set so no coupon overspends.</li>
           </ul>
         </div>
       ),
@@ -998,6 +987,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Optimistic Atomic Operations</strong>: Leverages Compare-And-Swap (CAS) state primitives inside <code>UsageGuard</code> to bypass expensive system-level locks.</li>
             <li><strong>Saga/Transactional Recovery Pattern</strong>: Ensures promotional claims are queued sequentially and rolled back completely if downstream checkout steps fail.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Polymorphic Scoring, Stacking Resolution & Atomic Redemption",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The engine answers two questions: which combination of promotions gives the shopper the most money off, and how to claim them without ever letting a limited coupon be redeemed more times than allowed.</p>
+          <h3>Polymorphic Scoring</h3>
+          <p>Each promotion type knows how to value itself. The engine looks up a strategy by type and asks it for a discount amount against the current order, so adding a new promotion type means adding a strategy rather than editing a growing switch. The aha moment is that scoring and selection are separate stages: every eligible promotion is priced independently first, then a policy decides which ones survive.</p>
+          <h3>Stacking Resolution</h3>
+          <p>Stacking is where naive engines lose money or give too much away. Under EXCLUSIVE only the single largest discount wins. Under ADDITIVE all non-exclusive promotions combine. Under BEST_DEAL the engine compares the best exclusive promotion against the summed non-exclusive stack and keeps whichever is larger, which is the choice that actually maximizes the shopper's saving. Sorting by amount first makes each of these selections a simple linear pass.</p>
+          <h3>Atomic Redemption And Rollback</h3>
+          <p>Selecting a discount is not the same as spending its budget. At checkout the engine acquires each promotion sequentially: it records a per-user redemption and decrements a global counter with compare-and-set, so two concurrent checkouts can never drive a limit below zero. If any acquire fails or payment is rejected, a Saga rollback releases every counter already claimed, leaving the system exactly as it started.</p>
+          <ol>
+            <li>Score every eligible promotion through its type-specific strategy.</li>
+            <li>Resolve the stacking policy to a final set of discounts.</li>
+            <li>Acquire each promotion atomically with per-user and global guards.</li>
+            <li>Commit on payment success, or roll back all claims on any failure.</li>
+          </ol>
         </div>
       ),
     },
@@ -1024,9 +1035,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations showcasing polymorphic discount engines, stacking resolution logic, and lock releases:</p>
+          <p>Production reference implementations showcasing polymorphic discount engines, stacking resolution logic, and lock releases in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -1037,6 +1049,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A discount engine combines polymorphic pricing rules with atomic usage accounting and transactional rollback, so it touches cart, order, and comparison designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/85-shopping-cart-merge" className="content-internal-link">Shopping Cart Merge</Link> feeds the order context that discounts price.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/87-order-manager" className="content-internal-link">Order Management System</Link> shares Saga-style commit and rollback on checkout.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/89-price-compare" className="content-internal-link">Price Comparison Engine</Link> shares best-deal selection over competing prices.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> encapsulates one discount calculation per promotion type.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open/Closed</Link> adds new promotion types without touching the engine.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

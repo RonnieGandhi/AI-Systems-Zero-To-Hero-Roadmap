@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Inventory Management (Advanced)";
 export const summary = "Design an advanced inventory system supporting distributed stock across multiple warehouses, overbooking with configurable buffer, global vs local allocation, and real-time low-stock alerts.";
@@ -232,7 +233,7 @@ class InventoryManager {
             double y1 = Double.parseDouble(partsA[1]);
             double x2 = Double.parseDouble(partsB[0]);
             double y2 = Double.parseDouble(partsB[1]);
-            return Math.sqrt(Math.pow(x1 - x2, 2) + Math.pow(x2 - x2, 2)); // Fixed correct coordinate delta math
+            return Math.sqrt(Math.pow(x1 - x2, 2) + Math.pow(y1 - y2, 2)); // Euclidean delta on coordinates
         } catch (Exception e) {
             return Math.abs(locA.hashCode() - locB.hashCode()) % 100;
         }
@@ -481,7 +482,7 @@ async function runDemo() {
 
   console.log("Global available stock before allocation: " + manager.getGlobalStock("IPHONE-15"));
 
-  console.log("\nAllocating 12 units of IPHONE-15 near LAX...");
+  console.log("\\nAllocating 12 units of IPHONE-15 near LAX...");
   const result = manager.allocate("IPHONE-15", 12, "34.0522,-118.2437");
 
   console.log("Allocation result: " + result.message + " (Success: " + result.success + ")");
@@ -489,7 +490,7 @@ async function runDemo() {
     console.log(" - Allocated " + segment.allocatedQty + " from warehouse: " + segment.warehouseId);
   });
 
-  console.log("\nGlobal available stock after allocation: " + manager.getGlobalStock("IPHONE-15"));
+  console.log("\\nGlobal available stock after allocation: " + manager.getGlobalStock("IPHONE-15"));
   console.log("=== END OF TS DEMO ===");
 }
 runDemo();
@@ -701,67 +702,69 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>UML architecture depicting the components of a multi-warehouse reservation loop:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The inventory manager coordinates many warehouses, each holding per-SKU atomic counters, and runs a two-phase allocation that returns a result split into per-warehouse segments while notifying alert listeners. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Inventory Management (Advanced)  ·  UML Class Diagram
+============================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      Warehouse                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - name: String                                       │
-  │ - location: String                                   │
-  │ - isOperational: boolean                             │
-  │ - inventory: Map<String, SKUStock>                   │
-  └──────────────────────────────────────────────────────┘
+                                  ┌───────────────────────────────────────────────────────────────┐
+                                  │                       InventoryManager                        │
+                                  ├───────────────────────────────────────────────────────────────┤
+                                  │ - warehouses: List<Warehouse>                                 │
+                                  │ - stockThresholds: Map<String, Integer>                       │
+                                  │ - listeners: List<StockAlertListener>                         │
+                                  │ - globalOverbookingBufferPercent: double                      │
+                                  ├───────────────────────────────────────────────────────────────┤
+                                  │ + allocate(sku, qty, destination)  «AHA 2-phase + proximity»  │
+                                  │ + getGlobalStock(sku)  checkAlerts(sku)                       │
+                                  └───────────────────────────────────────────────────────────────┘
+                                                                  │
+                     ┌────────────────────────────────────────────┼────────────────────────────────────────────┐
+                     ▼                                            ▼                                            ▼
+                     routes across                                returns                                      notifies
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       SKUStock                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - sku: String                                        │
-  │ - physicalQty: AtomicInteger                         │
-  │ - reservedQty: AtomicInteger                         │
-  │ - damagedQty: AtomicInteger                          │
-  └──────────────────────────────────────────────────────┘
+  ┌─────────────────────────────────────┐     ┌──────────────────────────────────────┐     ┌──────────────────────────────────────┐
+  │              Warehouse              │     │           AllocationResult           │     │             «interface»              │
+  ├─────────────────────────────────────┤     ├──────────────────────────────────────┤     │          StockAlertListener          │
+  │ - id, name, location: String        │     │ - success: boolean                   │     ├──────────────────────────────────────┤
+  │ - isOperational: boolean            │     │ - segments: List<AllocationSegment>  │     │ + onLowStock(sku, total, threshold)  │
+  │ - inventory: Map<String, SKUStock>  │     │ - message: String                    │     └──────────────────────────────────────┘
+  ├─────────────────────────────────────┤     └──────────────────────────────────────┘
+  │ + getOrCreateStock(sku, qty)        │
+  └─────────────────────────────────────┘
+                     stores per-SKU atomics
+                     │
+                     ▼
+  ┌────────────────────────────────────────────────┐
+  │                    SKUStock                    │
+  ├────────────────────────────────────────────────┤
+  │ - sku: String                                  │
+  │ - physicalQty: AtomicInteger                   │
+  │ - reservedQty, damagedQty: AtomicInteger       │
+  ├────────────────────────────────────────────────┤
+  │ + reserve(qty, buffer)  «AHA CAS + overbook»   │
+  │ + getEffectiveAvailable(buffer)  release/ship  │
+  └────────────────────────────────────────────────┘
+                                                                  split into segments
+                                                                  │
+                                                                  ▼
+                                                     ┌────────────────────────┐
+                                                     │   AllocationSegment    │
+                                                     ├────────────────────────┤
+                                                     │ - warehouseId: String  │
+                                                     │ - allocatedQty: int    │
+                                                     └────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   InventoryManager                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - warehouses: List<Warehouse>                        │
-  │ - stockThresholds: Map<String, Integer>              │
-  │ - listeners: List<StockAlertListener>                │
-  │ - globalOverbookingBufferPercent: double             │
-  └──────────────────────────────────────────────────────┘
+  AHA: allocate() = distributed 2-PHASE COMMIT. Sort operational hubs by distance, greedily reserve nearest-first, RECORD each
+  locked segment. If any remainder is left after all hubs -> RELEASE every reservation and fail (all-or-nothing). Effective
+  available = physical - reserved - damaged + floor(physical * buffer%); reserve() uses a CAS loop so no two orders grab the last unit.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   AllocationResult                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - success: boolean                                   │
-  │ - segments: List<AllocationSegment>                  │
-  │ - message: String                                    │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                  AllocationSegment                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - warehouseId: String                                │
-  │ - allocatedQty: int                                  │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                  StockAlertListener                  │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    «interface» alert listener    AtomicInteger = CAS counter    buffer = intentional overbooking
+`} />
           <ul>
-            <li><strong>SKUStock</strong>: Thread-safe atomics protecting item levels (physical, reserved, damaged).</li>
-            <li><strong>Warehouse</strong>: Logical node representing a local shipping hub and its operational availability toggle.</li>
-            <li><strong>InventoryManager</strong>: Global orchestrator coordinating multi-phase reservations, proximity math, and notification handlers.</li>
+            <li><strong>SKUStock</strong>: Guards physical, reserved, and damaged counts with atomics and reserves via compare-and-set so overselling cannot slip through.</li>
+            <li><strong>Warehouse</strong>: A shipping hub with coordinates, an operational flag, and its own SKU inventory map.</li>
+            <li><strong>InventoryManager</strong>: Sorts hubs by proximity, reserves across them in phase one, rolls back on shortfall, and fires low-stock alerts.</li>
           </ul>
         </div>
       ),
@@ -777,6 +780,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Two-Phase Commit (2PC) Pattern</strong>: Multi-warehouse allocation mirrors 2PC logic by locking resources in the preparation phase and rolling back reservations if full count constraints cannot be achieved.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples physical inventory storage entities (<code>Warehouse</code>, <code>SKUStock</code>) from the logical routing strategies (<code>InventoryManager</code>).</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Proximity Split, Two-Phase Reservation & Overbooking Buffer",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Allocating stock across warehouses is a distributed commit in miniature: an order may draw from several hubs, and the system must never promise more than it can ship, yet it deliberately promises a little extra to offset predictable cancellations.</p>
+          <h3>Proximity-First Greedy Split</h3>
+          <p>Operational warehouses that carry the SKU are sorted by distance to the destination, then drained greedily nearest first. Each hub contributes the smaller of what remains to allocate and what it has effectively available, producing a split of segments. Greedy-by-distance is optimal for minimizing transit here because any unit pulled from a farther hub could be swapped for a nearer one without increasing the count.</p>
+          <h3>Two-Phase Reserve Or Roll Back</h3>
+          <p>Partial fulfillment is worse than failure, so allocation mimics two-phase commit. Phase one tentatively reserves units at each chosen hub and records what was locked. If the full quantity is covered, phase two commits; if any remainder is left after all hubs are tried, every tentative reservation is released and the whole allocation fails cleanly. The aha moment is that tracking the locked segments is what makes an all-or-nothing rollback possible across independent warehouses.</p>
+          <h3>Overbooking Buffer And CAS Safety</h3>
+          <p>Effective availability is physical minus reserved minus damaged, plus a percentage overbooking buffer that intentionally sells slightly beyond stock to counter expected cancellations. Each reservation is applied with a compare-and-set loop on the atomic counter, so concurrent orders cannot both consume the same last unit. The buffer tunes revenue against oversell risk without touching the reservation logic.</p>
+          <ol>
+            <li>Filter to operational hubs holding the SKU and sort by distance.</li>
+            <li>Greedily reserve nearest first, recording each locked segment.</li>
+            <li>Commit only if fully covered, otherwise release all reservations.</li>
+            <li>Compute availability with an overbooking buffer and reserve via CAS.</li>
+          </ol>
         </div>
       ),
     },
@@ -828,9 +853,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating distributed allocation, overbooking buffers, and two-phase atomic locking:</p>
+          <p>Production reference implementations demonstrating distributed allocation, overbooking buffers, and two-phase atomic locking in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -841,6 +867,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Advanced inventory is distributed allocation with atomic reservations and alerting, so it connects to other commerce and coordination designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/85-shopping-cart-merge" className="content-internal-link">Shopping Cart (Guest Merge)</Link> shares stock validation at reservation time.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/87-order-manager" className="content-internal-link">Order Manager</Link> consumes these allocations in the order lifecycle.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/06-movie-booking-bms" className="content-internal-link">Movie Booking (BookMyShow)</Link> shares seat-style reservation under contention.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> fires low-stock alerts to registered listeners.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates storage entities from routing logic.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

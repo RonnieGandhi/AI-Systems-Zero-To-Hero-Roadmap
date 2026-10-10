@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Coupon Management System";
 export const summary = "Design a coupon management system supporting creation of percentage/flat/BOGO coupons, applicability rules (min order, category, user segment), stacking policies, and real-time redemption with usage caps.";
@@ -482,7 +483,7 @@ export class CouponManager {
         console.log(\`Coupon \${code} not applicable for order \${context.orderId}\`);
         return false;
       }
-      couponsToApply.add ? couponsToApply.push(coupon) : couponsToApply.push(coupon);
+      couponsToApply.push(coupon);
     }
 
     try {
@@ -518,6 +519,42 @@ export class CouponManager {
     return true;
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export function runDriver(): void {
+  const manager = new CouponManager();
+
+  const save20 = new Coupon(
+    "SAVE20", DiscountType.PERCENTAGE, 20.0,
+    new AndSpecification(new MinAmountSpecification(100.0), new UserSegmentSpecification("VIP")),
+    5
+  );
+  const flat15 = new Coupon("FLAT15", DiscountType.FLAT, 15.0, new CategorySpecification("Electronics"), 10);
+  const exclusive50 = new Coupon("EXCLUSIVE50", DiscountType.PERCENTAGE, 50.0, new MinAmountSpecification(200.0), 1);
+
+  manager.addCoupon(save20);
+  manager.addCoupon(flat15);
+  manager.addCoupon(exclusive50);
+
+  const context1 = new OrderContext("O-100", "U-VIP", 150.0, "Electronics", "VIP");
+  console.log("Is SAVE20 applicable for VIP purchasing Electronics ($150)? " + save20.isApplicable(context1));
+  console.log("Is FLAT15 applicable for VIP purchasing Electronics ($150)? " + flat15.isApplicable(context1));
+
+  const additive = new AdditiveStackingStrategy();
+  const discountVal = additive.calculateFinalDiscount([save20, flat15], context1);
+  console.log("Combined Additive discount (SAVE20 + FLAT15): $" + discountVal.toFixed(2));
+
+  console.log("\\n--- Simulating 4 sequential checkouts for a single-use exclusive coupon (EXCLUSIVE50) ---");
+  for (let i = 0; i < 4; i++) {
+    const order = new OrderContext("O-CONC-" + i, "U-" + i, 300.0, "Electronics", "Regular");
+    const status = manager.redeemCoupons(["EXCLUSIVE50"], order, new ExclusiveStackingStrategy());
+    console.log("Checkout " + i + " success: " + status);
+  }
+
+  console.log("Final EXCLUSIVE50 remaining usage count: " + exclusive50.remainingUsage);
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -673,7 +710,7 @@ class CouponManager:
 
         if not success:
             print("One or more coupon limits exceeded. Rolling back checkout.")
-            for coupon in successfullyRedeemed:
+            for coupon in successfully_redeemed:
                 coupon.release()
             return False
 
@@ -762,98 +799,71 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between cart contexts, rule engines, and usage caps:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The manager holds a registry of coupons. Each coupon owns an applicability specification and an atomic usage counter, and the final discount for a basket of coupons is delegated to a stacking strategy. Applicability rules compose through a specification tree. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Coupon Management System  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Coupon                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - code: String                                       │
-  │ - discountType: DiscountType                         │
-  │ - discountValue: double                              │
-  │ - specification: CouponSpecification                 │
-  │ - remainingUsage: AtomicInteger                      │
-  │ - maxUsage: int                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── uses ──► (1) CouponSpecification
-   ├──► [has-a] 1 ── uses ──► (1) StackingStrategy
-   └──► [has-a] 1 ── tests ──► (1) OrderContext
+  ┌───────────────────────────────────────────────────────────────────────┐
+  │                             CouponManager                             │
+  ├───────────────────────────────────────────────────────────────────────┤
+  │ - couponRegistry: Map<String, Coupon>                                 │
+  ├───────────────────────────────────────────────────────────────────────┤
+  │ + addCoupon(c): void                                                  │
+  │ + redeemCoupons(codes, ctx, strategy): boolean  «AHA all-or-nothing»  │
+  └───────────────────────────────────────────────────────────────────────┘
+                                      │
+                                      ▼
+                                      registers
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    CouponManager                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - couponRegistry: Map<String, Coupon>                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── evaluates ──► (Many) Coupon
+  ┌───────────────────────────────────────┐
+  │                Coupon                 │
+  ├───────────────────────────────────────┤
+  │ - code: String                        │
+  │ - discountType: DiscountType          │
+  │ - discountValue: double               │
+  │ - specification: CouponSpecification  │
+  │ - remainingUsage: AtomicInteger       │
+  ├───────────────────────────────────────┤
+  │ + isApplicable(ctx): boolean          │
+  │ + tryRedeem(): boolean  «CAS»         │
+  │ + release(): void                     │
+  │ + calculateDiscount(amt): double      │
+  └───────────────────────────────────────┘
+                      │
+                    ┌─┴────────────────────────────────────────┬─────────────────────────────────────────────────┐
+                    ▼                                          ▼                                                 ▼
+                    tests                                      gated-by                                          stacked-by
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     OrderContext                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - orderId: String                                    │
-  │ - userId: String                                     │
-  │ - totalAmount: double                                │
-  │ - category: String                                   │
-  │ - userSegment: String                                │
-  └──────────────────────────────────────────────────────┘
+  ┌──────────────────────────────────┐        ┌────────────────────────────────┐        ┌─────────────────────────────────────────────────┐
+  │           OrderContext           │        │          «interface»           │        │                   «interface»                   │
+  ├──────────────────────────────────┤        │      CouponSpecification       │        │                StackingStrategy                 │
+  │ - orderId, userId: String        │        ├────────────────────────────────┤        ├─────────────────────────────────────────────────┤
+  │ - totalAmount: double            │        │ + isSatisfiedBy(ctx): boolean  │        │ + calculateFinalDiscount(coupons, ctx): double  │
+  │ - category, userSegment: String  │        └────────────────────────────────┘        └─────────────────────────────────────────────────┘
+  └──────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                CategorySpecification                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - allowedCategory: String                            │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements CouponSpecification
+                     △                                        △                                    △
+                       impl CouponSpec                          impl CouponSpec                      impl StackingStrategy
+  ┌─────────────────────────────────────┐      ┌────────────────────────────┐      ┌───────────────────────────────┐
+  │             «composite»             │      │        «leaf specs»        │      │         «strategies»          │
+  │          AndSpecification           │      │   MinAmount / Category /   │      │          Exclusive /          │
+  ├─────────────────────────────────────┤      ├────────────────────────────┤      ├───────────────────────────────┤
+  │ - specs: List<CouponSpecification>  │      │ UserSegment Specification  │      │ Additive / BestOnly           │
+  ├─────────────────────────────────────┤      ├────────────────────────────┤      │ StackingStrategy              │
+  │ + isSatisfiedBy(ctx)                │      │ + isSatisfiedBy(ctx)       │      ├───────────────────────────────┤
+  └─────────────────────────────────────┘      └────────────────────────────┘      │ + calculateFinalDiscount(..)  │
+                                                                                   └───────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   AndSpecification                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - specs: List<CouponSpecification>                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements CouponSpecification
+  AHA: redeemCoupons() is a mini transaction: tryRedeem() each via CAS; if ANY fails,
+  release() all already-taken coupons so no flash-sale coupon is ever double-spent.
 
-  ┌──────────────────────────────────────────────────────┐
-  │               UserSegmentSpecification               │
-  ├──────────────────────────────────────────────────────┤
-  │ - requiredSegment: String                            │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements CouponSpecification
-
-  ┌──────────────────────────────────────────────────────┐
-  │                MinAmountSpecification                │
-  ├──────────────────────────────────────────────────────┤
-  │ - minAmount: double                                  │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements CouponSpecification
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   StackingStrategy                   │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: ExclusiveStackingStrategy, AdditiveStackingStrategy, BestOnlyStackingStrategy
-
-  ┌──────────────────────────────────────────────────────┐
-  │                 CouponSpecification                  │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: MinAmountSpecification, CategorySpecification, UserSegmentSpecification, AndSpecification
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ tests/gated/stacked    △── implements interface
+`} />
           <ul>
-            <li><strong>Predicate Rule Chains</strong>: <code>Coupon</code> wraps configuration rules alongside thread-safe atomic limit counters.</li>
-            <li><strong>Cart Context Values</strong>: <code>OrderContext</code> represents purchase totals, category flags, and user segments.</li>
+            <li><strong>Composable rules</strong>: <code>CouponSpecification</code> lets min-amount, category, and segment checks combine through <code>AndSpecification</code> into one predicate.</li>
+            <li><strong>Atomic usage cap</strong>: <code>Coupon</code> guards <code>remainingUsage</code> with compare-and-set so a flash-sale coupon never oversells.</li>
+            <li><strong>Swappable stacking</strong>: <code>StackingStrategy</code> isolates exclusive, additive, and best-only policies from the redemption flow.</li>
           </ul>
         </div>
       ),
@@ -872,6 +882,28 @@ Domain Class Diagram & Entity Relationships:
               Decoupling code stacking calculations (Exclusive vs Additive) into distinct strategies allows discount calculations to be adjusted dynamically at checkout, satisfying OCP.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Specification Rules, Stacking & Atomic Redemption",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Three independent problems hide inside coupon checkout: deciding if a coupon applies, deciding how multiple coupons combine, and decrementing a shared usage counter without overselling. Each gets its own clean mechanism.</p>
+          <h3>Applicability As A Specification Tree</h3>
+          <p>Rather than a tangle of if-statements, each eligibility rule is a specification with a single boolean method. Minimum amount, category, and user segment are leaf specifications, and an AndSpecification composes them into a tree that is satisfied only when all children are. This is the Specification pattern, and its payoff is that a new rule is a new small class, not an edit to the checkout logic.</p>
+          <h3>Stacking As A Strategy</h3>
+          <p>How coupons combine is a policy, not a fact. The exclusive strategy rejects more than one coupon, the additive strategy applies each discount to the shrinking running total, and the best-only strategy keeps just the single largest discount. The subtle point in the additive case is that each coupon discounts the already-reduced amount, not the original, which prevents a stack of percentages from exceeding the order value.</p>
+          <h3>Oversell-Safe Redemption With Rollback</h3>
+          <p>The aha moment is treating a multi-coupon redemption like a tiny transaction. Each coupon&rsquo;s usage counter is decremented with a compare-and-set loop that fails cleanly when the counter hits zero. If any coupon in the basket cannot be redeemed, every coupon already redeemed in that attempt is released, restoring all counters. This all-or-nothing rollback is what keeps a flash-sale coupon from being double-spent across concurrent checkouts.</p>
+          <ol>
+            <li>Validate every code resolves to a coupon whose specification is satisfied.</li>
+            <li>Compute the combined discount through the chosen stacking strategy.</li>
+            <li>Atomically decrement each coupon&rsquo;s remaining usage.</li>
+            <li>If any decrement fails, release the ones already taken and abort.</li>
+          </ol>
         </div>
       ),
     },
@@ -924,11 +956,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating atomic discount checkouts in Java and Python:</p>
+          <p>Clean reference designs demonstrating specification rules, stacking strategies, and atomic redemption in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Coupon management is a rule-engine over a commerce basket with atomic usage caps, so it connects to other commerce and policy-driven designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link> is another commerce-math domain with pluggable split policies.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/24-inventory-management" className="content-internal-link">Inventory Management</Link> shares the atomic reserve-and-release counter mechanics.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> also enforces a capped counter under concurrency.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the coupon stacking policy at checkout.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> builds applicability rules as a specification tree.</li>
+          </ul>
         </div>
       ),
     },

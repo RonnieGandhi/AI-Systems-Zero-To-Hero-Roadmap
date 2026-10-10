@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Car Rental System";
 export const summary = "Design a concurrent Car Rental System featuring location-based fleet management, Strategy-based dynamic pricing policies, atomic reservations, dynamic return billing with late/damage fee assessments, and Observer alert systems.";
@@ -343,6 +344,48 @@ export class CarRentalService {
     }
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export function runDriver(): void {
+  console.log("=== Car Rental System Simulation ===");
+
+  const telemetry: FleetObserver = {
+    onVehicleStatusChanged: (id, oldS, newS) =>
+      console.log("[Telemetry] Vehicle " + id + " status changed from " + oldS + " to " + newS),
+    onLowAvailabilityAlert: (type, count) =>
+      console.log("[Alert] Low availability for type " + type + "! Count: " + count),
+  };
+
+  const service = new CarRentalService();
+  service.registerObserver(telemetry);
+
+  service.addVehicle(new Vehicle("CAR-01", VehicleType.SEDAN, "PLATE-1", new SedanPricingStrategy()));
+  service.addVehicle(new Vehicle("CAR-02", VehicleType.SEDAN, "PLATE-2", new SedanPricingStrategy()));
+  service.addVehicle(new Vehicle("CAR-03", VehicleType.SUV, "PLATE-3", new SUVPricingStrategy()));
+
+  console.log("\\n--- Reserving SUV ---");
+  const res1 = service.reserveVehicle("User-A", VehicleType.SUV, 3);
+  if (!res1) {
+    console.log("Reservation failed.");
+    return;
+  }
+  console.log("Reservation successful: " + res1.id);
+
+  console.log("\\n--- Picking up SUV ---");
+  service.pickupVehicle(res1.id);
+
+  console.log("\\n--- Returning SUV ---");
+  const invoice = service.returnVehicle(res1.id, 3, 2, 50.0, 150.0);
+  if (invoice) {
+    console.log(
+      "Invoice " + invoice.reservationId + " | base=" + invoice.baseCost +
+      " late=" + invoice.lateFee + " mileage=" + invoice.mileageFee +
+      " damage=" + invoice.damageFee + " => total=" + invoice.totalCost
+    );
+  }
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -563,74 +606,71 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Class organization demonstrating modular pricing strategies, state transitions, and observers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service owns the fleet, the active reservations, and the fleet observers. Each vehicle carries its own atomic status and a pricing strategy, a reservation ties a user to a vehicle, and returning produces an invoice. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Car Rental System  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   CarRentalService                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - fleet: Map<String, Vehicle>                        │
-  │ - reservations: Map<String, Reservation>             │
-  │ - observers: List<FleetObserver>                     │
-  │ - systemLock: ReentrantLock                          │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── possesses ──► (Many) Vehicles
-   ├──► [has-a] 1 ── retains ──► (Many) Reservations
-   └──► [has-a] 1 ── triggers ──► (Many) FleetObservers
+                                        ┌─────────────────────────────────────────────────────┐
+                                        │                  CarRentalService                   │
+                                        ├─────────────────────────────────────────────────────┤
+                                        │ - fleet: Map<String, Vehicle>                       │
+                                        │ - reservations: Map<String, Reservation>            │
+                                        │ - observers: List<FleetObserver>                    │
+                                        │ - systemLock: ReentrantLock                         │
+                                        ├─────────────────────────────────────────────────────┤
+                                        │ + reserveVehicle(user, type, days): Reservation     │
+                                        │ + pickupVehicle(resId): boolean                     │
+                                        │ + returnVehicle(resId, ..): Invoice  «AHA billing»  │
+                                        └─────────────────────────────────────────────────────┘
+                                                                   │
+                          ┌────────────────────────────────────────┼───────────────────────────────────┬───────────────────────────────────────────┐
+                          ▼                                        ▼                                   ▼                                           ▼
+                          owns fleet                               tracks                              issues                                      alerts
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Vehicle                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - type: VehicleType                                  │
-  │ - licensePlate: String                               │
-  │ - pricingStrategy: RentalPricingStrategy             │
-  │ - status: AtomicReference<VehicleStatus>             │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── features ──► (1) RentalPricingStrategy
+  ┌──────────────────────────────────────────────┐     ┌───────────────────────┐     ┌──────────────────────────────────┐     ┌────────────────────────────────────────┐
+  │                   Vehicle                    │     │      Reservation      │     │             Invoice              │     │              «interface»               │
+  ├──────────────────────────────────────────────┤     ├───────────────────────┤     ├──────────────────────────────────┤     │             FleetObserver              │
+  │ - id, licensePlate: String                   │     │ - id, userId: String  │     │ - baseCost, lateFee: double      │     ├────────────────────────────────────────┤
+  │ - type: VehicleType                          │     │ - vehicle: Vehicle    │     │ - mileageFee, damageFee: double  │     │ + onVehicleStatusChanged(..)           │
+  │ - pricingStrategy: RentalPricingStrategy     │     │ - plannedDays: int    │     │ - totalCost: double              │     │ + onLowAvailabilityAlert(type, count)  │
+  │ - status: AtomicReference<VehicleStatus>     │     └───────────────────────┘     └──────────────────────────────────┘     └────────────────────────────────────────┘
+  ├──────────────────────────────────────────────┤
+  │ + reserve(): boolean  «CAS avail->reserved»  │
+  │ + rent(): boolean  «CAS reserved->rented»    │
+  │ + release(needsMaint): void                  │
+  └──────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Invoice                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - reservationId: String                              │
-  │ - baseCost: double                                   │
-  │ - lateFee: double                                    │
-  │ - mileageFee: double                                 │
-  │ - damageFee: double                                  │
-  │ - totalCost: double                                  │
-  └──────────────────────────────────────────────────────┘
+                          │
+                          ▼
+                          priced-by
+       ┌─────────────────────────────────────┐
+       │             «interface»             │
+       │        RentalPricingStrategy        │
+       ├─────────────────────────────────────┤
+       │ + calculateBase(days): double       │
+       │ + calculateLateFees(hrs): double    │
+       │ + calculateMileageFees(mi): double  │
+       └─────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     Reservation                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - userId: String                                     │
-  │ - vehicle: Vehicle                                   │
-  │ - plannedDays: int                                   │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
+              △                              △
+                implements                     implements
+  ┌──────────────────────┐        ┌────────────────────┐
+  │ SedanPricingStrategy │        │ SUVPricingStrategy │
+  ├──────────────────────┤        ├────────────────────┤
+  │ + calculate*(..)     │        │ + calculate*(..)   │
+  └──────────────────────┘        └────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    FleetObserver                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
+  AHA: the vehicle's status field IS the lock. reserve()/rent() are atomic compare-and-set
+  transitions, so exactly one racing thread wins and no separate mutex is needed.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                RentalPricingStrategy                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: SedanPricingStrategy, SUVPricingStrategy
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ tracks/issues/alerts    △── implements interface
+`} />
+          <ul>
+            <li><strong>Atomic status per vehicle</strong>: <code>Vehicle</code> guards its own state with compare-and-set, so two customers cannot reserve the same car.</li>
+            <li><strong>Pricing as a strategy</strong>: <code>RentalPricingStrategy</code> isolates base, late, and mileage math per category behind one interface.</li>
+            <li><strong>Fleet events</strong>: <code>FleetObserver</code> receives status changes and low-availability alerts without touching the booking flow.</li>
+          </ul>
         </div>
       ),
     },
@@ -648,6 +688,27 @@ Domain Class Diagram & Entity Relationships:
               Decouples automated low-stock warnings and dashboard visual refresh registers from core booking algorithms.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Atomic Reservation & Composable Return Billing",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Two pieces of logic carry this design: preventing a double booking under concurrency, and assembling a final bill from several independent fees. Both are kept small and composable.</p>
+          <h3>Compare-And-Set To Claim A Vehicle</h3>
+          <p>A vehicle moves through a strict lifecycle of available, reserved, rented, and under maintenance. The danger is two threads both seeing the same car as available and both reserving it. The fix is to make the transition itself atomic: reserving is a compare-and-set from available to reserved that succeeds for exactly one thread, and renting is a compare-and-set from reserved to rented. The aha moment is that the status field is the lock. No separate mutex is needed because the state machine and the concurrency guard are the same atomic operation, so the loser of the race simply gets a false return and moves on.</p>
+          <h3>Billing As A Sum Of Strategy Calls</h3>
+          <p>The return bill is deliberately not one giant formula. The vehicle&rsquo;s pricing strategy answers three independent questions: the base cost for the planned days, the late fee for overdue hours, and the mileage fee for extra distance. A damage fee is added on top, and if it crosses a threshold the vehicle is routed to maintenance instead of back to the available pool. The invoice just sums the four parts.</p>
+          <ol>
+            <li>Look up the reservation and its vehicle.</li>
+            <li>Ask the pricing strategy for base, late, and mileage amounts.</li>
+            <li>Release the vehicle to maintenance if damage is severe, otherwise to available.</li>
+            <li>Build an invoice from base, late, mileage, and damage, and drop the reservation.</li>
+          </ol>
+          <p>Because each fee lives behind the strategy, adding a premium tier or a new fee type never touches the return workflow.</p>
         </div>
       ),
     },
@@ -695,11 +756,34 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating stateful fleet rentals in Java and Python:</p>
+          <p>Clean reference designs demonstrating atomic reservations and strategy-driven return billing in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A rental system is an inventory-and-reservation marketplace with swappable pricing and fleet alerts, so it shares its backbone with other booking and inventory designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/16-hotel-booking" className="content-internal-link">Hotel Booking</Link> is the closest cousin, reserving time-bound inventory under contention.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/24-inventory-management" className="content-internal-link">Inventory Management</Link> shares the reserve-and-release stock mechanics.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/06-movie-booking-bms" className="content-internal-link">Movie Booking (BookMyShow)</Link> is another atomic-reservation marketplace with concurrent demand.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> encapsulates per-category pricing rules.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> governs the vehicle lifecycle transitions.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> streams fleet status and availability alerts.</li>
+          </ul>
         </div>
       ),
     },

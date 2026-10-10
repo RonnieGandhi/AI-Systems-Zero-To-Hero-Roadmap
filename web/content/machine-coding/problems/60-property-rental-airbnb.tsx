@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Property Rental (Airbnb)";
 export const summary = "Design a property rental platform supporting listing management, availability calendar, search by location/dates/guests, booking with payment hold, and host/guest review exchange.";
@@ -380,8 +381,6 @@ public class Main {
 `;
 
 const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
-import { runDemoSimulation } from "./60-property-rental-airbnb";
-
 export enum BookingStatus {
   PENDING_HOLD = "PENDING_HOLD",
   CONFIRMED = "CONFIRMED",
@@ -633,6 +632,10 @@ export function runDemoSimulation(): void {
 
   console.log("=== TS AIRBNB SIMULATION COMPLETE ===");
 }
+
+
+// Run the demo (directly executable).
+runDemoSimulation();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -880,80 +883,62 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Relationship blueprint linking calendar blocks, geo-searches, and public/private reviews:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service is the coordinator: it owns listings, the bookings per listing, a per-listing lock stripe for safe reservations, and the double-blind review store. Pricing is delegated to a stateless engine, and date overlap logic lives in a small value object. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Property Rental (Airbnb)  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                PropertyRentalService                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - listings: ConcurrentHashMap<String, Listing>       │
-  │ - listingBookings: ConcurrentHashMap<String, Lis...  │
-  │ - listingLocks: ConcurrentHashMap<String, Reentr...  │
-  │ - blindReviews: ConcurrentHashMap<String, Concur...  │
-  │ - activeReviews: ConcurrentHashMap<String, CopyO...  │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── calculates geo distance ──► (1) Listing
-   └──► [has-a] 1 ── releases ──► (1) Double
+                                 ┌──────────────────────────────────────────────────────────┐
+                                 │                  PropertyRentalService                   │
+                                 ├──────────────────────────────────────────────────────────┤
+                                 │ - listings: Map<String, Listing>                         │
+                                 │ - listingBookings: Map<String, List<Booking>>            │
+                                 │ - listingLocks: Map<String, ReentrantLock>               │
+                                 │ - blindReviews / activeReviews: Map<...>                 │
+                                 ├──────────────────────────────────────────────────────────┤
+                                 │ + createBookingRequest(..)  «AHA overlap + stripe lock»  │
+                                 │ + searchProperties(lat, lon, km, in, out, guests)        │
+                                 │ + submitReview(..)  «AHA blind release»                  │
+                                 │ - haversineDistance(..)                                  │
+                                 └──────────────────────────────────────────────────────────┘
+                                                               │
+               ┌───────────────────────────────┬───────────────┴───────────────┬───────────────────────────────────┐
+               ▼                               ▼                               ▼                                   ▼
+               owns & searches                 reserves                        gates                               prices via
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Listing                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - hostId: String                                     │
-  │ - title: String                                      │
-  │ - latitude: double                                   │
-  │ - longitude: double                                  │
-  │ - basePricePerNight: double                          │
-  │ - capacity: int                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── maps to ──► (Many) Booking
+  ┌────────────────────────┐     ┌───────────────────────────┐     ┌───────────────────────┐     ┌───────────────────────────────────┐
+  │        Listing         │     │          Booking          │     │        Review         │     │             «static»              │
+  ├────────────────────────┤     ├───────────────────────────┤     ├───────────────────────┤     │       DynamicPricingEngine        │
+  │ - id, hostId, title    │     │ - id, listingId, guestId  │     │ - authorId, targetId  │     ├───────────────────────────────────┤
+  │ - latitude, longitude  │     │ - dateRange: DateRange    │     │ - rating: int         │     │ + calculatePrice(listing, range)  │
+  │ - basePricePerNight    │     │ - totalAmount             │     │ - comment             │     └───────────────────────────────────┘
+  │ - capacity: int        │     │ - status: BookingStatus   │     └───────────────────────┘
+  └────────────────────────┘     │ - paymentHoldId           │
+                                 └───────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Booking                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - listingId: String                                  │
-  │ - guestId: String                                    │
-  │ - dateRange: DateRange                               │
-  │ - totalAmount: double                                │
-  │ - status: BookingStatus                              │
-  │ - paymentHoldId: String                              │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── controls check-in / check-out ──► (1) Date
+                                               │
+                                               ▼ has
+                              ┌─────────────────────────────────┐
+                              │            DateRange            │
+                              ├─────────────────────────────────┤
+                              │ - checkIn, checkOut: LocalDate  │
+                              ├─────────────────────────────────┤
+                              │ + overlaps(other)  «half-open»  │
+                              │ + durationDays()                │
+                              └─────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Review                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - authorId: String                                   │
-  │ - targetId: String                                   │
-  │ - rating: int                                        │
-  │ - comment: String                                    │
-  └──────────────────────────────────────────────────────┘
+  Booking ── has ──▶ DateRange.overlaps(other) = (checkIn < other.checkOut) && (other.checkIn < checkOut)
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      DateRange                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - checkIn: LocalDate                                 │
-  │ - checkOut: LocalDate                                │
-  └──────────────────────────────────────────────────────┘
+  AHA: overlap is one half-open interval test, run + inserted ATOMICALLY under a PER-LISTING lock so
+  different properties book in parallel. Search pre-filters by capacity + haversine BEFORE touching locks.
+  Reviews stay private until BOTH parties submit, then reveal together -> no retaliatory rating games.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 DynamicPricingEngine                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ owns/reserves/gates/prices    ▼── has DateRange    «static» stateless pricing
+`} />
           <ul>
-            <li><strong>Listing Entity</strong>: Stores basic specs including coordinates, overnight pricing, and head-count capacity limit rules.</li>
-            <li><strong>Booking Node</strong>: Preserves date metrics, current status flags, and payment hold references safely.</li>
+            <li><strong>Listing</strong>: Stores coordinates, overnight pricing, and head-count capacity.</li>
+            <li><strong>Lock striping</strong>: One <code>ReentrantLock</code> per listing lets different properties book in parallel while serializing conflicting dates on the same one.</li>
+            <li><strong>Blind review gate</strong>: <code>blindReviews</code> holds feedback privately until both parties submit, then promotes both into <code>activeReviews</code>.</li>
           </ul>
         </div>
       ),
@@ -969,6 +954,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Strategy Pattern</strong>: Encapsulates <code>DynamicPricingEngine</code> price spike behaviors without editing core lists.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples physical range search and Haversine mapping logic from reviews collection.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Overlap-Safe Booking, Geo Search & Blind Reviews",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A rental platform lives or dies on three correctness properties: never double-book a date, search nearby listings quickly, and release reviews without bias. Each has a clean algorithmic core.</p>
+          <h3>Interval Overlap Under A Striped Lock</h3>
+          <p>Two date ranges conflict exactly when each starts before the other ends. This single half-open interval test replaces clumsy day-by-day comparisons. The aha moment is where the check runs: inside a lock keyed by listing id. Because contention only matters between guests fighting for the same property, striping the lock per listing lets the rest of the marketplace book fully in parallel while still making the overlap check and the insert one atomic step, which is what actually prevents a double booking under a thundering herd.</p>
+          <h3>Haversine For Radius Search</h3>
+          <p>Search filters candidates by great-circle distance using the haversine formula, which accounts for the curvature of the earth rather than treating latitude and longitude as a flat plane. Cheap pre-filters run first, capacity and distance, before the more expensive per-listing availability scan, so most listings are discarded before any lock is touched.</p>
+          <h3>Fairness Through Blind Release</h3>
+          <p>If reviews were visible immediately, each party would wait to see the other&rsquo;s rating before retaliating. The engine stores each review privately keyed by booking and author, and only when both the guest and host have submitted does it promote both at once into the public store. This simultaneous reveal removes the incentive to game the system, and a closing deadline can publish whatever exists so an unresponsive party cannot suppress honest feedback forever.</p>
+          <ol>
+            <li>Detect conflict with the half-open interval overlap test.</li>
+            <li>Run the overlap check and insert atomically under a per-listing lock.</li>
+            <li>Pre-filter search by capacity and haversine distance before availability.</li>
+            <li>Hold reviews privately and reveal both only once both are submitted.</li>
+          </ol>
         </div>
       ),
     },
@@ -1020,11 +1027,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating double-blind reviews, geo-radius checks, and atomic date reservations in Java and Python:</p>
+          <p>Production reference implementations demonstrating double-blind reviews, geo-radius checks, and atomic date reservations in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A rental platform is a concurrent booking marketplace with geo search, so it connects to other reservation and matching designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/06-movie-booking-bms" className="content-internal-link">Movie Booking (BookMyShow)</Link> shares atomic seat and date reservation under contention.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/53-airport-management" className="content-internal-link">Airport Management</Link> shares interval conflict detection over a shared resource.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/45-tinder-swipe-engine" className="content-internal-link">Tinder Swipe Engine</Link> shares geo-distance filtering and candidate ranking.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> governs the booking status transitions.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> encapsulates dynamic pricing rules.</li>
+          </ul>
         </div>
       ),
     },

@@ -649,7 +649,6 @@ Tic-Tac-Toe  ·  UML Class Diagram
                                                                 │
                   ┌─────────────────────────────────────────────┼──────────────────────────────────────┐
                   ▼                                             ▼                                      ▼
-
   ┌───────────────────────────────┐          ┌─────────────────────────────────────┐          ┌─────────────────┐
   │             Board             │          │             «interface»             │          │     Player      │
   ├───────────────────────────────┤          │             WinStrategy             │          ├─────────────────┤
@@ -657,13 +656,18 @@ Tic-Tac-Toe  ·  UML Class Diagram
   │ - grid: char[][]              │          │ + init(size): void                  │          │ - symbol: char  │
   │ - movesCount: int             │          │ + onMove(r, c, sym): void           │          └─────────────────┘
   ├───────────────────────────────┤          │ + checkWin(board, r, c, sym): bool  │
-  │ + placeMove(r, c, sym): bool  │          └─────────────────────────────────────┘
-  │ + isFull(): bool              │
-  │ + getSymbolAt(r, c): char     │
-  └───────────────────────────────┘
-
-                                                                △
-                                                                  implements  (Strategy pattern)
+  │ + placeMove(r, c, sym): bool  │          └────────────────────△────────────────┘
+  │ + isFull(): bool              │                               ┊
+  │ + getSymbolAt(r, c): char     │                               ┊
+  └───────────────────────────────┘                               ┊
+                                                                  ┊
+                                                                  ┊
+                                                                  ┊ implements  (Strategy pattern)
+                                                                  ┊
+                                                                  ┊
+                                                                  ┊
+                                            ┌─────────────────────┴───────────────────────┐
+                                            ┊                                             ┊
                         ┌────────────────────────────────────────────┐        ┌────────────────────────┐
                         │            StandardWinStrategy             │        │ FourCornersWinStrategy │
                         ├────────────────────────────────────────────┤        ├────────────────────────┤

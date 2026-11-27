@@ -149,6 +149,60 @@ def bus(parent_center, child_centers, down="▼"):
     return [busline, arrows]
 
 
+def up_rel(center, label="implements", dashed=True, height=4):
+    """Draw a single vertical relationship line from child UP to parent interface/superclass.
+    UML convention: arrow △ is at the TOP (ahead in the direction of the arrow) pointing
+    into the parent, followed by the line (dashed for realization/implements, solid for extends).
+    """
+    ch = "┊" if dashed else "│"
+    lines = []
+    lines.append(" " * center + "△")
+    mid = height // 2
+    for r in range(1, height):
+        if r == mid and label:
+            text = f"{label} {ch}"
+            lines.append(" " * max(0, center - len(label) - 1) + text)
+        else:
+            lines.append(" " * center + ch)
+    return lines
+
+
+def up_bus(parent_center, child_centers, label="implements", dashed=True, stem_height=3):
+    """Horizontal bus where multiple children implement/extend a parent.
+    Arrow △ is at the TOP (parent_center), followed by a stem line down to a bus,
+    which distributes down to child centers.
+    """
+    ch = "┊" if dashed else "│"
+    lines = []
+    lines.append(" " * parent_center + "△")
+    mid = stem_height // 2
+    for r in range(1, stem_height):
+        if r == mid and label:
+            text = f"{label} {ch}"
+            lines.append(" " * max(0, parent_center - len(label) - 1) + text)
+        else:
+            lines.append(" " * parent_center + ch)
+    lo, hi = min(child_centers), max(child_centers)
+    width = hi + 1
+    busline = [" "] * width
+    for i in range(lo, hi + 1):
+        busline[i] = "─"
+    for c in child_centers:
+        busline[c] = "┬"
+    if lo <= parent_center <= hi:
+        busline[parent_center] = "┼" if parent_center in child_centers else "┴"
+    busline[lo] = "┌" if lo != parent_center else busline[lo]
+    busline[hi] = "┐" if hi != parent_center else busline[hi]
+    lines.append("".join(busline).rstrip())
+
+    drops = [" "] * width
+    for c in child_centers:
+        drops[c] = ch
+    lines.append("".join(drops).rstrip())
+    return lines
+
+
+
 def inject(relpath, diagram_lines):
     """Replace the `@@UML@@` sentinel template literal in a .tsx with the diagram."""
     body = "\n" + "\n".join(l.rstrip() for l in diagram_lines).rstrip() + "\n"

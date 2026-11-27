@@ -499,28 +499,25 @@ Elevator System  ·  UML Class Diagram
                                                │ + requestElevator(f, dir): void  │
                                                │ + step(): void                   │
                                                │ + hasActiveRequests(): bool      │
-                                               └──────────────────────────────────┘
+                                               └─────────────────┬────────────────┘
                                                                  │
                    ┌─────────────────────────────────────────────┼─────────────────────────────────────────┐
+                   │                                             │                                         │
                    ▼                                             ▼                                         ▼
-
   ┌────────────────────────────────┐          ┌────────────────────────────────────┐          ┌─────────────────────────┐
   │            Elevator            │          │            «interface»             │          │         Request         │
   ├────────────────────────────────┤          │          DispatchStrategy          │          ├─────────────────────────┤
   │ - id: int                      │          ├────────────────────────────────────┤          │ - targetFloor: int      │
   │ - currentFloor: int            │          │ + selectElevator(es, r): Elevator  │          │ - direction: Direction  │
-  │ - direction: Direction         │          └────────────────────────────────────┘          └─────────────────────────┘
-  │ - upRequests: TreeSet<int>     │
-  │ - downRequests: TreeSet<int>   │
-  ├────────────────────────────────┤
-  │ + addRequest(f): void  «sync»  │
-  │ + step(): void  «sync»         │
-  │ + hasRequests(): bool          │
-  └────────────────────────────────┘
-
-                                                                 △
-                                                                   implements
-                                              ┌────────────────────────────────────┐                 ┌───────────┐
+  │ - direction: Direction         │          └─────────────────△──────────────────┘          └─────────────────────────┘
+  │ - upRequests: TreeSet<int>     │                            ┊
+  │ - downRequests: TreeSet<int>   │                            ┊
+  ├────────────────────────────────┤               implements   ┊
+  │ + addRequest(f): void  «sync»  │                            ┊
+  │ + step(): void  «sync»         │                            ┊
+  │ + hasRequests(): bool          │                            ┊
+  └────────────────────────────────┘                            ┊
+                                              ┌─────────────────┴──────────────────┐                 ┌───────────┐
                                               │      OptimalDispatchStrategy       │                 │  «enum»   │
                                               ├────────────────────────────────────┤                 │ Direction │
                                               │ + selectElevator(es, r): Elevator  │                 ├───────────┤

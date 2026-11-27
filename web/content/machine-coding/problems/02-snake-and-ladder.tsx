@@ -466,23 +466,22 @@ Snake & Ladder  ·  UML Class Diagram
                                       │ + takeTurn(): void        │
                                       │ + isGameOver(): bool      │
                                       │ + getWinner(): Player     │
-                                      └───────────────────────────┘
+                                      └─────────────┬─────────────┘
                                                     │
                   ┌─────────────────────────────────┼─────────────────────────────┐
+                  │                                 │                             │
                   ▼                                 ▼                             ▼
-
   ┌───────────────────────────────┐        ┌────────────────┐        ┌─────────────────────────┐
   │             Board             │        │  «interface»   │        │         Player          │
   ├───────────────────────────────┤        │  DiceStrategy  │        ├─────────────────────────┤
   │ - size: int                   │        ├────────────────┤        │ - name: String          │
   │ - specialCells: Map<int,int>  │        │ + roll(): int  │        │ - position: int         │
-  ├───────────────────────────────┤        └────────────────┘        ├─────────────────────────┤
-  │ + addSnake(h, t): void        │                                  │ + getPosition(): int    │
-  │ + addLadder(s, e): void       │                                  │ + setPosition(p): void  │
-  │ + getNextPosition(p): int     │                                  └─────────────────────────┘
-  └───────────────────────────────┘
-                                                    △   implements
-                                          ┌───────────────────┐
+  ├───────────────────────────────┤        └────────△───────┘        ├─────────────────────────┤
+  │ + addSnake(h, t): void        │                 ┊                │ + getPosition(): int    │
+  │ + addLadder(s, e): void       │                 ┊                │ + setPosition(p): void  │
+  │ + getNextPosition(p): int     │      implements ┊                └─────────────────────────┘
+  └───────────────────────────────┘                 ┊
+                                          ┌─────────┴─────────┐
                                           │   StandardDice    │
                                           ├───────────────────┤
                                           │ - sides: int      │

@@ -657,8 +657,7 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
                                                                │
                             ┌──────────────────────────────────┴──────────────────────────────────┐
                             ▼                                                                     ▼
-                            runs-via                                                              notifies
-
+                         runs-via                                                              notifies
   ┌───────────────────────────────────────────────────┐                      ┌─────────────────────────────────────────┐
   │                    «interface»                    │                      │               «interface»               │
   │                    CodeRunner                     │                      │           SubmissionObserver            │

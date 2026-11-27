@@ -701,26 +701,23 @@ Notification Service  ·  UML Class Diagram
                                                                    │
                       ┌────────────────────────────────────────────┼──────────────────────────────────────────────────┐
                       ▼                                            ▼                                                  ▼
-                      throttles                                    routes-via                                         resolves
-
+                   throttles                                    routes-via                                         resolves
   ┌───────────────────────────────────────┐          ┌──────────────────────────┐          ┌────────────────────────────────────────────────────┐
   │        TokenBucketRateLimiter         │          │       «interface»        │          │                   ChannelFactory                   │
   ├───────────────────────────────────────┤          │     RoutingStrategy      │          ├────────────────────────────────────────────────────┤
   │ - capacity, tokens: int               │          ├──────────────────────────┤          │ - channels: Map<ChannelType, NotificationChannel>  │
   │ - refillRateMs, lastRefillTime: long  │          │ + route(n): ChannelType  │          ├────────────────────────────────────────────────────┤
-  ├───────────────────────────────────────┤          └──────────────────────────┘          │ + getChannel(type): NotificationChannel            │
-  │ + tryAcquire(): boolean  «sync»       │                                                └────────────────────────────────────────────────────┘
-  │ - refill(): void  «AHA lazy clock»    │
-  └───────────────────────────────────────┘
-
-                                                                   △
-                                                                     implements
-                                    ┌───────────────────────────┐    ┌───────────────────────────┐
-                                    │   CostEffectiveRouting    │    │   PushPreferredRouting    │
-                                    ├───────────────────────────┤    ├───────────────────────────┤
-                                    │ + route(..): ChannelType  │    │ + route(..): ChannelType  │
-                                    └───────────────────────────┘    └───────────────────────────┘
-
+  ├───────────────────────────────────────┤          └───────────△──────────────┘          │ + getChannel(type): NotificationChannel            │
+  │ + tryAcquire(): boolean  «sync»       │                      ┊                         └────────────────────────────────────────────────────┘
+  │ - refill(): void  «AHA lazy clock»    │                      ┊                                                    │
+  └───────────────────────────────────────┘                      ┊ implements                                         │
+                                                      ┌──────────┴────────────────┐                                   │                      
+                                                      ┊                           ┊                                   │           
+                                    ┌───────────────────────────┐    ┌───────────────────────────┐                    │
+                                    │   CostEffectiveRouting    │    │   PushPreferredRouting    │                    │
+                                    ├───────────────────────────┤    ├───────────────────────────┤                    │
+                                    │ + route(..): ChannelType  │    │ + route(..): ChannelType  │                    │
+                                    └───────────────────────────┘    └───────────────────────────┘                    │
                                                                                                                       │ creates
                                                                                                                       ▼
                                                                                                            ┌─────────────────────┐
@@ -730,24 +727,27 @@ Notification Service  ·  UML Class Diagram
                                                                                                            │ + send(n): boolean  │
                                                                                                            └─────────────────────┘
                                                                                                                       △
-                                                                                                                        implements
-                                                                                                           ┌────────────┐    ┌──────────────┐    ┌─────────────┐
-                                                                                                           │ SMSChannel │    │ EmailChannel │    │ PushChannel │
-                                                                                                           ├────────────┤    ├──────────────┤    ├─────────────┤
-                                                                                                           └────────────┘    └──────────────┘    └─────────────┘
+                                                                                                                      ┊ implements
+                                                                                                                      ┊
+                                                                                                                      ┼───────────────────────┬────────────────┐
+                                                                                                                      ┊                       ┊                ┊
+                                                                                                               ┌──────┴─────┐    ┌────────────┴─┐    ┌─────────┴───┐
+                                                                                                               │ SMSChannel │    │ EmailChannel │    │ PushChannel │
+                                                                                                               ├────────────┤    ├──────────────┤    ├─────────────┤
+                                                                                                               └────────────┘    └──────────────┘    └─────────────┘
 
   ── SendableNotification hierarchy (Decorator) ────────────────────────────────────────────
 
-  ┌─────────────────────────────────────────────┐
-  │                 «interface»                 │
-  │            SendableNotification             │
-  ├─────────────────────────────────────────────┤
-  │ + getId / getRecipient / getContent(): ...  │
-  │ + getChannel(): ChannelType                 │
-  │ + getPriority(): Priority                   │
-  └─────────────────────────────────────────────┘
-                △                                           △
-                  implements                                  extends (wraps) -> stackable
+              ┌─────────────────────────────────────────────┐
+              │                 «interface»                 │
+              │            SendableNotification             │
+              ├─────────────────────────────────────────────┤
+              │ + getId / getRecipient / getContent(): ...  │
+              │ + getChannel(): ChannelType                 │
+              │ + getPriority(): Priority                   │
+              └─────────────────────────────────────────────┘
+                      △                                △
+                      ┊ implements                     │  extends (wraps) -> stackable
   ┌───────────────────────────┐          ┌────────────────────────────────────┐
   │    SimpleNotification     │          │             «abstract»             │
   ├───────────────────────────┤          │       NotificationDecorator        │
@@ -756,9 +756,9 @@ Notification Service  ·  UML Class Diagram
   └───────────────────────────┘          ├────────────────────────────────────┤
                                          │ + getContent(): String             │
                                          └────────────────────────────────────┘
-
                                                             △
-                                                              extends
+                                                            │ extends
+                                        ┌────────────────────────────────────────────┐
                         ┌────────────────────────────────┐     ┌───────────────────────────────┐
                         │ EncryptedNotificationDecorator │     │ TrackingNotificationDecorator │
                         ├────────────────────────────────┤     ├───────────────────────────────┤

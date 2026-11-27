@@ -493,17 +493,17 @@ Hotel Booking System  ·  UML Class Diagram
   ├─────────────────────────────┤        ├────────────────────────────────────────────────┤        │            CancellationStrategy            │
   │ - id: String                │        │ - id: String                                   │        ├────────────────────────────────────────────┤
   │ - type: RoomType            │        │ - guestName: String                            │        │ + calculateRefund(paid, in, time): double  │
-  │ - basePrice: double         │        │ - room: Room                                   │        └────────────────────────────────────────────┘
-  │ - lock: ReentrantLock       │        │ - checkIn, checkOut: long                      │
-  ├─────────────────────────────┤        │ - cost: double                                 │
-  │ + getLock(): ReentrantLock  │        │ - cancelled: boolean                           │
-  └─────────────────────────────┘        ├────────────────────────────────────────────────┤
-                                         │ + overlaps(start, end): bool  «AHA half-open»  │
-                                         │ + cancel(): void                               │
-                                         └────────────────────────────────────────────────┘
-
-                                                                                                                          △
-                                                                                                                            implements
+  │ - basePrice: double         │        │ - room: Room                                   │        └───────────────────△────────────────────────┘
+  │ - lock: ReentrantLock       │        │ - checkIn, checkOut: long                      │                            ┊
+  ├─────────────────────────────┤        │ - cost: double                                 │                            ┊
+  │ + getLock(): ReentrantLock  │        │ - cancelled: boolean                           │                            ┊
+  └─────────────────────────────┘        ├────────────────────────────────────────────────┤                            ┊
+                                         │ + overlaps(start, end): bool  «AHA half-open»  │                            ┊
+                                         │ + cancel(): void                               │                            ┊
+                                         └────────────────────────────────────────────────┘                            ┊
+                                                                                                                       ┊ implements
+                                                                                                            ┌──────────┴────────────────┐                      
+                                                                                                            ┊                           ┊
                                                                                      ┌────────────────────────────────┐     ┌───────────────────────────────────┐
                                                                                      │  FlexibleCancellationStrategy  │     │ NonRefundableCancellationStrategy │
                                                                                      ├────────────────────────────────┤     ├───────────────────────────────────┤

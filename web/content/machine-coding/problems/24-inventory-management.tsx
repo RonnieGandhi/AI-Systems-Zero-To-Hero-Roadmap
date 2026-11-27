@@ -531,33 +531,24 @@ Inventory Management  ·  UML Class Diagram
                                               └───────────────────────────────────────────────────┘
                                                                         │
                           ┌─────────────────────────────────────────────┼────────────────────────────────────────┐
-                          ▼                                             ▼                                        ▼
-                          controls                                      tracks (TTL)
-
+                          ▼                                             ▼                                        │
+                        controls                                      tracks (TTL)                               ▼
   ┌──────────────────────────────────────────────┐        ┌──────────────────────────┐        ┌─────────────────────────────────────┐
   │                   Product                    │        │       Reservation        │        │             «interface»             │
   ├──────────────────────────────────────────────┤        ├──────────────────────────┤        │          InventoryObserver          │
   │ - id, name: String                           │        │ - id, productId: String  │        ├─────────────────────────────────────┤
   │ - availableQty: int                          │        │ - quantity: int          │        │ + onLowStock(productId, qty): void  │
   │ - reservedQty: int                           │        │ - expiryTime: long       │        └─────────────────────────────────────┘
-  │ - lowStockThreshold: int                     │        ├──────────────────────────┤
-  │ - observers: List<InventoryObserver>         │        │ + isExpired(): boolean   │
-  │ - lock: ReentrantLock                        │        └──────────────────────────┘
-  ├──────────────────────────────────────────────┤
-  │ + reserve(qty): boolean  «AHA atomic split»  │
-  │ + confirm(qty): void                         │
-  │ + release(qty): void                         │
+  │ - lowStockThreshold: int                     │        ├──────────────────────────┤                          △
+  │ - observers: List<InventoryObserver>         │        │ + isExpired(): boolean   │                          ┊  implements
+  │ - lock: ReentrantLock                        │        └──────────────────────────┘              ┌─────────────────────────┐
+  ├──────────────────────────────────────────────┤                                                  │   RestockAlertSystem    │
+  │ + reserve(qty): boolean  «AHA atomic split»  │                                                  ├─────────────────────────┤
+  │ + confirm(qty): void                         │                                                  │ + onLowStock(..): void  │
+  │ + release(qty): void                         │                                                  └─────────────────────────┘
   │ - checkThreshold(): void                     │
   └──────────────────────────────────────────────┘
-
-                                                                                                                 △
-                                                                                                                   implements
-                                                                                                    ┌─────────────────────────┐
-                                                                                                    │   RestockAlertSystem    │
-                                                                                                    ├─────────────────────────┤
-                                                                                                    │ + onLowStock(..): void  │
-                                                                                                    └─────────────────────────┘
-
+  
                           ·· Product fires onLowStock to its InventoryObserver list
 
   AHA: split stock into available + reserved under ONE lock. Decrement + threshold check

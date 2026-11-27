@@ -633,40 +633,41 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
                                                                                   │
                            ┌──────────────────────────────────────────────────────┼──────────────────────────────────────────────────┐
                            ▼                                                      ▼                                                  ▼
-                           registers                                              pools                                              matches-via
-
+                        registers                                              pools                                              matches-via
   ┌────────────────────────────────────────────────┐        ┌───────────────────────────────────────────┐        ┌───────────────────────────────────────┐
   │                     Order                      │        │                  Driver                   │        │              «interface»              │
   ├────────────────────────────────────────────────┤        ├───────────────────────────────────────────┤        │      DeliveryAssignmentStrategy       │
   │ - id, restaurantId: String                     │        │ - id, name: String                        │        ├───────────────────────────────────────┤
   │ - restaurantLocation: Location                 │        │ - rating: double                          │        │ + findDriver(order, drivers): Driver  │
   │ - status: OrderStatus                          │        │ - location: Location                      │        └───────────────────────────────────────┘
-  │ - assignedDriver: Driver                       │        │ - isAvailable: boolean                    │
-  │ - observers: List<OrderObserver>               │        │ - lock: ReentrantLock                     │
-  │ - lock: ReentrantLock                          │        ├───────────────────────────────────────────┤
-  ├────────────────────────────────────────────────┤        │ + acquire(): boolean  «AHA atomic claim»  │
-  │ + updateStatus(next): boolean  «forward-only»  │        │ + release(): void                         │
-  │ + assignDriver(d): void                        │        └───────────────────────────────────────────┘
-  │ + addObserver(o): void                         │
-  └────────────────────────────────────────────────┘
-
-                           │ notifies
-                           ▼
-     ┌───────────────────────────────────────────┐
-     │                «interface»                │
-     │               OrderObserver               │
-     ├───────────────────────────────────────────┤
-     │ + onOrderStatusChanged(id, status): void  │
-     └───────────────────────────────────────────┘
-                           △
-                             implements
-  ┌─────────────────────────────┐    ┌─────────────────────────────┐
-  │      CustomerNotifier       │    │     RestaurantNotifier      │
-  ├─────────────────────────────┤    ├─────────────────────────────┤
-  │ + onOrderStatusChanged(..)  │    │ + onOrderStatusChanged(..)  │
-  └─────────────────────────────┘    └─────────────────────────────┘
-                                                                                                                                     △
-                                                                                                                                       implements
+  │ - assignedDriver: Driver                       │        │ - isAvailable: boolean                    │                      △
+  │ - observers: List<OrderObserver>               │        │ - lock: ReentrantLock                     │                      ┊
+  │ - lock: ReentrantLock                          │        ├───────────────────────────────────────────┤                      ┊
+  ├────────────────────────────────────────────────┤        │ + acquire(): boolean  «AHA atomic claim»  │                      ┊
+  │ + updateStatus(next): boolean  «forward-only»  │        │ + release(): void                         │                      ┊
+  │ + assignDriver(d): void                        │        └───────────────────────────────────────────┘                      ┊ 
+  │ + addObserver(o): void                         │                                                                           ┊
+  └────────────────────────────────────────────────┘                                                                           ┊
+                           │ notifies                                                                                          ┊
+                           ▼                                                                                                   ┊
+     ┌───────────────────────────────────────────┐                                                                             ┊
+     │                «interface»                │                                                                             ┊
+     │               OrderObserver               │                                                                             ┊
+     ├───────────────────────────────────────────┤                                                                             ┊
+     │ + onOrderStatusChanged(id, status): void  │                                                                             ┊
+     └───────────────────────────────────────────┘                                                                             ┊
+                           △                                                                                                   ┊
+                           ┊ implements                                                                                        ┊
+                ┌──────────┴────────────────┐                                                                                  ┊
+                ┊                           ┊                                                                                  ┊
+  ┌─────────────────────────────┐    ┌─────────────────────────────┐                                                           ┊
+  │      CustomerNotifier       │    │     RestaurantNotifier      │                                                           ┊
+  ├─────────────────────────────┤    ├─────────────────────────────┤                                                           ┊
+  │ + onOrderStatusChanged(..)  │    │ + onOrderStatusChanged(..)  │                                                           ┊
+  └─────────────────────────────┘    └─────────────────────────────┘                                                           ┊
+                                                                                                                               ┊ implements
+                                                                                                                    ┌──────────┴────────────────┐                      
+                                                                                                                    ┊                           ┊
                                                                                                       ┌───────────────────────────┐    ┌────────────────────────────┐
                                                                                                       │   NearestDriverStrategy   │    │ HighestRatedDriverStrategy │
                                                                                                       ├───────────────────────────┤    ├────────────────────────────┤

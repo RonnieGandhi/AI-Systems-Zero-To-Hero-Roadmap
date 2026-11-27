@@ -780,57 +780,61 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>The diagram below captures each class with its data members and public operations, plus the interfaces and relationships that bind them. Every method shown maps directly to a method in the code blueprint, so the model and the implementation stay in lockstep.</p>
-          <AsciiDiagram diagram={
-            `
+          <AsciiDiagram diagram={`
 Parking Lot  ·  UML Class Diagram
-======================================================================================
+======================================================================================================
 
-                              ┌────────────────────────────────────┐
-                              │             «singleton»            │
-                              │              ParkingLot            │
-                              ├────────────────────────────────────┤
-                              │ - floors: List<ParkingFloor>       │
-                              │ - activeTickets: Map<id, Ticket>   │
-                              │ - pricingStrategy: PricingStrategy │
-                              ├────────────────────────────────────┤
-                              │ + parkVehicle(v): Ticket           │
-                              │ + checkoutVehicle(id, type): bool  │
-                              │ - isSpotCompatible(v, s): bool     │
-                              └──────────────────┬─────────────────┘
-                                                 │
-            composition ◆                  uses ┊│┊ uses
-        ┌────────────────────────────────────────┼────────────────────────────────────┐
-        ▼                                         ▼                                     ▼
-  ┌──────────────────────────┐        ┌──────────────────────────┐        ┌──────────────────────────┐
-  │       ParkingFloor       │        │  «interface»             │        │  «factory»               │
-  ├──────────────────────────┤        │  PricingStrategy         │        │  PaymentFactory          │
+                                 ┌────────────────────────────────────┐
+                                 │            «singleton»             │
+                                 │             ParkingLot             │
+                                 ├────────────────────────────────────┤
+                                 │ - floors: List<ParkingFloor>       │
+                                 │ - activeTickets: Map<id, Ticket>   │
+                                 │ - pricingStrategy: PricingStrategy │
+                                 ├────────────────────────────────────┤
+                                 │ + parkVehicle(v): Ticket           │
+                                 │ + checkoutVehicle(id, type): bool  │
+                                 │ - isSpotCompatible(v, s): bool     │
+                                 └─────────────────┬──────────────────┘
+                                                   │
+               ┌───────────────────────────────────┼───────────────────────────────────┐
+               │ composition ◆                     │ uses                              │
+               │                                   ▼                                   ▼
+  ┌────────────▼─────────────┐        ┌──────────────────────────┐        ┌──────────────────────────┐
+  │       ParkingFloor       │        │       «interface»        │        │        «factory»         │
+  ├──────────────────────────┤        │     PricingStrategy      │        │      PaymentFactory      │
   │ - name: String           │        ├──────────────────────────┤        ├──────────────────────────┤
   │ - spots: List<Spot>      │        │ + calculateFee(ms):double│        │ + createPayment(t, amt): │
-  ├──────────────────────────┤        └────────────┬─────────────┘        │       Payment            │
-  │ + addSpot(s): void       │            implements▼                     └────────────┬─────────────┘
-  │ + getSpots(): List       │        ┌──────────────────────────┐            creates    ▼
-  └────────────┬─────────────┘        │       HourlyPricing      │        ┌──────────────────────────┐
-   composition ▼                      ├──────────────────────────┤        │  «abstract»              │
-  ┌──────────────────────────┐        │ - hourlyRate: double     │        │  Payment                 │
-  │       ParkingSpot        │        ├──────────────────────────┤        ├──────────────────────────┤
-  ├──────────────────────────┤        │ + calculateFee(ms):double│        │ - amount: double         │
-  │ - type: SpotType         │        └──────────────────────────┘        ├──────────────────────────┤
-  │ - isFree: boolean        │                                            │ + process(): bool        │
-  ├──────────────────────────┤                                            └────────────┬─────────────┘
-  │ + reserve(v): bool       │                                              extends △    ▼
-  │      «synchronized»      │                                     CashPayment · CardPayment · UPIPayment
-  │ + release(): void        │
-  └────────────┬─────────────┘
-        holds  ▼
-  ┌──────────────────────────┐   association   ┌──────────────────────────┐
-  │  «abstract»              │◀────────────────│          Ticket          │
-  │  Vehicle                 │                 ├──────────────────────────┤
-  ├──────────────────────────┤                 │ - ticketId: String       │
-  │ - licensePlate: String   │                 │ - vehicle, spot  (refs)  │
-  │ - type: VehicleType      │                 │ - entryTime/exitTime/fee │
-  └──────────────────────────┘                 ├──────────────────────────┤
-    extends △                                  │ + pay(): void            │
-  Motorcycle · Car · Truck                     └──────────────────────────┘
+  ├──────────────────────────┤        └────────────△─────────────┘        │         Payment          │
+  │ + addSpot(s): void       │                     ┊                      └────────────┬─────────────┘
+  │ + getSpots(): List       │                     ┊                                   │
+  └────────────┬─────────────┘          implements ┊                                   │
+               │                                   ┊                           creates │
+               │ composition ◆                     ┊                                   │
+               │                                   ┊                                   │
+  ┌────────────▼─────────────┐        ┌────────────┴─────────────┐        ┌────────────▼─────────────┐
+  │       ParkingSpot        │        │      HourlyPricing       │        │        «abstract»        │
+  ├──────────────────────────┤        ├──────────────────────────┤        │         Payment          │
+  │ - type: SpotType         │        │ - hourlyRate: double     │        ├──────────────────────────┤
+  │ - isFree: boolean        │        ├──────────────────────────┤        │ - amount: double         │
+  ├──────────────────────────┤        │ + calculateFee(ms):double│        ├──────────────────────────┤
+  │ + reserve(v): bool       │        └──────────────────────────┘        │ + process(): bool        │
+  │      «synchronized»      │                                            └────────────△─────────────┘
+  │ + release(): void        │                                                 extends │
+  └────────────┬─────────────┘                                   CashPayment · CardPayment · UPIPayment
+               │
+               │ holds
+               │
+  ┌────────────▼─────────────┐ association   ┌──────────────────────────┐
+  │        «abstract»        │◀──────────────│          Ticket          │
+  │         Vehicle          │               ├──────────────────────────┤
+  ├──────────────────────────┤               │ - ticketId: String       │
+  │ - licensePlate: String   │               │ - vehicle, spot  (refs)  │
+  │ - type: VehicleType      │               │ - entryTime/exitTime/fee │
+  └────────────△─────────────┘               ├──────────────────────────┤
+               │                             │ + pay(): void            │
+       extends │                             └──────────────────────────┘
+  Motorcycle · Car · Truck
 
   AHA (thread safety): ParkingSpot.reserve() reads isFree AND flips it inside ONE
   synchronized block, so two entry gates racing for the last free spot can never
@@ -838,9 +842,7 @@ Parking Lot  ·  UML Class Diagram
 
   Legend:   ◆── composition (owns lifecycle)    △── inheritance / implements
             ┊─▶ dependency (uses / creates)     ◀── association (references)
-
-`
-          } />
+`} />
           <ul>
             <li><strong>Composition spine</strong>: <code>ParkingLot</code> owns many <code>ParkingFloor</code> objects, and each floor owns many <code>ParkingSpot</code> objects, so releasing the lot tears down the whole tree in one place.</li>
             <li><strong>Polymorphic spot matching</strong>: the <code>isSpotCompatible</code> compatibility matrix maps a <code>VehicleType</code> to the set of <code>SpotType</code> values it may occupy, which keeps allocation rules in one readable method rather than scattered conditionals.</li>

@@ -592,22 +592,23 @@ Meeting Scheduler  ·  UML Class Diagram
                                                                      │
                      ┌───────────────────────────────────────────────┼─────────────────────────────────────────┐
                      ▼                                               ▼                                         ▼
-
   ┌────────────────────────────────────┐          ┌─────────────────────────────────────┐          ┌───────────────────────┐
   │                Room                │          │             «interface»             │          │        Booking        │
   ├────────────────────────────────────┤          │        RoomSelectionStrategy        │          ├───────────────────────┤
   │ - id: String                       │          ├─────────────────────────────────────┤          │ - id: String          │
   │ - capacity: int                    │          │ + selectRoom(rooms, n, slot): Room  │          │ - room: Room          │
   │ - bookings: List<Booking>          │          └─────────────────────────────────────┘          │ - timeSlot: TimeSlot  │
-  │ - lock: ReentrantLock              │                                                           │ - organizer: String   │
-  ├────────────────────────────────────┤                                                           └───────────────────────┘
-  │ + isAvailable(slot): bool  «sync»  │
-  │ + book(b): bool  «sync»            │
-  │ + getBookings(): List  «sync»      │
-  └────────────────────────────────────┘
-
-                                                                     △
-                                                                       implements
+  │ - lock: ReentrantLock              │                             △                             │ - organizer: String   │
+  ├────────────────────────────────────┤                             ┊                             └───────────────────────┘
+  │ + isAvailable(slot): bool  «sync»  │                             ┊
+  │ + book(b): bool  «sync»            │                             ┊
+  │ + getBookings(): List  «sync»      │                             ┊
+  └────────────────────────────────────┘                             ┊ 
+                                                                     ┊ implements
+                                                                     ┊
+                                                                     ┊
+                                                ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈
+                                               ┊                                              ┊
                            ┌─────────────────────────────────────┐      ┌─────────────────────────────────────┐
                            │    BestFitRoomSelectionStrategy     │      │    FirstFitRoomSelectionStrategy    │
                            ├─────────────────────────────────────┤      ├─────────────────────────────────────┤

@@ -651,30 +651,32 @@ Library Management System  ·  UML Class Diagram
                                                                    │
                       ┌────────────────────────────────────────────┼────────────────────────────────────────────┐
                       ▼                                            ▼                                            ▼
-
   ┌──────────────────────────────────────┐          ┌────────────────────────────┐          ┌───────────────────────────────────────┐
   │                 Book                 │          │           Member           │          │              «interface»              │
   ├──────────────────────────────────────┤          ├────────────────────────────┤          │            PenaltyStrategy            │
   │ - isbn: String                       │          │ - id: String               │          ├───────────────────────────────────────┤
   │ - title: String                      │          │ - name: String             │          │ + calculateFine(daysOverdue): double  │
-  │ - author: String                     │          │ - activeLoans: List<Loan>  │          └───────────────────────────────────────┘
-  │ - status: BookStatus                 │          │ - unpaidFines: double      │
-  │ - reservationQueue: Queue<String>    │          ├────────────────────────────┤
-  ├──────────────────────────────────────┤          │ + addLoan(l): void         │
-  │ + reserveMember(id): void  «sync»    │          │ + addFine(amt): void       │
-  │ + pollReservation(): String  «sync»  │          └────────────────────────────┘
-  └──────────────────────────────────────┘
-
-                                                                                                                △
-                                                                                                                  implements  (Strategy pattern)
-                                                                              ┌─────────────────────────────┐      ┌─────────────────────────────┐
-                                                                              │   StandardPenaltyStrategy   │      │   PremiumPenaltyStrategy    │
-                                                                              ├─────────────────────────────┤      ├─────────────────────────────┤
-                                                                              │ - dailyRate: double         │      │ - dailyRate: double         │
-                                                                              ├─────────────────────────────┤      ├─────────────────────────────┤
-                                                                              │ + calculateFine(d): double  │      │ + calculateFine(d): double  │
-                                                                              └─────────────────────────────┘      └─────────────────────────────┘
-
+  │ - author: String                     │          │ - activeLoans: List<Loan>  │          └─────────────────△─────────────────────┘
+  │ - status: BookStatus                 │          │ - unpaidFines: double      │                            ┊
+  │ - reservationQueue: Queue<String>    │          ├────────────────────────────┤                            ┊
+  ├──────────────────────────────────────┤          │ + addLoan(l): void         │                            ┊  
+  │ + reserveMember(id): void  «sync»    │          │ + addFine(amt): void       │                            ┊ 
+  │ + pollReservation(): String  «sync»  │          └────────────────────────────┘                            ┊
+  └──────────────────────────────────────┘                         │                                          ┊
+                                                                   │                                          ┊
+                                                                   │                                          ┊
+                                                                   │                                          ┊ implements  (Strategy pattern)
+                                                                   │                                          ┊
+                                                                   │                    ┌─────────────────────┴───────────────────────┐
+                                                                   │                    ┊                                             ┊
+                                                                   │          ┌─────────────────────────────┐      ┌─────────────────────────────┐
+                                                                   │          │   StandardPenaltyStrategy   │      │   PremiumPenaltyStrategy    │
+                                                                   │          ├─────────────────────────────┤      ├─────────────────────────────┤
+                                                                   │          │ - dailyRate: double         │      │ - dailyRate: double         │
+                                                                   │          ├─────────────────────────────┤      ├─────────────────────────────┤
+                                                                   │          │ + calculateFine(d): double  │      │ + calculateFine(d): double  │
+                                                                   │          └─────────────────────────────┘      └─────────────────────────────┘
+                                                                   │
                                                                    │ has many
                                                                    ▼
                                                ┌──────────────────────────────────────┐

@@ -435,20 +435,21 @@ API Rate Limiter  ·  UML Class Diagram
                               │ + isAllowed(id): bool                    │
                               │ + setFailOpen(b): void                   │
                               └──────────────────────────────────────────┘
-                                                    │
-                                                      maps clientId to limiter
+                                                   ◆
+                                                   │  maps clientId to limiter
                                           ┌──────────────────┐
                                           │   «interface»    │
                                           │   RateLimiter    │
                                           ├──────────────────┤
                                           │ + allow(): bool  │
-                                          └──────────────────┘
-
-                                                      implements  (Strategy pattern)
-                ┌───────────────────────────────────┼────────────────────────────────────┐
-                △                                   △                                    △
-
-  ┌──────────────────────────┐        ┌───────────────────────────┐        ┌──────────────────────────┐
+                                          └────────△─────────┘
+                                                   ┊
+                                                   ┊
+                                      implements   ┊  (Strategy pattern)
+                                                   ┊
+                ┌──────────────────────────────────┼───────────────────────────────────┐
+                ┊                                  ┊                                   ┊
+  ┌─────────────┴────────────┐        ┌────────────┴──────────────┐        ┌───────────┴──────────────┐
   │    TokenBucketLimiter    │        │  SlidingWindowLogLimiter  │        │    LeakyBucketLimiter    │
   ├──────────────────────────┤        ├───────────────────────────┤        ├──────────────────────────┤
   │ - capacity: double       │        │ - limit: int              │        │ - capacity: double       │

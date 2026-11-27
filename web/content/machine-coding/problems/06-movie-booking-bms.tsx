@@ -781,24 +781,26 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
                                                                               │
                   ┌───────────────────────────────────────┬───────────────────┴────────────────────┬──────────────────────────────────────────────┐
                   ▼                                       ▼                                        ▼                                              ▼
-
   ┌───────────────────────────────┐        ┌─────────────────────────────┐        ┌─────────────────────────────────┐        ┌─────────────────────────────────────────┐
   │             Seat              │        │            Show             │        │             Booking             │        │               «interface»               │
   ├───────────────────────────────┤        ├─────────────────────────────┤        ├─────────────────────────────────┤        │             PricingStrategy             │
   │ - id: String                  │        │ - id: String                │        │ - id: String                    │        ├─────────────────────────────────────────┤
   │ - category: SeatCategory      │        │ - movie: String             │        │ - show: Show                    │        │ + calculatePrice(cat, weekend): double  │
   │ - status: SeatStatus          │        │ - isWeekend: boolean        │        │ - seats: List<Seat>             │        └─────────────────────────────────────────┘
-  │ - reservationTime: long       │        │ - seats: Map<String, Seat>  │        │ - amount: double                │
-  │ - lock: ReentrantLock         │        └─────────────────────────────┘        │ - state: BookingState           │
-  ├───────────────────────────────┤                                               │ - createdAt: long               │
-  │ + reserve(ttl): bool          │                                               ├─────────────────────────────────┤
-  │ + book(): void                │                                               │ + confirm(): void  «sync»       │
-  │ + release(): void             │                                               │ + cancel(reason): void  «sync»  │
-  │ + getStatus(ttl): SeatStatus  │                                               └─────────────────────────────────┘
-  └───────────────────────────────┘
-
-                                                                                                                                                  △
-                                                                                                                                                    implements
+  │ - reservationTime: long       │        │ - seats: Map<String, Seat>  │        │ - amount: double                │                             △
+  │ - lock: ReentrantLock         │        └─────────────────────────────┘        │ - state: BookingState           │                             ┊
+  ├───────────────────────────────┤                                               │ - createdAt: long               │                             ┊
+  │ + reserve(ttl): bool          │                                               ├─────────────────────────────────┤                             ┊
+  │ + book(): void                │                                               │ + confirm(): void  «sync»       │                             ┊
+  │ + release(): void             │                                               │ + cancel(reason): void  «sync»  │                             ┊
+  │ + getStatus(ttl): SeatStatus  │                                               └─────────────────────────────────┘                             ┊
+  └───────────────────────────────┘                                                                                                               ┊
+                                                                                                                                                  ┊
+                                                                                                                                                  ┊
+                                                                                                                                                  ┊ 
+                                                                                                                                                  ┊ implements
+                                                                                                                                                  ┊
+                                                                                                                                                  ┊
                                                                                                                              ┌─────────────────────────────────────────┐
                                                                                                                              │         DynamicPricingStrategy          │
                                                                                                                              ├─────────────────────────────────────────┤

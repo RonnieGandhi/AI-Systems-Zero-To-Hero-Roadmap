@@ -570,22 +570,24 @@ In-Memory Key-Value Store  ·  UML Class Diagram
                                                    │
                         ┌──────────────────────────┴──────────────────────────┐
                         ▼                                                     ▼
-
   ┌──────────────────────────────────────────┐              ┌───────────────────────────────────┐
   │               Transaction                │              │            «interface»            │
   ├──────────────────────────────────────────┤              │          DatabaseCommand          │
   │ - localBuffer: Map<String, String>       │              ├───────────────────────────────────┤
   │ - deletedKeys: Set<String>               │              │ + execute(buffer, deletes): void  │
-  │ - commandHistory: List<DatabaseCommand>  │              └───────────────────────────────────┘
-  │ - parent: Transaction                    │
-  ├──────────────────────────────────────────┤
-  │ + applyCommand(cmd): void                │
-  │ + get(k): String                         │
-  └──────────────────────────────────────────┘
-                                               ⟲ parent (nested savepoint chain)
-
-                                                                              △
-                                                                                implements  (Command pattern)
+  │ - commandHistory: List<DatabaseCommand>  │              └───────────────△───────────────────┘
+  │ - parent: Transaction                    │                              ┊
+  ├──────────────────────────────────────────┤                              ┊
+  │ + applyCommand(cmd): void                │                              ┊
+  │ + get(k): String                         │                              ┊
+  └──────────────────────────────────────────┘                              ┊
+                                ⟲ parent (nested savepoint chain)           ┊
+                                                                            ┊
+                                                                            ┊
+                                                                            ┊ implements  (Command pattern)
+                                                                            ┊
+                                                      ┌─────────────────────┴───────────────────────┐
+                                                      ┊                                             ┊
                                                   ┌──────────────────────┐        ┌──────────────────────┐
                                                   │      PutCommand      │        │    DeleteCommand     │
                                                   ├──────────────────────┤        ├──────────────────────┤

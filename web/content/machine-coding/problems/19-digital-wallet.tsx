@@ -546,8 +546,7 @@ Digital Wallet  ·  UML Class Diagram
                                            │
                  ┌─────────────────────────┴─────────────────────────┐
                  ▼                                                   ▼
-                 tracks                                              records (ledger)
-
+              tracks                                              records (ledger)
   ┌─────────────────────────────┐                  ┌───────────────────────────────────┐
   │           Wallet            │                  │            «interface»            │
   ├─────────────────────────────┤                  │        TransactionCommand         │
@@ -555,13 +554,11 @@ Digital Wallet  ·  UML Class Diagram
   │ - balance: BigDecimal       │                  │ + execute(): boolean              │
   │ - lock: ReentrantLock       │                  │ + undo(): void                    │
   ├─────────────────────────────┤                  │ + getStatus(): TransactionStatus  │
-  │ + debit(amt): boolean       │                  └───────────────────────────────────┘
-  │ + credit(amt): void         │
-  │ + getLock(): ReentrantLock  │
-  └─────────────────────────────┘
-
-                                                                     △
-                                                                       implements
+  │ + debit(amt): boolean       │                  └──────────────────△────────────────┘
+  │ + credit(amt): void         │                                     ┊
+  │ + getLock(): ReentrantLock  │                                     ┊
+  └─────────────────────────────┘                                     ┊
+                                                                      ┊ implements
                                                ┌──────────────────────────────────────────┐
                                                │            P2PTransferCommand            │
                                                ├──────────────────────────────────────────┤

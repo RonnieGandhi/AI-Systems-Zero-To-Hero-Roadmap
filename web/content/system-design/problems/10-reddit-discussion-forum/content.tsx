@@ -668,7 +668,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Deploy within a primary write region using cross-availability-zone PostgreSQL and Redis clusters. Introduce a global CDN for read-heavy public subreddit feeds before introducing multi-region write infrastructure. When daily active users exceed 50M, shard the database by subreddit_id for posts and post_id for comments, while home feed aggregation reads from regional Redis replicas. All vote mutation traffic routes to the primary region to strictly guarantee one vote per user without distributed lock overhead or multi-master conflict resolution. Regional read replicas provide low-latency reads for public feeds and comment trees.",
     },
-  } as any,
+  },
   title: "Design a Threaded Discussion Forum (Reddit)",
   order: 10,
   sections: [

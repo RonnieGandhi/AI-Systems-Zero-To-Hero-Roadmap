@@ -768,7 +768,7 @@ export const content: ProblemContent = {
       multiRegion:
         "SEO content is served globally through edge CDN locations. Relational write primaries reside in the primary region, while read replicas and Elasticsearch clusters are deployed in secondary regions to minimize query latency. Cross-region replication is asynchronous, so replica lag determines the recovery point objective for recent writes after a regional failover. Because the workload is overwhelmingly read heavy, multi region read scaling is straightforward.",
     },
-  } as any,
+  },
   title: "Design Quora (Q&A Platform)",
   order: 47,
   sections: [

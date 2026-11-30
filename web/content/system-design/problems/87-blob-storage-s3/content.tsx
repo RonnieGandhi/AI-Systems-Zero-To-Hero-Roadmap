@@ -120,7 +120,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Storage (exabytes, where the hot tier carries 3x logical replication overhead)", "Data node hardware (disk + network)", "Cross-region replication bandwidth", "Metadata store (100 PB at 1 KB/object)"],
       "multiRegion": "Data replicated within the authoritative region (RF=3 cross-AZ). Cross-region replication is asynchronous for disaster recovery. Strong read after write is guaranteed within the authoritative namespace. Global namespace federation must route writes to a single authority per bucket or add a synchronous cross region consistency protocol. Pre-signed URLs are scoped to a regional data endpoint."
     }
-  } as any,
+  },
   title: "Design a Blob Storage System (like S3)",
   order: 87,
   sections: [
@@ -228,7 +228,7 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Data Node: Block Format</h3>
-            <p>Storage is organized as an <strong>append only volume file</strong> (log structured). The volume file contains fixed-size 64 MB blocks appended sequentially, similar to chunk abstractions in a <Link prefetch={false} href="/system-design/problems/88-distributed-file-system" className="content-internal-link">Distributed File System (HDFS)</Link>. Objects &ge; 64 MB span multiple blocks. Multiple small objects are packed into a single 64 MB block to avoid wasted space. An in-memory block index maps object_id &rarr; (volume_id, block_offset, length) for O(1) random access. Deletion marks the version or block references unreachable, and compaction later reclaims the physical space.</p>
+            <p>Storage is organized as an <strong>append only volume file</strong> (log structured). The volume file contains fixed-size 64 MB blocks appended sequentially, similar to chunk abstractions in a <Link prefetch={false} href="/system-design/core-concepts/24-distributed-file-systems-gfs-hdfs" className="content-internal-link">Distributed File System (HDFS)</Link>. Objects &ge; 64 MB span multiple blocks. Multiple small objects are packed into a single 64 MB block to avoid wasted space. An in-memory block index maps object_id &rarr; (volume_id, block_offset, length) for O(1) random access. Deletion marks the version or block references unreachable, and compaction later reclaims the physical space.</p>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>

@@ -340,7 +340,7 @@ export const content: ProblemContent = {
       costDrivers: ["CDN edge bandwidth during pre-sale storms", "Peak Redis Cluster RAM and network IOPS", "WAF bot verification challenge volume"],
       multiRegion: "Flash sale inventory pins to a single authoritative region to avoid distributed locking overhead. Global hype traffic terminates at worldwide CDN edge nodes, routing only admitted buyers to the primary region."
     }
-  } as any,
+  },
   title: "Design a Flash Sale System",
   order: 68,
   sections: [

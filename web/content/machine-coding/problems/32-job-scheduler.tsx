@@ -193,6 +193,40 @@ class JobScheduler {
         workerPool.shutdown();
     }
 }
+
+public class Main {
+    public static void main(String[] args) throws InterruptedException {
+        System.out.println("=== Job Scheduler Simulation ===");
+
+        JobScheduler scheduler = new JobScheduler();
+        scheduler.addObserver(new JobObserver() {
+            @Override public void onJobSubmitted(String jobId) {
+                System.out.println("[Observer] Job " + jobId + " submitted.");
+            }
+            @Override public void onJobCompleted(String jobId) {
+                System.out.println("[Observer] Job " + jobId + " completed successfully.");
+            }
+            @Override public void onJobFailed(String jobId, int attempt, String errorMsg) {
+                System.out.println("[Observer] Job " + jobId + " failed on attempt " + attempt + ": " + errorMsg);
+            }
+            @Override public void onJobRetried(String jobId, int attempt, long nextFireMs) {
+                System.out.println("[Observer] Job " + jobId + " scheduled for retry (Attempt " + attempt + ").");
+            }
+        });
+
+        Job success = new Job("Job-Success", () -> System.out.println("Executing Job-Success..."), 1, 2, 0);
+        Job failing = new Job("Job-Fail", () -> {
+            System.out.println("Executing Job-Fail...");
+            throw new IllegalStateException("Simulated Execution Failure");
+        }, 3, 2, 0);
+
+        scheduler.schedule(success, 100);
+        scheduler.schedule(failing, 200);
+
+        Thread.sleep(2500);
+        scheduler.shutdown();
+    }
+}
 `;
 
 const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────

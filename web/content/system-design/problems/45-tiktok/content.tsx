@@ -928,7 +928,7 @@ export const content: ProblemContent = {
       multiRegion:
         "CDN distribution is inherently multi region and edge terminated. Primary video metadata and model training run in core data center regions, while user feature stores and precomputed candidate feeds replicate to regional edge data centers to support the sub-500ms FYP latency target across Europe, the Americas, and APAC.",
     },
-  } as any,
+  },
   title: "Design TikTok (Short Video Platform)",
   order: 45,
   sections: [

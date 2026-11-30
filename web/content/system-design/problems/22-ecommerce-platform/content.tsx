@@ -616,7 +616,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Catalog data replicates globally to support read heavy browsing across geographic edges. Inventory partitions by warehouse fulfillment region, allowing checkout requests to route directly to regional inventory services. Orders remain pinned to the region of the origin warehouse. Payments process in local currencies via regional payment gateways, and localized Elasticsearch clusters maintain region-specific ranking and language analyzers.",
     },
-  } as any,
+  },
   title: "Design an Ecommerce Platform (Amazon / Flipkart)",
   order: 22,
   sections: [

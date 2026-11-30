@@ -336,7 +336,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "API Gateways are heavily localized. Deploy a cluster of gateways in every region, with an anycast global load balancer routing users to the nearest gateway. A central or regionally replicated control plane publishes validated, monotonically versioned configuration snapshots through regional xDS or etcd distribution paths. Each data plane applies only newer versions and retains the last known good snapshot for rollback."
     }
-  } as any,
+  },
   title: "Design an API Gateway (Kong / Envoy)",
   order: 110,
   sections: [

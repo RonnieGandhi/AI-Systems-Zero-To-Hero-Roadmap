@@ -210,7 +210,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Experiment config authoritative in primary region; SDK relay servers per region push config via SSE. Events routed to regional Kafka, aggregated globally in ClickHouse. Assignment is deterministic with no cross-region state because the same hash computation works everywhere."
     }
-  } as any,
+  },
   title: "Design an A/B Testing and Experimentation Platform",
   order: 80,
   sections: [

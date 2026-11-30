@@ -203,7 +203,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Elasticsearch cluster (1M hotels indexed)", "Redis hold storage (peak concurrent holds)", "PostgreSQL inventory (18.25B room-night rows)", "Payment processing fees"],
       "multiRegion": "Search served from regional Elasticsearch replicas. Inventory authoritative in primary region per hotel geography. Cross-region booking rare; route to hotel's region."
     }
-  } as any,
+  },
   title: "Design a Hotel Booking System",
   order: 96,
   sections: [

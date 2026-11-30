@@ -254,7 +254,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Crawl workers run across multiple regions to provide geo-distributed content access and IP diversity. The URL frontier acts as a global single source of truth where domain-level partitioning prevents duplicate fetches across regions. The robots.txt cache is replicated globally, while regional DNS caches honor upstream TTLs. Output containing page metadata and content storage keys is streamed to the search indexer through regional Kafka topics.",
     },
-  } as any,
+  },
   title: "Design a Web Crawler (Googlebot)",
   order: 13,
   sections: [

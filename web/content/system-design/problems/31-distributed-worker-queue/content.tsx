@@ -181,7 +181,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Deploy single region consumer groups initially to maintain simple partition coordination. For disaster recovery, cross region replication tools such as MirrorMaker continuously replicate topics to a standby region, where consumers can process from replicas with acceptable replication lag and coordinated offset translation where supported. Active-active multi region queue deployments require coordinated deduplication and offset tracking to avoid dual processing. During a regional failover, producers redirect traffic to the disaster recovery cluster, where standby consumer groups resume from the last safely synchronized offsets."
     }
-  } as any,
+  },
   title: "Design a Distributed Worker Queue (RabbitMQ / SQS)",
   order: 31,
   sections: [

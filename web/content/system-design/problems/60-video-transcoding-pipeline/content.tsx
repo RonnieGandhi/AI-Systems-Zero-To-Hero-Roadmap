@@ -100,7 +100,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Upload in nearest region; transcode workers same region. HLS replicated to global CDN. Job state remains regional with no cross-region DAG coordination."
     }
-  } as any,
+  },
   title: "Design a Video Transcoding Pipeline",
   order: 60,
   sections: [

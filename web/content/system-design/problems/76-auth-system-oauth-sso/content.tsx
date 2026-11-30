@@ -210,7 +210,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "JWKS replicated globally; gateways validate locally. Login/refresh routed to nearest auth region with sticky sessions. Signing keys in primary region HSM; verify keys replicated. Revocation events broadcast via Kafka to all regions."
     }
-  } as any,
+  },
   title: "Design an Authentication and Authorization System (OAuth 2.0/SSO)",
   order: 76,
   sections: [

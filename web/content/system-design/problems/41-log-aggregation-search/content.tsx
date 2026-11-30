@@ -253,7 +253,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Logs remain in their originating geographic region to satisfy data residency requirements. Each region operates independent Kafka and Elasticsearch clusters. Cross-region log searches execute as federated queries with higher latency, and cold archives persist to regional S3 buckets governed by automated lifecycle policies."
     }
-  } as any,
+  },
   title: "Design a Log Aggregation and Search System (like Splunk / ELK)",
   order: 41,
   sections: [

@@ -457,6 +457,7 @@ export class InventoryManager {
       for (const listener of this.alertListeners) {
         listener(sku, total, threshold);
       }
+    }
   }
 }
 

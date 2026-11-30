@@ -690,7 +690,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Stateless control plane services run active-active across regions, while each session has a home region for authoritative state writes. Each session's sandbox fleet remains regional for data residency. Live VMs do not migrate transparently across regions. Snapshots, model replay inputs, and required event log replicas stay within the home region during normal operation, while cross region copies are used only for enterprise disaster recovery. On regional failure, a cold resume in the DR region restores a valid snapshot or workspace manifest and replays the event log. LLM calls route to the nearest permitted LLM gateway region.",
     },
-  } as any,
+  },
   title: "Design an Autonomous Cloud Coding Agent (Devin / SWE-agent)",
   order: 114,
   sections: [

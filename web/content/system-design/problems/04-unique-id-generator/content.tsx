@@ -245,7 +245,7 @@ export const content: ProblemContent = {
   relatedConcepts: [
     "01-back-of-the-envelope-estimation",
     "05-consistent-hashing",
-    "07-cap-theorem-and-pacelc",
+    "07-cap-theorem-and-consistency-models",
     "08-replication-failover-and-leader-election",
   ],
   seniorDepth: {
@@ -417,7 +417,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Assign dedicated region identifier bits in the high-order positions of the machine bit field. This enables every region to generate globally unique IDs autonomously without cross-region WAN network hops on the active generation path.",
     },
-  } as any,
+  },
   title: "Design a Unique ID Generator (Twitter Snowflake)",
   order: 4,
   sections: [
@@ -802,7 +802,7 @@ Epoch Migration Strategy (Prior to 2089):
           <section>
             <h3>Related Problems and Concepts</h3>
             <p>
-              Distributed ID generation patterns connect directly to URL shortener short codes in <Link prefetch={false} href="/system-design/problems/01-url-shortener" className="content-internal-link">Design a URL Shortener</Link> and key generation in <Link prefetch={false} href="/system-design/problems/26-pastebin" className="content-internal-link">Pastebin</Link>. Review underlying coordination concepts in <Link prefetch={false} href="/system-design/problems/29-distributed-lock-manager" className="content-internal-link">Distributed Lock Manager</Link>, <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">Back-of-the-Envelope Estimation</Link>, <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>, <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-pacelc" className="content-internal-link">CAP Theorem and PACELC</Link>, and <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>.
+              Distributed ID generation patterns connect directly to URL shortener short codes in <Link prefetch={false} href="/system-design/problems/01-url-shortener" className="content-internal-link">Design a URL Shortener</Link> and key generation in <Link prefetch={false} href="/system-design/problems/26-pastebin" className="content-internal-link">Pastebin</Link>. Review underlying coordination concepts in <Link prefetch={false} href="/system-design/problems/29-distributed-lock-manager" className="content-internal-link">Distributed Lock Manager</Link>, <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">Back-of-the-Envelope Estimation</Link>, <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>, <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and PACELC</Link>, and <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>.
             </p>
           </section>
 

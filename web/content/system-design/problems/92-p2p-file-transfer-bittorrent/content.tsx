@@ -180,7 +180,7 @@ export const content: ProblemContent = {
       "costDrivers": ["TURN relay bandwidth (~20% of peers)", "Tracker/DHT infrastructure", "Seeder bandwidth incentive (super-seeding)", "IPv6 transition infrastructure"],
       "multiRegion": "DHT is inherently global via Kademlia routing. Trackers are deployed regionally for rapid bootstrapping. Peers favor geographically proximate connections for lower latency and higher throughput. No central data store: file data lives exclusively on peers."
     }
-  } as any,
+  },
   title: "Design a P2P File Transfer System (like BitTorrent)",
   order: 92,
   sections: [

@@ -100,7 +100,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Consul server cluster (Raft quorum nodes)", "Local agent footprint (100K instances)", "Gossip bandwidth between servers", "Watch subscriber connection management (50K long-polls)"],
       "multiRegion": "Per-datacenter Consul cluster with WAN gossip for cross-DC catalog federation. Clients prefer local DC instances (latency-aware routing). Cross-DC health checks with higher timeout tolerance. DNS scoped per DC."
     }
-  } as any,
+  },
   title: "Design a Service Discovery System",
   order: 88,
   sections: [

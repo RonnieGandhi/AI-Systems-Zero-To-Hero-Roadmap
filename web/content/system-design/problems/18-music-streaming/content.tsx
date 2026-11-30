@@ -810,7 +810,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Audio objects in S3 are globally replicated using S3 cross-region replication (with MySQL catalog metadata replicated asynchronously to regional read replicas), while CDN PoPs stream audio locally to users. Each playlist is assigned an authoritative home write region where mutations execute optimistic locking via conditional updates on version, after which committed changes replicate asynchronously across Cassandra data centers for local read caching. Royalty stream aggregation executes in the primary processing region with daily settlement exports to rights-holder payment systems.",
     },
-  } as any,
+  },
   title: "Design a Music Streaming Service (Spotify)",
   order: 18,
   sections: [

@@ -218,7 +218,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "ML models deployed per region for latency; policy rules versioned per jurisdiction (EU, US, APAC). Human reviewers assigned by language and regional policy expertise. Hash database replicated globally for CSAM detection."
     }
-  } as any,
+  },
   title: "Design a Content Moderation System",
   order: 81,
   sections: [

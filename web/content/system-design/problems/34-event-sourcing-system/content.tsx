@@ -544,7 +544,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "The authoritative PostgreSQL event store replicates asynchronously to a disaster-recovery region using physical or logical replication, while Kafka topics are mirrored across regions for downstream replay. The cross region recovery point objective is bounded by database replication lag. A zero RPO across regions would require synchronous or consensus based replication at higher write latency. Projections are deployed region-local to serve queries with minimal latency. Active-active multi region write topologies introduce complex concurrent merge conflicts, making a single authoritative write region paired with globally distributed read projections the preferred operational pattern.",
     },
-  } as any,
+  },
   title: "Design an Event Sourcing System",
   order: 34,
   sections: [

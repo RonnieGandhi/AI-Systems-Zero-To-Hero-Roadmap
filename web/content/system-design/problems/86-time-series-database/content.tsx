@@ -107,7 +107,7 @@ export const content: ProblemContent = {
       "costDrivers": ["SSD storage for hot tier (~30 TB at steady state)", "Compaction compute (CPU-bound merges)", "S3 cold tier for 2yr rollups", "Network for cross-node replication"],
       "multiRegion": "Write path regional (metrics stay near source). Query federation aggregates across regions for global dashboards. Replication for durability within region (RF=2). Cross-region query adds latency, which is acceptable for analytics but not for alerting."
     }
-  } as any,
+  },
   title: "Design a Time-Series Database",
   order: 86,
   sections: [

@@ -118,7 +118,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Colocation rack space", "NVMe WAL IOPS (200 MB/sec)", "Multicast network", "PTP GPS clocks"],
       "multiRegion": "Active-passive DC in same jurisdiction. Cross-region latency too high for μs matching."
     }
-  } as any,
+  },
   title: "Design a Stock Exchange Matching Engine",
   order: 77,
   sections: [

@@ -709,7 +709,7 @@ export class Wallet {
     const tx = new Transaction(inputs, outputs, fee);
 
     // Sign each input
-    for (let i = 0; i < selectedUTXOs.size; i++) {
+    for (let i = 0; i < selectedUTXOs.length; i++) {
       const sourceUTXO = selectedUTXOs[i];
       const privKey = this.keys.get(sourceUTXO.ownerAddress)!.privateKey;
       tx.sign(privKey);

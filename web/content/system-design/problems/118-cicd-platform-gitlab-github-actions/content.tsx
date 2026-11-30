@@ -379,7 +379,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Control plane is active-active per region. Each pipeline has a home region, and PostgreSQL remains the authoritative state store for that pipeline. Runner execution can spill to another region only through an explicit execution-region lease transition recorded in the pipeline's home-region state, while repository affinity is preserved when possible to minimize clone latency. A global queue coordinator handles spillover when regional pools saturate. Artifacts are stored in regional S3 buckets with cross-region replication for disaster recovery.",
     },
-  } as any,
+  },
   title: "Design a CI/CD Platform (GitLab CI / GitHub Actions)",
   order: 118,
   sections: [

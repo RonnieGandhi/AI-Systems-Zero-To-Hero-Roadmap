@@ -266,7 +266,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Road graphs are region-local without cross-region routing in a single query. ETA requests are geo-routed to the nearest graph cluster, and traffic speeds remain local to each region. Machine learning models utilize consistent feature definitions but are trained per region to reflect local driving behaviors. Hexagonal H3 matrices are computed per city rather than globally."
     }
-  } as any,
+  },
   title: "Design an ETA Calculation Service",
   order: 57,
   sections: [

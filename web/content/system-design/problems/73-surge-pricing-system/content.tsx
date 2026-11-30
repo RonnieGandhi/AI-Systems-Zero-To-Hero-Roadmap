@@ -234,7 +234,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Each city or market runs an independent surge calculation without cross-region coupling. Redis cluster per region. Global dashboard aggregates ClickHouse for tuning. Driver heatmap served from regional Redis replica."
     }
-  } as any,
+  },
   title: "Design a Surge Pricing System like Uber or Lyft",
   order: 73,
   sections: [

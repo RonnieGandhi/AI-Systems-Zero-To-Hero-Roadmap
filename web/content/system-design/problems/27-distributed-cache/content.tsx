@@ -279,7 +279,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Cache clusters operate regional-first without synchronous cross-region coherence because distributed coordination across regions is too expensive. Each cloud region runs an independent cluster where cache-aside logic repopulates items from regional database replicas. Global hot keys rely on edge CDNs or regional read replicas with a 60-second TTL. Invalidation events publish to regional pub/sub channels rather than requiring blocking global synchronization."
     }
-  } as any,
+  },
   title: "Design a Distributed Cache (Redis / Memcached)",
   order: 27,
   sections: [

@@ -457,7 +457,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Business data is partitioned by metro region where each geography operates an autonomous search cluster. Nearby Friends routes through regional Redis GEO clusters. Cross region queries route through GeoDNS to the geographically closest point of presence. Each region owns writes for its geographic business partitions and maintains asynchronous read replicas in other regions for disaster recovery. Nearby Friends stays regional because location records are ephemeral."
     }
-  } as any,
+  },
   title: "Design a Proximity Server (Yelp / Nearby Friends)",
   order: 20,
   sections: [

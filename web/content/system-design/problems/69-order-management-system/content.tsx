@@ -243,7 +243,7 @@ export const content: ProblemContent = {
       costDrivers: ["PostgreSQL storage volume at 18 TB per year", "Kafka cluster partition retention", "Redis cluster caching footprint"],
       multiRegion: "Orders are pinned to the user home region for tax calculation and warehouse allocation. Cross-region order processing routes through standardized global messaging topics."
     }
-  } as any,
+  },
   title: "Design an Order Management System",
   order: 69,
   sections: [

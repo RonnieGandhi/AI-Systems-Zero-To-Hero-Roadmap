@@ -623,7 +623,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Dashboard configurations are written through the primary PostgreSQL region and replicated asynchronously to regional read replicas. The Query Proxy routes queries to the nearest regional time series database. High-priority dashboards maintain regional materialized views, and global SLO dashboards issue federated queries across regions that merge results on timestamp boundaries."
     }
-  } as any,
+  },
   title: "Design a Real-Time Dashboard and Metrics System",
   order: 40,
   sections: [

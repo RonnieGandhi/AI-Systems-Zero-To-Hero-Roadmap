@@ -208,7 +208,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Redis cluster memory (~1.5 GB x 1,000 boards)", "Kafka score event buffer (durability)", "Global board merge compute", "Read replicas for hot boards"],
       "multiRegion": "Leaderboards regional (players compete within region for latency). Global board: async merge across regions every 60s. Redis per region; cross-region merge via Kafka score events."
     }
-  } as any,
+  },
   title: "Design a Leaderboard System",
   order: 95,
   sections: [

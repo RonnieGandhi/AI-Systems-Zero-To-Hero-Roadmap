@@ -559,7 +559,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Deploy in a single primary region with durability across availability zones for the MVP, adding a standby read replica region for disaster recovery. Transition to active active multi region deployments when latency, availability, or regional data residency requirements justify the additional conflict reconciliation complexity."
     }
-  } as any,
+  },
   title: "Design Dropbox / Google Drive (File Storage + Sync)",
   order: 25,
   sections: [

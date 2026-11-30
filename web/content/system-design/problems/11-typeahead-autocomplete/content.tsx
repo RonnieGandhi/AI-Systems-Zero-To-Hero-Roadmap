@@ -235,7 +235,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "The core trie index is read-only and replicated globally, allowing identical immutable snapshots to deploy across all regions. Cross-region network RTT can consume a significant portion of the latency budget, so requests should normally be routed to the nearest healthy region via GeoDNS. Query logs aggregate into a primary region for frequency calculation to prevent double-counting, while user personalization data remains localized within each region. Deployments coordinate globally so that all regions switch snapshot versions within a 5-minute window."
     }
-  } as any,
+  },
   title: "Design Google Typeahead / Autocomplete",
   order: 11,
   sections: [

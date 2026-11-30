@@ -112,7 +112,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Kafka auction log storage (864 TB/day)", "DSP connection infrastructure (100M req/sec outbound)", "Redis cluster for budget/frequency (hot path)", "User segment enrichment compute"],
       "multiRegion": "Auction engine per region (latency to DSPs and users). Budget counters in regional Redis with cross-region sync for global campaigns. Auction logs regional Kafka, aggregated globally for billing."
     }
-  } as any,
+  },
   title: "Design a Real-Time Bidding System (Ad Tech)",
   order: 90,
   sections: [
@@ -179,7 +179,7 @@ export const content: ProblemContent = {
 
           <p>
             The architecture divides cleanly into a synchronous low-latency auction path and an asynchronous logging and billing pipeline. When a publisher page triggers an ad slot, the Supply-Side Platform (SSP) edge enriches user context from a local <Link prefetch={false} href="/system-design/core-concepts/13-redis-patterns-for-interview-systems" className="content-internal-link">Redis cache cluster</Link>, fans out an OpenRTB bid request to 5 to 20 DSPs in parallel over pre-warmed HTTP/2 connections, executes a first-price auction within a hard 50ms deadline, and returns the winning creative markup.
-            Completed auction outcomes stream asynchronously to a <Link prefetch={false} href="/system-design/problems/70-distributed-message-queue-kafka" className="content-internal-link">Kafka event log</Link> for billing and fraud analysis, ensuring the user response path never blocks on storage durability.
+            Completed auction outcomes stream asynchronously to a <Link prefetch={false} href="/system-design/problems/32-distributed-message-broker" className="content-internal-link">Kafka event log</Link> for billing and fraud analysis, ensuring the user response path never blocks on storage durability.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -293,7 +293,7 @@ GET  /api/analytics/spend?campaign={id}&date={date}`} />
         <div className="stack-md">
           <section>
             <h3>Redis Key-Value Schema (Hot Path)</h3>
-            <p>Hot-path lookups for user profile segments, frequency capping counters, and regional budget slice tracking reside entirely in an in-memory <Link prefetch={false} href="/system-design/problems/71-distributed-cache-redis" className="content-internal-link">Redis cluster</Link> to ensure sub-millisecond access.</p>
+            <p>Hot-path lookups for user profile segments, frequency capping counters, and regional budget slice tracking reside entirely in an in-memory <Link prefetch={false} href="/system-design/problems/27-distributed-cache" className="content-internal-link">Redis cluster</Link> to ensure sub-millisecond access.</p>
             <CodeBlock language="redis" code={`# User profile
 HSET user:{cookie_hash} segments "sports,tech" age_range "25-34"
 EXPIRE user:{cookie_hash} 2592000

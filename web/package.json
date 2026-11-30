@@ -5,7 +5,7 @@
   "packageManager": "bun@1.2.17",
   "scripts": {
     "dev": "NODE_OPTIONS='--max-old-space-size=16384' next dev --turbo",
-    "build": "bun run validate:sheets && bun run generate:internal-links && bun run validate:senior-depth && bun run validate:content-structure && next build",
+    "build": "bun run validate:sheets && bun run generate:internal-links && bun run validate:senior-depth && bun run validate:content-structure && bun run validate:content-quality && next build",
     "start": "next start",
     "lint": "eslint",
     "validate:sheets": "tsx scripts/validate-sheets.ts",
@@ -13,6 +13,8 @@
     "generate:internal-links": "tsx scripts/generate-internal-links.ts",
     "validate:content-structure": "tsx scripts/validate-content-structure.ts",
     "validate:senior-depth": "tsx scripts/validate-senior-depth.ts",
+    "validate:code-blueprints": "tsx scripts/validate-code-blueprints.ts",
+    "validate:content-quality": "tsx scripts/validate-content-quality.ts",
     "generate:readme": "tsx scripts/generate-seo-readme.ts",
     "fix:encoding": "tsx scripts/fix-encoding.ts",
     "seed:supabase": "tsx scripts/seed-supabase.ts",

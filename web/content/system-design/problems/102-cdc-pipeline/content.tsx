@@ -264,7 +264,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Kafka logical retention (150 TB for 7 days, ~450 TB raw replica storage at RF=3)", "Debezium connector compute (100 connectors)", "Schema registry infrastructure", "Cross-region replication bandwidth"],
       "multiRegion": "CDC connectors run near the source DB and read the local change log. Kafka topics replicate cross region for global consumers. Replication is asynchronous, so regional consumer checkpoints and failover offsets must be reconciled before recovery workloads resume. Schema registry can be centralized with caching at regional consumers."
     }
-  } as any,
+  },
   title: "Design a Change Data Capture (CDC) Pipeline",
   order: 102,
   sections: [

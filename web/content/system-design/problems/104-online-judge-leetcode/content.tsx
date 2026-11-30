@@ -340,7 +340,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Code execution can be localized, so route a submission to the nearest healthy regional worker pool. Keep user profiles, problem versions, and submission metadata durable in a primary data region with asynchronous replication for disaster recovery. For global contests, assign one authoritative leaderboard region or partition owner and replicate read views to other regions rather than allowing conflicting active-active score writes."
     }
-  } as any,
+  },
   title: "Design an Online Judge System (LeetCode)",
   order: 104,
   sections: [
@@ -584,7 +584,7 @@ export const content: ProblemContent = {
               <li>Decouple ingestion from execution. The API validates and enqueues metadata, while workers drain Kafka. Never block HTTP threads on compilation or execution.</li>
               <li>Capacity math: peak submissions/sec x average execution seconds gives the required concurrent sandbox capacity, which is ~3,200 at 1,600 submissions/sec x 2 seconds.</li>
               <li>Use one sandbox per submission and batch all test cases inside it to avoid 150 sandbox boots per submission.</li>
-              <li>Deliver results through SSE or WebSocket push. Polling at contest scale can exhaust Redis and the database. For leaderboard ranking patterns, see the <Link prefetch={false} href="/system-design/problems/09-real-time-gaming-leaderboard" className="content-internal-link">Real-Time Gaming Leaderboard</Link>.</li>
+              <li>Deliver results through SSE or WebSocket push. Polling at contest scale can exhaust Redis and the database. For leaderboard ranking patterns, see the <Link prefetch={false} href="/system-design/problems/95-leaderboard-system" className="content-internal-link">Leaderboard System</Link>.</li>
               <li>Store source code and large test cases in S3. PostgreSQL holds transactional metadata, version bindings, and durable submission status.</li>
               <li>Common pitfall: running user code synchronously on the API server, where one infinite loop can consume an HTTP worker and degrade the entire web tier.</li>
             </ul>

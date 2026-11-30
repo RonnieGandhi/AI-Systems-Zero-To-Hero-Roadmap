@@ -394,7 +394,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Namespace-per-region initially. Global workflows can accept higher latency for cross-region history writes, or use region-local workflows with cross-region signals. The canonical durability model uses Cassandra multi DC replication with replay workers in a standby region. PostgreSQL remains a valid alternative history store for deployments that prefer relational persistence."
     }
-  } as any,
+  },
   title: "Design a Workflow Orchestration Engine (like Temporal/Cadence)",
   order: 103,
   sections: [

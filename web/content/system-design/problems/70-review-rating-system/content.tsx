@@ -198,7 +198,7 @@ export const content: ProblemContent = {
       "costDrivers": ["ES cluster 5B docs", "Redis hot SKU cache", "S3 100 TB review media", "Kafka aggregator"],
       "multiRegion": "Reviews follow product catalog region; aggregates cached per region; global seller may need cross-region read replica."
     }
-  } as any,
+  },
   title: "Design a Review and Rating System",
   order: 70,
   sections: [

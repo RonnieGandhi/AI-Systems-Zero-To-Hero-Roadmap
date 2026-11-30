@@ -367,15 +367,21 @@ export class JudgeEngine {
   }
 }
 
-export function runDriver(): void {
+export async function runDriver(): Promise<void> {
+  console.log("=== ONLINE JUDGE SIMULATION (TypeScript) ===");
   const engine = new JudgeEngine();
   engine.addObserver(new LeaderboardUpdater());
+  engine.addObserver({
+    onSubmissionJudged: (s) => console.log(\`[Verdict] \${s.id} -> \${JudgeResult[s.result]}\`),
+  });
 
-  const problem = new Problem("P-1", "Two Sum", [new TestCase("1 2", "3")], 1000);
-  engine.addProblem(problem);
+  // The stub PythonRunner echoes stdin, so an echo solution satisfies this test case.
+  engine.addProblem(new Problem("P-1", "Echo Number", [new TestCase("5", "5")], 1000));
 
-  const sub = new Submission("S-101", "User-TS", "P-1", "a+b", "python");
-  engine.submit(sub);
+  await engine.submit(new Submission("S-101", "User-TS", "P-1", "print(input())", "python"));
+  await engine.submit(new Submission("S-102", "User-TS", "P-1", "while True: infinite_loop", "python"));
+  await engine.submit(new Submission("S-103", "User-TS", "P-1", "syntax_error(", "python"));
+  console.log("=== ONLINE JUDGE SIMULATION COMPLETE ===");
 }
 
 

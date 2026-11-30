@@ -195,7 +195,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Document has a home region, typically the creator's region. The collaboration server runs in that region. Global users connect through the nearest WebSocket gateway, which relays to the home region. Cross-region adds about 50ms, which is acceptable for asynchronous editing but not for a sub-100ms cursor budget."
     }
-  } as any,
+  },
   title: "Design Google Docs (Real-Time Collaborative Editing)",
   order: 82,
   sections: [

@@ -184,7 +184,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Blob storage (15 EB at ~15 GB/user)", "Elasticsearch index storage and compute", "Kafka cluster (3.5M messages/sec)", "ML spam classification GPU inference"],
       "multiRegion": "Mail is routed to the user's registered home region to satisfy data residency regulations. Regional SMTP gateways accept incoming mail and transfer it across internal backbones if the recipient resides elsewhere. Blob storage replicates cross-region for disaster recovery."
     }
-  } as any,
+  },
   title: "Design an Email Service (like Gmail)",
   order: 93,
   sections: [

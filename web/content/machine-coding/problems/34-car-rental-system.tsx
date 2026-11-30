@@ -192,6 +192,42 @@ class CarRentalService {
         }
     }
 }
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("=== Car Rental System Simulation ===");
+
+        CarRentalService service = new CarRentalService();
+        service.registerObserver(new FleetObserver() {
+            @Override
+            public void onVehicleStatusChanged(String vehicleId, VehicleStatus oldStatus, VehicleStatus newStatus) {
+                System.out.println("[Telemetry] Vehicle " + vehicleId + " status changed from " + oldStatus + " to " + newStatus);
+            }
+
+            @Override
+            public void onLowAvailabilityAlert(VehicleType type, int count) {
+                System.out.println("[Alert] Low availability for type " + type + "! Count: " + count);
+            }
+        });
+
+        service.addVehicle(new Vehicle("CAR-01", VehicleType.SEDAN, "PLATE-1", new SedanPricingStrategy()));
+        service.addVehicle(new Vehicle("CAR-02", VehicleType.SEDAN, "PLATE-2", new SedanPricingStrategy()));
+        service.addVehicle(new Vehicle("CAR-03", VehicleType.SUV, "PLATE-3", new SUVPricingStrategy()));
+
+        System.out.println("\\n--- Reserving SUV ---");
+        Reservation res = service.reserveVehicle("User-A", VehicleType.SUV, 3);
+        if (res != null) {
+            System.out.println("Reservation successful: " + res.getId());
+        }
+
+        System.out.println("\\n--- Picking up SUV ---");
+        service.pickupVehicle(res.getId());
+
+        System.out.println("\\n--- Returning SUV ---");
+        Invoice invoice = service.returnVehicle(res.getId(), 3, 2, 50.0, 150.0);
+        System.out.println(invoice);
+    }
+}
 `;
 
 const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────

@@ -418,7 +418,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Primary cluster in region A handles writes. Cross cluster replication (CCR) to region B provides disaster recovery through read only follower indices, while follower lag is monitored against the stated 30 second planning target. During failover, pause or stop ingestion to region A, convert the follower in region B to a regular writable index using the documented pause, close, unfollow, and open sequence, then redirect ingestion and search traffic to region B. Re establish replication in the new direction after recovery and reconcile any writes that occurred after the chosen recovery point.",
     },
-  } as any,
+  },
   title: "Design an Elasticsearch Search Cluster",
   order: 117,
   sections: [

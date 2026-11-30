@@ -337,7 +337,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Metadata such as users and pull requests can be globally distributed. Each Git repository has a primary storage region with synchronous replicas inside its configured failure domain and asynchronous replicas in other regions. Writes are routed to the current fenced primary, while cross region replication is asynchronous and therefore has an explicit recovery point objective."
     }
-  } as any,
+  },
   title: "Design a Code Hosting Platform (GitHub)",
   order: 107,
   sections: [

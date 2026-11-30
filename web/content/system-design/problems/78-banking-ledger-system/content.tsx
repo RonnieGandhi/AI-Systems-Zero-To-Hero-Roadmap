@@ -106,7 +106,7 @@ export const content: ProblemContent = {
       "costDrivers": ["180 TB/year retention", "Write IOPS on append-only", "Audit export compute", "Read replica fleet"],
       "multiRegion": "Primary for postings. Read replicas per region. Async replication for analytics only."
     }
-  } as any,
+  },
   title: "Design a Distributed Banking Ledger System",
   order: 78,
   sections: [

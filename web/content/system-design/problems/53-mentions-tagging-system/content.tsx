@@ -260,7 +260,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Mentions are stored in the mentioned user's home region, while autocomplete prefix tries are replicated globally across edge clusters."
     }
-  } as any,
+  },
   title: "Design a Mentions & Tagging System",
   order: 53,
   sections: [

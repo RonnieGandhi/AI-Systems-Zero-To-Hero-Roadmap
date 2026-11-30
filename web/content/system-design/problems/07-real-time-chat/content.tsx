@@ -425,7 +425,7 @@ export const content: ProblemContent = {
       multiRegion:
         "User sessions terminate at the closest geographical edge gateway cluster. Conversation data resides in Cassandra using multi-region asynchronous replication with local quorum consistency. Cross-region messages route through internal backbone message brokers to reach recipient gateways with under 200 ms inter-continental latency.",
     },
-  } as any,
+  },
   title: "Design a Real-Time Chat Application (WhatsApp / Slack)",
   order: 7,
   sections: [

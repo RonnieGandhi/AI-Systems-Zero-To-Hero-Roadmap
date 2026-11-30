@@ -231,7 +231,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Seat inventory for a given venue resides in a single primary region with single-writer semantics. Global users route directly to that region during on-sale events. Content delivery networks serve static seat map layouts and venue assets but never cache dynamic seat availability. Multi-region failover pauses active sales rather than attempting active-active writes across the same seat rows.",
     },
-  } as any,
+  },
   title: "Design a Ticketing System (BookMyShow / Ticketmaster)",
   order: 23,
   sections: [

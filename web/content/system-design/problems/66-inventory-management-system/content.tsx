@@ -213,7 +213,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Redis cluster for flash", "PostgreSQL 100 GB + IOPS", "Kafka stock events"],
       "multiRegion": "Inventory regional per warehouse; no cross-region reserve without transfer workflow."
     }
-  } as any,
+  },
   title: "Design an Inventory Management System",
   order: 66,
   sections: [

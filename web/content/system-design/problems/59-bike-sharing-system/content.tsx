@@ -293,7 +293,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Bike sharing is city-scoped with one region per deployment, as riders do not take cross-city bike trips. Multi-city expansion relies on separate regional stacks paired with shared user accounts via a global authentication service, ensuring station inventory data never crosses regions."
     }
-  } as any,
+  },
   title: "Design a Bike Sharing System like Citi Bike",
   order: 59,
   sections: [

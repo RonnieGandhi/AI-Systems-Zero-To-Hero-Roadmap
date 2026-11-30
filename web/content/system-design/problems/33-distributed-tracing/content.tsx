@@ -433,7 +433,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Deploy regional collector clusters to maintain telemetry within geographic compliance boundaries and avoid cross-region network egress costs. For cross-region trace investigations, use federated query coordinators that query regional storage engines on demand or replicate a centralized trace ID lookup index globally. Within each region, use consistent hashing on the trace ID so spans for an individual trace converge on the same collector pod for tail-sampling evaluation. If a single trace crosses regions, preserve regional residency and use a federated trace assembly path rather than forcing cross-region raw-span movement."
     }
-  } as any,
+  },
   title: "Design a Distributed Tracing System (like Jaeger / Zipkin)",
   order: 33,
   sections: [

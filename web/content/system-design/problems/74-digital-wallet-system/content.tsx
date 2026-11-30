@@ -398,7 +398,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Wallet writes in home region (data residency). Read replicas for balance queries in user region. Cross-region P2P routes to primary shard owner. Ledger is append-only; async replication is acceptable for analytics, not for balance reads."
     }
-  } as any,
+  },
   title: "Design a Digital Wallet System",
   order: 74,
   sections: [

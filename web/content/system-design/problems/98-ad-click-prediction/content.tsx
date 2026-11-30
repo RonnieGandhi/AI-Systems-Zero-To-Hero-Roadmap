@@ -115,7 +115,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Redis feature store cluster (2 TB in-memory)", "Inference server fleet (500+ servers at 50M pred/sec)", "Daily training compute (10 TB data)", "Kafka click event pipeline"],
       "multiRegion": "Feature store replicated per region. Model served from regional inference fleet. Training centralized; model artifacts pushed to all regions. Click feedback aggregated globally for training."
     }
-  } as any,
+  },
   title: "Design an Ad Click Prediction System",
   order: 98,
   sections: [

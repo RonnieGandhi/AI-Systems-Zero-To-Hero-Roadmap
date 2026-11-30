@@ -246,7 +246,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Crawl workers near retailer CDN edges (US-East for Amazon US, EU-West for European retailers). Single authoritative product catalog region; replicate read-only comparison API to edge via CDN. Price history in ClickHouse with cross-region replication for analytics."
     }
-  } as any,
+  },
   title: "Design a Price Comparison Engine",
   order: 71,
   sections: [

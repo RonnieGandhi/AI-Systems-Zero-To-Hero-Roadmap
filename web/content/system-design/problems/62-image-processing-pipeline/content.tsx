@@ -124,7 +124,7 @@ export const content: ProblemContent = {
       "costDrivers": ["S3 ~750 TB/day", "CDN 500 Gbps", "Transform workers"],
       "multiRegion": "Regional upload and processing; global CDN."
     }
-  } as any,
+  },
   title: "Design an Image Processing Pipeline",
   order: 62,
   sections: [

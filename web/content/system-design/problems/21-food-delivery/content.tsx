@@ -548,7 +548,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Deploy single-region architecture per metropolitan area because order fulfillment and courier dispatch are inherently local. Replicate restaurant menus and search indexes to a secondary region for disaster recovery. Support cross-metro access only for corporate accounts, acknowledging that couriers do not cross metropolitan boundaries."
     }
-  } as any,
+  },
   title: "Design a Food Delivery Platform (DoorDash / Zomato)",
   order: 21,
   sections: [

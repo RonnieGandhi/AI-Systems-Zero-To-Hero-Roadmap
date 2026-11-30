@@ -472,7 +472,7 @@ export const content: ProblemContent = {
       multiRegion:
         "User timeline caches reside in the user's home region determined by user ID hashing. Because celebrity follows span continents, celebrity tweet caches are replicated globally across all data centers via Kafka mirroring, allowing timeline reads to execute entirely within local regional boundaries.",
     },
-  } as any,
+  },
   title: "Design a Timeline and Tweet Service (Twitter)",
   order: 8,
   sections: [

@@ -433,7 +433,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "The extension is local first. LLM calls route to the selected API region under the applicable residency policy. Team features such as shared rules replicate through a control plane. The codebase index stays on the device unless enterprise policy explicitly allows a cloud index or remote embedding service."
     }
-  } as any,
+  },
   title: "Design an AI Coding Assistant (Cursor / Claude Code)",
   order: 109,
   sections: [

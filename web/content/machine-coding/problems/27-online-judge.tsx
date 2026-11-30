@@ -383,6 +383,8 @@ export async function runDriver(): Promise<void> {
   console.log("=== ONLINE JUDGE SIMULATION COMPLETE ===");
 }
 
+
+// Run the demo (directly executable).
 runDriver();
 `;
 

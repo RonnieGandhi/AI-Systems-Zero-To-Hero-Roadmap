@@ -426,12 +426,11 @@ Feature Store (ML)  ·  UML Class Diagram
   │ + ingestFeature(entityId, name, value, ts)  «AHA dual-write»     │
   │ + getOnlineFeatures(entityId, names)  «latest»                   │
   │ + getHistoricalFeatures(entityId, names, asOf)  «floor»          │
-  └──────────────────────────────────────────────────────────────────┘
+  └──────────────────────────────┬───────────────────────────────────┘
                                  │
                ┌─────────────────┴─────────────────┐
+               │ registers                         │ stores value+ts
                ▼                                   ▼
-               registers                           stores value+ts
-
   ┌────────────────────────┐            ┌────────────────────┐
   │   FeatureDefinition    │            │    FeatureValue    │
   ├────────────────────────┤            ├────────────────────┤

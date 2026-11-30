@@ -1151,12 +1151,11 @@ Excel / Spreadsheet Engine  ·  UML Class Diagram
           │ + getCellValue(name)                                │
           │ - hasCycle(start)  - recalculate(start)             │
           │ - getTopologicalOrder(start)                        │
-          └─────────────────────────────────────────────────────┘
+          └──────────────────────────┬──────────────────────────┘
                                      │
                   ┌──────────────────┴──────────────────┐
+                  │ owns (map)                          │ evaluates to
                   ▼                                     ▼
-                  owns (map)                            evaluates to
-
   ┌──────────────────────────────┐          ┌───────────────────────┐
   │             Cell             │          │   «number | error»    │
   ├──────────────────────────────┤          │     ComputedValue     │

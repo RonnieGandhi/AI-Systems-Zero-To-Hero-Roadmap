@@ -588,9 +588,10 @@ Meeting Scheduler  ·  UML Class Diagram
                                                │ + scheduleMeeting(org, n, slot): Booking  │
                                                │ + findAvailableRooms(slot, cap): List     │
                                                │ + addRoom(r): void                        │
-                                               └───────────────────────────────────────────┘
+                                               └─────────────────────┬─────────────────────┘
                                                                      │
                      ┌───────────────────────────────────────────────┼─────────────────────────────────────────┐
+                     │                                               │                                         │
                      ▼                                               ▼                                         ▼
   ┌────────────────────────────────────┐          ┌─────────────────────────────────────┐          ┌───────────────────────┐
   │                Room                │          │             «interface»             │          │        Booking        │
@@ -603,7 +604,7 @@ Meeting Scheduler  ·  UML Class Diagram
   │ + isAvailable(slot): bool  «sync»  │                             ┊
   │ + book(b): bool  «sync»            │                             ┊
   │ + getBookings(): List  «sync»      │                             ┊
-  └────────────────────────────────────┘                             ┊ 
+  └────────────────────────────────────┘                             ┊
                                                                      ┊ implements
                                                                      ┊
                                                                      ┊

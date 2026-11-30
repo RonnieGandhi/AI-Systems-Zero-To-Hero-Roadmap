@@ -811,11 +811,9 @@ Coupon Management System  ·  UML Class Diagram
   ├───────────────────────────────────────────────────────────────────────┤
   │ + addCoupon(c): void                                                  │
   │ + redeemCoupons(codes, ctx, strategy): boolean  «AHA all-or-nothing»  │
-  └───────────────────────────────────────────────────────────────────────┘
-                                      │
+  └───────────────────────────────────┬───────────────────────────────────┘
+                                      │ registers
                                       ▼
-                                      registers
-
   ┌───────────────────────────────────────┐
   │                Coupon                 │
   ├───────────────────────────────────────┤
@@ -829,12 +827,11 @@ Coupon Management System  ·  UML Class Diagram
   │ + tryRedeem(): boolean  «CAS»         │
   │ + release(): void                     │
   │ + calculateDiscount(amt): double      │
-  └───────────────────────────────────────┘
+  └───────────────────┬───────────────────┘
                       │
                     ┌─┴────────────────────────────────────────┬─────────────────────────────────────────────────┐
+                    │ tests                                    │ gated-by                                        │ stacked-by
                     ▼                                          ▼                                                 ▼
-                    tests                                      gated-by                                          stacked-by
-
   ┌──────────────────────────────────┐        ┌────────────────────────────────┐        ┌─────────────────────────────────────────────────┐
   │           OrderContext           │        │          «interface»           │        │                   «interface»                   │
   ├──────────────────────────────────┤        │      CouponSpecification       │        │                StackingStrategy                 │

@@ -542,11 +542,11 @@ Digital Wallet  ·  UML Class Diagram
           │ + registerWallet(w): void                                       │
           │ + executeTransfer(key, srcId, destId, amt): TransactionCommand  │
           │ + rollbackTransaction(txnId): void                              │
-          └─────────────────────────────────────────────────────────────────┘
+          └────────────────────────────────┬────────────────────────────────┘
                                            │
                  ┌─────────────────────────┴─────────────────────────┐
+                 │ tracks                                            │ records (ledger)
                  ▼                                                   ▼
-              tracks                                              records (ledger)
   ┌─────────────────────────────┐                  ┌───────────────────────────────────┐
   │           Wallet            │                  │            «interface»            │
   ├─────────────────────────────┤                  │        TransactionCommand         │

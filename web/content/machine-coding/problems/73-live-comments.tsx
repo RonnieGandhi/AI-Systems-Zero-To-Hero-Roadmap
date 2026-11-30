@@ -436,12 +436,11 @@ Live Comments System  ·  UML Class Diagram
           │ + getJoinerCatchUpSnapshot(stream)                            │
           │ + getVODReplayRange(stream, start, end)                       │
           │ - runModerationFilter(text)  broadcastComment(c)              │
-          └───────────────────────────────────────────────────────────────┘
+          └───────────────────────────────┬───────────────────────────────┘
                                           │
                       ┌───────────────────┴────────────────────┐
+                      │ stores & buffers                       │ gate status
                       ▼                                        ▼
-                      stores & buffers                         gate status
-
   ┌──────────────────────────────────────┐          ┌────────────────────┐
   │               Comment                │          │       «enum»       │
   ├──────────────────────────────────────┤          │  ModerationStatus  │

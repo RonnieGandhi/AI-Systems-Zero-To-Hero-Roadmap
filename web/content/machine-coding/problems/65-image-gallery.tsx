@@ -785,12 +785,11 @@ Image Gallery  ·  UML Class Diagram
                                │ + searchImagesByTags(tags)  «AHA set intersect»  │
                                │ + generateShareLink(album, ttl)  «AHA HMAC»      │
                                │ + validateShareLink(..)                          │
-                               └──────────────────────────────────────────────────┘
+                               └─────────────────────────┬────────────────────────┘
                                                          │
                   ┌──────────────────────────────────────┼───────────────────────────────────────┐
+                  │ owns tree                            │ stores & indexes                      │ describes
                   ▼                                      ▼                                       ▼
-                  owns tree                              stores & indexes                        describes
-
   ┌───────────────────────────────┐      ┌───────────────────────────────┐      ┌─────────────────────────────────┐
   │            Folder             │      │             Image             │      │             «value»             │
   ├───────────────────────────────┤      ├───────────────────────────────┤      │          ExifMetadata           │

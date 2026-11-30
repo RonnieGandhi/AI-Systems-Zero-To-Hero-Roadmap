@@ -548,12 +548,11 @@ Job Scheduler  ·  UML Class Diagram
                         │ + cancel(jobId): void                         │
                         │ - dispatcherLoop(): void  «sleep-until-due»   │
                         │ - executeJob(sj): void  «AHA backoff/repeat»  │
-                        └───────────────────────────────────────────────┘
+                        └───────────────────────┬───────────────────────┘
                                                 │
                        ┌────────────────────────┴─────────────────────────┐
+                       │ queues (ordered)                                 │ notifies
                        ▼                                                  ▼
-                       queues (ordered)                                   notifies
-
   ┌────────────────────────────────────────┐          ┌──────────────────────────────────────┐
   │              «Comparable»              │          │             «interface»              │
   │              ScheduledJob              │          │             JobObserver              │
@@ -565,11 +564,10 @@ Job Scheduler  ·  UML Class Diagram
   │ + delayForRetry(baseMs): void  «x2^n»  │          └──────────────────────────────────────┘
   │ + scheduleNextExecution(): void        │
   │ + compareTo(other): int                │
-  └────────────────────────────────────────┘
-
+  └────────────────────┬───────────────────┘
                        │
+                       │ wraps
                        ▼
-                       wraps
             ┌─────────────────────┐
             │         Job         │
             ├─────────────────────┤

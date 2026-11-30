@@ -593,12 +593,11 @@ Real-time Dashboard  ·  UML Class Diagram
                   │ + ingestMetric(metric, value)  «AHA coalesce throttle»     │
                   │ - flushThrottledUpdates()  «AHA periodic drain»            │
                   │ + disconnectSession(sid)  «cleanup refs»                   │
-                  └────────────────────────────────────────────────────────────┘
+                  └──────────────────────────────┬─────────────────────────────┘
                                                  │
                          ┌───────────────────────┴───────────────────────┬───────────────────────────────────┐
+                         │ per-client state                              │ latest snapshot     metric sample │
                          ▼                                               ▼                                   ▼
-                         per-client state                                latest snapshot                     metric sample
-
   ┌─────────────────────────────────────────────┐     ┌────────────────────────────────────┐     ┌───────────────────────┐
   │              DashboardSession               │     │       MaterializedViewCache        │     │      MetricValue      │
   ├─────────────────────────────────────────────┤     ├────────────────────────────────────┤     ├───────────────────────┤
@@ -607,8 +606,8 @@ Real-time Dashboard  ·  UML Class Diagram
   │ - subscribedMetrics: Set<String>            │     │ + update(m, v)  + get(m)           │     │ - timestampMs: long   │
   │ - lastPushTimeMap: Map<String, Long>        │     └────────────────────────────────────┘     └───────────────────────┘
   │ - pendingUpdates: Map<String, MetricValue>  │
-  └─────────────────────────────────────────────┘
-                         holds ClientConnection;  Mock △ implements interface
+  └──────────────┬──────────────────────────────┘
+                 │       holds ClientConnection;  Mock △ implements interface
                  │
                  ▼
   ┌────────────────────────────┐      ┌──────────────────────┐

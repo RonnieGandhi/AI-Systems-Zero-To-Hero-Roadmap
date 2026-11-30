@@ -528,11 +528,11 @@ Inventory Management  ·  UML Class Diagram
                                               │ + reserveStock(resId, prodId, qty, ttl): boolean  │
                                               │ + confirmPurchase(resId): boolean                 │
                                               │ - cleanExpiredReservations(): void  «sweeper»     │
-                                              └───────────────────────────────────────────────────┘
+                                              └─────────────────────────┬─────────────────────────┘
                                                                         │
                           ┌─────────────────────────────────────────────┼────────────────────────────────────────┐
-                          ▼                                             ▼                                        │
-                        controls                                      tracks (TTL)                               ▼
+                          ▼                                             ▼                  controls tracks (TTL) │
+                                                                                                                 ▼
   ┌──────────────────────────────────────────────┐        ┌──────────────────────────┐        ┌─────────────────────────────────────┐
   │                   Product                    │        │       Reservation        │        │             «interface»             │
   ├──────────────────────────────────────────────┤        ├──────────────────────────┤        │          InventoryObserver          │
@@ -548,7 +548,7 @@ Inventory Management  ·  UML Class Diagram
   │ + release(qty): void                         │                                                  └─────────────────────────┘
   │ - checkThreshold(): void                     │
   └──────────────────────────────────────────────┘
-  
+
                           ·· Product fires onLowStock to its InventoryObserver list
 
   AHA: split stock into available + reserved under ONE lock. Decrement + threshold check

@@ -747,12 +747,11 @@ Circuit Breaker  ·  UML Class Diagram
        │ + execute(supplier, fallback): T  «AHA delegate to state»  │
        │ + changeState(newState): void                              │
        │ + getStateName(): StateName                                │
-       └────────────────────────────────────────────────────────────┘
+       └──────────────────────────────┬─────────────────────────────┘
                                       │
                  ┌────────────────────┴────────────────────┐
+                 │ delegates-to                            │ tuned-by
                  ▼                                         ▼
-                 delegates-to                              tuned-by
-
   ┌────────────────────────────┐          ┌─────────────────────────────────┐
   │        «interface»         │          │      CircuitBreakerConfig       │
   │    CircuitBreakerState     │          ├─────────────────────────────────┤
@@ -771,11 +770,10 @@ Circuit Breaker  ·  UML Class Diagram
   │ - counter: SlidingWindowCounter            │     │ - openTimeMs: long                            │     │ - successes: AtomicInteger         │
   ├────────────────────────────────────────────┤     ├───────────────────────────────────────────────┤     ├────────────────────────────────────┤
   │ + recordSuccess/Failure()  «trip if rate»  │     │ + allowCall()  «-> HALF_OPEN after cooldown»  │     │ + recordSuccess()/recordFailure()  │
-  └────────────────────────────────────────────┘     └───────────────────────────────────────────────┘     └────────────────────────────────────┘
-
+  └──────────────────────┬─────────────────────┘     └───────────────────────────────────────────────┘     └────────────────────────────────────┘
                          │
+                         │ owns
                          ▼
-                         owns
         ┌─────────────────────────────────┐
         │      SlidingWindowCounter       │
         ├─────────────────────────────────┤

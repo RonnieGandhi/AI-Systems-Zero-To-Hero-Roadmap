@@ -639,12 +639,11 @@ Basic Blockchain  ·  UML Class Diagram
                       │ + addBlock(b)  «mines then appends»                    │
                       │ + isChainValid(): boolean                              │
                       │ + resolveFork(newChain): boolean  «AHA longest valid»  │
-                      └────────────────────────────────────────────────────────┘
+                      └────────────────────────────┬───────────────────────────┘
                                                    │
                           ┌────────────────────────┴────────────────────────┐
+                          │ contains Blocks                                 │ carries Transactions
                           ▼                                                 ▼
-                          contains Blocks                                   carries Transactions
-
   ┌──────────────────────────────────────────────┐          ┌───────────────────────────────┐
   │                    Block                     │          │          Transaction          │
   ├──────────────────────────────────────────────┤          ├───────────────────────────────┤

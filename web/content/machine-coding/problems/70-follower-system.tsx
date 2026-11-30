@@ -525,11 +525,9 @@ Follower / Following System  ·  UML Class Diagram
   │ + unfollow(follower, followee)                              │
   │ + isMutual(a, b)  getMutualFollows(u)  «AHA set intersect»  │
   │ + getFollowerCount(u)  «AHA O(1) cache»                     │
-  └─────────────────────────────────────────────────────────────┘
-              │
+  └───────────┬─────────────────────────────────────────────────┘
+              │ records edges
               ▼
-              records edges
-
   ┌───────────────────────┐
   │    FollowRelation     │
   ├───────────────────────┤

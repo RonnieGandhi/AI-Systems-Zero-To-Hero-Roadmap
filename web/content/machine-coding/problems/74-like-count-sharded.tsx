@@ -479,12 +479,11 @@ Like Count System (Sharded)  ·  UML Class Diagram
          │ + unlikePost(user, post)  «same shard undo»        │
          │ + getLikeCountExact(post)  getLikeCountFast(post)  │
          │ - rollupAllCounts()  «AHA sum shards -> cache»     │
-         └────────────────────────────────────────────────────┘
+         └──────────────────────────┬─────────────────────────┘
                                     │
                   ┌─────────────────┴──────────────────┬──────────────────────────────────┐
+                  │ per-post counter                   │ rollup cache                     │ event
                   ▼                                    ▼                                  ▼
-                  per-post counter                     rollup cache                       event
-
   ┌───────────────────────────────┐      ┌───────────────────────────┐      ┌───────────────────────────┐
   │        ShardedCounter         │      │         PostStats         │      │         LikeEvent         │
   ├───────────────────────────────┤      ├───────────────────────────┤      ├───────────────────────────┤

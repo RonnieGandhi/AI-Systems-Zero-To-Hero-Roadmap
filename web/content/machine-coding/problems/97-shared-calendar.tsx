@@ -584,12 +584,11 @@ Shared Calendar  ·  UML Class Diagram
                                                  │ + createEvent(event)  respondToInvite(id, email, status)     │
                                                  │ + getSchedule(email, start, end)  «AHA expand + filter»      │
                                                  │ + hasConflict(email, start, end)  «overlap test»             │
-                                                 └──────────────────────────────────────────────────────────────┘
+                                                 └───────────────────────────────┬──────────────────────────────┘
                                                                                  │
                            ┌─────────────────────────────────────────────────────┴────┬────────────────────────────────────────────────┐
+                           │ stores events                                            │ expands rule                  yields instances │
                            ▼                                                          ▼                                                ▼
-                           stores events                                              expands rule                                     yields instances
-
   ┌─────────────────────────────────────────────────┐      ┌────────────────────────────────────────────────────┐      ┌──────────────────────────────┐
   │                  CalendarEvent                  │      │                   RecurrenceRule                   │      │       EventOccurrence        │
   ├─────────────────────────────────────────────────┤      ├────────────────────────────────────────────────────┤      ├──────────────────────────────┤

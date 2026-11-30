@@ -696,9 +696,10 @@ Chess Game  ·  UML Class Diagram
                     ├───────────────────────────────────────────┤
                     │ + playMove(sr, sc, er, ec): bool  «sync»  │
                     │ + undo(): void  «sync»                    │
-                    └───────────────────────────────────────────┘
+                    └─────────────────────┬─────────────────────┘
                                           │
                   ┌───────────────────────┴───────────────────────┐
+                  │                                               │
                   ▼                                               ▼
   ┌───────────────────────────────┐                ┌────────────────────────────┐
   │             Board             │                │            Move            │
@@ -708,7 +709,7 @@ Chess Game  ·  UML Class Diagram
   │ + getPiece(r, c): Piece       │                │ - movedPiece: Piece        │
   │ + setPiece(r, c, p): void     │                │ - capturedPiece: Piece     │
   │ + isKingInCheck(color): bool  │                ├────────────────────────────┤
-  └───────────────────────────────┘                │ + execute(board): void     │
+  └───────────────┬───────────────┘                │ + execute(board): void     │
                   │                                │ + undo(board): void        │
                   │                                └────────────────────────────┘
                   │
@@ -725,7 +726,7 @@ Chess Game  ·  UML Class Diagram
   │ + isValidMove(tr, tc, grid): bool  «abstract»  │
   │ + setPosition(r, c): void                      │
   └───────────────△────────────────────────────────┘
-                  │        
+                  │
                   │  extends (polymorphic move rules)
                   ┼────────────────────────────────┬────────────────────────────────┬────────────────────────────────┐
                   │                                │                                │                                │

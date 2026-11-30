@@ -647,9 +647,10 @@ Library Management System  ·  UML Class Diagram
                                                │ + checkoutBook(member, isbn): bool   │
                                                │ + reserveBook(member, isbn): void    │
                                                │ + returnBook(member, isbn, t): void  │
-                                               └──────────────────────────────────────┘
+                                               └───────────────────┬──────────────────┘
                                                                    │
                       ┌────────────────────────────────────────────┼────────────────────────────────────────────┐
+                      │                                            │                                            │
                       ▼                                            ▼                                            ▼
   ┌──────────────────────────────────────┐          ┌────────────────────────────┐          ┌───────────────────────────────────────┐
   │                 Book                 │          │           Member           │          │              «interface»              │
@@ -659,9 +660,9 @@ Library Management System  ·  UML Class Diagram
   │ - author: String                     │          │ - activeLoans: List<Loan>  │          └─────────────────△─────────────────────┘
   │ - status: BookStatus                 │          │ - unpaidFines: double      │                            ┊
   │ - reservationQueue: Queue<String>    │          ├────────────────────────────┤                            ┊
-  ├──────────────────────────────────────┤          │ + addLoan(l): void         │                            ┊  
-  │ + reserveMember(id): void  «sync»    │          │ + addFine(amt): void       │                            ┊ 
-  │ + pollReservation(): String  «sync»  │          └────────────────────────────┘                            ┊
+  ├──────────────────────────────────────┤          │ + addLoan(l): void         │                            ┊
+  │ + reserveMember(id): void  «sync»    │          │ + addFine(amt): void       │                            ┊
+  │ + pollReservation(): String  «sync»  │          └──────────────┬─────────────┘                            ┊
   └──────────────────────────────────────┘                         │                                          ┊
                                                                    │                                          ┊
                                                                    │                                          ┊

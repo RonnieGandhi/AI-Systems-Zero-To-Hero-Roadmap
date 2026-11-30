@@ -697,22 +697,22 @@ Notification Service  ·  UML Class Diagram
                                        │ + submitNotification(n): boolean                      │
                                        │ - processQueue(): void  «worker»                      │
                                        │ + shutdown(): void                                    │
-                                       └───────────────────────────────────────────────────────┘
+                                       └───────────────────────────┬───────────────────────────┘
                                                                    │
                       ┌────────────────────────────────────────────┼──────────────────────────────────────────────────┐
+                      │ throttles                                  │ routes-via                                       │ resolves
                       ▼                                            ▼                                                  ▼
-                   throttles                                    routes-via                                         resolves
   ┌───────────────────────────────────────┐          ┌──────────────────────────┐          ┌────────────────────────────────────────────────────┐
   │        TokenBucketRateLimiter         │          │       «interface»        │          │                   ChannelFactory                   │
   ├───────────────────────────────────────┤          │     RoutingStrategy      │          ├────────────────────────────────────────────────────┤
   │ - capacity, tokens: int               │          ├──────────────────────────┤          │ - channels: Map<ChannelType, NotificationChannel>  │
   │ - refillRateMs, lastRefillTime: long  │          │ + route(n): ChannelType  │          ├────────────────────────────────────────────────────┤
   ├───────────────────────────────────────┤          └───────────△──────────────┘          │ + getChannel(type): NotificationChannel            │
-  │ + tryAcquire(): boolean  «sync»       │                      ┊                         └────────────────────────────────────────────────────┘
+  │ + tryAcquire(): boolean  «sync»       │                      ┊                         └──────────────────────────┬─────────────────────────┘
   │ - refill(): void  «AHA lazy clock»    │                      ┊                                                    │
   └───────────────────────────────────────┘                      ┊ implements                                         │
-                                                      ┌──────────┴────────────────┐                                   │                      
-                                                      ┊                           ┊                                   │           
+                                                      ┌──────────┴────────────────┐                                   │
+                                                      ┊                           ┊                                   │
                                     ┌───────────────────────────┐    ┌───────────────────────────┐                    │
                                     │   CostEffectiveRouting    │    │   PushPreferredRouting    │                    │
                                     ├───────────────────────────┤    ├───────────────────────────┤                    │

@@ -698,12 +698,11 @@ Thumbnail Service  ·  UML Class Diagram
               │ + getJobStatus(id)                                    │
               │ - processJob(job)  «AHA back-off retry»               │
               │ - calculateIdempotencyKey(...)                        │
-              └───────────────────────────────────────────────────────┘
+              └───────────────────────────┬───────────────────────────┘
                                           │
                       ┌───────────────────┴───────────────────┬───────────────────────────┬─────────────────────────┐
+                      │ tracks                                │ uses                      │ targets                 │ state
                       ▼                                       ▼                           ▼                         ▼
-                      tracks                                  uses                        targets                   state
-
   ┌───────────────────────────────────────┐     ┌──────────────────────────┐     ┌────────────────┐     ┌──────────────────────┐
   │             ThumbnailJob              │     │       «interface»        │     │   Resolution   │     │        «enum»        │
   ├───────────────────────────────────────┤     │      ImageProcessor      │     ├────────────────┤     │      JobStatus       │

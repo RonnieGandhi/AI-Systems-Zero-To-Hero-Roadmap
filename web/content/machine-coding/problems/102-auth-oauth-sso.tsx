@@ -1019,25 +1019,23 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
                                           │ + exchangeCode(code, clientId, secret, verifier)  «AHA PKCE»      │
                                           │ + refreshTokens(refreshToken)  «rotate + revokeFamily»            │
                                           │ + checkAccess(accessToken, dept, clearance)  «RBAC/ABAC»          │
-                                          └───────────────────────────────────────────────────────────────────┘
+                                          └─────────────────────────────────┬─────────────────────────────────┘
                                                                             │
                           ┌─────────────────────────────────────────────────┴──┬──────────────────────────────────────────────┐
+                          │ issues code                                        │ validates client                             │ issues tokens
                           ▼                                                    ▼                                              ▼
-                          issues code                                          validates client                               issues tokens
-
   ┌───────────────────────────────────────────────┐     ┌─────────────────────────────────────────────┐     ┌──────────────────────────────────┐
   │               AuthorizationCode               │     │                 OAuthClient                 │     │            TokenPair             │
   ├───────────────────────────────────────────────┤     ├─────────────────────────────────────────────┤     ├──────────────────────────────────┤
   │ - code, clientId, userId: String              │     │ - clientId, clientSecretHash: String        │     │ - accessToken: String (JWT)      │
   │ - scopes: Set<String>  expiresAt: long        │     │ - allowedScopes, redirectUris: Set<String>  │     │ - refreshToken: String (opaque)  │
   │ - codeChallenge, codeChallengeMethod: String  │     └─────────────────────────────────────────────┘     │ - expiresAt: long                │
-  ├───────────────────────────────────────────────┤                                                         └──────────────────────────────────┘
-  │ + isExpired()                                 │
-  └───────────────────────────────────────────────┘
-
+  ├───────────────────────────────────────────────┤                                                         └─────────────────┬────────────────┘
+  │ + isExpired()                                 │                                                                           │
+  └───────────────────────────────────────────────┘                                                                           │
                                                                                                                               │
+                                                                                                                              │ rotation family (parentToken)
                                                                                                                               ▼
-                                                                                                                              rotation family (parentToken)
                                                                                                        ┌────────────────────────────────────────────┐
                                                                                                        │            RefreshTokenMetadata            │
                                                                                                        ├────────────────────────────────────────────┤

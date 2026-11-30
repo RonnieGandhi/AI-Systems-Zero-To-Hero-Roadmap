@@ -655,12 +655,11 @@ Banking Ledger  ·  UML Class Diagram
                   │ + postTransaction(refId, debitAcc, creditAcc, amount, desc)  «AHA idempotent double-entry»  │
                   │ + getBalance(accountId, asOf)  «derived replay»                                             │
                   │ + postReversal(origRefId, newRefId)  verifyTrialBalance()                                   │
-                  └─────────────────────────────────────────────────────────────────────────────────────────────┘
+                  └──────────────────────────────────────────────┬──────────────────────────────────────────────┘
                                                                  │
                          ┌───────────────────────────────────────┴───┬───────────────────────────────────┐
+                         │ appends                                   │ references                        │ normal balance
                          ▼                                           ▼                                   ▼
-                         appends                                     references                          normal balance
-
   ┌────────────────────────────────────────────┐      ┌────────────────────────────┐      ┌────────────────────────────┐
   │                JournalEntry                │      │          Account           │      │            enum            │
   ├────────────────────────────────────────────┤      ├────────────────────────────┤      │        AccountType         │

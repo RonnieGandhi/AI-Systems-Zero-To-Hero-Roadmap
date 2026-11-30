@@ -778,12 +778,11 @@ Railway Booking System  ·  UML Class Diagram
   │ + bookTicket(..)  «AHA quota fallback»                        │
   │ + cancelTicket(..)  «AHA promote + refund»                    │
   │ - processWaitlistPromotions(train, date)                      │
-  └───────────────────────────────────────────────────────────────┘
+  └─────────────────┬─────────────────────────────────────────────┘
                     │
                     ┼
+                    │ creates & tracks
                     ▼
-                    creates & tracks
-
   ┌───────────────────────────────────┐     ┌────────────────────────┐     ┌───────────────────┐     ┌──────────────────────────┐
   │                PNR                │     │          Seat          │     │     Passenger     │     │          «enum»          │
   ├───────────────────────────────────┤     ├────────────────────────┤     ├───────────────────┤     │        QuotaType         │

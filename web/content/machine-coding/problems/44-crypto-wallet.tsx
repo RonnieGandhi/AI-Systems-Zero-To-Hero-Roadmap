@@ -1029,24 +1029,24 @@ Crypto Wallet  ·  UML Class Diagram
   │ + generateNewAddress(): String                                        │        ├────────────────────────────────────────────────────────┤
   │ + getBalance(): double                                                │        │ + submitTransaction(tx): boolean  «AHA atomic verify»  │
   │ + createTransaction(to, amt, fee): Transaction  «coin select + sign»  │        │ + getBalance(addr): double                             │
-  └───────────────────────────────────────────────────────────────────────┘        └────────────────────────────────────────────────────────┘
-
+  └───────────────────────────────────┬───────────────────────────────────┘        └────────────────────────────┬───────────────────────────┘
+                                      │                                                                         │
                                       │ builds                                                                  │ maintains
-
+                                      ▼                                                                         ▼
   ┌─────────────────────────────────────┐      ┌────────────────────────────────────┐      ┌─────────────────────────┐
   │             Transaction             │      │               Block                │      │          UTXO           │
   ├─────────────────────────────────────┤      ├────────────────────────────────────┤      ├─────────────────────────┤
   │ - id: String  «SHA-256 hash»        │      │ - hash, previousHash: String       │      │ - txId: String          │
   │ - inputs: List<TransactionInput>    │      │ - transactions: List<Transaction>  │      │ - outputIndex: int      │
   │ - outputs: List<TransactionOutput>  │      │ - timestamp: long                  │      │ - amount: double        │
-  │ - fee: double                       │      └────────────────────────────────────┘      │ - ownerAddress: String  │
-  ├─────────────────────────────────────┤                                                  └─────────────────────────┘
-  │ + sign(privKey)                     │
-  │ + verify(keys, pool): boolean       │
-  └─────────────────────────────────────┘
-
-              ▼ consumes                         ▼ creates
-
+  │ - fee: double                       │      └─┬──────────────────────────────────┘      │ - ownerAddress: String  │
+  ├─────────────────────────────────────┤        │                                         └─────────────────────────┘
+  │ + sign(privKey)                     │        │
+  │ + verify(keys, pool): boolean       │        │
+  └───────────┬─────────────────────────┘        │
+              │                                  │
+              │ consumes                         │ creates
+              ▼                                  ▼
   ┌──────────────────────┐        ┌─────────────────────────────┐
   │   TransactionInput   │        │      TransactionOutput      │
   ├──────────────────────┤        ├─────────────────────────────┤

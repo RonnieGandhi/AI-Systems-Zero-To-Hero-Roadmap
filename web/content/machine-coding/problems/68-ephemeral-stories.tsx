@@ -592,12 +592,11 @@ Ephemeral Stories  ·  UML Class Diagram
               │ + getActiveFeed(userId)  «AHA lazy expiry filter»  │
               │ + recordView(userId, storyId)                      │
               │ + purgeExpiredStories()  «AHA soft-delete sweep»   │
-              └────────────────────────────────────────────────────┘
+              └──────────────────────────┬─────────────────────────┘
                                          │
                      ┌───────────────────┴───────────────────┐
+                     │ owns stories                          │ logs views
                      ▼                                       ▼
-                     owns stories                            logs views
-
   ┌────────────────────────────────────┐          ┌─────────────────────┐
   │               Story                │          │     ViewRecord      │
   ├────────────────────────────────────┤          ├─────────────────────┤

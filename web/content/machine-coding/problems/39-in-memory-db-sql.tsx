@@ -780,12 +780,11 @@ In-Memory SQL Database  ·  UML Class Diagram
                                          │ + createTable(name): void       │
                                          │ + getTable(name): Table         │
                                          │ + getTableNames(): Set<String>  │
-                                         └─────────────────────────────────┘
+                                         └────────────────┬────────────────┘
                                                           │
                               ┌───────────────────────────┴────────────────────────────┐
+                              │ owns tables                                            │ guarded-by
                               ▼                                                        ▼
-                              owns tables                                              guarded-by
-
   ┌──────────────────────────────────────────────────────┐          ┌─────────────────────────────────────┐
   │                        Table                         │          │             Transaction             │
   ├──────────────────────────────────────────────────────┤          ├─────────────────────────────────────┤
@@ -800,11 +799,10 @@ In-Memory SQL Database  ·  UML Class Diagram
   │ + select(proj, where, order, limit)  «AHA pipeline»  │
   │ + delete(predicate): void                            │
   │ + getRawRows()/restoreRows(backup)                   │
-  └──────────────────────────────────────────────────────┘
-
+  └───────────────────────────┬──────────────────────────┘
                               │
+                              │ schema of
                               ▼
-                              schema of
                 ┌──────────────────────────┐
                 │         «value»          │
                 │          Column          │

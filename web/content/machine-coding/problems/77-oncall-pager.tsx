@@ -716,12 +716,11 @@ On-Call Pager / Escalation System  ·  UML Class Diagram
                       │ + triggerAlert(svc, sig, title)  «dedup»               │
                       │ - executeEscalationLevel(id)  «AHA timer chain»        │
                       │ + acknowledgeAlert(id, responder)  «AHA CAS vs timer»  │
-                      └────────────────────────────────────────────────────────┘
+                      └────────────────────────────┬───────────────────────────┘
                                                    │
                            ┌───────────────────────┴───────────────────────┬───────────────────────────────────────┬───────────────────────────────────┐
+                           │ active alerts                                 │ per-service policy                    │ rotation                          │ notify
                            ▼                                               ▼                                       ▼                                   ▼
-                           active alerts                                   per-service policy                      rotation                            notify
-
   ┌─────────────────────────────────────────────────┐    ┌──────────────────────────────────┐    ┌──────────────────────────────────┐    ┌───────────────────────────┐
   │                      Alert                      │    │         EscalationPolicy         │    │          OnCallSchedule          │    │        «interface»        │
   ├─────────────────────────────────────────────────┤    ├──────────────────────────────────┤    ├──────────────────────────────────┤    │  NotificationDispatcher   │

@@ -717,35 +717,34 @@ Inventory Management (Advanced)  ·  UML Class Diagram
                                   ├───────────────────────────────────────────────────────────────┤
                                   │ + allocate(sku, qty, destination)  «AHA 2-phase + proximity»  │
                                   │ + getGlobalStock(sku)  checkAlerts(sku)                       │
-                                  └───────────────────────────────────────────────────────────────┘
+                                  └───────────────────────────────┬───────────────────────────────┘
                                                                   │
                      ┌────────────────────────────────────────────┼────────────────────────────────────────────┐
+                     │ routes across                              │ returns                                    │ notifies
                      ▼                                            ▼                                            ▼
-                     routes across                                returns                                      notifies
-
   ┌─────────────────────────────────────┐     ┌──────────────────────────────────────┐     ┌──────────────────────────────────────┐
   │              Warehouse              │     │           AllocationResult           │     │             «interface»              │
   ├─────────────────────────────────────┤     ├──────────────────────────────────────┤     │          StockAlertListener          │
   │ - id, name, location: String        │     │ - success: boolean                   │     ├──────────────────────────────────────┤
   │ - isOperational: boolean            │     │ - segments: List<AllocationSegment>  │     │ + onLowStock(sku, total, threshold)  │
   │ - inventory: Map<String, SKUStock>  │     │ - message: String                    │     └──────────────────────────────────────┘
-  ├─────────────────────────────────────┤     └──────────────────────────────────────┘
-  │ + getOrCreateStock(sku, qty)        │
-  └─────────────────────────────────────┘
-                     stores per-SKU atomics
-                     │
-                     ▼
-  ┌────────────────────────────────────────────────┐
-  │                    SKUStock                    │
-  ├────────────────────────────────────────────────┤
-  │ - sku: String                                  │
-  │ - physicalQty: AtomicInteger                   │
-  │ - reservedQty, damagedQty: AtomicInteger       │
-  ├────────────────────────────────────────────────┤
-  │ + reserve(qty, buffer)  «AHA CAS + overbook»   │
-  │ + getEffectiveAvailable(buffer)  release/ship  │
-  └────────────────────────────────────────────────┘
-                                                                  split into segments
+  ├─────────────────────────────────────┤     └───────────────────┬──────────────────┘
+  │ + getOrCreateStock(sku, qty)        │                         │
+  └──────────────────┬──────────────────┘                         │
+                     │ stores per-SKU atomics                     │
+                     │                                            │
+                     ▼                                            │
+  ┌────────────────────────────────────────────────┐              │
+  │                    SKUStock                    │              │
+  ├────────────────────────────────────────────────┤              │
+  │ - sku: String                                  │              │
+  │ - physicalQty: AtomicInteger                   │              │
+  │ - reservedQty, damagedQty: AtomicInteger       │              │
+  ├────────────────────────────────────────────────┤              │
+  │ + reserve(qty, buffer)  «AHA CAS + overbook»   │              │
+  │ + getEffectiveAvailable(buffer)  release/ship  │              │
+  └────────────────────────────────────────────────┘              │
+                                                                  │ split into segments
                                                                   │
                                                                   ▼
                                                      ┌────────────────────────┐

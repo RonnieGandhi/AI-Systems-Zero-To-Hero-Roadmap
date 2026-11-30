@@ -748,11 +748,9 @@ Ride Pooling Logic  ·  UML Class Diagram
   ├────────────────────────────────────┤
   │ + addRoute(route): void            │
   │ + matchRider(request): boolean     │
-  └────────────────────────────────────┘
-                     │
+  └──────────────────┬─────────────────┘
+                     │ matches into
                      ▼
-                     matches into
-
   ┌──────────────────────────────────────────────────────────┐
   │                       PooledRoute                        │
   ├──────────────────────────────────────────────────────────┤
@@ -764,12 +762,11 @@ Ride Pooling Logic  ·  UML Class Diagram
   │ + tryInsertRider(req): boolean  «AHA optimal insertion»  │
   │ - isValidRoute(stops, req): boolean  «capacity+detour»   │
   │ - calculateTravelDistances(stops)                        │
-  └──────────────────────────────────────────────────────────┘
+  └─────────────────────────────┬────────────────────────────┘
                                 │
               ┌─────────────────┴───────────────────┬───────────────────────────────────────────┐
+              │ ordered stops                       │ serves                                    │ splits-via
               ▼                                     ▼                                           ▼
-              ordered stops                         serves                                      splits-via
-
   ┌───────────────────────┐        ┌────────────────────────────────┐        ┌─────────────────────────────────────┐
   │         Stop          │        │          RideRequest           │        │             «interface»             │
   ├───────────────────────┤        ├────────────────────────────────┤        │        FareSplittingStrategy        │

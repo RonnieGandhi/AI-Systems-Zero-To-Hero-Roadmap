@@ -508,12 +508,11 @@ Live Reactions System  ·  UML Class Diagram
   │ + getCumulativeStats(stream)                               │
   │ - flushAllBuffers()  «AHA flush+reset+delta»               │
   │ - broadcastDeltaSnapshot(stream, delta)                    │
-  └────────────────────────────────────────────────────────────┘
+  └─────────────┬──────────────────────────────────────────────┘
                 │
                 ├──────────────────────────────────┬───────────────────────────────┐
+                │ owns per stream                  │ event                         │ emoji kinds
                 ▼                                  ▼                               ▼
-                owns per stream                    event                           emoji kinds
-
   ┌───────────────────────────┐     ┌─────────────────────────────┐     ┌─────────────────────┐
   │   StreamReactionBuffer    │     │        ReactionEvent        │     │       «enum»        │
   ├───────────────────────────┤     ├─────────────────────────────┤     │      EmojiType      │

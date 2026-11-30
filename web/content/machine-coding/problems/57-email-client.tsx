@@ -750,22 +750,21 @@ Email Client  ·  UML Class Diagram
                                                │ + receiveEmail(e)  «AHA thread + route»   │
                                                │ + search(query)  + moveEmail(id, folder)  │
                                                │ - resolveThreading(e)                     │
-                                               └───────────────────────────────────────────┘
+                                               └─────────────────────┬─────────────────────┘
                                                                      │
                 ┌──────────────────────────────────┬─────────────────┴─────────────────┬───────────────────────────────────┐
+                │ owns tree                        │ stores                            │ indexes                           │ routes via
                 ▼                                  ▼                                   ▼                                   ▼
-                owns tree                          stores                              indexes                             routes via
-
   ┌──────────────────────────┐     ┌──────────────────────────────┐     ┌─────────────────────────────┐     ┌─────────────────────────────┐
   │          Folder          │     │            Email             │     │         «inverted»          │     │         FilterRule          │
   ├──────────────────────────┤     ├──────────────────────────────┤     │         SearchIndex         │     ├─────────────────────────────┤
   │ - id, name: String       │     │ - id, sender, subject, body  │     ├─────────────────────────────┤     │ - strategy: FilterStrategy  │
   │ - parentId: String       │     │ - messageId, inReplyTo       │     │ - subjectIndex (weight x3)  │     │ - targetFolderId            │
-  │ - emailIds: Set<String>  │     │ - threadId                   │     │ - bodyIndex (weight x1)     │     └─────────────────────────────┘
-  └──────────────────────────┘     │ - read: boolean              │     ├─────────────────────────────┤
-                                   └──────────────────────────────┘     │ + index(e)  + search(q)     │
-                                                                        └─────────────────────────────┘
-
+  │ - emailIds: Set<String>  │     │ - threadId                   │     │ - bodyIndex (weight x1)     │     └──────────────┬──────────────┘
+  └──────────────────────────┘     │ - read: boolean              │     ├─────────────────────────────┤                    │
+                                   └──────────────────────────────┘     │ + index(e)  + search(q)     │                    │
+                                                                        └─────────────────────────────┘                    │
+                                                                                                                           │
                                                                                                                            │
                                                                                                                            ▽ delegates
                                                                                                                  ┌───────────────────┐

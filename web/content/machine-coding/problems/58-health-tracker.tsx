@@ -641,9 +641,9 @@ Health Tracker  ·  UML Class Diagram
                      │ + recordMeasurement(m)                    │
                      │ + getStatsForRange(user, type, s, e)      │
                      │ + addAlertRule(rule)                      │
-                     └───────────────────────────────────────────┘
-                                           │
-                                           ▼ shards per user
+                     └─────────────────────┬─────────────────────┘
+                                           │ shards per user
+                                           ▼
              ┌──────────────────────────────────────────────────────────┐
              │                       UserTracker                        │
              ├──────────────────────────────────────────────────────────┤
@@ -654,12 +654,11 @@ Health Tracker  ·  UML Class Diagram
              ├──────────────────────────────────────────────────────────┤
              │ + recordMeasurement(m, cb)  «AHA dedup + sorted insert»  │
              │ + getStats(type, s, e)                                   │
-             └──────────────────────────────────────────────────────────┘
+             └─────────────────────────────┬────────────────────────────┘
                                            │
              ┌─────────────────────────────┼────────────────────────────┐
+             │ stores sorted               │ evaluates                  │ produces
              ▼                             ▼                            ▼
-             stores sorted                 evaluates                    produces
-
   ┌─────────────────────┐      ┌──────────────────────┐      ┌────────────────────┐
   │     Measurement     │      │      AlertRule       │      │  AggregatedStats   │
   ├─────────────────────┤      ├──────────────────────┤      ├────────────────────┤

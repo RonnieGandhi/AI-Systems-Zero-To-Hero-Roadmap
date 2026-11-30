@@ -496,12 +496,11 @@ Log Search (ELK-style)  ·  UML Class Diagram
                                            │ + rotate()  seal + open new hot               │
                                            │ + manageTiers()  ages hot/warm/cold/purged    │
                                            │ + query(keyword, start, end)  «range-pruned»  │
-                                           └───────────────────────────────────────────────┘
+                                           └───────────────────────┬───────────────────────┘
                                                                    │
                           ┌────────────────────────────────────────┴────────┬────────────────────────────────┐
+                          │ owns segments                                   │ indexes                        │ tier state
                           ▼                                                 ▼                                ▼
-                          owns segments                                     indexes                          tier state
-
   ┌───────────────────────────────────────────────┐      ┌────────────────────────────────────┐      ┌───────────────┐
   │                 IndexSegment                  │      │              LogEvent              │      │     enum      │
   ├───────────────────────────────────────────────┤      ├────────────────────────────────────┤      │  StorageTier  │

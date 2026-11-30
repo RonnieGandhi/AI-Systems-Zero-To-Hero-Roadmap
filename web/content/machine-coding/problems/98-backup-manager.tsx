@@ -505,12 +505,11 @@ Backup Manager  ·  UML Class Diagram
              │ + resolveState(backupId)  «chain replay»                   │
              │ + applyRetention(keepCount)  «dep-safe prune»              │
              │ + getRpoStatusMs(sourceId)                                 │
-             └────────────────────────────────────────────────────────────┘
+             └──────────────────────────────┬─────────────────────────────┘
                                             │
                       ┌─────────────────────┴─────────────────────┐
+                      │ owns history of                           │ compares checksums
                       ▼                                           ▼
-                      owns history of                             compares checksums
-
   ┌──────────────────────────────────────┐          ┌───────────────────────────┐
   │            BackupManifest            │          │       FileMetadata        │
   ├──────────────────────────────────────┤          ├───────────────────────────┤

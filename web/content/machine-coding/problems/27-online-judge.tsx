@@ -653,11 +653,11 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
                                       │ + submit(submission): void  «async»             │
                                       │ - evaluate(submission): void  «AHA first-fail»  │
                                       │ + addObserver(o): void                          │
-                                      └─────────────────────────────────────────────────┘
+                                      └────────────────────────┬────────────────────────┘
                                                                │
                             ┌──────────────────────────────────┴──────────────────────────────────┐
+                            │ runs-via                                                            │ notifies
                             ▼                                                                     ▼
-                         runs-via                                                              notifies
   ┌───────────────────────────────────────────────────┐                      ┌─────────────────────────────────────────┐
   │                    «interface»                    │                      │               «interface»               │
   │                    CodeRunner                     │                      │           SubmissionObserver            │

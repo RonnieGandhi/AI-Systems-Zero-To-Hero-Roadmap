@@ -544,11 +544,11 @@ Search Engine with Trie  ·  UML Class Diagram
                                   │ + autocomplete(prefix): List<String>         │
                                   │ + search(query): List<SearchResult>          │
                                   │ + setRankingStrategy(s): void                │
-                                  └──────────────────────────────────────────────┘
+                                  └───────────────────────┬──────────────────────┘
                                                           │
                        ┌──────────────────────────────────┴──────────────────────────────────┐
+                       │ autocomplete                                                        │ ranks-via
                        ▼                                                                     ▼
-                   autocomplete                                                          ranks-via
   ┌─────────────────────────────────────────┐                    ┌──────────────────────────────────────────────────────┐
   │                  Trie                   │                    │                     «interface»                      │
   ├─────────────────────────────────────────┤                    │                   RankingStrategy                    │
@@ -556,7 +556,7 @@ Search Engine with Trie  ·  UML Class Diagram
   ├─────────────────────────────────────────┤                    │ + rank(terms, index, totalDocs): List<SearchResult>  │
   │ + insert(word): void                    │                    └──────────────────────────────────────────────────────┘
   │ + getSuggestions(prefix): List<String>  │                                                  △
-  └─────────────────────────────────────────┘                                                  ┊ implements
+  └────────────────────┬────────────────────┘                                                  ┊ implements
                        │ root / nests                                    ┌─────────────────────┴────────────────────┐                                                   △
                        ▼                                                 ┊                                          ┊
   ┌──────────────────────────────────────────────┐          ┌─────────────────────────────────┐    ┌─────────────────────────────────┐
@@ -565,11 +565,11 @@ Search Engine with Trie  ·  UML Class Diagram
   │ - children: Map<Character, TrieNode>         │          │ + rank(..): List<SearchResult>  │    │ + rank(..): List<SearchResult>  │
   │ - suggestions: List<String>  «cached top-k»  │          └─────────────────────────────────┘    └─────────────────────────────────┘
   │ - rwLock: ReentrantReadWriteLock             │
-  ├──────────────────────────────────────────────┤                                                  
+  ├──────────────────────────────────────────────┤
   │ + addSuggestion(word): void                  │
-  └──────────────────────────────────────────────┘                                                  
+  └──────────────────────────────────────────────┘
                        ⟲ children: char -> TrieNode (prefix path)
-                                                        
+
   ┌───────────────────────┐        ┌──────────────────┐
   │        Posting        │        │   SearchResult   │
   ├───────────────────────┤        ├──────────────────┤

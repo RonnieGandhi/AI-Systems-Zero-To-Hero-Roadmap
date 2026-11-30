@@ -747,12 +747,11 @@ Pastebin (LLD)  ·  UML Class Diagram
   │ + createPaste(content, creator, ttl, vis)  «AHA dedup»  │
   │ + getPaste(key)  «AHA lazy evict»                       │
   │ + purgeExpiredPastes()  «sweeper»                       │
-  └─────────────────────────────────────────────────────────┘
+  └──────────────────┬──────────────────────────────────────┘
                      │
                      ┼────────────────────────────────────────────┬───────────────────────────────────────┐
+                     │ stores                                     │ keys via                              │ scoped by
                      ▼                                            ▼                                       ▼
-                     stores                                       keys via                                scoped by
-
   ┌─────────────────────────────────────┐      ┌────────────────────────────────────┐      ┌────────────────────────────┐
   │                Paste                │      │              «static»              │      │           «enum»           │
   ├─────────────────────────────────────┤      │           Base62Encoder            │      │         Visibility         │

@@ -542,12 +542,11 @@ Airport Management System  ·  UML Class Diagram
                         ├────────────────────────────────────────────────────────────────┤
                         │ + assignGate(flight, buffer): Gate  «first compatible + free»  │
                         │ + handleFlightDelay(flight, delay, buffer)  «AHA reassign»     │
-                        └────────────────────────────────────────────────────────────────┘
+                        └────────────────────────────────┬───────────────────────────────┘
                                                          │
                              ┌───────────────────────────┴────────────────────────────┐
+                             │ manages Gates                                          │ assigns Flights
                              ▼                                                        ▼
-                             manages Gates                                            assigns Flights
-
   ┌─────────────────────────────────────────────────────┐        ┌─────────────────────────────────────────┐
   │                        Gate                         │        │                 Flight                  │
   ├─────────────────────────────────────────────────────┤        ├─────────────────────────────────────────┤
@@ -559,10 +558,10 @@ Airport Management System  ·  UML Class Diagram
   │ + isCompatible(type): boolean                       │        │ + getActualStart/EndTime()              │
   │ + hasConflict(start, end): boolean  «overlap test»  │        └─────────────────────────────────────────┘
   │ + bookInterval(..)  + removeInterval(..)            │
-  └─────────────────────────────────────────────────────┘
-
+  └──────────────────────────┬──────────────────────────┘
                              │
-                             ▼ books
+                             │ books
+                             ▼
                 ┌─────────────────────────┐
                 │      TimeInterval       │
                 ├─────────────────────────┤

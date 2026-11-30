@@ -734,12 +734,11 @@ Workflow Engine  ·  UML Class Diagram
                 ├───────────────────────────────────────────────────────┤
                 │ + addStep(s)  + addDependency(p, c)                   │
                 │ + executeWorkflow(): boolean  «AHA in-degree + saga»  │
-                └───────────────────────────────────────────────────────┘
+                └───────────────────────────┬───────────────────────────┘
                                             │
                     ┌───────────────────────┴───────────────────────┐
+                    │ schedules Steps                               │ shares context
                     ▼                                               ▼
-                    schedules Steps                                 shares context
-
   ┌──────────────────────────────────┐        ┌───────────────────────────────────────────┐
   │            «abstract»            │        │                 «shared»                  │
   │               Step               │        │             ExecutionContext              │

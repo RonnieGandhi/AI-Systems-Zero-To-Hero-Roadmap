@@ -482,12 +482,11 @@ Hotel Booking System  ·  UML Class Diagram
                                         │ + findAvailableRooms(in, out, type): List<Room>  │
                                         │ + bookRoom(guest, roomId, in, out): Reservation  │
                                         │ + cancelReservation(resId, time): double         │
-                                        └──────────────────────────────────────────────────┘
+                                        └─────────────────────────┬────────────────────────┘
                                                                   │
                  ┌────────────────────────────────────────────────┼───────────────────────────────────────────────────────┐
+                 │ owns                                           │ ledger                                                │ delegates
                  ▼                                                ▼                                                       ▼
-                 owns                                             ledger                                                  delegates
-
   ┌─────────────────────────────┐        ┌────────────────────────────────────────────────┐        ┌────────────────────────────────────────────┐
   │            Room             │        │                  Reservation                   │        │                «interface»                 │
   ├─────────────────────────────┤        ├────────────────────────────────────────────────┤        │            CancellationStrategy            │
@@ -502,7 +501,7 @@ Hotel Booking System  ·  UML Class Diagram
                                          │ + cancel(): void                               │                            ┊
                                          └────────────────────────────────────────────────┘                            ┊
                                                                                                                        ┊ implements
-                                                                                                            ┌──────────┴────────────────┐                      
+                                                                                                            ┌──────────┴────────────────┐
                                                                                                             ┊                           ┊
                                                                                      ┌────────────────────────────────┐     ┌───────────────────────────────────┐
                                                                                      │  FlexibleCancellationStrategy  │     │ NonRefundableCancellationStrategy │

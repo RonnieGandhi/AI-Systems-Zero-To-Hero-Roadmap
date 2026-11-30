@@ -593,7 +593,7 @@ File System (Unix-like)  ·  UML Class Diagram
   │ + resolvePath(path): FileSystemNode  «AHA token walk»  │
   │ + mkdir(path, recursive): void                         │
   │ + createFile(path, content): void                      │
-  └────────────────────────────────────────────────────────┘
+  └───────────────────────────┬────────────────────────────┘
                               │ owns root / resolves
                               ▼
             ┌─────────────────────────────────────────┐
@@ -602,11 +602,11 @@ File System (Unix-like)  ·  UML Class Diagram
             ├─────────────────────────────────────────┤
             │ # name: String                          │⟲─────────────────────────┐
             │ # parent: Directory                     │                          │
-            │ # creationTime, lastModifiedTime: long  │                          │ 
+            │ # creationTime, lastModifiedTime: long  │                          │
             ├─────────────────────────────────────────┤ aggregates many FileSystemNode (recursion)
             │ + isDirectory(): boolean  «abstract»    │                          │
             │ + getSize(): int  «abstract»            │                          │
-            └─────────────────────────────────────────┘                          │
+            └────────────────────┬────────────────────┘                          │
                                  │                                               │
                 ┌────────────────┴────────────────────────────────┐              │
                 ▼                                                 ▼              │
@@ -621,7 +621,7 @@ File System (Unix-like)  ·  UML Class Diagram
   │ + write(content): void   │              │ + removeChild(name): void                │
   │ + getSize(): int         │              │ + getSize(): int  «sum children»         │
   └──────────────────────────┘              └──────────────────────────────────────────┘
-                                                                  
+
 
   AHA: Composite pattern. File = leaf, Directory = composite, both are FileSystemNode.
   getSize() recurses with no type checks: a directory just sums getSize() of children.

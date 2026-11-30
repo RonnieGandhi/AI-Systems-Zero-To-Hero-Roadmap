@@ -562,12 +562,11 @@ Food Recipe App  ·  UML Class Diagram
   │ + scaleRecipe(recipe, servings)                              │
   │ + findRecipesByIngredients(pantry, tags)  «AHA match score»  │
   │ - getMatchScore(recipe, pantry)                              │
-  └──────────────────────────────────────────────────────────────┘
+  └─────────────────┬────────────────────────────────────────────┘
                     │
                     ┼
+                    │ owns & ranks
                     ▼
-                    owns & ranks
-
   ┌──────────────────────────────────┐      ┌──────────────────────────────────────────────────────────┐      ┌──────────────────────┐
   │              Recipe              │      │                         «static»                         │      │        «enum»        │
   ├──────────────────────────────────┤      │                      UnitConverter                       │      │         Unit         │
@@ -575,9 +574,9 @@ Food Recipe App  ·  UML Class Diagram
   │ - baseServings: int              │      │ - densities: Map<String, Double>                         │      │ type: Weight|Volume  │
   │ - ingredients: List<Ingredient>  │      ├──────────────────────────────────────────────────────────┤      │ baseFactor: double   │
   │ - dietaryTags: Set<DietaryTag>   │      │ + convert(ingredient, targetUnit)  «AHA density bridge»  │      └──────────────────────┘
-  └──────────────────────────────────┘      └──────────────────────────────────────────────────────────┘
-                    │
-                    ▼ contains
+  └─────────────────┬────────────────┘      └──────────────────────────────────────────────────────────┘
+                    │ contains
+                    ▼
          ┌─────────────────────┐
          │     Ingredient      │
          ├─────────────────────┤

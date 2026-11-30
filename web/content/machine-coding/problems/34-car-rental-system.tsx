@@ -622,12 +622,11 @@ Car Rental System  ·  UML Class Diagram
                                         │ + reserveVehicle(user, type, days): Reservation     │
                                         │ + pickupVehicle(resId): boolean                     │
                                         │ + returnVehicle(resId, ..): Invoice  «AHA billing»  │
-                                        └─────────────────────────────────────────────────────┘
+                                        └──────────────────────────┬──────────────────────────┘
                                                                    │
                           ┌────────────────────────────────────────┼───────────────────────────────────┬───────────────────────────────────────────┐
+                          │ owns fleet                             │ tracks                            │ issues                                    │ alerts
                           ▼                                        ▼                                   ▼                                           ▼
-                          owns fleet                               tracks                              issues                                      alerts
-
   ┌──────────────────────────────────────────────┐     ┌───────────────────────┐     ┌──────────────────────────────────┐     ┌────────────────────────────────────────┐
   │                   Vehicle                    │     │      Reservation      │     │             Invoice              │     │              «interface»               │
   ├──────────────────────────────────────────────┤     ├───────────────────────┤     ├──────────────────────────────────┤     │             FleetObserver              │
@@ -639,11 +638,10 @@ Car Rental System  ·  UML Class Diagram
   │ + reserve(): boolean  «CAS avail->reserved»  │
   │ + rent(): boolean  «CAS reserved->rented»    │
   │ + release(needsMaint): void                  │
-  └──────────────────────────────────────────────┘
-
+  └───────────────────────┬──────────────────────┘
                           │
+                          │ priced-by
                           ▼
-                          priced-by
        ┌─────────────────────────────────────┐
        │             «interface»             │
        │        RentalPricingStrategy        │

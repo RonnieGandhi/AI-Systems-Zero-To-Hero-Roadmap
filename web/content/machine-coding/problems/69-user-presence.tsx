@@ -505,12 +505,11 @@ User Presence System  ·  UML Class Diagram
            │ + subscribe(subId, targetId)                   │
            │ - sweepPresenceStates()  «AHA idle -> status»  │
            │ - triggerBroadcast(...)  «AHA edge-triggered»  │
-           └────────────────────────────────────────────────┘
+           └────────────────────────┬───────────────────────┘
                                     │
                   ┌─────────────────┴─────────────────┐
+                  │ tracks per user                   │ status enum
                   ▼                                   ▼
-                  tracks per user                     status enum
-
   ┌───────────────────────────────┐          ┌────────────────┐
   │         UserPresence          │          │     «enum»     │
   ├───────────────────────────────┤          │ PresenceStatus │

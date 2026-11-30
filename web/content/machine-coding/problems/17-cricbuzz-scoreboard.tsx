@@ -518,11 +518,11 @@ Cricbuzz Scoreboard  ·  UML Class Diagram
                                   │ + addObserver / removeObserver(o): void                                     │
                                   │ + setProjectionStrategy(s): void                                            │
                                   │ - notifyObservers(overs, proj, note): void                                  │
-                                  └─────────────────────────────────────────────────────────────────────────────┘
+                                  └──────────────────────────────────────┬──────────────────────────────────────┘
                                                                          │
                  ┌───────────────────────────────────────────────────────┼───────────────────────────────────────────────────────────────────┐
+                 │ records                                               │ notifies                                                          │ uses
                  ▼                                                       ▼                                                                   ▼
-                 records                                                 notifies                                                            uses
   ┌────────────────────────────┐        ┌────────────────────────────────────────────────────────────────┐        ┌─────────────────────────────────────────────────────┐
   │        «immutable»         │        │                          «interface»                           │        │                     «interface»                     │
   │          Delivery          │        │                         ScoreObserver                          │        │                 ProjectionStrategy                  │
@@ -533,7 +533,7 @@ Cricbuzz Scoreboard  ·  UML Class Diagram
   │ - type: OutcomeType        │                                        ┊                                                                ┊
   │ - commentary: String       │                                        ┊                                                                ┊
   └────────────────────────────┘                                        ┊                                                                ┊
-                                                                        ┊implements                                                      ┊implements 
+                                                                        ┊implements                                                      ┊implements
                                                             ┌───────────┴───────────────┐                                    ┌───────────┴───────────────┐
                                                             ┊                           ┊                                    ┊                           ┊
                                          ┌────────────────────────────┐     ┌────────────────────────────┐     ┌───────────────────────────────┐     ┌───────────────────────────────┐

@@ -504,11 +504,9 @@ Mentions & Tagging System  ·  UML Class Diagram
   │ + getTrendingHashtags(windowMs, topN)  «AHA inverted index»  │
   │ - parseMentions(text)  parseHashtags(text)                   │
   │ - triggerNotification(userId, postId)                        │
-  └──────────────────────────────────────────────────────────────┘
-                    │
+  └─────────────────┬────────────────────────────────────────────┘
+                    │ stores posts
                     ▼
-                    stores posts
-
   ┌──────────────────────────────────┐
   │               Post               │
   ├──────────────────────────────────┤

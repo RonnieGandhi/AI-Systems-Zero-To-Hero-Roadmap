@@ -675,12 +675,11 @@ Foursquare Check-In System  ·  UML Class Diagram
              │ + searchVenues(center, radiusKm)  «AHA Haversine sort»  │
              │ + resolveMayor(venueId)  «AHA sliding window»           │
              │ - calculateDistance(p1, p2)                             │
-             └─────────────────────────────────────────────────────────┘
+             └────────────────────────────┬────────────────────────────┘
                                           │
                      ┌────────────────────┴─────────────────────┬──────────────────────────────────────┬─────────────────────────────────────────────────┐
+                     │ places                                   │ events                               │ rewards                                         │ rule engine
                      ▼                                          ▼                                      ▼                                                 ▼
-                     places                                     events                                 rewards                                           rule engine
-
   ┌────────────────────────────────────┐    ┌───────────────────────────────────────┐    ┌──────────────────────────┐    ┌──────────────────────────────────────────────────────────────┐
   │               Venue                │    │                CheckIn                │    │          Badge           │    │                           «static»                           │
   ├────────────────────────────────────┤    ├───────────────────────────────────────┤    ├──────────────────────────┤    │                         BadgeEngine                          │
@@ -688,8 +687,8 @@ Foursquare Check-In System  ·  UML Class Diagram
   │ - location: Point                  │    │ - timestampMs: long                   │    │ - description: String    │    │ + evaluateBadges(history, venues)  «AHA rules over history»  │
   │ - tips: List<String>               │    │ - message: String                     │    └──────────────────────────┘    └──────────────────────────────────────────────────────────────┘
   │ - checkInCount: int                │    └───────────────────────────────────────┘
-  └────────────────────────────────────┘
-                     located at
+  └──────────────────┬─────────────────┘
+                     │ located at
                      │
                      ▼
             ┌────────────────┐

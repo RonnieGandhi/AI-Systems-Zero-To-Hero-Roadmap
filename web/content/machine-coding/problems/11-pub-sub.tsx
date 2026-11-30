@@ -441,16 +441,17 @@ Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
                        │ + registerConsumerGroup(id): void          │
                        │ + publish(topic, part, payload): Message   │
                        │ + poll(topic, part, group): List<Message>  │
-                       └────────────────────────────────────────────┘
+                       └──────────────────────┬─────────────────────┘
                                               │
                    ┌──────────────────────────┴──────────────────────────┐
+                   │                                                     │
                    ▼                                                     ▼
   ┌────────────────────────────────┐                ┌─────────────────────────────────────────┐
   │             Topic              │                │              ConsumerGroup              │
   ├────────────────────────────────┤                ├─────────────────────────────────────────┤
   │ - name: String                 │                │ - id: String                            │
   │ - partitions: List<Partition>  │                │ - partitionOffsets: Map<Integer, Long>  │
-  └────────────────────────────────┘                ├─────────────────────────────────────────┤
+  └────────────────┬───────────────┘                ├─────────────────────────────────────────┤
                    │                                │ + getOffset(part): long                 │
                    │                                │ + commit(part, offset): void            │
                    │                                └─────────────────────────────────────────┘
@@ -466,7 +467,7 @@ Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
   ├───────────────────────────────────────────┤
   │ + append(payload): Message  «sync»        │
   │ + getMessagesFrom(offset): List<Message>  │
-  └───────────────────────────────────────────┘
+  └────────────────┬──────────────────────────┘
                    │ holds many
                    ▼
         ┌────────────────────┐

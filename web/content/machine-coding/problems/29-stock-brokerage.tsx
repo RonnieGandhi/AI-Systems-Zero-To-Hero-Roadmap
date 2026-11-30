@@ -520,11 +520,9 @@ Stock Brokerage  ·  UML Class Diagram
                       ├───────────────────────────────────────┤
                       │ + placeOrder(order): void             │
                       │ + cancelOrder(symbol, orderId): void  │
-                      └───────────────────────────────────────┘
-                                          │
+                      └───────────────────┬───────────────────┘
+                                          │ owns per symbol
                                           ▼
-                                          owns per symbol
-
                  ┌────────────────────────────────────────────────┐
                  │                   OrderBook                    │
                  ├────────────────────────────────────────────────┤
@@ -537,12 +535,11 @@ Stock Brokerage  ·  UML Class Diagram
                  │ + addOrder(order): void  «sync»                │
                  │ + cancelOrder(orderId): void                   │
                  │ - matchOrders(): void  «AHA price-time cross»  │
-                 └────────────────────────────────────────────────┘
+                 └────────────────────────┬───────────────────────┘
                                           │
                   ┌───────────────────────┴────────────────────────┐
+                  │ matches (fills)                                │ notifies
                   ▼                                                ▼
-                  matches (fills)                                  notifies
-
   ┌───────────────────────────────┐          ┌───────────────────────────────────────────┐
   │             Order             │          │                «interface»                │
   ├───────────────────────────────┤          │               TradeObserver               │

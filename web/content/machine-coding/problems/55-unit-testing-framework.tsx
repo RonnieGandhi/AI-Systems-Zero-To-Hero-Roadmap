@@ -647,12 +647,11 @@ Unit Testing Framework  ·  UML Class Diagram
                    │                         TestRunner                          │
                    ├─────────────────────────────────────────────────────────────┤
                    │ + run(testClass): List<TestResult>  «AHA scan + lifecycle»  │
-                   └─────────────────────────────────────────────────────────────┘
+                   └──────────────────────────────┬──────────────────────────────┘
                                                   │
                ┌──────────────────────────────────┼────────────────────────────┐
+               │ scans & instantiates             │ produces                   │ status of
                ▼                                  ▼                            ▼
-               scans & instantiates               produces                     status of
-
   ┌─────────────────────────┐      ┌─────────────────────────────┐      ┌────────────┐
   │       «reflected»       │      │         TestResult          │      │   «enum»   │
   │ TestClass  (user suite) │      ├─────────────────────────────┤      │ TestStatus │

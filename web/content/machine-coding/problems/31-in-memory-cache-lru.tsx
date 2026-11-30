@@ -544,12 +544,11 @@ In-Memory Cache (LRU/LFU)  ·  UML Class Diagram
                                 │ + get(key): V                                    │
                                 │ + put(key, value, ttlMs): void  «evict if full»  │
                                 │ + getStats(): CacheStats                         │
-                                └──────────────────────────────────────────────────┘
+                                └─────────────────────────┬────────────────────────┘
                                                           │
                     ┌─────────────────────────────────────┼───────────────────────────────────────┐
+                    │ evicts-via                          │ stores (values)                       │ records
                     ▼                                     ▼                                       ▼
-                    evicts-via                            stores (values)                         records
-
   ┌───────────────────────────────────┐      ┌─────────────────────────┐      ┌───────────────────────────────────────┐
   │            «interface»            │      │      CacheEntry<V>      │      │              CacheStats               │
   │        EvictionStrategy<K>        │      ├─────────────────────────┤      ├───────────────────────────────────────┤

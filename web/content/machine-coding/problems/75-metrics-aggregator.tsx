@@ -744,12 +744,11 @@ Metrics Aggregator  ·  UML Class Diagram
                 │ + recordSample(name, value, tags)                 │
                 │ + runRollup1m/5m/1h(name, start)  «AHA merge up»  │
                 │ + query(name, start, end, res)                    │
-                └───────────────────────────────────────────────────┘
+                └─────────────────────────┬─────────────────────────┘
                                           │
                       ┌───────────────────┴────────────────────┬───────────────────────────────────────────────┐
+                      │ tiered buckets                         │ raw input                                     │ reads bucket
                       ▼                                        ▼                                               ▼
-                      tiered buckets                           raw input                                       reads bucket
-
   ┌───────────────────────────────────────┐     ┌─────────────────────────────┐     ┌────────────────────────────────────────────────────┐
   │             RollupBucket              │     │        MetricSample         │     │                      «static»                      │
   ├───────────────────────────────────────┤     ├─────────────────────────────┤     │                PercentileCalculator                │

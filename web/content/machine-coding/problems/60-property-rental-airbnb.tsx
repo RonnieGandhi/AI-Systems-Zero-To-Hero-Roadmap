@@ -900,12 +900,11 @@ Property Rental (Airbnb)  ·  UML Class Diagram
                                  │ + searchProperties(lat, lon, km, in, out, guests)        │
                                  │ + submitReview(..)  «AHA blind release»                  │
                                  │ - haversineDistance(..)                                  │
-                                 └──────────────────────────────────────────────────────────┘
+                                 └─────────────────────────────┬────────────────────────────┘
                                                                │
                ┌───────────────────────────────┬───────────────┴───────────────┬───────────────────────────────────┐
+               │ owns & searches               │ reserves                      │ gates                             │ prices via
                ▼                               ▼                               ▼                                   ▼
-               owns & searches                 reserves                        gates                               prices via
-
   ┌────────────────────────┐     ┌───────────────────────────┐     ┌───────────────────────┐     ┌───────────────────────────────────┐
   │        Listing         │     │          Booking          │     │        Review         │     │             «static»              │
   ├────────────────────────┤     ├───────────────────────────┤     ├───────────────────────┤     │       DynamicPricingEngine        │
@@ -914,10 +913,10 @@ Property Rental (Airbnb)  ·  UML Class Diagram
   │ - basePricePerNight    │     │ - totalAmount             │     │ - comment             │     └───────────────────────────────────┘
   │ - capacity: int        │     │ - status: BookingStatus   │     └───────────────────────┘
   └────────────────────────┘     │ - paymentHoldId           │
-                                 └───────────────────────────┘
-
+                                 └─────────────┬─────────────┘
                                                │
-                                               ▼ has
+                                               │ has
+                                               ▼
                               ┌─────────────────────────────────┐
                               │            DateRange            │
                               ├─────────────────────────────────┤

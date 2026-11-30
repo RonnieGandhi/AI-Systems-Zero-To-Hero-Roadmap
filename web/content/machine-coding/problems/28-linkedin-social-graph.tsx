@@ -533,12 +533,11 @@ LinkedIn (Social Graph)  ·  UML Class Diagram
                                                   │ + addUser(u): void                                 │
                                                   │ + addUndirectedConnection(id1, id2): void  «sync»  │
                                                   │ + getUser(id): User                                │
-                                                  └────────────────────────────────────────────────────┘
+                                                  └──────────────────────────┬─────────────────────────┘
                                                                              │
                          ┌───────────────────────────────────────────────────┼───────────────────────────────────────────────────┐
+                         │ stores (nodes)                                    │ recommends-via                                    │ notifies
                          ▼                                                   ▼                                                   ▼
-                         stores (nodes)                                      recommends-via                                      notifies
-
   ┌────────────────────────────────────────────┐        ┌─────────────────────────────────────────┐        ┌──────────────────────────────────────────┐
   │                    User                    │        │               «interface»               │        │               «interface»                │
   ├────────────────────────────────────────────┤        │         RecommendationStrategy          │        │              GraphObserver               │

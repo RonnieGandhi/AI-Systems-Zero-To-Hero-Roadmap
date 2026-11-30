@@ -532,12 +532,11 @@ Expense Tracker  ·  UML Class Diagram
                                │ + addTransaction(amount, merchant): void  «AHA categorize + threshold»  │
                                │ + setBudget(cat, limit): void                                           │
                                │ + getCategorySummaries(): Map<Category, Double>                         │
-                               └─────────────────────────────────────────────────────────────────────────┘
+                               └────────────────────────────────────┬────────────────────────────────────┘
                                                                     │
                ┌─────────────────────────────────┬──────────────────┴───────────────────┬───────────────────────────────────────────────┐
+               │ tracks                          │ enforces                             │ categorizes-via                               │ alerts
                ▼                                 ▼                                      ▼                                               ▼
-               tracks                            enforces                               categorizes-via                                 alerts
-
   ┌─────────────────────────┐    ┌───────────────────────────────┐    ┌───────────────────────────────────┐    ┌────────────────────────────────────────────────┐
   │       Transaction       │    │            Budget             │    │            «interface»            │    │                  «interface»                   │
   ├─────────────────────────┤    ├───────────────────────────────┤    │      CategorizationStrategy       │    │                 BudgetObserver                 │

@@ -1023,12 +1023,11 @@ Music Playlist Manager  ·  UML Class Diagram
    │ + moveBefore(id, target)  «AHA O(1) relink»      │
    │ + next()  + prev()  «AHA mode-driven»            │
    │ + toggleShuffle()  «Fisher-Yates»                │
-   └──────────────────────────────────────────────────┘
+   └─────────────────────────┬────────────────────────┘
                              │
               ┌──────────────┴───────────────┬───────────────────────────┬──────────────────────┐
+              │ links (DLL)                  │ indexes                   │ repeat               │ shuffle
               ▼                              ▼                           ▼                      ▼
-              links (DLL)                    indexes                     repeat                 shuffle
-
   ┌───────────────────────┐     ┌─────────────────────────┐     ┌─────────────────┐     ┌───────────────┐
   │     PlaylistNode      │     │          Song           │     │     «enum»      │     │    «enum»     │
   ├───────────────────────┤     ├─────────────────────────┤     │   RepeatMode    │     │  ShuffleMode  │

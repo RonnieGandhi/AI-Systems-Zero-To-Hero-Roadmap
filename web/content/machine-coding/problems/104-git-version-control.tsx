@@ -516,18 +516,18 @@ Git Version Control  ·  UML Class Diagram
                               │ + add(path, content)  «hash blob + stage»          │
                               │ + commit(author, message)  «AHA tree + DAG»        │
                               │ + log()  walk parent links                         │
-                              └────────────────────────────────────────────────────┘
-                                                         │
-                                                         ▼ owns
+                              └──────────────────────────┬─────────────────────────┘
+                                                         │ owns
+                                                         ▼
                                        ┌──────────────────────────────────┐
                                        │          ObjectDatabase          │
                                        ├──────────────────────────────────┤
                                        │ - store: Map<String, GitObject>  │
                                        ├──────────────────────────────────┤
                                        │ + store(obj)  get(hash)          │
-                                       └──────────────────────────────────┘
-                                                         │
-                                                         ▼ stores (content-addressed)
+                                       └─────────────────┬────────────────┘
+                                                         │ stores (content-addressed)
+                                                         ▼
                                    ┌──────────────────────────────────────────┐
                                    │                 abstract                 │
                                    │                GitObject                 │
@@ -536,7 +536,7 @@ Git Version Control  ·  UML Class Diagram
                                    ├──────────────────────────────────────────┤
                                    │ + type()  serialize()                    │
                                    │ # computeHash()  «AHA SHA-1 of content»  │
-                                   └──────────────────────────────────────────┘
+                                   └─────────────────────┬────────────────────┘
                    ┌─────────────────────────────────────┼──────────────────────────────────────┐
                    △                                     △                                      △
                    is-a                                  is-a                                   is-a

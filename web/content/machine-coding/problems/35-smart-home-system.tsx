@@ -727,7 +727,7 @@ Smart Home System  ·  UML Class Diagram
   ├──────────────────────────────────────────────┤
   │ + executeCommand(cmd): void                  │
   │ + undoLastCommand(): void  «reverse replay»  │
-  └──────────────────────────────────────────────┘
+  └───────────────────────┬──────────────────────┘
                           │
                           ▼
                           queues & replays
@@ -752,7 +752,7 @@ Smart Home System  ·  UML Class Diagram
                               ├────────────────────────┤
                               │ + getName(): String    │
                               │ + getStatus(): String  │
-                              └────────────────────────┘
+                              └────────────┬───────────┘
                                            │
                      ┌─────────────────────┴─────────────────────┐
                      △                                           △

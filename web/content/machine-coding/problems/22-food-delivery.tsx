@@ -629,11 +629,11 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
                                                         │ + placeOrder(restId, loc): Order                  │
                                                         │ + addDriver(d): void                              │
                                                         │ + setStrategy(s): void                            │
-                                                        └───────────────────────────────────────────────────┘
+                                                        └─────────────────────────┬─────────────────────────┘
                                                                                   │
                            ┌──────────────────────────────────────────────────────┼──────────────────────────────────────────────────┐
+                           │ registers                                            │ pools                                            │ matches-via
                            ▼                                                      ▼                                                  ▼
-                        registers                                              pools                                              matches-via
   ┌────────────────────────────────────────────────┐        ┌───────────────────────────────────────────┐        ┌───────────────────────────────────────┐
   │                     Order                      │        │                  Driver                   │        │              «interface»              │
   ├────────────────────────────────────────────────┤        ├───────────────────────────────────────────┤        │      DeliveryAssignmentStrategy       │
@@ -645,9 +645,9 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
   │ - lock: ReentrantLock                          │        ├───────────────────────────────────────────┤                      ┊
   ├────────────────────────────────────────────────┤        │ + acquire(): boolean  «AHA atomic claim»  │                      ┊
   │ + updateStatus(next): boolean  «forward-only»  │        │ + release(): void                         │                      ┊
-  │ + assignDriver(d): void                        │        └───────────────────────────────────────────┘                      ┊ 
+  │ + assignDriver(d): void                        │        └───────────────────────────────────────────┘                      ┊
   │ + addObserver(o): void                         │                                                                           ┊
-  └────────────────────────────────────────────────┘                                                                           ┊
+  └────────────────────────┬───────────────────────┘                                                                           ┊
                            │ notifies                                                                                          ┊
                            ▼                                                                                                   ┊
      ┌───────────────────────────────────────────┐                                                                             ┊
@@ -666,7 +666,7 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
   │ + onOrderStatusChanged(..)  │    │ + onOrderStatusChanged(..)  │                                                           ┊
   └─────────────────────────────┘    └─────────────────────────────┘                                                           ┊
                                                                                                                                ┊ implements
-                                                                                                                    ┌──────────┴────────────────┐                      
+                                                                                                                    ┌──────────┴────────────────┐
                                                                                                                     ┊                           ┊
                                                                                                       ┌───────────────────────────┐    ┌────────────────────────────┐
                                                                                                       │   NearestDriverStrategy   │    │ HighestRatedDriverStrategy │

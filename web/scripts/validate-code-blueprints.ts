@@ -69,7 +69,8 @@ function extractTemplate(src: string, constName: string): { code: string; startL
   const match = re.exec(src);
   if (!match) return null;
   const raw = match[1];
-  if (/(?<!\\)\$\{/.test(raw)) {
+  // A "${" is escaped only when preceded by an odd number of backslashes ("\\${x}" still interpolates).
+  if (/(?<!\\)(?:\\\\)*\$\{/.test(raw)) {
     throw new Error(`${constName} contains an unescaped \${...} interpolation`);
   }
   // Evaluating the literal applies exactly the escape rules the browser sees.
@@ -334,8 +335,8 @@ async function main() {
   };
 
   if (updateBaseline) {
-    if (onlySlug || selectedLangs.length !== LANG_COUNT) {
-      console.error("--update-baseline needs a full run (no --only or --langs).");
+    if (onlySlug || skipRun || selectedLangs.length !== LANG_COUNT) {
+      console.error("--update-baseline needs a full run (no --only, --langs or --no-run).");
       process.exit(1);
     }
     saveBaseline(BASELINE_FILE, current, "Known code blueprint failures. Entries may only be removed. Regenerate with: bun run validate:code-blueprints --update-baseline");
@@ -349,7 +350,7 @@ async function main() {
   const reportable = useBaseline ? failures.filter((f) => diff.regressions.includes(keyOf(f))) : failures;
 
   if (diff.known > 0) console.warn(`${diff.known} known failing blueprint(s) are in scripts/baselines/code-blueprints.json and were not re-reported.`);
-  if (diff.improvements.length > 0) {
+  if (diff.improvements.length > 0 && !skipRun) {
     console.warn(`${diff.improvements.length} baselined blueprint(s) now pass. Lock in the progress with --update-baseline.`);
   }
 

@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Pastebin (LLD)";
 export const summary = "Design the low-level data model and service logic for a Pastebin-like service supporting paste creation with optional TTL, Base62 short URL generation, and expiry cleanup.";
@@ -729,49 +730,51 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between paste metadata, Base62 encoders, and sweeper engines:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service owns two maps, one from short key to paste and one from content hash to short key for deduplication, plus an atomic id generator and a background sweeper. Short keys come from a stateless Base62 encoder. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Pastebin (LLD)  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     PasteService                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - pasteStore: Map<String, Paste>                     │
-  │ - contentHashToKey: Map<String, String>              │
-  │ - globalIdGenerator: AtomicLong                      │
-  │ - rwLock: ReentrantReadWriteLock                     │
-  │ - sweeperExecutor: ScheduledExecutorService          │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── manages storage ──► (Many) Paste
-   ├──► [has-a] 1 ── relies on ──► (1) Base62Encoder
-   └──► [has-a] 1 ── maintains content reference ──► (1) SHA256
+  ┌─────────────────────────────────────────────────────────┐
+  │                      PasteService                       │
+  ├─────────────────────────────────────────────────────────┤
+  │ - pasteStore: Map<String, Paste>                        │
+  │ - contentHashToKey: Map<String, String>                 │
+  │ - globalIdGenerator: AtomicLong                         │
+  │ - rwLock: ReentrantReadWriteLock                        │
+  │ - sweeperExecutor: ScheduledExecutorService             │
+  ├─────────────────────────────────────────────────────────┤
+  │ + createPaste(content, creator, ttl, vis)  «AHA dedup»  │
+  │ + getPaste(key)  «AHA lazy evict»                       │
+  │ + purgeExpiredPastes()  «sweeper»                       │
+  └──────────────────┬──────────────────────────────────────┘
+                     │
+                     ┼────────────────────────────────────────────┬───────────────────────────────────────┐
+                     │ stores                                     │ keys via                              │ scoped by
+                     ▼                                            ▼                                       ▼
+  ┌─────────────────────────────────────┐      ┌────────────────────────────────────┐      ┌────────────────────────────┐
+  │                Paste                │      │              «static»              │      │           «enum»           │
+  ├─────────────────────────────────────┤      │           Base62Encoder            │      │         Visibility         │
+  │ - id: long                          │      ├────────────────────────────────────┤      ├────────────────────────────┤
+  │ - shortKey: String                  │      │ - BASE62_CHARACTERS: String        │      │ PUBLIC, PRIVATE, UNLISTED  │
+  │ - content, creatorId: String        │      ├────────────────────────────────────┤      └────────────────────────────┘
+  │ - expiryTimeMs: long  (-1 = never)  │      │ + encode(id)  «AHA no collisions»  │
+  │ - visibility: Visibility            │      │ + decode(key)                      │
+  │ - creationTimeMs: long              │      └────────────────────────────────────┘
+  ├─────────────────────────────────────┤
+  │ + isExpired(now)                    │
+  └─────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Paste                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: long                                           │
-  │ - shortKey: String                                   │
-  │ - content: String                                    │
-  │ - creatorId: String                                  │
-  │ - expiryTimeMs: long                                 │
-  │ - visibility: Visibility                             │
-  │ - creationTimeMs: long                               │
-  └──────────────────────────────────────────────────────┘
+  AHA: a monotonic counter -> Base62 gives a ~7-char key that is unique BY CONSTRUCTION (no retry loop).
+  SHA-256 of content maps to an existing key so identical pastes are deduped in O(1). Expiry is HYBRID:
+  lazy evict on read guarantees stale data is never served; a background sweeper reclaims never-read pastes.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    Base62Encoder                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - BASE62_CHARACTERS: final String                    │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ stores/keys    rwLock: many readers, exclusive writers    «static» encoder  «enum» visibility
+`} />
           <ul>
-            <li><strong>Paste Object</strong>: Preserves text content, creator labels, absolute expiration time limits, and public accessibility tags.</li>
-            <li><strong>Base62Encoder Module</strong>: Static translator converting keys safely using alphanumeric alphabets.</li>
+            <li><strong>Paste</strong>: Preserves content, creator, absolute expiry time, visibility, and creation time.</li>
+            <li><strong>Dual index</strong>: <code>pasteStore</code> serves reads by key while <code>contentHashToKey</code> enables SHA-256 deduplication.</li>
+            <li><strong>Stateless encoding</strong>: <code>Base62Encoder</code> maps a monotonic numeric id to a short alphanumeric key.</li>
           </ul>
         </div>
       ),
@@ -787,6 +790,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples short-string translation logic (<code>Base62Encoder</code>) from the primary storage engine (<code>PasteService</code>).</li>
             <li><strong>Open/Closed Principle (OCP)</strong>: The background purging cleaner operates as an decoupled cron thread, enabling modifications without altering the primary read pathways.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Base62 Keys, Content Dedup & Hybrid Expiry",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Pastebin looks trivial until you ask three questions: how to turn an id into a short URL, how to avoid storing the same text twice, and how to make expired data actually disappear without scanning everything constantly.</p>
+          <h3>Base62 Turns A Counter Into A Short URL</h3>
+          <p>A monotonic counter guarantees uniqueness but a raw number is long and ugly in a URL. Base62 re-expresses that number in sixty-two URL-safe characters, so a billion-scale id collapses to roughly seven characters. The aha moment is that encoding is reversible and collision-free by construction: because each id is unique, its Base62 string is unique, so no lookup or retry loop is ever needed to find a free key.</p>
+          <h3>Deduplication By Content Hash</h3>
+          <p>Identical pastes are common, so the service hashes content with SHA-256 and keeps a map from hash to existing key. A new paste that hashes to an existing, still-valid entry with the same creator and visibility simply returns the old key instead of storing a duplicate. The hash collapses an expensive full-text comparison into a constant-time map lookup.</p>
+          <h3>Lazy Plus Sweeper Expiry</h3>
+          <p>Expiry uses two mechanisms that cover each other. On every read the service checks the time to live and evicts the entry if it has expired, so a stale paste is never served even for a moment. But lazy eviction alone leaves never-read expired pastes lingering forever, so a background sweeper periodically purges them to reclaim memory. Together they give both correctness on the read path and bounded storage over time.</p>
+          <ol>
+            <li>Increment a counter and Base62-encode it into a short key.</li>
+            <li>Hash content and reuse an existing key on a valid match.</li>
+            <li>On read, evict and return nothing if the paste has expired.</li>
+            <li>Periodically sweep expired pastes that were never read.</li>
+          </ol>
         </div>
       ),
     },
@@ -839,11 +864,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating content deduplication, Base62 encoders, and lazy evictions in Java and Python:</p>
+          <p>Production reference implementations demonstrating content deduplication, Base62 encoders, and lazy evictions in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Pastebin is a keyed-store problem with encoding and expiry, so it connects to other caching, TTL, and short-key designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory KV Store</Link> shares keyed storage with TTL-based expiry.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> shares time-window expiry and background cleanup.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/67-thumbnail-service" className="content-internal-link">Thumbnail Service</Link> shares content-hash keying and deduplication.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the short-key generation scheme.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates encoding, storage, and cleanup.</li>
+          </ul>
         </div>
       ),
     },

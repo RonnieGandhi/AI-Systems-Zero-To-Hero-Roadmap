@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Metrics Aggregator";
 export const summary = "Design a metrics aggregation system collecting raw metric samples, computing rollups at multiple resolutions (1m/5m/1h), and serving percentile queries (p50/p95/p99).";
@@ -726,56 +727,52 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Pyramidal aggregation tree showing raw sample routing to bucket buckets:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>Raw samples flow into per-minute buckets that merge upward into coarser tiers, while a stateless calculator derives percentiles from each bucket's histogram. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Metrics Aggregator  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     RollupBucket                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - startTimeMs: long                                  │
-  │ - endTimeMs: long                                    │
-  │ - min: double                                        │
-  │ - max: double                                        │
-  │ - sum: double                                        │
-  │ - count: long                                        │
-  │ - bucketBoundaries: double[]                         │
-  │ - histogramCounts: long[]                            │
-  └──────────────────────────────────────────────────────┘
+                ┌───────────────────────────────────────────────────┐
+                │                 MetricsAggregator                 │
+                ├───────────────────────────────────────────────────┤
+                │ - rawStores: Map<String, Queue<MetricSample>>     │
+                │ - rollups1m: Map<String, List<RollupBucket>>      │
+                │ - rollups5m: Map<String, List<RollupBucket>>      │
+                │ - rollups1h: Map<String, List<RollupBucket>>      │
+                │ - bucketBoundaries: double[]                      │
+                ├───────────────────────────────────────────────────┤
+                │ + recordSample(name, value, tags)                 │
+                │ + runRollup1m/5m/1h(name, start)  «AHA merge up»  │
+                │ + query(name, start, end, res)                    │
+                └─────────────────────────┬─────────────────────────┘
+                                          │
+                      ┌───────────────────┴────────────────────┬───────────────────────────────────────────────┐
+                      │ tiered buckets                         │ raw input                                     │ reads bucket
+                      ▼                                        ▼                                               ▼
+  ┌───────────────────────────────────────┐     ┌─────────────────────────────┐     ┌────────────────────────────────────────────────────┐
+  │             RollupBucket              │     │        MetricSample         │     │                      «static»                      │
+  ├───────────────────────────────────────┤     ├─────────────────────────────┤     │                PercentileCalculator                │
+  │ - startTimeMs, endTimeMs: long        │     │ - metricName: String        │     ├────────────────────────────────────────────────────┤
+  │ - min, max, sum: double  count: long  │     │ - value: double             │     │ + computePercentile(bucket, p)  «AHA interpolate»  │
+  │ - bucketBoundaries: double[]          │     │ - timestampMs: long         │     └────────────────────────────────────────────────────┘
+  │ - histogramCounts: long[]             │     │ - tags: Map<String,String>  │
+  ├───────────────────────────────────────┤     └─────────────────────────────┘
+  │ + recordValue(v)                      │
+  │ + merge(other)  «AHA additive»        │
+  └───────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  MetricsAggregator                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - rawStores: ConcurrentHashMap<String, Queue<Met...  │
-  │ - rollups1m: ConcurrentHashMap<String, List<Roll...  │
-  │ - rollups5m: ConcurrentHashMap<String, List<Roll...  │
-  │ - rollups1h: ConcurrentHashMap<String, List<Roll...  │
-  │ - bucketBoundaries: double[]                         │
-  └──────────────────────────────────────────────────────┘
+  Pyramid: raw ─1m─▶ RollupBucket ─merge─▶ 5m ─merge─▶ 1h   (each tier reuses the tier below, sample touched once)
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     MetricSample                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - metricName: String                                 │
-  │ - value: double                                      │
-  │ - timestampMs: long                                  │
-  │ - tags: Map<String, String>                          │
-  └──────────────────────────────────────────────────────┘
+  AHA: all stats are MERGEABLE (sum/count/min/max combine; histogram bins add elementwise), so coarser tiers are
+  built by ADDING finer buckets -- no re-scan of raw data. Fixed histogram => constant memory regardless of volume;
+  percentile = find rank (count*p/100), locate crossing bin, then LINEARLY interpolate within it (approx, no raw kept).
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 PercentileCalculator                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    merge = elementwise add    «static» stateless calculator    histogram = fixed bins
+`} />
           <ul>
-            <li><strong>MetricSample</strong>: Encapsulates value, time, and tag metadata.</li>
-            <li><strong>RollupBucket</strong>: Maintains basic aggregations (min, max, sum, count) and histogram bucket distributions.</li>
-            <li><strong>PercentileCalculator</strong>: Estimates arbitrary percentile values from histogram buckets.</li>
+            <li><strong>RollupBucket</strong>: Holds min, max, sum, count, and a histogram, and knows how to merge another bucket into itself.</li>
+            <li><strong>Tiered rollups</strong>: The aggregator keeps 1m, 5m, and 1h bucket lists, each tier built from the one below it.</li>
+            <li><strong>PercentileCalculator</strong>: A stateless helper that interpolates p50, p95, and p99 from a bucket's histogram.</li>
           </ul>
         </div>
       ),
@@ -791,6 +788,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Strategy Pattern</strong>: Encapsulates percentile estimation within a dedicated calculator class, enabling easy swapping of linear interpolation with other approaches (e.g. DDSketch, t-digest).</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Clearly segregates metric collection, rollup processing, interpolation arithmetic, and range querying.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Pyramidal Rollups & Histogram Percentiles",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Two ideas let this system answer percentile queries over long ranges cheaply: aggregates that compose, and a histogram that approximates percentiles in fixed memory.</p>
+          <h3>Mergeable Aggregates Build A Pyramid</h3>
+          <p>Recomputing a one-hour summary from raw samples every time would be wasteful. The aha moment is that the chosen statistics are all mergeable: sum, count, min, and max of a union are simple combinations of the parts, and histogram bins add elementwise. So a 5-minute bucket is built by merging twelve 1-minute buckets, and an hour from twelve 5-minute buckets. Each raw sample is touched once at the base tier, and every coarser tier reuses the tier below, turning rollups into cheap additions.</p>
+          <h3>Why Means Are Not Enough</h3>
+          <p>Averages hide tail latency, so the system tracks percentiles. Storing every sample to compute an exact p99 would cost unbounded memory. Instead each bucket keeps a fixed histogram: counts of values falling between preset boundaries. Memory is constant regardless of sample volume, and crucially histograms merge by adding bins, which is what makes them survive the pyramid.</p>
+          <h3>Interpolating A Percentile</h3>
+          <p>To find p95, compute the target rank as count times the percentile, then walk the bins accumulating counts until the running total crosses that rank. The answer lies inside the crossing bin, so the calculator linearly interpolates between that bin's lower and upper boundary using how far into the bin the target fell. This yields a close estimate with no raw data retained.</p>
+          <ol>
+            <li>Record each raw sample into the current 1-minute bucket and histogram.</li>
+            <li>Merge lower tiers upward since all stats are additive.</li>
+            <li>For a percentile, find the rank and locate the crossing bin.</li>
+            <li>Interpolate within that bin for the estimated value.</li>
+          </ol>
         </div>
       ),
     },
@@ -848,11 +867,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating pyramidal aggregation windows, histogram bucketing, and linear percentile interpolation in Java and Python:</p>
+          <p>Production reference implementations demonstrating pyramidal aggregation windows, histogram bucketing, and linear percentile interpolation in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A metrics aggregator is a windowed rollup and approximation problem, so it connects to other counting and real-time designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/72-live-reactions" className="content-internal-link">Live Reactions</Link> shares windowed flush-and-aggregate mechanics.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/74-like-count-sharded" className="content-internal-link">Sharded Like Count</Link> shares periodic rollup into cached aggregates.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/76-realtime-dashboard" className="content-internal-link">Realtime Dashboard</Link> visualizes these aggregated series.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> isolates the percentile estimation approach.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates ingestion, rollup, and querying.</li>
+          </ul>
         </div>
       ),
     },

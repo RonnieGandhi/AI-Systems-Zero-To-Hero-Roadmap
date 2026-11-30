@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Deck of Cards / Poker";
 export const summary = "Model a standard 52-card deck with Fisher-Yates shuffling, card dealing, and a rule-engine Poker hand evaluator that classifies hand tiers (Royal Flush down to High Card) and implements kicker-based tie breaking.";
@@ -376,6 +377,10 @@ export function runDriver(): void {
   else if (outcome < 0) console.log("Player 2 Wins!");
   else console.log("Split Pot!");
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -583,25 +588,58 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Class organization showing Deck, Card, and Hand evaluation:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The deck holds the 52 cards and deals them out, while a poker hand takes five cards and evaluates itself into a tier plus an ordered list of tie-breakers. Card and the two enums are immutable value objects. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Deck of Cards / Poker  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Deck                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - cards: List<Card>                                  │
-  │ - cards: List<Card>                                  │
-  │ - handRank: HandRank                                 │
-  │ - tieBreakers: List<Integer>                         │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── contains ──► (52) Cards
+  ┌────────────────────────────────────┐          ┌────────────────────────────────────────────────┐
+  │                Deck                │          │                  «Comparable»                  │
+  ├────────────────────────────────────┤          │                   PokerHand                    │
+  │ - cards: List<Card>                │          ├────────────────────────────────────────────────┤
+  ├────────────────────────────────────┤          │ - cards: List<Card>                            │
+  │ + reset(): void  «sync»            │          │ - handRank: HandRank                           │
+  │ + shuffle(): void  «Fisher-Yates»  │          │ - tieBreakers: List<Integer>                   │
+  │ + deal(count): List<Card>          │          ├────────────────────────────────────────────────┤
+  └─────────────────────────────────┬──┘          │ - evaluate(): void  «AHA freq-table classify»  │
+                                    │             │ - checkStraight(): boolean                     │
+                                    │             │ + compareTo(other): int  «kickers»             │
+                                    │             └─────┬─────────────────────────┬────────────────┘
+                                    │ deals Cards       │ evaluates 5 Cards       │ classifies
+                                    ▼                   ▼                         ▼
+                                  ┌──────────────────────────┐   ┌─────────────────────────────────┐
+                                  │   «value, Comparable»    │   │             «enum»              │
+                                  │           Card           │   │            HandRank             │
+                                  ├──────────────────────────┤   ├─────────────────────────────────┤
+                                  │ - rank: Rank             │   │ HIGH_CARD..ROYAL_FLUSH (score)  │
+                                  │ - suit: Suit             │   └─────────────────────────────────┘
+                                  ├──────────────────────────┤
+                                  │ + compareTo(other): int  │
+                                  └────┬─────────────────────┘
+                                       │
+                        ┌──────────────┴──────────────┐
+                        │ rank                        │ suit
+                        ▼                             ▼
+              ┌───────────────────┐         ┌──────────────────┐
+              │      «enum»       │         │      «enum»      │
+              │       Rank        │         │       Suit       │
+              ├───────────────────┤         ├──────────────────┤
+              │ TWO..ACE (value)  │         │ SPADES, HEARTS,  │
+              └───────────────────┘         │ DIAMONDS, CLUBS  │
+                                            └──────────────────┘
 
-`
-          } />
+  ·· Card uses Rank + Suit; PokerHand classifies into HandRank
+
+  AHA: every hand = (tier, sorted tie-breaker vector). Same-tier hands compare those
+  vectors element-by-element, which is exactly how kickers resolve a tie at the table.
+
+  Legend:   ◆── owns    ──▶ deals/evaluates    «enum»/«value» immutable types
+`} />
+          <ul>
+            <li><strong>Immutable cards</strong>: <code>Card</code> is a value object of rank and suit, safe to share across hands and threads.</li>
+            <li><strong>Self-evaluating hands</strong>: <code>PokerHand</code> computes its <code>handRank</code> and <code>tieBreakers</code> once at construction, so comparison is pure.</li>
+            <li><strong>Deck owns the cards</strong>: <code>Deck</code> builds, shuffles, and deals, keeping randomness and dealing isolated from evaluation.</li>
+          </ul>
         </div>
       ),
     },
@@ -623,6 +661,27 @@ Domain Class Diagram & Entity Relationships:
       ),
     },
     {
+      type: "algorithm",
+      title: "Algorithm: Hand Classification & Kicker Tie-Breaking",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Evaluating a five-card poker hand is a classic rule-engine problem. The elegant trick is to reduce the hand to two cheap signals, a flush flag and a rank-frequency table, and let those drive every classification with no sprawling special cases.</p>
+          <h3>Two Signals Decide Everything</h3>
+          <p>First sort the hand by rank. A flush is true when all five suits are equal. A straight is true when the five ranks are consecutive, with one edge case for the wheel where Ace plays low below the two. Then build a frequency map of how many times each rank appears and sort its entries by count, breaking ties by rank. That single sorted frequency list distinguishes four-of-a-kind, full house, three-of-a-kind, two pair, and one pair just by reading the top counts.</p>
+          <h3>Classifying By Precedence</h3>
+          <ol>
+            <li>Flush and straight together give a straight flush, or a royal flush when it tops out at the ace.</li>
+            <li>A top frequency of four is four-of-a-kind; a three paired with a two is a full house.</li>
+            <li>A flush or a straight alone slots in next.</li>
+            <li>Otherwise the top counts resolve to trips, two pair, one pair, or high card.</li>
+          </ol>
+          <h3>Kickers Are Just A Sorted Vector</h3>
+          <p>The aha moment is representing every hand as a tier plus an ordered list of tie-breaker ranks. When two hands share a tier, comparing those vectors element by element settles the winner exactly the way kickers work at the table. Because the frequency entries are already sorted by count then rank, the quad rank comes before its kicker, the trips rank before the pair, and so on automatically. The ace-low wheel is the one place the tie-breaker vector is overridden to rank the five as the high card.</p>
+        </div>
+      ),
+    },
+    {
       type: "execution-workflows",
       title: "Core Execution Workflows",
       icon: "{ }",
@@ -635,7 +694,7 @@ Domain Class Diagram & Entity Relationships:
             <li>Classify combinations by evaluating:
               <ol type="a">
                 <li>Flush predicates (all suits uniform).</li>
-                <li>Straight predicates (cards sorted sequentially, allowing Ace-low straight `A,2,3,4,5`).</li>
+                <li>Straight predicates (cards sorted sequentially, allowing the Ace-low straight <code>A, 2, 3, 4, 5</code>).</li>
                 <li>Group occurrences of card ranks to detect pairs, double-pairs, triplets, full houses, and quads.</li>
               </ol>
             </li>
@@ -666,11 +725,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating modular shufflers in Java and Python:</p>
+          <p>Clean reference designs demonstrating Fisher-Yates shuffling and frequency-driven hand evaluation in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Modelling cards and evaluating hands is a rule-engine design over immutable value objects, so it connects to other game and classification problems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/09-tic-tac-toe" className="content-internal-link">Tic Tac Toe</Link> is another game-modelling problem with win-detection rules.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/02-snake-and-ladder" className="content-internal-link">Snake and Ladder</Link> shares the dice-and-board game domain with randomized state.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/14-chess-game" className="content-internal-link">Chess Game</Link> is a deeper rule-engine over a board of immutable pieces.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> frames hand classification as a swappable rule engine.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/prototype" className="content-internal-link">Prototype</Link> fits cloning immutable card value objects.</li>
+          </ul>
         </div>
       ),
     },

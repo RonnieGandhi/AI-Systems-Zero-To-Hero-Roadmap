@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Shopping Cart (Guest Merge)";
 export const summary = "Design a shopping cart supporting both guest (session-based) and authenticated (account-based) modes, with cart merge on login and conflict resolution when items exist in both carts.";
@@ -380,13 +381,13 @@ async function runDemo() {
   console.log("Guest Cart Qty of laptop: " + guestCart.items.get("laptop")?.quantity);
   console.log("User Cart Qty of laptop: " + userCart.items.get("laptop")?.quantity);
 
-  console.log("\nLogging in guest to merge carts with PREFER_HIGHER_QTY policy...");
+  console.log("\\nLogging in guest to merge carts with PREFER_HIGHER_QTY policy...");
   const result = service.merge(sessionId, userId, MergePolicy.PREFER_HIGHER_QTY);
 
   console.log("Merge complete. Notifications:");
   result.notifications.forEach(note => console.log(" - " + note));
 
-  console.log("\nFinal Merged User Cart Items:");
+  console.log("\\nFinal Merged User Cart Items:");
   for (const item of result.mergedCart.items.values()) {
     console.log("Product: " + item.productId + ", Qty: " + item.quantity + ", Price: $" + item.unitPrice);
   }
@@ -616,56 +617,56 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Entity blueprint mapping session carts, user records, and stock checkers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The merge service owns both guest and user carts, reconciles them under a chosen policy, validates against inventory, and returns a result bundling the merged cart with notifications. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Shopping Cart (Guest Merge)  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       CartItem                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - productId: String                                  │
-  │ - quantity: int                                      │
-  │ - unitPrice: double                                  │
-  │ - addedAt: long                                      │
-  └──────────────────────────────────────────────────────┘
+                                                         ┌───────────────────────────────────────────────────────────┐
+                                                         │                     CartMergeService                      │
+                                                         ├───────────────────────────────────────────────────────────┤
+                                                         │ - guestCarts: Map<String, Cart>                           │
+                                                         │ - userCarts: Map<String, Cart>                            │
+                                                         │ - inventoryService: InventoryService                      │
+                                                         ├───────────────────────────────────────────────────────────┤
+                                                         │ + merge(sessionId, userId, policy)  «AHA policy + clamp»  │
+                                                         │ + getGuestCart(sessionId)  getUserCart(userId)            │
+                                                         └─────────────────────────────┬─────────────────────────────┘
+                                                                                       │
+                    ┌───────────────────────────────────────────────┬──────────────────┴───────────────────────────┬───────────────────────────────────────┐
+                    │ holds carts                                   │ checks stock                                 │ returns                               │ resolves by
+                    ▼                                               ▼                                              ▼                                       ▼
+  ┌───────────────────────────────────┐    ┌─────────────────────────────────────────────────┐    ┌────────────────────────────────┐    ┌────────────────────────────────────┐
+  │               Cart                │    │                InventoryService                 │    │          MergeResult           │    │               «enum»               │
+  ├───────────────────────────────────┤    ├─────────────────────────────────────────────────┤    ├────────────────────────────────┤    │            MergePolicy             │
+  │ - cartId: String                  │    │ - stockRegistry: Map<String, Integer>           │    │ - mergedCart: Cart             │    ├────────────────────────────────────┤
+  │ - items: Map<String, CartItem>    │    ├─────────────────────────────────────────────────┤    │ - notifications: List<String>  │    │ KEEP_GUEST, KEEP_USER              │
+  │ - lastUpdated: long               │    │ + getAvailableStock(productId)  «clamp source»  │    └────────────────────────────────┘    │ SUM_QUANTITIES, PREFER_HIGHER_QTY  │
+  ├───────────────────────────────────┤    └─────────────────────────────────────────────────┘                                          └────────────────────────────────────┘
+  │ + addItem(productId, qty, price)  │
+  │ + clear()                         │
+  └─────────────────┬─────────────────┘
+                    │ maps productId -> CartItem
+                    │
+                    ▼
+  ┌─────────────────────────────────────┐
+  │              CartItem               │
+  ├─────────────────────────────────────┤
+  │ - productId: String                 │
+  │ - quantity: int                     │
+  │ - unitPrice: double  addedAt: long  │
+  └─────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   CartMergeService                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - guestCarts: Map<String, Cart>                      │
-  │ - userCarts: Map<String, Cart>                       │
-  │ - inventoryService: InventoryService                 │
-  └──────────────────────────────────────────────────────┘
+  AHA: both carts are Map<productId, CartItem>, so merge is ONE linear pass over guest items (no cross-join). Policy resolves
+  duplicates: KEEP_GUEST / KEEP_USER / SUM / max(). Then INVENTORY CLAMPS: 0 stock -> remove + notify; shortfall -> trim + notify.
+  Guest session is DISCARDED after merge, so logging in twice cannot double-apply guest items (idempotent move, not copy).
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Cart                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - cartId: String                                     │
-  │ - items: Map<String, CartItem>                       │
-  │ - lastUpdated: long                                  │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     MergeResult                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - mergedCart: Cart                                   │
-  │ - notifications: List<String>                        │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   InventoryService                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - stockRegistry: Map<String, Integer>                │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    «enum» merge policy    clamp = min(resolvedQty, availableStock)    map key = productId
+`} />
           <ul>
-            <li><strong>Cart & CartItem</strong>: Models generic collection bins with quantity and unit cost fields.</li>
-            <li><strong>InventoryService</strong>: Checks product counts before finalizing user balances.</li>
-            <li><strong>CartMergeService</strong>: Clears session logs after copying active balances.</li>
+            <li><strong>Cart and CartItem</strong>: Model an item-keyed bin with quantity and unit price, shared by both guest and user sides.</li>
+            <li><strong>CartMergeService</strong>: Reconciles the two carts by policy, trims against stock, clears the guest session, and emits notifications.</li>
+            <li><strong>InventoryService and MergeResult</strong>: Supply the live stock lookup and carry the merged cart plus any adjustment alerts back to the caller.</li>
           </ul>
         </div>
       ),
@@ -681,6 +682,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Facade Pattern</strong>: Exposes a single unified interface (<code>merge</code>) that encapsulates the complexity of inventory checking, quantity adjustments, notifications generating, and session clearing.</li>
             <li><strong>Dependency Inversion Principle (DIP)</strong>: Ensures <code>CartMergeService</code> depends on abstract inventory validation lookups, decoupled from backend database details.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Policy-Driven Merge With Inventory Clamping",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Merging two carts looks trivial until the same product appears in both and the real-world stock does not cover what the shopper wants. The algorithm resolves conflicts by policy, then clamps everything to what is actually available.</p>
+          <h3>Key By Product, Resolve By Policy</h3>
+          <p>Both carts are maps keyed by product id, which turns merge into a single pass over the guest items. For a product that exists only on the guest side, it moves over unchanged. For a product in both carts, the chosen policy decides the quantity: keep the guest value, keep the user value, sum them, or take the higher of the two. The aha moment is that keying by product reduces an apparent cross-join to one linear scan, and the policy is just a small function swapped at the decision point.</p>
+          <h3>Inventory Clamping And Notifications</h3>
+          <p>A resolved quantity is only a request; stock has the final say. After resolving each item, the service reads live availability and clamps: zero stock removes the line and records an out-of-stock notice, a shortfall trims the quantity to what remains and records a reduction notice, and sufficient stock passes through untouched. Every adjustment is reported so the shopper understands why their cart changed, rather than silently losing items.</p>
+          <h3>Idempotent Session Cleanup</h3>
+          <p>Once the merge succeeds the guest session cart is discarded, so logging in twice cannot double-apply the same guest items. The merge is effectively a move, not a copy, which keeps the result stable under retries.</p>
+          <ol>
+            <li>Iterate guest items against the product-keyed user cart.</li>
+            <li>Resolve each conflict with the selected merge policy.</li>
+            <li>Clamp the resolved quantity to live stock and record adjustments.</li>
+            <li>Discard the guest session so repeated logins stay idempotent.</li>
+          </ol>
         </div>
       ),
     },
@@ -737,9 +760,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating conflict solvers, inventory integrations, and clean cleanup mechanisms in Java and Python:</p>
+          <p>Production reference implementations demonstrating conflict solvers, inventory integrations, and clean cleanup mechanisms in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -750,6 +774,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Cart merge is a conflict-resolution problem layered over inventory validation, so it connects to other commerce and reconciliation designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/86-inventory-advanced" className="content-internal-link">Inventory Management (Advanced)</Link> shares stock reservation and availability checks.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/87-order-manager" className="content-internal-link">Order Manager</Link> shares the post-cart checkout lifecycle.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/90-discount-engine" className="content-internal-link">Discount Engine</Link> shares pluggable policy evaluation over cart contents.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the conflict-resolution merge policy.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/dependencyinversion" className="content-internal-link">Dependency Inversion</Link> decouples the merge service from the inventory source.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

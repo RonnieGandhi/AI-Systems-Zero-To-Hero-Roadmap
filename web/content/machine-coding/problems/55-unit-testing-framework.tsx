@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Unit Testing Framework";
 export const summary = "Design a lightweight unit testing framework (JUnit-lite) supporting test discovery via annotations, setup/teardown lifecycle, assertions, and a result reporter.";
@@ -361,7 +362,7 @@ export class TestRunner {
           }
         }
 
-        results.add ? results.push(new TestResult(testMethod, status, failureReason)) : results.push(new TestResult(testMethod, status, failureReason));
+        results.push(new TestResult(testMethod, status, failureReason));
       }
 
       // Execute afterAlls
@@ -428,6 +429,10 @@ export function runDemo() {
   results.forEach(res => console.log(res.toString()));
   console.log("=== TS FRAMEWORK RUN COMPLETE ===");
 }
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -633,81 +638,49 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Class interactions illustrating how the Runner controls Class Instances and captures Results:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The runner is the orchestrator: it scans a target class for annotated or decorated methods, instantiates a fresh test object per method for isolation, invokes the lifecycle hooks, and records a result. The assertion library throws typed errors the runner classifies as fail versus error. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Unit Testing Framework  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      TestRunner                      │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── scans ──► (1) TestClass
-   ├──► [has-a] 1 ── instantiates ──► (Many) TestInstances
-   └──► [has-a] 1 ── generates ──► (Many) TestResults
+                   ┌─────────────────────────────────────────────────────────────┐
+                   │                         TestRunner                          │
+                   ├─────────────────────────────────────────────────────────────┤
+                   │ + run(testClass): List<TestResult>  «AHA scan + lifecycle»  │
+                   └──────────────────────────────┬──────────────────────────────┘
+                                                  │
+               ┌──────────────────────────────────┼────────────────────────────┐
+               │ scans & instantiates             │ produces                   │ status of
+               ▼                                  ▼                            ▼
+  ┌─────────────────────────┐      ┌─────────────────────────────┐      ┌────────────┐
+  │       «reflected»       │      │         TestResult          │      │   «enum»   │
+  │ TestClass  (user suite) │      ├─────────────────────────────┤      │ TestStatus │
+  ├─────────────────────────┤      │ - name: String              │      ├────────────┤
+  │ @BeforeAll / @Before    │      │ - status: TestStatus        │      │ PASS       │
+  │ @Test methods           │      │ - failureReason: Throwable  │      │ FAIL       │
+  │ @After / @AfterAll      │      └────────────────▲────────────┘      │ ERROR      │
+  └─────────────────────────┘                       ┊                   └────────────┘
+                                                    ┊
+                              throws -> FAIL/ERROR  ┊
+                                                    ┊
+                                    ┌───────────────┴───────────┐
+                                    │          Assert           │
+                                    ├───────────────────────────┤
+                                    │ + assertEquals(exp, act)  │
+                                    │ + assertTrue(cond)        │
+                                    │ + assertThrows(ex, run)   │
+                                    └───────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Assert                        │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── throws ──► (1) AssertionError
-   └──► [has-a] 1 ── throws ──► (1) vs
+  AHA: the runner never hard-codes a test. It DISCOVERS methods by reflection/decorators, then enforces
+  BeforeAll -> (new instance -> Before -> Test -> After in finally) per test -> AfterAll. An escaped
+  AssertionError => FAIL (wrong answer); any other throwable => ERROR (could not reach a verdict).
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      TestResult                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - status: TestStatus                                 │
-  │ - failureReason: Throwable                           │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    MathTestSuite                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - globalCounter: int                                 │
-  │ - localState: int                                    │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                       AfterAll                       │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                        After                         │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                        Before                        │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                         Test                         │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      BeforeAll                       │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ scans/produces    ▲┊ throws into classification    «reflected» discovered at runtime
+`} />
           <ul>
             <li><strong>TestResult</strong>: Contains test method name, completion status (PASS, FAIL for assertion mismatches, or ERROR for unhandled exceptions), and failure traces.</li>
-            <li><strong>AssertionError</strong>: Special semantic exception subclass used specifically to classify expected evaluation errors vs runtime environment crashes.</li>
+            <li><strong>Fresh instance per test</strong>: The runner builds a new target object for each method so state never leaks between tests.</li>
+            <li><strong>Assertion vs error</strong>: <code>Assert</code> throws an <code>AssertionError</code> that marks a FAIL, while any other thrown exception is classified as an ERROR.</li>
           </ul>
         </div>
       ),
@@ -723,6 +696,29 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Template Method Pattern</strong>: Defines the algorithmic skeleton of a test run (setup, execute, tear down) while subclasses/target methods furnish the actual test actions.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates assertion mechanisms (<code>Assert</code>) from scanning execution (<code>TestRunner</code>) and reporting models.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Reflective Discovery & Lifecycle Ordering",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The heart of a testing framework is turning a plain class into a schedule of callbacks. Two ideas make it work: reflection to discover what to run, and a strict ordering guarantee around every test.</p>
+          <h3>Discovery Through Reflection</h3>
+          <p>In Java the runner reads runtime-retained annotations off each declared method; in TypeScript and Python the equivalent is a metadata registry populated by decorators. Either way the output is the same: four buckets of methods keyed by lifecycle role plus the list of tests. The aha moment is that the framework never hard-codes a single test name. It discovers them, which is exactly why one runner can execute any suite ever written.</p>
+          <h3>The Lifecycle Invariant</h3>
+          <p>Around every single test the runner must guarantee the ordering BeforeAll once, then for each test a fresh instance, its Before hooks, the test body, and its After hooks, and finally AfterAll once. The subtle correctness requirement is that After must run even when the test throws, so it lives in a finally block. If an After hook itself throws, the result is downgraded to ERROR because teardown corruption invalidates the verdict.</p>
+          <h3>Classifying The Outcome</h3>
+          <p>The verdict hinges on which exception escaped. An AssertionError means the code under test ran fine but produced the wrong answer, so the status is FAIL. Any other throwable means the test could not even reach a verdict, so the status is ERROR. This single distinction is what lets a report separate real regressions from broken environments.</p>
+          <ol>
+            <li>Scan the class and bucket methods by lifecycle role.</li>
+            <li>Run BeforeAll once at suite start.</li>
+            <li>Per test: new instance, Before, test body, After in finally.</li>
+            <li>Classify: AssertionError is FAIL, any other throwable is ERROR.</li>
+            <li>Run AfterAll once at suite end.</li>
+          </ol>
         </div>
       ),
     },
@@ -773,11 +769,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating dynamic metadata scanning and lifecycle runners in Java and Python:</p>
+          <p>Clean reference designs demonstrating dynamic metadata scanning and lifecycle runners in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A testing framework is a reflection-driven execution engine, so it connects to other command-dispatch and plugin-style designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/47-workflow-engine" className="content-internal-link">Workflow Engine</Link> shares staged execution with setup, run, and rollback phases.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/51-package-manager" className="content-internal-link">Package Manager</Link> shares reflective discovery and dependency ordering.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/48-ab-testing-library" className="content-internal-link">A/B Testing Library</Link> shares a lightweight framework packaged for reuse.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> wraps each discovered test as a uniformly invoked unit.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/templatemethod" className="content-internal-link">Template Method</Link> fixes the setup, execute, teardown skeleton.</li>
+          </ul>
         </div>
       ),
     },

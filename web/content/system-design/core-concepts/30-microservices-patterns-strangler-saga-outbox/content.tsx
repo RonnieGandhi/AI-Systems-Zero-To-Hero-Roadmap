@@ -1,16 +1,17 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1, diagram2 } from "./ascii";
 
 export const title = "Microservices Patterns: Strangler, Saga, & Outbox";
-export const summary = "Three patterns for splitting monoliths safely: Strangler Fig routes traffic incrementally; Saga coordinates multi-service workflows with compensations; Outbox publishes events atomically with local DB writes.";
+export const summary = "Three patterns for splitting monoliths safely. Strangler Fig routes traffic incrementally, Saga coordinates multi-service workflows with compensations, and Outbox publishes events atomically with local DB writes.";
 
 const tablePatterns = [
   {
     "pattern": "Strangler Fig Migration",
     "mechanic": "API gateways steer requests incrementally from old monolith code to new microservices.",
-    "role": "Ensures zero-downtime migrations; isolates rewrite risks."
+    "role": "Ensures zero-downtime migrations and isolates rewrite risks."
   },
   {
     "pattern": "Saga Orchestration",
@@ -60,7 +61,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">Microservices aren't a day-one choice — they're how we decompose a monolith once team boundaries and scale demand it. Strangler fig, saga, and outbox are the patterns interviewers expect you to name.</p>
+          <p className="text-sm mb-3">Microservices aren't a day-one choice, since they are how we decompose a monolith once team boundaries and scale demand it. Strangler fig, saga, and outbox are the patterns interviewers expect you to name.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -136,16 +137,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk three patterns as parallel paths. <strong>Strangler:</strong> proxy routes traffic; new features go to new service; old monolith shrinks. <strong>Saga:</strong> choreographed or orchestrated steps with compensations on failure. <strong>Outbox:</strong> atomic local write + outbox row; relay publishes to bus — reliable at-least-once.</p>
-          <h3 className="text-sm font-semibold mt-3">Diagram A — Strangler Fig + Saga</h3>
+          <p className="text-sm">Walk three patterns as parallel paths. <strong>Strangler:</strong> the proxy routes traffic so new features go to the new service while the old monolith shrinks. <strong>Saga:</strong> choreographed or orchestrated steps with compensations on failure. <strong>Outbox:</strong> an atomic local write plus an outbox row, where a relay publishes to the bus for reliable at-least-once delivery.</p>
+          <h3 className="text-sm font-semibold mt-3">Diagram A: Strangler Fig and Saga</h3>
           <AsciiDiagram diagram={diagram1} />
-          <h3 className="text-sm font-semibold mt-3">Diagram B — Transactional Outbox (optional: service mesh for mTLS only)</h3>
-          <p className="text-sm text-muted mb-2">The outbox diagram below is the critical path for reliable events. Service mesh sidecars (Envoy) are optional infrastructure for mTLS and observability — mention briefly, do not over-index unless the interviewer asks about zero-trust networking.</p>
+          <h3 className="text-sm font-semibold mt-3">Diagram B: Transactional Outbox (optional service mesh for mTLS only)</h3>
+          <p className="text-sm text-muted mb-2">The outbox diagram below is the critical path for reliable events. Service mesh sidecars (Envoy) are optional infrastructure for mTLS and observability, so mention them briefly and do not over-index unless the interviewer asks about zero-trust networking.</p>
           <AsciiDiagram diagram={diagram2} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Warn against distributed monolith — separate repos that must deploy together is microservices theater. Strangler lets you prove value incrementally.</p>
+            <p className="text-sm mt-1">Warn against the distributed monolith, where separate repos that must deploy together are microservices theater. Strangler lets you prove value incrementally.</p>
           </div>
         </div>
       )
@@ -156,10 +157,7 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Strangler vs big-bang rewrite, saga choreography vs orchestration — we compare:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Pattern overview</strong> — migration, distributed workflow, and reliable events:</li>
-          </ul>
+          <p className="text-sm mb-2">Strangler against a big-bang rewrite, and saga choreography against orchestration, are the comparisons we draw across migration, distributed workflow, and reliable events:</p>
           <ContentTable headers={["Design Pattern", "Core Execution Mechanic", "Primary Architectural Role"]} rows={tablePatterns} />
         </div>
       )
@@ -170,7 +168,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Independent deployability trades distributed complexity — we articulate both:</p>
+          <p className="text-sm mb-2">Independent deployability trades against distributed complexity, so we articulate both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -181,7 +179,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Distributed monolith, saga compensation gaps, and outbox relay lag — we volunteer:</p>
+          <p className="text-sm mb-2">The distributed monolith, saga compensation gaps, and outbox relay lag are the usual pitfalls, so we volunteer them:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ The Database Outbox Table Bloat</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> In high-throughput databases (thousands of writes/sec), if the background outbox event relay crashes, the local `outbox` table continues accumulating events rapidly, eventually bloating database disks and degrading queries.</p>
@@ -213,7 +211,7 @@ export const content: ConceptContent = {
       icon: "🚦",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Reach for strangler when migrating live traffic; saga/outbox when cross-service writes must be reliable:</p>
+          <p className="text-sm mb-2">Reach for strangler when migrating live traffic, and for saga or outbox when cross-service writes must be reliable:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think Microservices Patterns When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
@@ -231,15 +229,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Microservices patterns connect to distributed transactions, Kafka, and API contract design:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>#11 Distributed Transactions: 2PC vs Saga</strong> — full saga orchestration vs choreography; do not re-explain here.</li>
-            <li><strong>#19 Event Sourcing &amp; CQRS</strong> — outbox/CDC projection path; CQRS without ES is the common case.</li>
-            <li><strong>#18 Kafka Architecture</strong> — outbox relay publishes to Kafka topics.</li>
-            <li><strong>#29 Observability &amp; Distributed Tracing</strong> — cross-service request correlation.</li>
-            <li><strong>#22 E-Commerce Platform</strong> (problem) — checkout saga with compensations.</li>
-            <li><strong>#102 CDC Pipeline</strong> (problem) — Debezium outbox relay in production.</li>
-          </ul>
+          <p className="text-sm">Microservices patterns connect to distributed transactions, event streaming, and observability. Full saga orchestration against choreography is covered in <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>, so this page does not re-explain it. The outbox and CDC projection path, where CQRS without event sourcing is the common case, is detailed in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>. The outbox relay publishes to the topics described in <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>, and cross-service request correlation comes from <Link prefetch={false} href="/system-design/core-concepts/29-observability-and-distributed-tracing" className="content-internal-link">Observability and Distributed Tracing</Link>. For full builds, the <Link prefetch={false} href="/system-design/problems/22-ecommerce-platform" className="content-internal-link">E-Commerce Platform</Link> problem is a checkout saga with compensations, and the <Link prefetch={false} href="/system-design/problems/102-cdc-pipeline" className="content-internal-link">CDC Pipeline</Link> problem is a Debezium outbox relay in production.</p>
         </div>
       )
     },
@@ -255,7 +245,7 @@ export const content: ConceptContent = {
           <ol className="list-decimal pl-4 text-xs space-y-1">
             <li>Place a dedicated <strong>Anti-Corruption Layer</strong> adapter between the legacy system and the new microservice.</li>
             <li>When the new microservice requests a profile:
-              <CodeBlock language="text" code="New Service Request: GET /users/123 -> returns clean JSON" />
+              <CodeBlock language="http" code="GET /users/123   # New service request, returns clean JSON" />
             </li>
             <li>The ACL catches the query, maps it to complex legacy calls, translates messy relational table layouts into a clean JSON structure, and returns it.</li>
           </ol>

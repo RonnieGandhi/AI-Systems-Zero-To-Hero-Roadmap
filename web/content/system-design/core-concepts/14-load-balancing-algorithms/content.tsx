@@ -1,23 +1,24 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "Load Balancing Algorithms";
-export const summary = "Load balancers spread traffic across server pools at L4 (TCP) or L7 (HTTP); algorithm choice and health checks matter especially for long-lived WebSocket connections.";
+export const summary = "Load balancers spread traffic across server pools at L4 (TCP) or L7 (HTTP). Algorithm choice and health checks matter especially for long-lived WebSocket connections.";
 
 const tableDataAlgos = [
   {
     "algorithm": "Round Robin",
     "mechanic": "Steers requests sequentially down the server list.",
-    "pros": "Zero CPU overhead; completely predictable.",
+    "pros": "Zero CPU overhead and completely predictable.",
     "cons": "Ignores current server CPU load or request execution complexity."
   },
   {
     "algorithm": "Weighted Round Robin",
-    "mechanic": "Each server gets a weight — higher-capacity nodes receive proportionally more requests.",
+    "mechanic": "Each server gets a weight, so higher-capacity nodes receive proportionally more requests.",
     "pros": "Handles heterogeneous hardware (8-core vs 32-core instances).",
-    "cons": "Static weights drift if load patterns change; requires manual or autoscaler tuning."
+    "cons": "Static weights drift if load patterns change, and they require manual or autoscaler tuning."
   },
   {
     "algorithm": "Least Connections",
@@ -27,9 +28,9 @@ const tableDataAlgos = [
   },
   {
     "algorithm": "Power of Two Choices",
-    "mechanic": "Pick two random servers; route to the one with fewer active connections.",
-    "pros": "Near-optimal load spread with O(1) state — used in Envoy, Google frontends.",
-    "cons": "Slightly more randomness than global least-connections; needs connection counters."
+    "mechanic": "Pick two random servers, then route to the one with fewer active connections.",
+    "pros": "Near-optimal load spread with O(1) state, used in Envoy and Google frontends.",
+    "cons": "Slightly more randomness than global least-connections, and needs connection counters."
   },
   {
     "algorithm": "IP / Source Hash",
@@ -77,7 +78,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">Once you have more than one app server, you need a load balancer — but the algorithm matters as much as the box. Round-robin is the default; consistent hashing and least-connections solve sticky sessions and uneven load.</p>
+          <p className="text-sm mb-3">Once you have more than one app server, you need a load balancer, but the algorithm matters as much as the box. Round-robin is the default, while consistent hashing and least-connections solve sticky sessions and uneven load.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -101,7 +102,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">L4 balances connections; L7 balances HTTP requests — pick the layer that sees enough context to route correctly:</p>
+          <p className="text-sm text-muted mb-2">L4 balances connections while L7 balances HTTP requests, so pick the layer that sees enough context to route correctly:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🔗 Layer 4 Transport</p>
@@ -129,7 +130,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Load balancers distribute traffic and hide backend failures — algorithm choice affects stickiness, fairness, and tail latency. Three lenses:</p>
+          <p className="text-sm mb-2">Load balancers distribute traffic and hide backend failures, and the algorithm choice affects stickiness, fairness, and tail latency. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -153,12 +154,12 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk the request path as interview steps. <strong>Step 1 — DNS/L4 entry:</strong> client connects to VIP; L4 LB forwards TCP to a healthy backend. <strong>Step 2 — L7 routing:</strong> HTTP LB inspects path/header and routes to service pools. <strong>Step 3 — Algorithm pick:</strong> round-robin for uniform servers, least-connections for long-lived requests, consistent hash for cache affinity. <strong>Step 4 — Health checks:</strong> evict unhealthy nodes; state interval and threshold. <strong>Step 5 — Sticky sessions:</strong> only if state cannot move to Redis.</p>
+          <p className="text-sm">Walk the request path as interview steps. <strong>Step 1 (DNS and L4 entry):</strong> the client connects to a VIP, and the L4 LB forwards TCP to a healthy backend. <strong>Step 2 (L7 routing):</strong> the HTTP LB inspects the path and headers and routes to service pools. <strong>Step 3 (algorithm pick):</strong> round-robin for uniform servers, least-connections for long-lived requests, and consistent hash for cache affinity. <strong>Step 4 (health checks):</strong> evict unhealthy nodes, and state the interval and threshold. <strong>Step 5 (sticky sessions):</strong> use these only if state cannot move to Redis.</p>
           <AsciiDiagram diagram={diagram1} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Say L4 vs L7 and name your algorithm in one breath — "L7 round-robin for stateless REST, consistent hash for cache nodes." That signals you know the layer, not just the box.</p>
+            <p className="text-sm mt-1">Say L4 versus L7 and name your algorithm in one breath, such as "L7 round-robin for stateless REST, consistent hash for cache nodes." That signals you know the layer, not just the box.</p>
           </div>
         </div>
       )
@@ -169,18 +170,18 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Algorithm choice depends on request length, statefulness, and hot-key distribution — we compare:</p>
+          <p className="text-sm mb-2">Algorithm choice depends on request length, statefulness, and hot-key distribution, so we compare:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Core Load Balancing Algorithms</strong>: Matching routing logic to workloads:</li>
           </ul>
           <ContentTable headers={["Routing Algorithm", "Steering Mechanic", "Primary Advantage", "Severe Drawback"]} rows={tableDataAlgos} />
           
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
-            <li>L4 sees TCP connections; L7 sees HTTP requests — pick the layer that has enough context to route correctly:</li>
+            <li>L4 sees TCP connections while L7 sees HTTP requests, so pick the layer that has enough context to route correctly:</li>
           </ul>
           <ContentTable headers={["Layer Profile", "Protocol Focus", "CPU / Latency Overhead", "Security Features"]} rows={tableDataLayers} />
 
-          <p className="text-sm mt-4"><strong>Health check types:</strong> <em>TCP connect</em> (port open), <em>HTTP GET</em> (200 on <code>/health</code>), and <em>gRPC health</em> probes. Layer-7 checks catch app-level failures TCP misses; tune interval and unhealthy threshold to avoid flapping during deploys.</p>
+          <p className="text-sm mt-4"><strong>Health check types:</strong> <em>TCP connect</em> (port open), <em>HTTP GET</em> (200 on <code>/health</code>), and <em>gRPC health</em> probes. Layer-7 checks catch app-level failures that TCP misses, so tune the interval and unhealthy threshold to avoid flapping during deploys.</p>
         </div>
       )
     },
@@ -190,7 +191,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Better distribution and failover cost complexity and potential hotspots — we name both:</p>
+          <p className="text-sm mb-2">Better distribution and failover cost complexity and potential hotspots, so we name both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -201,16 +202,16 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Thundering herd on recovery, sticky-session traps, and health-check flapping — we lead with these:</p>
+          <p className="text-sm mb-2">Thundering herd on recovery, sticky-session traps, and health-check flapping are the usual risks, so we lead with these:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ Load Balancer SPOF</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> One load balancer in front of the fleet becomes a single point of failure — if it dies, all traffic stops.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> One load balancer in front of the fleet becomes a single point of failure, so if it dies, all traffic stops.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Active-passive LB pairs with VRRP virtual IP failover, or DNS anycast across multiple active entry points.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐢 WebSocket Load Imbalance</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Round robin spreads new connections evenly, but chat traffic concentrates on a subset of sockets — some servers overload while others sit idle.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Round robin spreads new connections evenly, but chat traffic concentrates on a subset of sockets, so some servers overload while others sit idle.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Use least-connections routing for persistent sockets and drain connections slowly during rolling deploys.</p>
           </div>
         </div>
@@ -224,7 +225,7 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <p className="text-sm mb-2">These scenarios map to specific LB algorithms and layers:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>AWS ALB (L7)</strong>: Leveraged to route HTTP path queries dynamically (e.g. `/api/v1/checkout` routes to payment fleets; `/static/logo.png` routes directly to S3 cache buckets).</li>
+            <li><strong>AWS ALB (L7)</strong>: Leveraged to route HTTP path queries dynamically, where `/api/v1/checkout` routes to payment fleets and `/static/logo.png` routes directly to S3 cache buckets.</li>
             <li><strong>NGINX Proxy (L7)</strong>: Deployed as a high-concurrency gateway handling TLS decryption, rate limiting, and sticky session cookies for downstream monolith pools.</li>
             <li><strong>HAProxy (L4/L7)</strong>: Configured at L4 to forward high-concurrency database queries directly across read replicas with sub-microsecond overheads.</li>
           </ul>
@@ -255,12 +256,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Load balancing connects to consistent hashing, proxy patterns, and CDN origin steering:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Proxy & Reverse Proxy Patterns</strong>: The structural differences between proxies and balancers.</li>
-            <li><strong>Consistent Hashing</strong>: Mapping sticky connections dynamically onto scaling rings.</li>
-            <li><strong>CDN & Edge Delivery</strong>: Distributing cache and routing edge gateways globally.</li>
-          </ul>
+          <p className="text-sm">Load balancing connects to proxy architecture, hash-ring routing, and edge steering. The structural difference between a plain proxy, a reverse proxy, and a balancer is laid out in <Link prefetch={false} href="/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns" className="content-internal-link">Proxy and Reverse Proxy Patterns</Link>. The technique that keeps sticky connections mapped to the same backend even as nodes scale up and down is <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>. And pushing that routing decision all the way out to geographic entry points is the job of <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN and Edge Delivery</Link>.</p>
         </div>
       )
     },

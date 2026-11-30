@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Crypto Exchange";
 export const summary = "Design a cryptocurrency exchange supporting order book trading, hot/cold wallet architecture, block confirmation tracking, and withdrawal security controls.";
@@ -436,6 +437,10 @@ export function runDemo(): void {
   console.log("Hot Wallet: " + walletSystem.hotBalance + " BTC");
   console.log("Cold Wallet: " + walletSystem.coldBalance + " BTC");
 }
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -616,60 +621,81 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Exchange entity layouts, blockchain watchers, and audit checkpoints:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A deposit monitor confirms incoming transactions block by block and credits both the user and the hot wallet, while a withdrawal service spends from the hot wallet or escalates to manual audit; the wallet system sweeps excess liquidity to cold storage. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Crypto Exchange  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  DepositTransaction                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - userId: String                                     │
-  │ - amount: double                                     │
-  │ - txHash: String                                     │
-  │ - confirmations: int                                 │
-  │ - status: TransactionStatus                          │
-  └──────────────────────────────────────────────────────┘
+                              ┌─────────────────────────────────────────────────────┐
+                              │                ExchangeWalletSystem                 │
+                              ├─────────────────────────────────────────────────────┤
+                              │ - hotWalletBalance, coldWalletBalance: double       │
+                              │ - HOT_WALLETS_CAP: final double                     │
+                              ├─────────────────────────────────────────────────────┤
+                              │ + creditHotWallet(amount)  «AHA auto-sweep»         │
+                              │ + debitHotWallet(amount)  withdrawFromCold(amount)  │
+                              └──────────────────────────┬──────────────────────────┘
+                                                         │
+                         ┌───────────────────────────────┴───────────────────────────────┐
+                         │ credits on confirm                                            │ debits / escalates
+                         ▼                                                               ▼
+  ┌─────────────────────────────────────────────┐          ┌───────────────────────────────────────────────────────────┐
+  │               DepositMonitor                │          │                     WithdrawalService                     │
+  ├─────────────────────────────────────────────┤          ├───────────────────────────────────────────────────────────┤
+  │ - activeDeposits: List<DepositTransaction>  │          │ - userBalances: Map<String, Double>                       │
+  │ - userBalances: Map<String, Double>         │          │ - requests: List<WithdrawalRequest>                       │
+  │ - TARGET_CONFIRMATIONS: final int           │          ├───────────────────────────────────────────────────────────┤
+  ├─────────────────────────────────────────────┤          │ + requestWithdrawal(userId, amount, addr)  «debit first»  │
+  │ + registerDeposit(userId, amount, txHash)   │          │ + approveManualWithdrawal(reqId)  «AHA cold replenish»    │
+  │ + onNewBlockMined()  «AHA count confs»      │          └───────────────────────────────────────────────────────────┘
+  └─────────────────────────────────────────────┘
+                                                         deposits & withdrawals move through a shared status lifecycle
+                      ┌──────────────────────────────────┴──────────┬──────────────────────────────────────────┐
+                      │                                             │                                          │
+                      ▼                                             ▼                                          ▼
+  ┌───────────────────────────────────────┐     ┌──────────────────────────────────────┐     ┌──────────────────────────────────┐
+  │          DepositTransaction           │     │          WithdrawalRequest           │     │               enum               │
+  ├───────────────────────────────────────┤     ├──────────────────────────────────────┤     │        TransactionStatus         │
+  │ - id, userId, txHash: String          │     │ - id, userId, targetAddress: String  │     ├──────────────────────────────────┤
+  │ - amount: double  confirmations: int  │     │ - amount: double                     │     │ PENDING_CONFIRMATION  CONFIRMED  │
+  │ - status: TransactionStatus           │     │ - status: TransactionStatus          │     │ PENDING_MANUAL_AUDIT  COMPLETED  │
+  ├───────────────────────────────────────┤     └──────────────────────────────────────┘     └──────────────────────────────────┘
+  │ + incrementConfirmations(target)      │
+  └───────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  WithdrawalRequest                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - userId: String                                     │
-  │ - amount: double                                     │
-  │ - targetAddress: String                              │
-  │ - status: TransactionStatus                          │
-  └──────────────────────────────────────────────────────┘
+  AHA: a deposit is NOT final on arrival (reorg risk). Hold it PENDING and credit only after TARGET_CONFIRMATIONS blocks.
+  Keep a tiny HOT float online; on every credit, sweep anything above the cap to the offline COLD vault (bounds theft surface).
+  Withdrawals DEBIT the user first; small ones auto-pay from hot, large ones gate on manual audit + pull from cold if hot is thin.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    DepositMonitor                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - activeDeposits: List<DepositTransaction>           │
-  │ - userBalances: Map<String, Double>                  │
-  │ - TARGET_CONFIRMATIONS: final int                    │
-  │ - walletSystem: ExchangeWalletSystem                 │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                 ExchangeWalletSystem                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - hotWalletBalance: double                           │
-  │ - coldWalletBalance: double                          │
-  │ - HOT_WALLETS_CAP: final double                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                  WithdrawalService                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - walletSystem: ExchangeWalletSystem                 │
-  │ - userBalances: Map<String, Double>                  │
-  │ - requests: List<WithdrawalRequest>                  │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    conf = block confirmation    hot = online float    cold = offline vault    «enum» = states
+`} />
+          <ul>
+            <li><strong>DepositMonitor and DepositTransaction</strong>: Count confirmations per block and settle to the user balance and hot wallet at the target depth.</li>
+            <li><strong>ExchangeWalletSystem</strong>: Hold hot and cold balances, debit the hot pool, and auto-sweep anything above the cap into cold custody.</li>
+            <li><strong>WithdrawalService and WithdrawalRequest</strong>: Lock funds immediately, auto-pay small amounts from hot, and route large ones through manual audit with cold replenishment.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Confirmation Counting, Hot/Cold Sweep & Withdrawal Gating",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>An exchange must credit deposits only when they are irreversible, keep most funds offline where thieves cannot reach them, and still pay out instantly for ordinary amounts. Three mechanisms make that possible.</p>
+          <h3>Confirmation Counting</h3>
+          <p>A blockchain deposit is not final the instant it appears; a shallow transaction can be orphaned by a chain reorganization. The monitor therefore holds each deposit as pending and increments its confirmation count on every mined block, crediting the user only once it reaches a target depth such as six. The aha moment is that treating block arrival as an event stream turns reversibility risk into a simple counter threshold.</p>
+          <h3>Hot And Cold With Auto-Sweep</h3>
+          <p>Keeping all funds in an online hot wallet is convenient and dangerous. The system keeps only a small working float hot and sweeps the rest to an offline cold vault. On every credit it checks the hot balance against a cap, and any excess above a base float is moved to cold automatically. This bounds the amount an attacker could ever drain from the online surface.</p>
+          <h3>Withdrawal Gating And Replenishment</h3>
+          <p>Withdrawals debit the user balance immediately so the same funds cannot be spent twice. Small amounts pay straight from the hot wallet. Amounts over a threshold are flagged for manual audit, and if the hot float is too thin to cover an approved payout the system pulls liquidity back from cold before dispatching. Deducting first and settling after is what keeps the books consistent even when a payout stalls in review.</p>
+          <ol>
+            <li>Hold deposits as pending and count confirmations per mined block.</li>
+            <li>At the target depth credit the user and the hot wallet.</li>
+            <li>Sweep any hot balance above the cap down to cold custody.</li>
+            <li>Debit on request, auto-pay small withdrawals, audit and replenish large ones.</li>
+          </ol>
         </div>
       ),
     },
@@ -708,9 +734,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating blockchain monitoring, automatic sweeps, block tracking, and manual reviews:</p>
+          <p>Production reference implementations demonstrating blockchain monitoring, automatic sweeps, block tracking, and manual reviews in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -721,6 +748,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A crypto exchange tracks block confirmations, splits custody between hot and cold wallets, and gates large withdrawals, so it connects to wallet, FX, and ledger designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/92-digital-wallet-advanced" className="content-internal-link">Digital Wallet (Advanced)</Link> shares balance accounting and secure transfers.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/93-multi-currency" className="content-internal-link">Multi-Currency Wallet</Link> shares multi-asset holdings and conversion.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/103-banking-ledger" className="content-internal-link">Banking Ledger</Link> shares auditable fund movement and reconciliation.</li>
+          </ul>
+          <h3>Design Patterns &amp; Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> fans out each mined block to pending deposit watchers.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> runs withdrawals through limit, audit, and sweep stages.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

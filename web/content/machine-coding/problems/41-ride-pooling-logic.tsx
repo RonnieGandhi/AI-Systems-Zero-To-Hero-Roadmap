@@ -2,9 +2,10 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Ride Pooling Logic";
-export const summary = "Design the core matching and routing logic for a ride-pooling system — finding compatible rides, computing optimal multi-stop routes, and calculating per-rider fare splits.";
+export const summary = "Design the core matching and routing logic for a ride-pooling system covering finding compatible rides, computing optimal multi-stop routes, and calculating per-rider fare splits.";
 export const category = "Geo";
 export const difficulty = 4;
 export const keyFocus = "Route Overlap Algorithms";
@@ -467,6 +468,31 @@ export class PooledRoute {
     return distance;
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export function runDriver(): void {
+  // Driver D-101 starting at origin (0, 0) with capacity 3.
+  const route = new PooledRoute("D-101", 3, new Location(0.0, 0.0));
+
+  console.log("--- Submitting ride request 1 (R-1) ---");
+  const req1 = new RideRequest("R-1", new Location(1.0, 1.0), new Location(5.0, 5.0), 1.5);
+  const success1 = route.tryInsertRider(req1);
+  console.log("Match success: " + success1);
+
+  console.log("\\n--- Submitting ride request 2 (R-2) with close overlap ---");
+  const req2 = new RideRequest("R-2", new Location(2.0, 1.5), new Location(4.5, 4.0), 1.4);
+  const success2 = route.tryInsertRider(req2);
+  console.log("Match success: " + success2);
+
+  console.log("\\n--- Calculating fare splits for overlapping segments ---");
+  const splitStrategy = new SegmentBasedFareSplitStrategy();
+  const splits = splitStrategy.calculateFareSplits(route, 2.5); // $2.5 per unit distance
+  splits.forEach((fare, riderId) => {
+    console.log("Rider " + riderId + " Fare: $" + fare.toFixed(2));
+  });
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -709,71 +735,76 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between pooled routes, stop stops, and insertion builders:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The matching manager holds active pooled routes and tries to slot each new request into one. A pooled route owns an ordered list of stops and the rider requests it serves, validates capacity and detour limits on candidate insertions, and delegates fare math to a splitting strategy. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Ride Pooling Logic  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     PooledRoute                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - driverId: String                                   │
-  │ - capacity: int                                      │
-  │ - stops: List<Stop>                                  │
-  │ - riderRequests: Map<String, RideRequest>            │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── maintains ──► (Many) Stop
-   ├──► [has-a] 1 ── maintains ──► (Many) RideRequest
-   ├──► [has-a] 1 ── evaluates ──► (1) Location
-   └──► [has-a] 1 ── delegates ──► (1) FareSplittingStrategy
+  ┌────────────────────────────────────┐
+  │        RideMatchingManager         │
+  ├────────────────────────────────────┤
+  │ - activeRoutes: List<PooledRoute>  │
+  │ - lock: ReentrantLock              │
+  ├────────────────────────────────────┤
+  │ + addRoute(route): void            │
+  │ + matchRider(request): boolean     │
+  └──────────────────┬─────────────────┘
+                     │ matches into
+                     ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │                       PooledRoute                        │
+  ├──────────────────────────────────────────────────────────┤
+  │ - driverId: String                                       │
+  │ - capacity: int                                          │
+  │ - stops: List<Stop>                                      │
+  │ - riderRequests: Map<String, RideRequest>                │
+  ├──────────────────────────────────────────────────────────┤
+  │ + tryInsertRider(req): boolean  «AHA optimal insertion»  │
+  │ - isValidRoute(stops, req): boolean  «capacity+detour»   │
+  │ - calculateTravelDistances(stops)                        │
+  └─────────────────────────────┬────────────────────────────┘
+                                │
+              ┌─────────────────┴───────────────────┬───────────────────────────────────────────┐
+              │ ordered stops                       │ serves                                    │ splits-via
+              ▼                                     ▼                                           ▼
+  ┌───────────────────────┐        ┌────────────────────────────────┐        ┌─────────────────────────────────────┐
+  │         Stop          │        │          RideRequest           │        │             «interface»             │
+  ├───────────────────────┤        ├────────────────────────────────┤        │        FareSplittingStrategy        │
+  │ - type: StopType      │        │ - riderId: String              │        ├─────────────────────────────────────┤
+  │ - riderId: String     │        │ - pickup, dropoff: Location    │        │ + calculateFareSplits(route, rate)  │
+  │ - location: Location  │        │ - maxDetourFactor: double      │        └──────────────────△──────────────────┘
+  └───────────────────────┘        ├────────────────────────────────┤                           ┊
+                                   │ + getDirectDistance(): double  │                           ┊
+                                   └────────────────────────────────┘                           ┊
+                                                                                                ┊
+                 ┌──────────────────────────────┐                                               ┊
+                 │           «value»            │                                               ┊
+                 │           Location           │                                               ┊
+                 ├──────────────────────────────┤                                               ┊
+                 │ - x, y: double               │                                    implements ┊
+                 ├──────────────────────────────┤                                               ┊
+                 │ + distanceTo(other): double  │                                               ┊
+                 └──────────────────────────────┘                                               ┊
+                                                                                                ┊
+  ·· Stop and RideRequest both reference Location (2D Cartesian distanceTo)                     ┊
+                                                                                                ┊
+                                                                                                ┊
+                                                                                                ┊
+                                                                         ┌──────────────────────┴──────────────────────┐
+                                                                         │        SegmentBasedFareSplitStrategy        │
+                                                                         ├─────────────────────────────────────────────┤
+                                                                         │ + calculateFareSplits(..)  «per-leg split»  │
+                                                                         └─────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 RideMatchingManager                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - activeRoutes: List<PooledRoute>                    │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── matches ──► (Many) PooledRoute
+  AHA: insertion enumerates pickup<dropoff positions, keeping only those that pass BOTH
+  capacity and per-rider detour limits, then picks the min-total-distance arrangement.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     RideRequest                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - riderId: String                                    │
-  │ - pickup: Location                                   │
-  │ - dropoff: Location                                  │
-  │ - maxDetourFactor: double                            │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                         Stop                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - type: StopType                                     │
-  │ - riderId: String                                    │
-  │ - location: Location                                 │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                FareSplittingStrategy                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: SegmentBasedFareSplitStrategy
-
-  ┌──────────────────────────────────────────────────────┐
-  │                       Location                       │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ matches/serves/splits    △── implements interface
+`} />
           <ul>
-            <li><strong>Route Lists</strong>: <code>PooledRoute</code> holds lists of stops and tracks vehicle capacity limits.</li>
-            <li><strong>Route Steps</strong>: <code>Stop</code> encapsulates stop types (PICKUP/DROPOFF), locations, and rider IDs.</li>
+            <li><strong>Ordered stop list</strong>: <code>PooledRoute</code> keeps pickups and dropoffs as an insertable sequence, the core structure the matcher mutates.</li>
+            <li><strong>Constraint carriers</strong>: <code>RideRequest</code> brings its own <code>maxDetourFactor</code>, so each rider polices its own acceptable detour.</li>
+            <li><strong>Swappable fare math</strong>: <code>FareSplittingStrategy</code> isolates segment-based proration from routing.</li>
           </ul>
         </div>
       ),
@@ -792,6 +823,26 @@ Domain Class Diagram & Entity Relationships:
               <code>RideRequest</code> holds user details; <code>Stop</code> manages location states; <code>PooledRoute</code> coordinates path insertions.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Optimal Stop Insertion & Segment Fare Splitting",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Pooling turns into two concrete algorithms: where to insert a new rider&rsquo;s pickup and dropoff into an existing route, and how to divide the fare fairly when riders overlap for only part of the trip.</p>
+          <h3>Insertion Under Two Hard Constraints</h3>
+          <p>Adding a rider means choosing an index for their pickup and a later index for their dropoff. The algorithm enumerates every valid pair of positions where pickup comes before dropoff, and for each candidate it checks two things. First, capacity: walking the stop list and incrementing on pickups and decrementing on dropoffs must never exceed the vehicle&rsquo;s seats. Second, detour: the actual in-car distance for every rider, new and existing, must stay within their direct distance times their personal detour factor. Among all candidates that pass both checks, it keeps the one that minimizes total route distance.</p>
+          <ol>
+            <li>Try inserting the pickup at each position and the dropoff at each later position.</li>
+            <li>Reject any arrangement that breaches capacity at any point.</li>
+            <li>Reject any arrangement that pushes any rider past their detour limit.</li>
+            <li>Commit the surviving arrangement with the shortest total distance.</li>
+          </ol>
+          <h3>Fair Splitting By Occupancy</h3>
+          <p>The aha moment is that a fair split is computed per segment, not per trip. Sweeping the stops in order, each leg between consecutive stops has a known cost and a known set of riders currently on board. That leg&rsquo;s cost is divided equally among exactly those riders. A rider traveling alone on a leg pays its full cost; a rider sharing a leg pays a fraction. Summing each rider&rsquo;s share across the legs they occupied yields a split that precisely rewards overlap, which is the whole economic point of pooling.</p>
         </div>
       ),
     },
@@ -839,11 +890,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating optimal detour stop insertions in Java and Python:</p>
+          <p>Clean reference designs demonstrating optimal detour stop insertion and segment fare splitting in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Ride pooling is a geospatial matching and routing problem with pluggable fare math, so it connects to other matching, geo, and fintech designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/23-cab-sharing" className="content-internal-link">Cab Sharing</Link> is the closest sibling, matching riders to drivers under contention.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/22-food-delivery" className="content-internal-link">Food Delivery</Link> shares the location-based dispatch and routing domain.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link> shares the fair-split accounting math across participants.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the fare-splitting algorithm.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates request, stop, route, and matching concerns.</li>
+          </ul>
         </div>
       ),
     },

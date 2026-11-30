@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Health Tracker";
 export const summary = "Design a health and fitness tracker storing vitals (heart rate, steps, sleep, blood pressure), aggregating daily/weekly stats, and alerting on threshold breaches.";
@@ -435,6 +436,10 @@ export function runDemoSimulation() {
   console.log("Avg heart rate: " + stats.average + " | count (expected 2): " + stats.count);
   console.log("=== TS HEALTH TRACKER RUN COMPLETE ===");
 }
+
+
+// Run the demo (directly executable).
+runDemoSimulation();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -622,74 +627,67 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout mapping vital measurements, rules, and aggregator dependencies:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service shards state per user: each <code>UserTracker</code> keeps its own timestamp-sorted time series and its own alert rules behind a read-write lock. Measurements flow in, duplicates are dropped, rules fire through a callback, and range queries fold a window into aggregated stats. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Health Tracker  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 HealthTrackerService                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - userTrackers: ConcurrentHashMap<String, UserTr...  │
-  │ - alertCallback: AlertCallback                       │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── owns ──► (Many) Measurement
-   └──► [has-a] 1 ── evaluates ──► (Many) AlertRules
+                     ┌───────────────────────────────────────────┐
+                     │           HealthTrackerService            │
+                     ├───────────────────────────────────────────┤
+                     │ - userTrackers: Map<String, UserTracker>  │
+                     │ - alertCallback: AlertCallback            │
+                     ├───────────────────────────────────────────┤
+                     │ + recordMeasurement(m)                    │
+                     │ + getStatsForRange(user, type, s, e)      │
+                     │ + addAlertRule(rule)                      │
+                     └─────────────────────┬─────────────────────┘
+                                           │ shards per user
+                                           ▼
+             ┌──────────────────────────────────────────────────────────┐
+             │                       UserTracker                        │
+             ├──────────────────────────────────────────────────────────┤
+             │ - userId: String                                         │
+             │ - rwLock: ReentrantReadWriteLock                         │
+             │ - timeSeries: Map<VitalType, List<Measurement>>          │
+             │ - alertRules: List<AlertRule>                            │
+             ├──────────────────────────────────────────────────────────┤
+             │ + recordMeasurement(m, cb)  «AHA dedup + sorted insert»  │
+             │ + getStats(type, s, e)                                   │
+             └─────────────────────────────┬────────────────────────────┘
+                                           │
+             ┌─────────────────────────────┼─────────────┬──────────────┐
+             │ stores sorted               │ evaluates   │ fires        │ produces
+             ▼                             ▼             │              ▼
+  ┌─────────────────────┐      ┌──────────────────────┐  │   ┌────────────────────┐
+  │     Measurement     │      │      AlertRule       │  │   │  AggregatedStats   │
+  ├─────────────────────┤      ├──────────────────────┤  │   ├────────────────────┤
+  │ - type: VitalType   │      │ - type: VitalType    │  │   │ min, max, average  │
+  │ - value: double     │      │ - threshold: double  │  │   │ sum, count         │
+  │ - timestamp: long   │      │ - operator: String   │  │   └────────────────────┘
+  │ - deviceId: String  │      ├──────────────────────┤  │
+  └─────────────────────┘      │ + evaluate(value)    │  │
+                               └──────────────────────┘  │
+                                                         │
+                                                         │
+                                                         ▼
+                                        ┌─────────────────────────────────┐
+                                        │           «interface»           │
+                                        │          AlertCallback          │
+                                        ├─────────────────────────────────┤
+                                        │ + onThresholdBreached(rule, m)  │
+                                        └─────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     Measurement                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - measurementId: String                              │
-  │ - userId: String                                     │
-  │ - type: VitalType                                    │
-  │ - value: double                                      │
-  │ - timestamp: long                                    │
-  │ - deviceId: String                                   │
-  └──────────────────────────────────────────────────────┘
+  AHA: late, bursty packets are inserted by BINARY SEARCH to keep the series sorted, so a range query
+  is a contiguous slice folded in ONE pass. A (deviceId, timestamp) compound key drops retried packets
+  (idempotent ingest). Thresholds fire at the edge via callback, keeping the write path non-blocking.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      AlertRule                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - ruleId: String                                     │
-  │ - userId: String                                     │
-  │ - type: VitalType                                    │
-  │ - threshold: double                                  │
-  │ - operator: String                                   │
-  │ - alertMessage: String                               │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   AggregatedStats                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - min: double                                        │
-  │ - max: double                                        │
-  │ - average: double                                    │
-  │ - sum: double                                        │
-  │ - count: int                                         │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     UserTracker                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - userId: String                                     │
-  │ - rwLock: ReentrantReadWriteLock                     │
-  │ - timeSeries: Map<VitalType, List<Measurement>>      │
-  │ - alertRules: List<AlertRule>                        │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    AlertCallback                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ stores/evaluates/fires/produces    rwLock guards each user's series
+`} />
           <ul>
-            <li><strong>Measurement Class</strong>: Models the primary vital payload, keeping type, device identifier, and raw value context.</li>
-            <li><strong>AlertRule Strategy</strong>: Evaluates operator comparisons in real-time, executing lightweight validation immediately on ingestion.</li>
+            <li><strong>Measurement</strong>: Models the primary vital payload, keeping type, device identifier, timestamp, and raw value.</li>
+            <li><strong>Per-user sharding</strong>: Each <code>UserTracker</code> owns its series and rules so one user&rsquo;s write never blocks another&rsquo;s.</li>
+            <li><strong>Decoupled alerting</strong>: <code>AlertRule</code> evaluates a threshold and fires through <code>AlertCallback</code>, keeping ingestion separate from notification.</li>
           </ul>
         </div>
       ),
@@ -705,6 +703,30 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Strategy Pattern</strong>: Enables swappable comparator algorithms for threshold calculations within <code>AlertRule</code>.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples vital records collection (<code>HealthTrackerService</code>) from report generation (<code>AggregatedStats</code>).</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Sorted Insertion, Dedup & Windowed Aggregation",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A health tracker ingests noisy, out-of-order, sometimes duplicated sensor packets and must still answer fast range queries. Three small decisions at write time make reads cheap.</p>
+          <h3>Keep The Series Sorted On Write</h3>
+          <p>Wearables sync in bursts and can deliver packets late, so the stream is not naturally ordered. Rather than sorting on every query, the tracker inserts each measurement at its correct position using a binary search over timestamps. The aha moment is paying a small cost once at write time so that every range query becomes a contiguous slice instead of a full scan.</p>
+          <h3>Idempotent Ingestion Through Compound Keys</h3>
+          <p>A flaky connection makes a device retry the same packet, which would double-count steps or skew an average. Before inserting, the tracker checks whether a measurement with the same device id and timestamp already exists and silently drops the retry. This compound-key dedup makes ingestion idempotent, so replays are harmless.</p>
+          <h3>Fold A Window Into One Pass</h3>
+          <p>A range query locates the measurements inside the window and folds them into min, max, sum, and count in a single pass, deriving the average from sum over count. Because the series is already sorted, the window is a bounded contiguous region, so aggregation touches only the points the user asked about.</p>
+          <h3>Evaluate Alerts At The Edge</h3>
+          <p>Threshold checks run on the measurement as it lands, not on a later batch, so a dangerous spike fires immediately. Each rule is a simple operator comparison that dispatches through a callback, keeping the hot ingestion path non-blocking.</p>
+          <ol>
+            <li>Reject the packet if its device id and timestamp already exist.</li>
+            <li>Binary-search the insertion index and splice to keep the series sorted.</li>
+            <li>Evaluate matching rules and fire callbacks on breach.</li>
+            <li>For a query, slice the window and fold it into stats in one pass.</li>
+          </ol>
         </div>
       ),
     },
@@ -756,11 +778,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production-ready reference designs illustrating in-memory time-series tracking and alert evaluation in Java and Python:</p>
+          <p>Production-ready reference designs illustrating in-memory time-series tracking and alert evaluation in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A health tracker is a time-series ingestion and alerting engine, so it connects to other streaming, rules, and aggregation designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/49-fraud-detection-rules" className="content-internal-link">Fraud Detection Rules</Link> shares threshold rule evaluation on streaming events.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/42-ad-serving-engine" className="content-internal-link">Ad-Serving Engine</Link> shares high-throughput event ingestion and counters.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/69-user-presence" className="content-internal-link">User Presence System</Link> shares timestamped state tracking with freshness windows.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> dispatches breach alerts through a callback.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the threshold comparison operator.</li>
+          </ul>
         </div>
       ),
     },

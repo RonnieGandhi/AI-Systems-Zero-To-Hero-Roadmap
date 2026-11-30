@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Notification Service";
 export const summary = "Design a multi-channel notification service supporting push, SMS, and email delivery with priority routing strategies, rate limiting, message decorators, and delivery tracking.";
@@ -392,6 +393,7 @@ export class NotificationService {
   private idempotencyStore = new Set<string>();
   private deadLetterQueue: SendableNotification[] = [];
   private rateLimiter = new TokenBucketRateLimiter(5, 500);
+  private running = true;
 
   constructor(private readonly routingStrategy: RoutingStrategy) {
     this.startQueueWorker();
@@ -408,8 +410,13 @@ export class NotificationService {
     return true;
   }
 
+  // Graceful shutdown stops the background worker so the service can be torn down cleanly.
+  public shutdown(): void {
+    this.running = false;
+  }
+
   private async startQueueWorker(): Promise<void> {
-    while (true) {
+    while (this.running) {
       if (this.queue.length > 0) {
         const n = this.queue[0];
         if (this.rateLimiter.tryAcquire()) {
@@ -445,7 +452,14 @@ export function runDriver(): void {
   service.submitNotification(n1);
   service.submitNotification(trackingEnriched);
   service.submitNotification(n1); // Duplicate test
+
+  // Let the worker drain the queue, then stop it so the process exits cleanly.
+  setTimeout(() => service.shutdown(), 300);
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -665,104 +679,105 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between service handlers, routers, token limiters, and message decorators:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service is the hub: it buffers notifications in a priority queue, throttles them through a token-bucket limiter, picks a channel through a routing strategy, and resolves the concrete sender through a factory. Message content is built up through a decorator chain, and every channel, strategy, and notification type sits behind an interface. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Notification Service  ·  UML Class Diagram
+============================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 NotificationService                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - queue: PriorityBlockingQueue<SendableNotificat...  │
-  │ - idempotencyStore: Set<String>                      │
-  │ - deadLetterQueue: List<SendableNotification>        │
-  │ - rateLimiter: TokenBucketRateLimiter                │
-  │ - routingStrategy: RoutingStrategy                   │
-  │ - executor: ExecutorService                          │
-  │ - running: boolean                                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── uses ──► (1) TokenBucketRateLimiter
-   ├──► [has-a] 1 ── uses ──► (1) RoutingStrategy
-   └──► [has-a] 1 ── uses ──► (1) ChannelFactory
+                                       ┌───────────────────────────────────────────────────────┐
+                                       │                  NotificationService                  │
+                                       ├───────────────────────────────────────────────────────┤
+                                       │ - queue: PriorityBlockingQueue<SendableNotification>  │
+                                       │ - idempotencyStore: Set<String>                       │
+                                       │ - deadLetterQueue: List<SendableNotification>         │
+                                       │ - rateLimiter: TokenBucketRateLimiter                 │
+                                       │ - routingStrategy: RoutingStrategy                    │
+                                       │ - running: boolean                                    │
+                                       ├───────────────────────────────────────────────────────┤
+                                       │ + submitNotification(n): boolean                      │
+                                       │ - processQueue(): void  «worker»                      │
+                                       │ + shutdown(): void                                    │
+                                       └───────────────────────────┬───────────────────────────┘
+                                                                   │
+                      ┌────────────────────────────────────────────┼──────────────────────────────────────────────────┐
+                      │ throttles                                  │ routes-via                                       │ resolves
+                      ▼                                            ▼                                                  ▼
+  ┌───────────────────────────────────────┐          ┌──────────────────────────┐          ┌────────────────────────────────────────────────────┐
+  │        TokenBucketRateLimiter         │          │       «interface»        │          │                   ChannelFactory                   │
+  ├───────────────────────────────────────┤          │     RoutingStrategy      │          ├────────────────────────────────────────────────────┤
+  │ - capacity, tokens: int               │          ├──────────────────────────┤          │ - channels: Map<ChannelType, NotificationChannel>  │
+  │ - refillRateMs, lastRefillTime: long  │          │ + route(n): ChannelType  │          ├────────────────────────────────────────────────────┤
+  ├───────────────────────────────────────┤          └───────────△──────────────┘          │ + getChannel(type): NotificationChannel            │
+  │ + tryAcquire(): boolean  «sync»       │                      ┊                         └──────────────────────────┬─────────────────────────┘
+  │ - refill(): void  «AHA lazy clock»    │                      ┊                                                    │
+  └───────────────────────────────────────┘                      ┊ implements                                         │
+                                                      ┌──────────┴────────────────┐                                   │
+                                                      ┊                           ┊                                   │
+                                    ┌─────────────────┴─────────┐    ┌────────────┴──────────────┐                    │
+                                    │   CostEffectiveRouting    │    │   PushPreferredRouting    │                    │
+                                    ├───────────────────────────┤    ├───────────────────────────┤                    │
+                                    │ + route(..): ChannelType  │    │ + route(..): ChannelType  │                    │
+                                    └───────────────────────────┘    └───────────────────────────┘                    │
+                                                                                                                      │ creates
+                                                                                                                      ▼
+                                                                                                           ┌─────────────────────┐
+                                                                                                           │     «interface»     │
+                                                                                                           │ NotificationChannel │
+                                                                                                           ├─────────────────────┤
+                                                                                                           │ + send(n): boolean  │
+                                                                                                           └──────────△──────────┘
+                                                                                                                      ┊
+                                                                                                           implements ┊
+                                                                                                                      ┊
+                                                                                                                      ┼───────────────────────┬────────────────┐
+                                                                                                                      ┊                       ┊                ┊
+                                                                                                               ┌──────┴─────┐    ┌────────────┴─┐    ┌─────────┴───┐
+                                                                                                               │ SMSChannel │    │ EmailChannel │    │ PushChannel │
+                                                                                                               ├────────────┤    ├──────────────┤    ├─────────────┤
+                                                                                                               └────────────┘    └──────────────┘    └─────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    ChannelFactory                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - channels: final Map<ChannelType, NotificationC...  │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── resolves ──► (Many) NotificationChannel
+  ── SendableNotification hierarchy (Decorator) ────────────────────────────────────────────
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  SimpleNotification                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - recipient: String                                  │
-  │ - content: String                                    │
-  │ - channel: ChannelType                               │
-  │ - priority: Priority                                 │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements SendableNotification
+              ┌─────────────────────────────────────────────┐
+              │                 «interface»                 │
+              │            SendableNotification             │
+              ├─────────────────────────────────────────────┤
+              │ + getId / getRecipient / getContent(): ...  │
+              │ + getChannel(): ChannelType                 │
+              │ + getPriority(): Priority                   │
+              └──────────────────────△──────────────────────┘
+                          implements ┊
+                ┌────────────────────┴─────────────────────┐
+                ┊                                          ┊
+  ┌─────────────┴─────────────┐          ┌─────────────────┴──────────────────┐
+  │    SimpleNotification     │          │             «abstract»             │
+  ├───────────────────────────┤          │       NotificationDecorator        │
+  │ - id, recipient, content  │          ├────────────────────────────────────┤
+  │ - channel, priority       │          │ # decorated: SendableNotification  │
+  └───────────────────────────┘          ├────────────────────────────────────┤
+                                         │ + getContent(): String             │
+                                         └─────────────────△──────────────────┘
+                                                           │ extends (wraps) -> stackable
+                                        ┌──────────────────┴───────────────────┐
+                                        │                                      │
+                        ┌───────────────┴────────────────┐     ┌───────────────┴───────────────┐
+                        │ EncryptedNotificationDecorator │     │ TrackingNotificationDecorator │
+                        ├────────────────────────────────┤     ├───────────────────────────────┤
+                        │ + getContent(): String         │     │ - trackerId: String           │
+                        └────────────────────────────────┘     ├───────────────────────────────┤
+                                                               │ + getContent(): String        │
+                                                               └───────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                TokenBucketRateLimiter                │
-  ├──────────────────────────────────────────────────────┤
-  │ - capacity: int                                      │
-  │ - refillRateMs: long                                 │
-  │ - tokens: int                                        │
-  │ - lastRefillTime: long                               │
-  └──────────────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │            TrackingNotificationDecorator             │
-  ├──────────────────────────────────────────────────────┤
-  │ - trackerId: String                                  │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] extends NotificationDecorator
+  AHA: token bucket refills lazily from the clock on each acquire (no timer thread).
+  Empty bucket -> message is re-queued, never dropped: rate-safe AND lossless.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                NotificationDecorator                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - decorated: SendableNotification                    │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [is-a] implements SendableNotification
-   └──► [is-a] inherited by: EncryptedNotificationDecorator, TrackingNotificationDecorator
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   RoutingStrategy                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: CostEffectiveRouting, PushPreferredRouting
-
-  ┌──────────────────────────────────────────────────────┐
-  │                 SendableNotification                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: SimpleNotification, NotificationDecorator
-
-  ┌──────────────────────────────────────────────────────┐
-  │                 NotificationChannel                  │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: SMSChannel, EmailChannel, PushChannel
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ uses/creates    △── implements/extends    ·· wraps (decorator)
+`} />
           <ul>
-            <li><strong>Polymorphic Delivery Channels</strong>: SMS, Email, and Push channels inherit a shared <code>NotificationChannel</code> structure.</li>
-            <li><strong>Strategy Pattern for Routing</strong>: The routing strategy selects optimal channels dynamically based on Priority or Cost constraints.</li>
-            <li><strong>Decorator for Content Enrichment</strong>: Content transforms dynamically under decorator chains (e.g. encrypting then attaching a tracking suffix).</li>
+            <li><strong>Decorator enrichment</strong>: <code>NotificationDecorator</code> wraps any <code>SendableNotification</code>, so encryption and tracking stack in any order without new subclasses.</li>
+            <li><strong>Factory-resolved channels</strong>: <code>ChannelFactory</code> maps a <code>ChannelType</code> to a concrete sender, so a new channel is one map entry away.</li>
+            <li><strong>Pluggable routing and throttling</strong>: <code>RoutingStrategy</code> chooses the channel and <code>TokenBucketRateLimiter</code> enforces gateway limits, both independent of the service loop.</li>
           </ul>
         </div>
       ),
@@ -787,6 +802,25 @@ Domain Class Diagram & Entity Relationships:
               <code>NotificationChannel</code> handles structural message formatting and delivery. <code>NotificationService</code> manages sorting, rate limiting, and queueing flows.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Token-Bucket Throttling & Priority Dispatch",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Two algorithms carry this design: a token-bucket rate limiter that smooths bursts into a gateway-safe stream, and a priority-ordered dispatch loop that keeps urgent messages ahead of routine ones.</p>
+          <h3>Lazy Token Refill</h3>
+          <p>Rather than running a background timer, the bucket refills lazily. On each acquire it computes how much time has passed and adds the proportional number of tokens, capped at capacity. The aha moment is that elapsed-time arithmetic replaces a scheduler entirely: the bucket is correct even if it is idle for minutes and then hit by a burst, because the refill is derived from the clock, not from ticks.</p>
+          <h3>Priority Dispatch with Back-Pressure</h3>
+          <ol>
+            <li>Submissions are deduplicated by id, then ordered in a priority queue so URGENT drains before NORMAL.</li>
+            <li>A worker peeks the head and tries to acquire a token. If the bucket is empty it backs off briefly and retries, leaving the message queued.</li>
+            <li>On success it routes, resolves the channel, and sends. A failed send is parked on a dead-letter queue rather than lost.</li>
+          </ol>
+          <p>Re-queueing on an empty bucket rather than dropping is the subtlety that keeps the system both rate-safe and lossless under load.</p>
         </div>
       ),
     },
@@ -836,11 +870,34 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Thread-safe priority messaging blueprints in Java and Python:</p>
+          <p>Thread-safe priority messaging blueprints with decorators, routing, and rate limiting in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A notification service combines a message pipeline, rate limiting, and pluggable channels, so it sits at the crossroads of several other infrastructure designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> is the standalone token-bucket component reused here to protect gateways.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/11-pub-sub" className="content-internal-link">Publisher-Subscriber System</Link> shares the queue-and-worker delivery backbone at larger scale.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/15-logger-library" className="content-internal-link">Logger Library</Link> uses the same pluggable-sink idea that channels model here.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory</Link> resolves a channel type to its concrete sender.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/decorator" className="content-internal-link">Decorator</Link> enriches message content without subclassing.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes channel routing a swappable policy.</li>
+          </ul>
         </div>
       ),
     },

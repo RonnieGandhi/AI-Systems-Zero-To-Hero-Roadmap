@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Meeting Scheduler";
 export const summary = "Design a meeting scheduler that books rooms for time slots, prevents double-booking, finds available rooms, and handles concurrent reservation attempts.";
@@ -399,6 +400,10 @@ export async function runDriver(): Promise<void> {
   ]);
   console.log("--- Booking Simulation Completed (TypeScript) ---");
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -569,55 +574,67 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structured structural layout showing decoupled domain scheduling objects:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The scheduler fans out to the room fleet and the pluggable selection strategy, while each room aggregates its own bookings and owns the lock that guards them. The <code>TimeSlot</code> value object carries the overlap maths so no parent class duplicates it. Every field and method here mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Meeting Scheduler  ·  UML Class Diagram
+====================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Booking                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - room: Room                                         │
-  │ - timeSlot: TimeSlot                                 │
-  │ - organizer: String                                  │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── holds ──► (1) TimeSlot
-   └──► [has-a] 1 ── holds ──► (1) Organizer
+                                               ┌───────────────────────────────────────────┐
+                                               │             MeetingScheduler              │
+                                               ├───────────────────────────────────────────┤
+                                               │ - rooms: List<Room>                       │
+                                               │ - strategy: RoomSelectionStrategy         │
+                                               ├───────────────────────────────────────────┤
+                                               │ + scheduleMeeting(org, n, slot): Booking  │
+                                               │ + findAvailableRooms(slot, cap): List     │
+                                               │ + addRoom(r): void                        │
+                                               └─────────────────────┬─────────────────────┘
+                                                                     │
+                     ┌───────────────────────────────────────────────┼─────────────────────────────────────────┐
+                     │                                               │                                         │
+                     ▼                                               ▼                                         ▼
+  ┌────────────────────────────────────┐          ┌─────────────────────────────────────┐          ┌───────────────────────┐
+  │                Room                │          │             «interface»             │          │        Booking        │
+  ├────────────────────────────────────┤          │        RoomSelectionStrategy        │          ├───────────────────────┤
+  │ - id: String                       │          ├─────────────────────────────────────┤          │ - id: String          │
+  │ - capacity: int                    │          │ + selectRoom(rooms, n, slot): Room  │          │ - room: Room          │
+  │ - bookings: List<Booking>          │          └──────────────────△──────────────────┘          │ - timeSlot: TimeSlot  │
+  │ - lock: ReentrantLock              │                             ┊                             │ - organizer: String   │
+  ├────────────────────────────────────┤                             ┊                             └───────────────────────┘
+  │ + isAvailable(slot): bool  «sync»  │                             ┊
+  │ + book(b): bool  «sync»            │                             ┊
+  │ + getBookings(): List  «sync»      │                             ┊
+  └────────────────────────────────────┘                             ┊
+                                                          implements ┊
+                                              ┌──────────────────────┴─────────────────────┐
+                                              ┊                                            ┊
+                           ┌──────────────────┴──────────────────┐      ┌──────────────────┴──────────────────┐
+                           │    BestFitRoomSelectionStrategy     │      │    FirstFitRoomSelectionStrategy    │
+                           ├─────────────────────────────────────┤      ├─────────────────────────────────────┤
+                           │ + selectRoom(rooms, n, slot): Room  │      │ + selectRoom(rooms, n, slot): Room  │
+                           └─────────────────────────────────────┘      └─────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Room                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - capacity: int                                      │
-  │ - bookings: List<Booking>                            │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── aggregates ──► (Many) Bookings
+                                                                                                 ┌──────────────────────────┐
+                                                                                                 │         TimeSlot         │
+                                                                                                 ├──────────────────────────┤
+                                                                                                 │ - start: long            │
+                                                                                                 │ - end: long              │
+                                                                                                 ├──────────────────────────┤
+                                                                                                 │ + overlaps(other): bool  │
+                                                                                                 └──────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   MeetingScheduler                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - rooms: List<Room>                                  │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── maps ──► (Many) Rooms
+  AHA: TimeSlot carries the overlap test  a.start < b.end && b.start < a.end,
+  so Room.book() does a check-then-insert atomically under its own lock;
+  different rooms book in parallel, one room never double-books.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       TimeSlot                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - start: long                                        │
-  │ - end: long                                          │
-  └──────────────────────────────────────────────────────┘
+  Legend:   ◆── composition / owns    ┄▶ uses (strategy)    △── implements
 
-`
-          } />
+  Booking holds a Room and a TimeSlot; a Room aggregates many Bookings.
+`} />
           <ul>
-            <li><strong>Value Object (TimeSlot)</strong>: <code>TimeSlot</code> acts as a pure value object encapsulating mathematical interval overlaps, preventing logic leaks into parent classes.</li>
-            <li><strong>Decoupled Locks</strong>: Fine-grained locks live inside individual <code>Room</code> instances rather than global orchestrators, maximizing performance during concurrent non-colliding reservations.</li>
+            <li><strong>Value object TimeSlot</strong>: it carries the interval overlap test, so <code>Room</code> and <code>Booking</code> reuse one definition of what a clash means.</li>
+            <li><strong>Fine-grained locks</strong>: each <code>Room</code> holds its own <code>ReentrantLock</code>, so two different rooms can be booked in parallel while the check-then-insert on one room stays atomic.</li>
+            <li><strong>Strategy seam</strong>: the controller delegates room choice to <code>RoomSelectionStrategy</code>, so best-fit and first-fit swap in without touching booking logic.</li>
           </ul>
         </div>
       ),
@@ -638,6 +655,31 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>State Encapsulation (ReentrantLock)</strong>:
               Reentrant locks protect internal booking structures inside each room, encapsulating the transaction safely.
             </li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Interval Overlap & Best-Fit Selection",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <h3>Detecting a clash: the interval overlap test</h3>
+          <p>
+            Two half-open intervals clash when each starts before the other ends. The single expression <code>a.start &lt; b.end &amp;&amp; b.start &lt; a.end</code> captures every overlapping case and correctly treats back-to-back meetings, where one ends exactly when the next begins, as non-overlapping. Keeping this as one line inside <code>TimeSlot</code> removes a whole class of off-by-one bugs.
+          </p>
+          <p>
+            The simple room check scans the existing bookings for a clash, which is linear in the number of bookings on that room. When a single room holds thousands of meetings, swap the flat list for an interval tree, which answers an overlap query in logarithmic time by storing intervals keyed on start and tracking the maximum end in each subtree. The public method signature stays the same, so the upgrade is invisible to callers.
+          </p>
+          <h3>Choosing a room: best-fit versus first-fit</h3>
+          <p>
+            Best-fit sorts the capacity-eligible rooms ascending and picks the smallest free room that still seats everyone, which conserves large rooms for large meetings. First-fit simply returns the first eligible free room, trading packing efficiency for a faster answer. Because both sit behind the <code>RoomSelectionStrategy</code> interface, the policy is a one-line swap at construction time.
+          </p>
+          <ul>
+            <li><strong>Overlap test</strong>: O(1) per comparison.</li>
+            <li><strong>Room availability</strong>: O(k) over a room&rsquo;s k bookings with a list, O(log k) with an interval tree.</li>
+            <li><strong>Best-fit selection</strong>: O(R log R) to sort R candidate rooms, then a scan for the first free one.</li>
           </ul>
         </div>
       ),
@@ -687,11 +729,36 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs showcasing operational patterns and thread-safety in Java and Python:</p>
+          <p>Clean reference designs showing the interval overlap test, best-fit selection, and per-room locking in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>The meeting scheduler is the canonical interval-reservation problem: match demand to a limited set of resources over time while keeping the check-then-reserve step atomic. The same shape recurs across booking systems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/16-hotel-booking" className="content-internal-link">Hotel Booking System</Link> reserves rooms over date ranges, the same interval overlap check at day granularity.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/06-movie-booking-bms" className="content-internal-link">Movie Booking (BookMyShow)</Link> adds seat-level locking and payment rollback on top of the reserve-then-confirm flow.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link> is the capacity-matching sibling where allocation is instantaneous rather than interval-based.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes best-fit and first-fit room selection swappable at runtime.</li>
+          </ul>
+          <h3>Core Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link> explains how a retried booking request avoids creating duplicate reservations.</li>
+          </ul>
         </div>
       ),
     },

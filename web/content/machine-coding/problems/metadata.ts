@@ -332,7 +332,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
   },
   "41-ride-pooling-logic": {
     "title": "Ride Pooling Logic",
-    "summary": "Design the core matching and routing logic for a ride-pooling system — finding compatible rides, computing optimal multi-stop routes, and calculating per-rider fare splits.",
+    "summary": "Design the core matching and routing logic for a ride-pooling system covering finding compatible rides, computing optimal multi-stop routes, and calculating per-rider fare splits.",
     "category": "Geo",
     "difficulty": 4,
     "keyFocus": "Route Overlap Algorithms",
@@ -364,7 +364,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
   },
   "45-tinder-swipe-engine": {
     "title": "Tinder Swipe Engine",
-    "summary": "Design the swipe and matching engine for a dating app — user profile serving, swipe recording, mutual match detection, geo-based candidate filtering, and daily swipe cap enforcement.",
+    "summary": "Design the swipe and matching engine for a dating app covering user profile serving, swipe recording, mutual match detection, geo-based candidate filtering, and daily swipe cap enforcement.",
     "category": "Social",
     "difficulty": 3,
     "keyFocus": "Matching Logic, Geo-filter",
@@ -660,7 +660,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
   },
   "82-tinder-advanced": {
     "title": "Tinder Advanced (Elo/Glicko)",
-    "summary": "Design the advanced ranking and score update system for a dating app — computing attractiveness scores using Elo/Glicko, personalizing candidate ordering, and managing score decay for inactive users.",
+    "summary": "Design the advanced ranking and score update system for a dating app, computing attractiveness scores using Elo or Glicko, personalizing candidate ordering, and managing score decay for inactive users.",
     "category": "Social",
     "difficulty": 4,
     "keyFocus": "Elo/Glicko Scoring",
@@ -668,7 +668,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
   },
   "83-quora-lld": {
     "title": "Quora (LLD)",
-    "summary": "Design Quora's core Q&A features — question creation, answer submission, topic taxonomy, expertise scoring, and personalized question feed.",
+    "summary": "Design Quora's core Q&A features covering question creation, answer submission, topic taxonomy, expertise scoring, and a personalized question feed.",
     "category": "Search",
     "difficulty": 3,
     "keyFocus": "Topic Graph, Expertise Score",
@@ -676,7 +676,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
   },
   "84-video-rec-engine": {
     "title": "Video Recommendation Engine (LLD)",
-    "summary": "Design the LLD of a video recommendation engine — feature extraction, candidate generation, two-stage ranking (retrieval + ranking), and real-time feedback incorporation.",
+    "summary": "Design the LLD of a video recommendation engine covering feature extraction, candidate generation, two-stage ranking (retrieval then ranking), and real-time feedback incorporation.",
     "category": "ML",
     "difficulty": 4,
     "keyFocus": "Feature Serving, Ranking",
@@ -804,7 +804,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
   },
   "100-search-ranking": {
     "title": "Search Ranking (Learning to Rank)",
-    "summary": "Design the LLD of a learning-to-rank search system — feature extraction per query-document pair, model scoring, NDCG evaluation, and online/offline ranking pipeline.",
+    "summary": "Design the LLD of a learning-to-rank search system covering feature extraction per query document pair, model scoring, NDCG evaluation, and an online and offline ranking pipeline.",
     "category": "Search",
     "difficulty": 4,
     "keyFocus": "NDCG, Feature Engineering",
@@ -828,7 +828,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
   },
   "103-banking-ledger": {
     "title": "Banking Ledger",
-    "summary": "Design a core banking ledger using double-entry bookkeeping — every financial event creates two journal entries (debit + credit), maintaining immutability, auditability, and balance invariants.",
+    "summary": "Design a core banking ledger using double-entry bookkeeping where every financial event creates two journal entries (a debit and a credit), maintaining immutability, auditability, and balance invariants.",
     "category": "Fintech",
     "difficulty": 4,
     "keyFocus": "Double-entry, Immutability",

@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Survey Monkey (Survey System)";
 export const summary = "Design a survey platform supporting dynamic form creation with diverse question types, conditional logic (skip-logic), response collection, and result aggregation.";
@@ -486,6 +487,81 @@ export class SurveyResponseValidator {
     return !extraKeyFlag;
   }
 }
+
+// A concrete visitor that aggregates analytics across collected responses.
+export class AnalyticsAggregator implements QuestionVisitor {
+  constructor(private readonly responses: SurveyResponse[]) {}
+
+  public visitChoice(q: ChoiceQuestion): void {
+    const counts = new Map<string, number>();
+    this.responses.forEach((res) => {
+      const ans = res.getAnswer(q.id);
+      if (ans !== undefined && ans !== null) {
+        counts.set(String(ans), (counts.get(String(ans)) || 0) + 1);
+      }
+    });
+    console.log("Choice Question [" + q.text + "] Results: " + JSON.stringify(Object.fromEntries(counts)));
+  }
+
+  public visitScale(q: ScaleQuestion): void {
+    let total = 0;
+    let count = 0;
+    this.responses.forEach((res) => {
+      const ans = res.getAnswer(q.id);
+      if (typeof ans === "number") {
+        total += ans;
+        count++;
+      }
+    });
+    const avg = count === 0 ? 0 : total / count;
+    console.log("Scale Question [" + q.text + "] Average Score: " + avg.toFixed(2));
+  }
+
+  public visitText(q: TextQuestion): void {
+    const entries: string[] = [];
+    this.responses.forEach((res) => {
+      const ans = res.getAnswer(q.id);
+      if (ans !== undefined && ans !== null) entries.push(String(ans));
+    });
+    console.log("Text Question [" + q.text + "] Responses: " + JSON.stringify(entries));
+  }
+}
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export function runDriver(): void {
+  const survey = new Survey("S-101");
+  survey.addQuestion(new ChoiceQuestion("Q-1", "Do you own a car?", ["Yes", "No"]));
+  survey.addQuestion(new TextQuestion("Q-2", "What brand of car is it?"));
+  survey.addQuestion(new ScaleQuestion("Q-3", "Rate your car satisfaction", 1, 5));
+
+  // Skip logic: if Q-1 is "No", jump straight to Q-3 (skip Q-2).
+  survey.addSkipRule("Q-1", "No", "Q-3");
+
+  const res1 = new SurveyResponse("R-1", "S-101");
+  res1.putAnswer("Q-1", "Yes");
+  res1.putAnswer("Q-2", "Tesla Model 3");
+  res1.putAnswer("Q-3", 5);
+
+  const res2 = new SurveyResponse("R-2", "S-101");
+  res2.putAnswer("Q-1", "No");
+  res2.putAnswer("Q-3", 4);
+
+  const res3 = new SurveyResponse("R-3", "S-101"); // invalid: answered Q-2 but chose "No"
+  res3.putAnswer("Q-1", "No");
+  res3.putAnswer("Q-2", "Toyota");
+  res3.putAnswer("Q-3", 3);
+
+  const validator = new SurveyResponseValidator();
+  console.log("Is response 1 valid? " + validator.validate(survey, res1));
+  console.log("Is response 2 valid? " + validator.validate(survey, res2));
+  console.log("Is response 3 valid? " + validator.validate(survey, res3));
+
+  console.log("\\n--- Aggregating Analytics ---");
+  const aggregator = new AnalyticsAggregator([res1, res2]);
+  survey.getQuestions().forEach((q) => q.accept(aggregator));
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -753,97 +829,73 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between surveys, polymorphic question types, and skip rules:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A survey owns an ordered list of polymorphic questions plus a map of skip rules. Each question subclass validates its own answers and accepts a visitor for analytics. A validator walks the logical path while an aggregator computes per-type statistics. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Survey Monkey  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   QuestionVisitor                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [is-a] inherited by: AnalyticsAggregator
-   ├──► [has-a] 1 ── visits ──► (1) ChoiceQuestion
-   ├──► [has-a] 1 ── visits ──► (1) ScaleQuestion
-   └──► [has-a] 1 ── visits ──► (1) TextQuestion
+                                ┌───────────────────────────────────────────────────────┐
+                                │                        Survey                         │
+                                ├───────────────────────────────────────────────────────┤
+                                │ - id: String                                          │
+                                │ - questions: List<Question>                           │
+                                │ - skipRules: Map<String, List<SkipRule>>              │
+                                ├───────────────────────────────────────────────────────┤
+                                │ + addQuestion(q)                                      │
+                                │ + addSkipRule(qId, ans, jumpTo)                       │
+                                │ + getNextQuestionId(cur, ans): String  «AHA routing»  │
+                                └───────────────────────────┬───────────────────────────┘
+                                                            │
+                    ┌───────────────────────────────────────┼──────────────────────────────────────┐
+                    │ owns                                  │ maps                                 │ collects
+                    ▼                                       ▼                                      ▼
+  ┌───────────────────────────────────┐      ┌─────────────────────────────┐      ┌─────────────────────────────────┐
+  │            «abstract»             │      │          SkipRule           │      │         SurveyResponse          │
+  │             Question              │      ├─────────────────────────────┤      ├─────────────────────────────────┤
+  ├───────────────────────────────────┤      │ - expectedAnswer: String    │      │ - responseId, surveyId: String  │
+  │ - id, text: String                │      │ - jumpToQuestionId: String  │      │ - answers: Map<String, Object>  │
+  │ - type: QuestionType              │      └─────────────────────────────┘      ├─────────────────────────────────┤
+  ├───────────────────────────────────┤                                           │ + putAnswer(qId, ans)           │
+  │ + validateResponse(ans): boolean  │                                           │ + getAnswer(qId)                │
+  │ + accept(visitor): void           │                                           └─────────────────────────────────┘
+  └─────────────────△─────────────────┘
+                    ┊
+            extends ┊
+                    ┊
+   ┌────────────────┴───────────────┐
+   │          «subclasses»          │
+   │ Choice / Scale / Text Question │
+   ├────────────────────────────────┤
+   │ + validateResponse(ans)        │
+   │ + accept(visitor)              │
+   └────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Survey                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - questions: List<Question>                          │
-  │ - skipRules: Map<String, List<SkipRule>>             │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── owns ──► (Many) Question
-   └──► [has-a] 1 ── maps ──► (Many) SkipRule
+  ┌────────────────────────────────────────────────────┐        ┌─────────────────────────────┐
+  │              SurveyResponseValidator               │        │         «interface»         │
+  ├────────────────────────────────────────────────────┤        │       QuestionVisitor       │
+  │ + validate(survey, resp): boolean  «replays path»  │        ├─────────────────────────────┤
+  └────────────────────────────────────────────────────┘        │ + visit(Choice/Scale/Text)  │
+                                                                └──────────────△──────────────┘
+                                                                               ┊
+                                                                    implements ┊
+                                                                               ┊
+                                                            ┌──────────────────┴─────────────────┐
+                                                            │        AnalyticsAggregator         │
+                                                            ├────────────────────────────────────┤
+                                                            │ - responses: List<SurveyResponse>  │
+                                                            ├────────────────────────────────────┤
+                                                            │ + visit(..)  «per-type stats»      │
+                                                            └────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │               SurveyResponseValidator                │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── verifies ──► (1) SurveyResponse
+  AHA: validation REPLAYS the skip-logic path server-side; any answer outside the
+  computed path (e.g. answering a skipped question) is rejected as inconsistent.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Question                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - text: String                                       │
-  │ - type: QuestionType                                 │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: ChoiceQuestion, ScaleQuestion, TextQuestion
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    SurveyResponse                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - responseId: String                                 │
-  │ - surveyId: String                                   │
-  │ - answers: Map<String, Object>                       │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                       SkipRule                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - expectedAnswer: String                             │
-  │ - jumpToQuestionId: String                           │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    ScaleQuestion                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - minVal: int                                        │
-  │ - maxVal: int                                        │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] extends Question
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    ChoiceQuestion                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - options: List<String>                              │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] extends Question
-
-  ┌──────────────────────────────────────────────────────┐
-  │                 AnalyticsAggregator                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - responses: List<SurveyResponse>                    │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements QuestionVisitor
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ owns/maps/collects    △── extends / implements
+`} />
           <ul>
-            <li><strong>Polymorphic Question Node</strong>: <code>Question</code> abstracts dynamic layouts and validates answers according to schema parameters.</li>
-            <li><strong>Conditional Rules</strong>: <code>SkipRule</code> stores condition checks and target question jumps.</li>
+            <li><strong>Polymorphic questions</strong>: <code>Question</code> subclasses encapsulate their own validation so new types extend the survey without touching existing code.</li>
+            <li><strong>Conditional routing</strong>: <code>SkipRule</code> maps an answer to a jump target, turning a flat list into a branching form.</li>
+            <li><strong>Double-dispatch analytics</strong>: <code>QuestionVisitor</code> lets the aggregator compute type-specific stats without the questions knowing about reporting.</li>
           </ul>
         </div>
       ),
@@ -862,6 +914,27 @@ Domain Class Diagram & Entity Relationships:
               <code>Question</code> manages dynamic layouts; <code>SkipRule</code> handles logical routing; <code>ResultAggregator</code> calculates analytics.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Skip-Logic Path Traversal & Validation",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The heart of a survey engine is not storing answers, it is deciding which questions a respondent should see and then proving that the answers they submitted match a legal journey through that branching form.</p>
+          <h3>Routing Is A Rule Lookup With A Sequential Fallback</h3>
+          <p>After each answer, the engine checks that question&rsquo;s skip rules. If an answer matches a rule, it jumps to that rule&rsquo;s target question; otherwise it falls through to the next question in order. A null result means the survey is complete. This keeps the common linear case trivial while still supporting arbitrary branches.</p>
+          <h3>Validation Replays The Path, It Does Not Trust The Client</h3>
+          <p>The aha moment is that validation reconstructs the expected path server-side rather than accepting whatever set of answers arrives. Starting at the first question, it follows the same routing logic the respondent did, collecting the set of questions that <em>should</em> have been answered. Every question on that path must have a valid answer, and crucially, any answer outside that path is a red flag. If a respondent chose a branch that skips Q2 yet still submitted an answer for Q2, the data is inconsistent and gets rejected.</p>
+          <ol>
+            <li>Start at the first question and add it to the expected path.</li>
+            <li>Require a present, format-valid answer for the current question.</li>
+            <li>Compute the next question via skip rules, else sequentially.</li>
+            <li>Repeat until the path terminates, then reject any extra answers for skipped questions.</li>
+          </ol>
+          <p>Because routing is a pure function of the current answer, the same traversal powers both live navigation and after-the-fact validation, guaranteeing they never disagree.</p>
         </div>
       ),
     },
@@ -897,7 +970,7 @@ Domain Class Diagram & Entity Relationships:
           </p>
           <ul>
             <li><strong>Stateless Routing Checkers</strong>: Keep routing calculations completely stateless to allow safe parallel validation.</li>
-            <li><strong>Thread-Safe Operations</strong>: Use concurrency lists (`CopyOnWriteArrayList` and `ConcurrentHashMap`) inside surveys to avoid errors when dynamic surveys are modified during active sessions.</li>
+            <li><strong>Thread-Safe Operations</strong>: Use concurrency lists (<code>CopyOnWriteArrayList</code> and <code>ConcurrentHashMap</code>) inside surveys to avoid errors when dynamic surveys are modified during active sessions.</li>
           </ul>
         </div>
       ),
@@ -908,11 +981,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating dynamic skip logic in Java and Python:</p>
+          <p>Clean reference designs demonstrating dynamic skip logic in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A survey engine is a polymorphic schema with rule-based routing and visitor analytics, so it connects to other builder-style and rule-engine designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/04-meeting-scheduler" className="content-internal-link">Meeting Scheduler</Link> shares dynamic form input and constraint validation.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/36-coupon-management" className="content-internal-link">Coupon Management</Link> shares the conditional rule-engine pattern.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/09-tic-tac-toe" className="content-internal-link">Tic Tac Toe</Link> shares pluggable validation strategies over a changing state.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/visitor" className="content-internal-link">Visitor</Link> aggregates analytics per question type.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> isolates per-question validation rules.</li>
+          </ul>
         </div>
       ),
     },

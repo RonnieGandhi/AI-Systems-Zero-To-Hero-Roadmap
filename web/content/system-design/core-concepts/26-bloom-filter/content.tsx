@@ -1,16 +1,17 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "Probabilistic Data Structures";
-export const summary = "Bloom filters answer \"maybe in set\" or \"definitely not\" in fixed memory — useful for skipping disk I/O on negative lookups. Related structures estimate frequency (Count-Min Sketch) and cardinality (HyperLogLog).";
+export const summary = "Bloom filters answer \"maybe in set\" or \"definitely not\" in fixed memory, which is useful for skipping disk I/O on negative lookups. Related structures estimate frequency (Count-Min Sketch) and cardinality (HyperLogLog).";
 
 const tableOperations = [
   {
     "operation": "Check 'Alice'",
     "mechanic": "Checks bits 3, 7, and 11. All are set to 1.",
-    "result": "POSSIBLY in set (bits match; requires disk lookups to confirm)."
+    "result": "POSSIBLY in set (bits match, so it requires disk lookups to confirm)."
   },
   {
     "operation": "Check 'Bob'",
@@ -79,7 +80,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">This article covers three related structures — <strong>Bloom filters</strong> (membership), <strong>Count-Min Sketch</strong> (frequency), and <strong>HyperLogLog</strong> (cardinality) — united by fixed memory and acceptable error. The slug says &quot;bloom-filter&quot; but the scope is broader; name the right structure for the question.</p>
+          <p className="text-sm text-muted mb-2">This article covers three related structures, namely <strong>Bloom filters</strong> (membership), <strong>Count-Min Sketch</strong> (frequency), and <strong>HyperLogLog</strong> (cardinality), all united by fixed memory and acceptable error. The slug says &quot;bloom-filter&quot; but the scope is broader, so name the right structure for the question.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🎯 Absolute Definite No</p>
@@ -96,7 +97,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Say false positives are possible but false negatives are not — that's the contract. Classic use: Cassandra checks Bloom filters before disk seeks; CDN checks if a URL was cached. Size it with expected insertions and desired false-positive rate.</p>
+            <p className="text-sm mt-1">Say false positives are possible but false negatives are not, because that is the contract. A classic use is Cassandra checking Bloom filters before disk seeks, while a CDN checks whether a URL was cached. Size it with the expected insertions and desired false-positive rate.</p>
           </div>
         </div>
       )
@@ -107,7 +108,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Bloom filters answer "maybe yes or definitely no" in constant space — perfect for pre-filtering before expensive lookups. Three lenses:</p>
+          <p className="text-sm mb-2">Bloom filters answer "maybe yes or definitely no" in constant space, which is perfect for pre-filtering before expensive lookups. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -131,7 +132,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk Bloom filter usage as interview steps. <strong>Step 1 — Insert:</strong> hash item k times, set bits in bit array. <strong>Step 2 — Query:</strong> if any bit is 0, item definitely not present. <strong>Step 3 — Maybe present:</strong> all bits 1 — could be false positive. <strong>Step 4 — Placement:</strong> gateway or cache front rejects unknown keys before DB. <strong>Step 5 — Tune:</strong> size m and hash count k trade memory vs false-positive rate.</p>
+          <p className="text-sm">Walk Bloom filter usage as interview steps. <strong>Step 1 (insert):</strong> hash the item k times and set the bits in the bit array. <strong>Step 2 (query):</strong> if any bit is 0, the item is definitely not present. <strong>Step 3 (maybe present):</strong> if all bits are 1, it could be a false positive. <strong>Step 4 (placement):</strong> a gateway or cache front rejects unknown keys before the DB. <strong>Step 5 (tune):</strong> the size m and hash count k trade memory against the false-positive rate.</p>
           <AsciiDiagram diagram={diagram1} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
@@ -147,14 +148,11 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Space efficiency, no deletion (standard), and tunable false-positive rate — we compare:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Lookup outcomes</strong> — what the bit array tells you:</li>
-          </ul>
+          <p className="text-sm mb-2">Space efficiency, no deletion in the standard form, and a tunable false-positive rate are what we compare, starting with what the bit array tells you on a lookup:</p>
           <ContentTable headers={["Query Operation", "Bit Array Checked Mechanic", "Evaluation Outcome"]} rows={tableOperations} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
-            <li><strong>Count-Min Sketch (CMS)</strong> — answers &quot;how many times have we seen this key?&quot; via a 2D counter array; return the <em>minimum</em> across probed counters (collisions only overcount). Use for trending velocity and rate-limit thresholds when exact counts are unnecessary. See problem <strong>#14 Top-K Rankings</strong> and <strong>#43 Trending Topics</strong>.</li>
-            <li><strong>HyperLogLog (HLL)</strong> — estimates distinct count (UV, unique IPs) in ~12 KB with ~2% error. Redis <code>PFADD</code>/<code>PFCOUNT</code> is the interview-friendly example. Pair with Bloom: membership vs cardinality.</li>
+            <li><strong>Count-Min Sketch (CMS)</strong>: Answers &quot;how many times have we seen this key?&quot; via a 2D counter array, returning the <em>minimum</em> across probed counters because collisions only overcount. Use it for trending velocity and rate-limit thresholds when exact counts are unnecessary, as in the <Link prefetch={false} href="/system-design/problems/14-top-k-rankings" className="content-internal-link">Top-K Rankings</Link> and <Link prefetch={false} href="/system-design/problems/43-trending-topics" className="content-internal-link">Trending Topics</Link> problems.</li>
+            <li><strong>HyperLogLog (HLL)</strong>: Estimates the distinct count (unique visitors, unique IPs) in roughly 12 KB with about 2% error. Redis <code>PFADD</code> and <code>PFCOUNT</code> are the interview-friendly example. Pair it with a Bloom filter, using one for membership and the other for cardinality.</li>
           </ul>
         </div>
       )
@@ -165,7 +163,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">O(1) membership tests trade exactness for memory — we state both:</p>
+          <p className="text-sm mb-2">O(1) membership tests trade exactness for memory, so we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -176,7 +174,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">False positives, no delete in basic form, and rebuild on saturation — we name mitigations:</p>
+          <p className="text-sm mb-2">False positives, no delete in the basic form, and rebuild on saturation are the usual pitfalls, so we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ The False Positive Rate Degradation (Memory Saturation)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> As you insert more elements into a Bloom filter of fixed size *m*, the ratio of 1 bits in the array rises. Eventually, almost all bits are set to 1. The false positive rate degrades to 100%, causing the filter to approve all lookups, rendering it useless.</p>
@@ -186,7 +184,7 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐢 The Cryptographic Hash Computation Penalty</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Utilizing slow cryptographic hash functions (e.g. SHA-256) inside Bloom filters chokes the CPU, adding unnecessary execution latency to every memory seek.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Use fast non-cryptographic hashes (MurmurHash3, xxHash) — cryptographic hashes add CPU cost with no benefit here.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Use fast non-cryptographic hashes (MurmurHash3, xxHash), since cryptographic hashes add CPU cost with no benefit here.</p>
           </div>
         </div>
       )
@@ -212,9 +210,9 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Think probabilistic structures when:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li><strong>Bloom</strong> — skip disk I/O on definite negatives (SSTable checks, crawler URL dedup, DDoS key shields).</li>
-              <li><strong>Count-Min Sketch</strong> — approximate per-key frequency at fixed memory (trending, heavy-hitter detection).</li>
-              <li><strong>HyperLogLog</strong> — unique visitor / distinct ID counts without storing every ID.</li>
+              <li><strong>Bloom</strong>: Skip disk I/O on definite negatives (SSTable checks, crawler URL dedup, DDoS key shields).</li>
+              <li><strong>Count-Min Sketch</strong>: Approximate per-key frequency at fixed memory (trending, heavy-hitter detection).</li>
+              <li><strong>HyperLogLog</strong>: Unique visitor and distinct ID counts without storing every ID.</li>
             </ul>
           </div>
         </div>
@@ -226,14 +224,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Bloom filters connect to caching penetration defense and Cassandra SSTable architecture:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>#10 Indexing &amp; Query Optimization</strong> — Bloom filters complement B-tree indexes in LSM engines.</li>
-            <li><strong>#33 Time-Series &amp; Metrics Storage</strong> — HLL for approximate cardinality when TSDB labels explode.</li>
-            <li><strong>#13 Web Crawler</strong> (problem) — Bloom filter for billion-URL deduplication.</li>
-            <li><strong>#14 Top-K Rankings</strong> (problem) — Count-Min Sketch for approximate frequency.</li>
-            <li><strong>#03 Key-Value Store</strong> (problem) — per-SSTable Bloom filters skip disk seeks.</li>
-          </ul>
+          <p className="text-sm">Bloom filters connect to indexing, time-series storage, and distributed SSTable architecture. They complement the B-tree indexes in LSM engines from <Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing and Query Optimization</Link>, and HyperLogLog handles approximate cardinality when the TSDB labels in <Link prefetch={false} href="/system-design/core-concepts/33-time-series-and-metrics-storage" className="content-internal-link">Time-Series and Metrics Storage</Link> explode. For full builds, the <Link prefetch={false} href="/system-design/problems/13-web-crawler" className="content-internal-link">Web Crawler</Link> problem uses a Bloom filter for billion-URL deduplication, the <Link prefetch={false} href="/system-design/problems/14-top-k-rankings" className="content-internal-link">Top-K Rankings</Link> problem uses a Count-Min Sketch for approximate frequency, and the <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> problem uses per-SSTable Bloom filters to skip disk seeks.</p>
         </div>
       )
     },
@@ -251,21 +242,21 @@ export const content: ConceptContent = {
           <p className="text-xs mt-2">By running a fast loop where $i$ ranges from $0$ to $K-1$, the system generates $K$ highly uniform, collision-resistant index mappings with only two hash invocations, slashing CPU overhead by 70% in high-concurrency production networks.</p>
 
           <h3>Count-Min Sketch (Frequency Estimation)</h3>
-          <p className="text-sm">Where a Bloom filter answers &quot;is this key possibly in the set?&quot;, a **Count-Min Sketch** answers &quot;how many times have we seen this key?&quot; It is a 2D array of counters probed by multiple hash functions. On each event, every probed counter is incremented; to estimate frequency, return the **minimum** across the probed counters.</p>
-          <p className="text-sm">The minimum matters because hash collisions only ever **overcount** — a colliding key inflates a counter, but never deflates it. The smallest probed counter is the tightest upper bound on the true count. You will never undercount, which makes Count-Min Sketch safe for rate-limiting and abuse detection thresholds.</p>
+          <p className="text-sm">Where a Bloom filter answers &quot;is this key possibly in the set?&quot;, a **Count-Min Sketch** answers &quot;how many times have we seen this key?&quot; It is a 2D array of counters probed by multiple hash functions. On each event, every probed counter is incremented, and to estimate frequency you return the **minimum** across the probed counters.</p>
+          <p className="text-sm">The minimum matters because hash collisions only ever **overcount**, since a colliding key inflates a counter but never deflates it. The smallest probed counter is the tightest upper bound on the true count. You will never undercount, which makes Count-Min Sketch safe for rate-limiting and abuse detection thresholds.</p>
           <ul className="list-disc pl-4 text-xs space-y-1">
             <li><strong>Trending / top-K detection</strong>: Track per-URL or per-hashtag event counts in a fixed-size sketch instead of a HashMap that grows unbounded.</li>
-            <li><strong>Heavy hitter monitoring</strong>: Combine with a min-heap of candidate top-K items; re-estimate counts from the sketch to confirm which keys truly dominate traffic.</li>
-            <li><strong>CDN / edge analytics</strong>: Each edge node maintains a local sketch; periodic merges produce global frequency estimates without shipping every raw event to a central aggregator.</li>
+            <li><strong>Heavy hitter monitoring</strong>: Combine with a min-heap of candidate top-K items, then re-estimate counts from the sketch to confirm which keys truly dominate traffic.</li>
+            <li><strong>CDN and edge analytics</strong>: Each edge node maintains a local sketch, and periodic merges produce global frequency estimates without shipping every raw event to a central aggregator.</li>
           </ul>
 
           <h3>HyperLogLog (Cardinality Estimation)</h3>
-          <p className="text-sm">HyperLogLog estimates **how many distinct elements** exist in a stream — the &quot;unique visitors&quot; (UV) problem — using roughly **12 KB of memory** regardless of whether the stream contains thousands or billions of unique IDs. It works by hashing each element and counting leading zeros in the hash; the longest run of leading zeros observed across many buckets statistically correlates with cardinality.</p>
-          <p className="text-sm">Standard error is approximately **1.04 / √m** where m is the number of buckets — with 16,384 buckets (the common default), expect **~2% relative error**. That is accurate enough for dashboard UV counts, ad impression reach, and &quot;how many unique IPs hit this endpoint today?&quot; without storing every ID in a Set.</p>
+          <p className="text-sm">HyperLogLog estimates **how many distinct elements** exist in a stream, which is the &quot;unique visitors&quot; (UV) problem, using roughly **12 KB of memory** regardless of whether the stream contains thousands or billions of unique IDs. It works by hashing each element and counting leading zeros in the hash, where the longest run of leading zeros observed across many buckets statistically correlates with cardinality.</p>
+          <p className="text-sm">Standard error is approximately **1.04 / √m** where m is the number of buckets, so with 16,384 buckets (the common default) you can expect **~2% relative error**. That is accurate enough for dashboard UV counts, ad impression reach, and &quot;how many unique IPs hit this endpoint today?&quot; without storing every ID in a Set.</p>
           <ul className="list-disc pl-4 text-xs space-y-1">
-            <li><strong>Redis HyperLogLog</strong>: Native <strong>PFADD</strong> / <strong>PFCOUNT</strong> commands merge sketches across shards with <strong>PFMERGE</strong> — ideal for distributed unique-count aggregation.</li>
+            <li><strong>Redis HyperLogLog</strong>: Native <strong>PFADD</strong> and <strong>PFCOUNT</strong> commands merge sketches across shards with <strong>PFMERGE</strong>, which is ideal for distributed unique-count aggregation.</li>
             <li><strong>Database query optimization</strong>: Approximate COUNT(DISTINCT user_id) on billion-row event tables when an exact count is unnecessary for the product decision.</li>
-            <li><strong>Pair with Bloom filters</strong>: Bloom filter for &quot;have we seen this key before?&quot; (membership); HyperLogLog for &quot;how many unique keys total?&quot; (cardinality) — complementary tools in the same probabilistic toolkit.</li>
+            <li><strong>Pair with Bloom filters</strong>: Use a Bloom filter for &quot;have we seen this key before?&quot; (membership) and HyperLogLog for &quot;how many unique keys total?&quot; (cardinality), as complementary tools in the same probabilistic toolkit.</li>
           </ul>
         </div>
       )

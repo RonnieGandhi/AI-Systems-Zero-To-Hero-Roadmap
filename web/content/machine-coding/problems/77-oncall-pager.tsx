@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "On-Call Pager / Escalation System";
 export const summary = "Design an on-call escalation system that manages alert routing, escalation policies with timeouts, acknowledgment tracking, and rotation schedules.";
@@ -697,78 +698,61 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structured alert flow and escalation scheduler chains:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The manager drives each alert through an escalation state machine, resolving the current on-call engineer from a rotation and scheduling a timeout that advances to the next tier. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+On-Call Pager / Escalation System  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Alert                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - alertId: String                                    │
-  │ - serviceId: String                                  │
-  │ - signature: String                                  │
-  │ - title: String                                      │
-  │ - createdAt: long                                    │
-  │ - status: AtomicReference<AlertStatus>               │
-  │ - currentLevelIndex: int                             │
-  │ - acknowledgedBy: String                             │
-  │ - acknowledgedAt: long                               │
-  └──────────────────────────────────────────────────────┘
+                      ┌────────────────────────────────────────────────────────┐
+                      │                   EscalationManager                    │
+                      ├────────────────────────────────────────────────────────┤
+                      │ - activeAlerts: Map<String, Alert>                     │
+                      │ - policies: Map<String, EscalationPolicy>              │
+                      │ - schedules: Map<String, OnCallSchedule>               │
+                      │ - pendingTasks: Map<String, ScheduledFuture>           │
+                      │ - dispatcher: NotificationDispatcher                   │
+                      │ - deduplicationWindowMs: long                          │
+                      ├────────────────────────────────────────────────────────┤
+                      │ + triggerAlert(svc, sig, title)  «dedup»               │
+                      │ - executeEscalationLevel(id)  «AHA timer chain»        │
+                      │ + acknowledgeAlert(id, responder)  «AHA CAS vs timer»  │
+                      └────────────────────────────┬───────────────────────────┘
+                                                   │
+                           ┌───────────────────────┴───────────────────────┬───────────────────────────────────────┬───────────────────────────────────┐
+                           │ active alerts                                 │ per-service policy                    │ rotation                          │ notify
+                           ▼                                               ▼                                       ▼                                   ▼
+  ┌─────────────────────────────────────────────────┐    ┌──────────────────────────────────┐    ┌──────────────────────────────────┐    ┌───────────────────────────┐
+  │                      Alert                      │    │         EscalationPolicy         │    │          OnCallSchedule          │    │        «interface»        │
+  ├─────────────────────────────────────────────────┤    ├──────────────────────────────────┤    ├──────────────────────────────────┤    │  NotificationDispatcher   │
+  │ - alertId, serviceId, signature: String         │    │ - serviceId: String              │    │ - engineers: List<String>        │    ├───────────────────────────┤
+  │ - status: AtomicReference<AlertStatus>          │    │ - levels: List<EscalationLevel>  │    │ - shiftDurationMs: long          │    │ + dispatch(eng, id, msg)  │
+  │ - currentLevelIndex: int                        │    └─────────────────┬────────────────┘    │ - epochStartMs: long             │    └─────────────△─────────────┘
+  │ - acknowledgedBy: String  acknowledgedAt: long  │                      │                     ├──────────────────────────────────┤                  ┊
+  └─────────────────────────────────────────────────┘                      │                     │ + resolveOnCall(ts)  «mod math»  │                  ┊
+                                                                           │                     └──────────────────────────────────┘       implements ┊
+                                                                           │ composition ◆ levels[]                                                    ┊
+                                                                           │                                                           ┌───────────────┴───────────────┐
+                                                                           ▼                                                           │ ConsoleNotificationDispatcher │
+                                                            ┌─────────────────────────────┐                                            ├───────────────────────────────┤
+                                                            │       EscalationLevel       │                                            │ + dispatch(...)               │
+                                                            ├─────────────────────────────┤                                            └───────────────────────────────┘
+                                                            │ - level: int                │
+                                                            │ - targetRoleOrTeam: String  │
+                                                            │ - timeoutSeconds: int       │
+                                                            └─────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  EscalationManager                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - activeAlerts: ConcurrentHashMap<String, Alert>     │
-  │ - policies: ConcurrentHashMap<String, Escalation...  │
-  │ - schedules: ConcurrentHashMap<String, OnCallSch...  │
-  │ - pendingTasks: ConcurrentHashMap<String, Schedu...  │
-  │ - lastAlertTimeMap: ConcurrentHashMap<String, Long>  │
-  │ - scheduler: ScheduledExecutorService                │
-  │ - dispatcher: NotificationDispatcher                 │
-  │ - deduplicationWindowMs: long                        │
-  └──────────────────────────────────────────────────────┘
+  Escalation chain: tier pages target ─timeout─▶ advance index ─re-enter─▶ next tier (self-rescheduling)
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    OnCallSchedule                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - scheduleId: String                                 │
-  │ - engineers: List<String>                            │
-  │ - shiftDurationMs: long                              │
-  │ - epochStartMs: long                                 │
-  └──────────────────────────────────────────────────────┘
+  AHA: the policy runs as a TIMER CHAIN, not a blocking loop -- each tier schedules ONE timeout that re-enters
+  and bumps the index. Ack-vs-timeout race is settled by an ATOMIC compareAndSet(FIRING->ACKNOWLEDGED): the winner
+  cancels the timer; if the timer already fired, the escalation step sees status != FIRING and bails. Exactly one wins.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   EscalationPolicy                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - policyId: String                                   │
-  │ - serviceId: String                                  │
-  │ - levels: List<EscalationLevel>                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   EscalationLevel                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - level: int                                         │
-  │ - targetRoleOrTeam: String                           │
-  │ - timeoutSeconds: int                                │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                NotificationDispatcher                │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: ConsoleNotificationDispatcher
-
-`
-          } />
+  Legend:   ──▶ association    ◆── composition    △ implements    «interface» dispatcher    CAS = atomic transition
+`} />
           <ul>
-            <li><strong>Alert</strong>: Preserves lifecycle metadata (firing index, tier tracking, status, and responder logs).</li>
-            <li><strong>EscalationPolicy</strong>: Defines ordered target levels and timeouts per service.</li>
-            <li><strong>OnCallSchedule</strong>: Executes modulus math over epoch time to resolve primary/secondary resources.</li>
+            <li><strong>Alert</strong>: Carries the atomic status and the current tier index, which together drive the escalation machine.</li>
+            <li><strong>EscalationPolicy</strong>: An ordered list of tiers, each naming a target role and an acknowledgment timeout.</li>
+            <li><strong>OnCallSchedule</strong>: Resolves which engineer is on call via modular arithmetic over elapsed shift time.</li>
           </ul>
         </div>
       ),
@@ -784,6 +768,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Command Pattern (Scheduled SLA Jobs)</strong>: Encapsulates pending escalation steps as executable runnable threads scheduled via cron/timer queues.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Clearly isolates timeline calculation, alert state transitions, routing logic, and notification dispatcher.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Timer-Driven Escalation & Atomic Acknowledgment",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>An escalation engine is a race against the clock: page someone, wait, and move up a tier if no one answers. Getting the acknowledge-versus-timeout race right is the crux.</p>
+          <h3>Escalation As A Timer Chain</h3>
+          <p>Each tier pages its target and schedules a single delayed task for its timeout. If that task fires, it increments the tier index and re-enters the same routine, which pages the next tier and schedules the next timer. The aha moment is that the whole policy executes as a self-rescheduling chain rather than a long running loop, so the system holds no blocking thread per alert and simply reacts when a timer expires or an acknowledgment arrives.</p>
+          <h3>The Acknowledge Versus Escalate Race</h3>
+          <p>An engineer may acknowledge at the exact instant the timeout fires. Without care the alert could both be acknowledged and escalate to the next tier. The fix is an atomic compare-and-set on the status: only the actor that flips firing to acknowledged wins. The winner cancels the pending timer; if the timer already fired, the escalation step first checks the status and bails because it is no longer firing. Exactly one outcome happens.</p>
+          <h3>Rotation And Deduplication</h3>
+          <p>The on-call engineer is computed, not stored, by dividing elapsed time by shift length and indexing the roster modulo its size, so rotations need no per-shift records. A short dedup window keyed on service and signature suppresses repeated pages for the same root cause, preventing alert storms.</p>
+          <ol>
+            <li>Page the current tier and schedule one timeout task.</li>
+            <li>On timeout, advance the tier and repeat the routine.</li>
+            <li>On acknowledge, atomically flip status and cancel the timer.</li>
+            <li>Resolve on-call by modular time math and dedup by signature.</li>
+          </ol>
         </div>
       ),
     },
@@ -840,11 +846,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating calendar rotations, scheduled SLAs, and alert deduplication in Java and Python:</p>
+          <p>Production reference implementations demonstrating calendar rotations, scheduled SLAs, and alert deduplication in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>An on-call pager is a timer-driven state machine with scheduling, so it connects to other scheduling and alerting designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/04-meeting-scheduler" className="content-internal-link">Meeting Scheduler</Link> shares time-window and rotation reasoning.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/75-metrics-aggregator" className="content-internal-link">Metrics Aggregator</Link> produces the signals that fire these alerts.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/63-distributed-lock" className="content-internal-link">Distributed Lock</Link> shares lease timeouts and atomic transitions.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> models firing, acknowledged, and resolved transitions.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> encapsulates each scheduled escalation step.</li>
+          </ul>
         </div>
       ),
     },

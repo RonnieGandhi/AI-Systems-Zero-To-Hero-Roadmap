@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Auction System";
 export const summary = "Design an auction platform handling high-frequency bidding for limited-time auctions, with reserve prices, proxy bidding, last-minute extension, and concurrent bid safety.";
@@ -557,6 +558,10 @@ export async function runSimulation() {
     console.log("=== TS SIMULATION COMPLETE ===");
   }, 1600);
 }
+
+
+// Run the demo (directly executable).
+runSimulation();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -790,66 +795,48 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Entity structure highlighting CAS-compatible bidding data structures and observers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The processor coordinates auctions and notifies observers. Each auction holds its current highest bid, an optional active proxy bid, a per-auction lock, and a mutable end time for anti-sniping. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Auction System  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Auction                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - itemName: String                                   │
-  │ - reservePrice: double                               │
-  │ - startPrice: double                                 │
-  │ - antiSnipingWindowMillis: long                      │
-  │ - bidIncrement: double                               │
-  │ - lock: ReentrantLock                                │
-  │ - endTime: long                                      │
-  │ - currentHighestBid: Bid                             │
-  │ - activeProxyBid: ProxyBid                           │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── contains ──► (1) currentHighestBid
-   └──► [has-a] 1 ── holds ──► (0..1) activeProxyBid
+                                     ┌────────────────────────────────────────────────────────────────────┐
+                                     │                            BidProcessor                            │
+                                     ├────────────────────────────────────────────────────────────────────┤
+                                     │ - observers: List<BidObserver>                                     │
+                                     │ - auctions: Map<String, Auction>                                   │
+                                     ├────────────────────────────────────────────────────────────────────┤
+                                     │ + processBid(auctionId, bidder, amount)  «AHA proxy + anti-snipe»  │
+                                     │ + registerProxyBid(..)  + closeAuction(..)                         │
+                                     └──────────────────────────────────┬─────────────────────────────────┘
+                                                                        │
+                            ┌───────────────────────────────────────────┼─────────────────────────────────────┬──────────────────────────────────────┐
+                            │ coordinates                               │ tracks                              │ holds                                │ notifies
+                            ▼                                           ▼                                     ▼                                      ▼
+  ┌───────────────────────────────────────────────────┐      ┌────────────────────┐      ┌────────────────────────────────────────┐      ┌────────────────────────┐
+  │                      Auction                      │      │        Bid         │      │                ProxyBid                │      │      «interface»       │
+  ├───────────────────────────────────────────────────┤      ├────────────────────┤      ├────────────────────────────────────────┤      │      BidObserver       │
+  │ - id, itemName: String                            │      │ - bidder: String   │      │ - bidder: String                       │      ├────────────────────────┤
+  │ - reservePrice, startPrice, bidIncrement: double  │      │ - amount: double   │      │ - maxAmount: double  «hidden ceiling»  │      │ + onBidAccepted(..)    │
+  │ - endTime, antiSnipingWindowMillis: long          │      │ - timestamp: long  │      └────────────────────────────────────────┘      │ + onAuctionClosed(..)  │
+  │ - currentHighestBid: Bid                          │      └────────────────────┘                                                      └────────────────────────┘
+  │ - activeProxyBid: ProxyBid                        │
+  │ - lock: ReentrantLock                             │
+  ├───────────────────────────────────────────────────┤
+  │ + updateHighestBid(b)                             │
+  │ + extendEndTime(t)                                │
+  └───────────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     BidProcessor                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - observers: List<BidObserver>                       │
-  │ - auctions: Map<String, Auction>                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── notifies ──► (Many) BidObserver
-   └──► [has-a] 1 ── coordinates ──► (Many) Auctions
+  AHA: a standing proxy auto-counters +1 increment above a challenger, never revealing its max -> the
+  visible price tracks the SECOND-highest willingness to pay. A bid inside the closing window EXTENDS
+  endTime (anti-snipe). Per-auction lock serializes that auction's updates; other auctions run in parallel.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Bid                          │
-  ├──────────────────────────────────────────────────────┤
-  │ - bidder: String                                     │
-  │ - amount: double                                     │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                       ProxyBid                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - bidder: String                                     │
-  │ - maxAmount: double                                  │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     BidObserver                      │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ coordinates/tracks/holds    ▼── notifies observers
+`} />
           <ul>
-            <li><strong>Auction</strong>: Container of current state, start/end dates, increments, reserve values, and active locks.</li>
-            <li><strong>ProxyBid</strong>: Keeps a bidder's secret maximum limit, triggered to bid automatically against competitor actions.</li>
+            <li><strong>Per-auction locking</strong>: Each <code>Auction</code> owns its own lock, so hot auctions serialize their own bids without blocking every other auction.</li>
+            <li><strong>Hidden maximum</strong>: <code>ProxyBid</code> stores a bidder&rsquo;s secret ceiling and auto-bids the minimum needed, so the visible price rises only as far as competition forces.</li>
+            <li><strong>Event fan-out</strong>: <code>BidObserver</code> decouples dashboards, alerts, and settlement from the bidding core.</li>
           </ul>
         </div>
       ),
@@ -865,6 +852,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Strategy Pattern</strong>: Enables swappable bidding rules (e.g., standard incremental vs. sealed-bid vs. Dutch auctions).</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples <code>BidProcessor</code> (rules and synchronization) from <code>Auction</code> (state and schema).</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Proxy Bidding & Anti-Sniping Extension",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A modern auction does more than track the highest number. It bids on your behalf up to a secret ceiling and it refuses to let last-second snipers steal a win, and both behaviors change what the correct update is on every incoming bid.</p>
+          <h3>Proxy Bidding Reveals Only What It Must</h3>
+          <p>Each bidder can register a hidden maximum. When a challenger bids, the standing proxy automatically counters at just one increment above the challenger, never revealing its true ceiling. The aha moment is that the visible price is driven by the second-highest willingness to pay, not the winner&rsquo;s: the leader pays only enough to stay ahead. Only when a challenger exceeds the proxy&rsquo;s maximum does the proxy lose and the challenger take the lead, which is exactly the eBay dynamic that makes sniping pointless against a sufficiently high proxy.</p>
+          <h3>Anti-Sniping Extends The Clock</h3>
+          <p>If an accepted bid lands inside the closing window, the auction pushes its end time forward by that window. This guarantees every serious bidder a chance to respond, converting a race-the-clock game into a true contest of maximum willingness to pay. The end time is mutable and volatile precisely so this extension is visible immediately to all threads.</p>
+          <h3>Correctness Under A Thundering Herd</h3>
+          <p>At closing time thousands of bids may arrive at once. A per-auction lock serializes updates to that auction&rsquo;s highest bid and proxy state, so increments are never skipped or double-applied, while different auctions proceed in parallel. Validation rejects any bid below the current highest plus the increment before any state changes, keeping the invariant that the highest bid only ever rises.</p>
+          <ol>
+            <li>Reject bids below the current highest plus the increment.</li>
+            <li>If a competing proxy exists, auto-counter one increment above, up to its max.</li>
+            <li>If the new bid exceeds the proxy max, the challenger takes the lead.</li>
+            <li>If the bid lands in the closing window, extend the end time.</li>
+          </ol>
         </div>
       ),
     },
@@ -913,11 +922,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production-ready reference designs illustrating proxy bidding and anti-sniping execution in Java and Python:</p>
+          <p>Production-ready reference designs illustrating proxy bidding and anti-sniping execution in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>An auction system is a concurrent, event-driven bidding engine, so it connects to other matching, auction, and observer designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/42-ad-serving-engine" className="content-internal-link">Ad-Serving Engine</Link> shares auction mechanics and second-price pricing intuition.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/29-stock-brokerage" className="content-internal-link">Stock Brokerage System</Link> shares high-frequency, lock-protected order matching.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/06-movie-booking-bms" className="content-internal-link">Movie Booking (BookMyShow)</Link> shares concurrency control under a thundering herd.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> broadcasts bid and close events.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps bidding rules such as English, sealed, or Dutch.</li>
+          </ul>
         </div>
       ),
     },

@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "In-Memory Key-Value Store";
 export const summary = "Design an in-memory key-value store supporting GET, SET, DELETE, and ACID transactions with BEGIN, COMMIT, and ROLLBACK, using a clean Command and Memento pattern.";
@@ -374,6 +375,10 @@ export function runDriver(): void {
   console.log("Global GET x: " + store.get("x")); // 2
   console.log("Global GET y: " + store.get("y")); // 3
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -543,73 +548,66 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing clean isolation of transaction contexts, command logs, and memory stores:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The store keeps the committed global map plus a per-thread stack of transactions, and it applies every mutation as a command object. Each transaction is an isolated savepoint that points to its parent, so nested begins form a chain and a rollback is just a pop. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+In-Memory Key-Value Store  ·  UML Class Diagram
+================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     Transaction                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - localBuffer: Map<String, String>                   │
-  │ - deletedKeys: Set<String>                           │
-  │ - commandHistory: List<DatabaseCommand>              │
-  │ - parent: Transaction                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── maintains ──► (1) LocalBuffer
-   ├──► [has-a] 1 ── maintains ──► (1) Parent
-   └──► [has-a] 1 ── records ──► (Many) DatabaseCommand
+                       ┌──────────────────────────────────────────────────────┐
+                       │                   InMemoryKVStore                    │
+                       ├──────────────────────────────────────────────────────┤
+                       │ - globalStore: Map<String, String>                   │
+                       │ - transactionStack: ThreadLocal<Stack<Transaction>>  │
+                       │ - globalLock: ReentrantReadWriteLock                 │
+                       ├──────────────────────────────────────────────────────┤
+                       │ + begin(): void                                      │
+                       │ + set(k, v): void                                    │
+                       │ + get(k): String                                     │
+                       │ + delete(k): void                                    │
+                       │ + commit(): void                                     │
+                       │ + rollback(): void                                   │
+                       └───────────────────────────┬──────────────────────────┘
+                                                   │
+                        ┌──────────────────────────┴──────────────────────────┐
+                        │                                                     │
+                        ▼                                                     ▼
+  ┌──────────────────────────────────────────┐              ┌───────────────────────────────────┐
+  │               Transaction                │              │            «interface»            │
+  ├──────────────────────────────────────────┤              │          DatabaseCommand          │
+  │ - localBuffer: Map<String, String>       │              ├───────────────────────────────────┤
+  │ - deletedKeys: Set<String>               │              │ + execute(buffer, deletes): void  │
+  │ - commandHistory: List<DatabaseCommand>  │              └───────────────△───────────────────┘
+  │ - parent: Transaction                    │                              ┊
+  ├──────────────────────────────────────────┤                              ┊
+  │ + applyCommand(cmd): void                │                              ┊
+  │ + get(k): String                         │                              ┊
+  └──────────────────────────────────────────┘                              ┊
+                                ⟲ parent (nested savepoint chain)           ┊
+                                                                            ┊
+                                                                            ┊
+                                                                            ┊ implements  (Command pattern)
+                                                                            ┊
+                                                      ┌─────────────────────┴───────────────────────┐
+                                                      ┊                                             ┊
+                                                  ┌──────────────────────┐        ┌──────────────────────┐
+                                                  │      PutCommand      │        │    DeleteCommand     │
+                                                  ├──────────────────────┤        ├──────────────────────┤
+                                                  │ - key: String        │        │ - key: String        │
+                                                  │ - value: String      │        ├──────────────────────┤
+                                                  ├──────────────────────┤        │ + execute(..): void  │
+                                                  │ + execute(..): void  │        └──────────────────────┘
+                                                  └──────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   InMemoryKVStore                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - globalStore: Map<String, String>                   │
-  │ - transactionStack: ThreadLocal<Stack<Transaction>>  │
-  │ - globalLock: ReentrantReadWriteLock                 │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── possesses ──► (1) GlobalStore
-   └──► [has-a] 1 ── controls ──► (Many) Transactions
+  AHA: begin() pushes a Transaction savepoint onto a thread-local stack; a read walks
+  deletedKeys → localBuffer → parent → globalStore (read-your-writes). commit folds a
+  child's commands into its parent; rollback is just a pop, so nested undo is free.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      PutCommand                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - key: String                                        │
-  │ - value: String                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements DatabaseCommand
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    DeleteCommand                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - key: String                                        │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements DatabaseCommand
-
-  ┌──────────────────────────────────────────────────────┐
-  │                InMemoryKVStoreDriver                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   DatabaseCommand                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: PutCommand, DeleteCommand
-
-`
-          } />
+  Legend:   ◆── owns / controls    ⟲ self-reference (parent)    △── implements interface
+`} />
           <ul>
-            <li><strong>Thread-Local Stack Configuration</strong>: <code>InMemoryKVStore</code> tracks active transaction paths using safe stacks, isolating operations cleanly.</li>
-            <li><strong>Polymorphic Savepoint Pointers</strong>: Each <code>Transaction</code> keeps reference to its parent savepoint, forming a clean singly-linked hierarchical list.</li>
-            <li><strong>Database Commands</strong>: Operations are cleanly encapsulated as <code>PutCommand</code> or <code>DeleteCommand</code> classes.</li>
+            <li><strong>Per-thread isolation</strong>: the transaction stack is thread-local, so one thread&rsquo;s uncommitted writes are invisible to every other thread.</li>
+            <li><strong>Savepoint chain</strong>: each <code>Transaction</code> holds a buffer, a delete set, and a parent pointer, so a nested lookup walks up the chain and a rollback discards one level instantly.</li>
+            <li><strong>Command encapsulation</strong>: <code>PutCommand</code> and <code>DeleteCommand</code> implement one interface, so commit can replay a child&rsquo;s changes onto its parent uniformly.</li>
           </ul>
         </div>
       ),
@@ -634,6 +632,31 @@ Domain Class Diagram & Entity Relationships:
               By maintaining hierarchical pointers (<code>parent</code>), transaction states form a clean stack that enables flat commits and savepoint evaluations effortlessly.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Nested Transaction Resolution",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <h3>Read-your-writes across a chain of savepoints</h3>
+          <p>
+            Each open transaction is a savepoint holding only its own changes: a buffer of written keys and a set of deleted keys. A read starts at the innermost transaction and walks outward. If the key sits in this level&rsquo;s delete set the answer is absent, if it sits in this level&rsquo;s buffer that value wins, otherwise the lookup falls through to the parent and finally to the committed global map. This layered search is what gives read-your-writes consistency without copying the whole store on every begin.
+          </p>
+          <ol>
+            <li>Check the current transaction&rsquo;s delete set, then its write buffer.</li>
+            <li>On a miss, repeat against the parent transaction, level by level.</li>
+            <li>If no level answers, read the committed global map.</li>
+          </ol>
+          <h3>Commit folds a child into its parent, rollback just pops</h3>
+          <p>
+            Commit pops the innermost transaction and replays its writes and deletes one level down. If a parent exists, the changes merge into the parent&rsquo;s buffer and become visible only there, preserving isolation. If this was the outermost transaction, the changes flush into the global map under a write lock and become durable for everyone. Rollback is the cheap case: popping the transaction throws its buffer away, so every nested change vanishes at once with no undo log to unwind.
+          </p>
+          <p>
+            Storing changes as command objects is what makes the fold uniform. Commit simply re-applies each child command to the parent, so put and delete propagate through the same path rather than through special-cased branches.
+          </p>
         </div>
       ),
     },
@@ -697,11 +720,37 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Thread-safe reference implementations in Java and Python:</p>
+          <p>Thread-safe reference implementations showing the savepoint chain, command replay, and read-your-writes resolution in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>The key-value store combines transactional state with the Command and Memento patterns. Those ideas carry into any system that needs undo, isolation, or replayable mutations.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> often sits in front of a store like this and shares its per-client state and locking concerns.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link> also needs atomic, consistent updates to a shared ledger.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/19-digital-wallet" className="content-internal-link">Digital Wallet</Link> applies the same transactional discipline to money movements.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> encapsulates each mutation so it can be replayed onto a parent context.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/memento" className="content-internal-link">Memento</Link> captures each savepoint so rollback is a single pop.</li>
+          </ul>
+          <h3>Core Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link> explains why replaying committed commands must stay safe under retries.</li>
+          </ul>
         </div>
       ),
     },

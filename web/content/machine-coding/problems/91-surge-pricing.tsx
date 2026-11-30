@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useEffect, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Surge Pricing Engine";
 export const summary = "Design a surge pricing engine for a ride-hailing or delivery platform that computes real-time price multipliers per geo-zone based on supply/demand ratio, with caps and gradual ramp-down.";
@@ -277,6 +278,10 @@ export function runDemo(): void {
 
   console.log("=== END OF TYPESCRIPT SIMULATION ===");
 }
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -411,63 +416,55 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>System components map for dynamic calculations, updates, and spatial routing:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A price estimator reads a surge cache that is kept current by a calculator; every supply and demand snapshot for a geo-zone flows through the calculator, driven by a shared rule config. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Surge Pricing Engine  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   SurgeRuleConfig                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - baseMultiplier: double                             │
-  │ - maxMultiplier: double                              │
-  │ - surgeThreshold: double                             │
-  │ - multiplierCoeff: double                            │
-  │ - maxRampDownStep: double                            │
-  └──────────────────────────────────────────────────────┘
+                                         ┌────────────────────────────────────────────────────────┐
+                                         │                     PriceEstimator                     │
+                                         ├────────────────────────────────────────────────────────┤
+                                         │ - surgeCache: SurgeCache                               │
+                                         ├────────────────────────────────────────────────────────┤
+                                         │ + estimateFare(zoneId, baseFare)  «base × multiplier»  │
+                                         └────────────────────────────┬───────────────────────────┘
+                                                                      │
+                                  ┌───────────────────────────────────┴───────────────────────────────────┐
+                                  │ reads cache                                                           │ delegates calc
+                                  ▼                                                                       ▼
+  ┌───────────────────────────────────────────────────────────────┐          ┌─────────────────────────────────────────────────────────┐
+  │                          SurgeCache                           │          │                     SurgeCalculator                     │
+  ├───────────────────────────────────────────────────────────────┤          ├─────────────────────────────────────────────────────────┤
+  │ - zoneMultipliers: Map<String, Double>                        │          │ - config: SurgeRuleConfig                               │
+  │ - snapshots: Map<String, SupplyDemandSnapshot>                │          ├─────────────────────────────────────────────────────────┤
+  │ - calculator: SurgeCalculator                                 │          │ + calculateMultiplier(snapshot, prev)  «AHA asym ramp»  │
+  ├───────────────────────────────────────────────────────────────┤          └─────────────────────────────────────────────────────────┘
+  │ + updateSnapshot(zoneId, drivers, requests)  «AHA recompute»  │
+  │ + getMultiplier(zoneId)                                       │
+  └───────────────────────────────────────────────────────────────┘
+                                                                      snapshot + config -> multiplier; zone = spatial key
+                         ┌────────────────────────────────────────────┴───────┬───────────────────────────────────────────┐
+                         │                                                    │                                           │
+                         ▼                                                    ▼                                           ▼
+  ┌─────────────────────────────────────────────┐      ┌────────────────────────────────────────────┐      ┌─────────────────────────────┐
+  │            SupplyDemandSnapshot             │      │              SurgeRuleConfig               │      │           GeoZone           │
+  ├─────────────────────────────────────────────┤      ├────────────────────────────────────────────┤      ├─────────────────────────────┤
+  │ - activeDrivers: int  pendingRequests: int  │      │ - baseMultiplier, maxMultiplier: double    │      │ - zoneId, zoneName: String  │
+  │ - timestamp: long                           │      │ - surgeThreshold, multiplierCoeff: double  │      │ - h3Index: String           │
+  ├─────────────────────────────────────────────┤      │ - maxRampDownStep: double                  │      └─────────────────────────────┘
+  │ + getRatio()  «demand / supply»             │      └────────────────────────────────────────────┘
+  └─────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 SupplyDemandSnapshot                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - activeDrivers: int                                 │
-  │ - pendingRequests: int                               │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
+  AHA: ratio = pendingRequests / activeDrivers, but ZERO drivers is handled explicitly (undefined -> fixed high ratio).
+  Below threshold = base 1.0x; above it climb by coeff then CLAMP to max. Prices can never run away.
+  ASYMMETRIC ramp: jump UP instantly (scarcity is real), step DOWN by <= maxRampDownStep per tick (no whipsaw).
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       GeoZone                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - zoneId: String                                     │
-  │ - zoneName: String                                   │
-  │ - h3Index: String                                    │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      SurgeCache                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - zoneMultipliers: Map<String, Double>               │
-  │ - snapshots: Map<String, SupplyDemandSnapshot>       │
-  │ - calculator: SurgeCalculator                        │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   SurgeCalculator                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - config: SurgeRuleConfig                            │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    PriceEstimator                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - surgeCache: SurgeCache                             │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    threshold = surge trigger ratio    clamp = max cap    ramp-down = bounded decay
+`} />
           <ul>
-            <li><strong>SurgeCalculator</strong>: Resolves demand/supply ratios into multipliers using an exponential or step-coeff curve.</li>
-            <li><strong>SurgeCache</strong>: Multi-region high-read cache offering microsecond lookup bounds during bookings.</li>
+            <li><strong>SurgeCalculator and SurgeRuleConfig</strong>: Turn a demand over supply ratio into a multiplier using tunable threshold, coefficient, and ramp-down caps.</li>
+            <li><strong>SurgeCache and SupplyDemandSnapshot</strong>: Store the latest snapshot and resolved multiplier per zone for microsecond lookups during booking.</li>
+            <li><strong>PriceEstimator and GeoZone</strong>: Multiply a base fare by the cached zone multiplier to quote the rider.</li>
           </ul>
         </div>
       ),
@@ -482,6 +479,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Strategy Pattern</strong>: Allows the surge pricing curve calculator to choose dynamic curves (e.g. logarithmic, exponential, step curves) at runtime.</li>
             <li><strong>Observer Pattern</strong>: Dispatches zone surge change events to active drivers, inviting dynamic spatial relocations.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Ratio-Driven Multiplier With Asymmetric Ramp-Down",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Surge pricing has to react fast when a zone starves of drivers, yet it must not whipsaw riders with prices that spike and crash every few seconds. The core idea is a simple demand-over-supply ratio shaped by a threshold, a slope, a cap, and a deliberately asymmetric decay.</p>
+          <h3>From Ratio To Multiplier</h3>
+          <p>The engine divides pending requests by active drivers to get a pressure ratio. Below a configured threshold the multiplier stays at the base of one, so normal conditions never surge. Above the threshold the excess is scaled by a coefficient to produce a linear climb, then clamped to a maximum so prices never run away. The aha moment is handling zero supply explicitly: dividing by zero drivers would be undefined, so a positive request count with no drivers maps to a strong fixed ratio instead.</p>
+          <h3>Asymmetric Ramp-Down</h3>
+          <p>Prices rise instantly but fall slowly. When the new target is above the current multiplier the engine jumps straight to it, because scarcity is real and immediate. When the target is below the current multiplier the engine only steps down by a bounded amount per interval, so a brief dip in demand cannot crash the price and then re-spike. This asymmetry is what makes the curve feel stable to riders while still protecting driver incentives.</p>
+          <h3>Cache And Serve</h3>
+          <p>Each recomputed multiplier is written to a per-zone cache so the fare path is a single map lookup times the base fare. Writes happen on snapshot updates; reads during booking never recompute, which keeps quoting fast under load.</p>
+          <ol>
+            <li>Compute the demand over supply ratio, handling zero supply explicitly.</li>
+            <li>Below threshold stay at base; above it climb by the coefficient and clamp to the cap.</li>
+            <li>Jump up instantly, but step down by at most the ramp-down limit per interval.</li>
+            <li>Cache the multiplier per zone so fare estimation is one lookup.</li>
+          </ol>
         </div>
       ),
     },
@@ -508,9 +527,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating ratio curves, cached indexes, and ramp down smoothing checks:</p>
+          <p>Production reference implementations demonstrating ratio curves, cached indexes, and ramp down smoothing checks in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -521,6 +541,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A surge engine turns a live supply and demand signal into a smoothed per-zone price, so it connects to pricing, geo-indexing, and streaming aggregation designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/90-discount-engine" className="content-internal-link">Discount Engine</Link> shares dynamic price adjustment over a base fare.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/80-eta-calculator" className="content-internal-link">ETA Calculator</Link> shares live per-zone signals from a ride network.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/75-metrics-aggregator" className="content-internal-link">Metrics Aggregator</Link> shares windowed aggregation of streaming counts.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the surge curve (step, linear, exponential) at runtime.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> broadcasts multiplier changes to drivers and matchers.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

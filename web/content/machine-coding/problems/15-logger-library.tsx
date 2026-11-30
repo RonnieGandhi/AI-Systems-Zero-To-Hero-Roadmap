@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Logger Library";
 export const summary = "Design a flexible logging library supporting multiple log levels, multiple sinks (file, console, remote), asynchronous writing, and per-logger configuration.";
@@ -56,12 +57,12 @@ class TextFormatter implements LogFormatter {
 class JsonFormatter implements LogFormatter {
     @Override
     public String format(LogRecord record) {
-        return String.format("{\"timestamp\":%d, \"level\":\"%s\", \"logger\":\"%s\", \"thread\":\"%s\", \"message\":\"%s\"}",
+        return String.format("{\\"timestamp\\":%d, \\"level\\":\\"%s\\", \\"logger\\":\\"%s\\", \\"thread\\":\\"%s\\", \\"message\\":\\"%s\\"}",
                 record.getTimestamp(),
                 record.getLevel(),
                 record.getLoggerName(),
                 record.getThreadName(),
-                record.getMessage().replace("\"", "\\\""));
+                record.getMessage().replace("\\"", "\\\\\\""));
     }
 }
 
@@ -310,6 +311,10 @@ export function runDriver() {
   logger.debug("Parsing environment tokens (should be filtered)");
   logger.error("Database connection refused!");
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -472,73 +477,79 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural blueprint showing entities and logging sinks:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A logger filters by level and hands records to the async manager, which buffers them and drains to every sink on a background thread. Both the output sinks and the formatters sit behind interfaces, so destinations and layouts swap independently. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Logger Library  ·  UML Class Diagram
+====================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   AsyncLogManager                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - queue: BlockingQueue<LogRecord>                    │
-  │ - sinks: List<LogSink>                               │
-  │ - executor: ExecutorService                          │
-  │ - formatter: LogFormatter                            │
-  │ - running: boolean                                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── directs ──► (Many) LogSinks
-   └──► [has-a] 1 ── delegates ──► (1) LogFormatter
+                              ┌───────────────────────────────┐
+                              │            Logger             │
+                              ├───────────────────────────────┤
+                              │ - name: String                │
+                              │ - minLevel: LogLevel          │
+                              │ - manager: AsyncLogManager    │
+                              ├───────────────────────────────┤
+                              │ + log(level, msg): void       │
+                              │ + info/warn/error(msg): void  │
+                              └───────────────┬───────────────┘
+                                              │
+                                              ▼
+                           ┌────────────────────────────────────┐
+                           │          AsyncLogManager           │
+                           ├────────────────────────────────────┤
+                           │ - queue: BlockingQueue<LogRecord>  │
+                           │ - sinks: List<LogSink>             │
+                           │ - executor: ExecutorService        │
+                           │ - formatter: LogFormatter          │
+                           │ - running: boolean                 │
+                           ├────────────────────────────────────┤
+                           │ + log(record): void                │
+                           │ + addSink(sink): void              │
+                           │ - processLogs(): void  «worker»    │
+                           │ + shutdown(): void                 │
+                           └──────────────────┬─────────────────┘
+                                              │ enqueues records
+                                              │
+                    ┌─────────────────────────┴──────────────────────────┐
+                    │                                                    │
+                    ▼                                                    ▼
+  ┌───────────────────────────────────┐                    ┌───────────────────────────┐
+  │            «interface»            │                    │        «interface»        │
+  │              LogSink              │                    │       LogFormatter        │
+  ├───────────────────────────────────┤                    ├───────────────────────────┤
+  │ + write(record, formatter): void  │                    │ + format(record): String  │
+  └───────────────────────────────────┘                    └───────────────────────────┘
+                    △                                                       △
+                    ┊ implements                                            ┊ implements
+         ┌──────────┴────────────────┐                           ┌──────────┴────────────────┐
+         ┊                           ┊                           ┊                           ┊
+  ┌────────────────────┐    ┌────────────────────────┐    ┌───────────────────────┐    ┌───────────────────────┐
+  │    ConsoleSink     │    │        FileSink        │    │     TextFormatter     │    │     JsonFormatter     │
+  ├────────────────────┤    ├────────────────────────┤    ├───────────────────────┤    ├───────────────────────┤
+  │ + write(..): void  │    │ - lines: List<String>  │    │ + format(..): String  │    │ + format(..): String  │
+  └────────────────────┘    ├────────────────────────┤    └───────────────────────┘    └───────────────────────┘
+                            │ + write(..): void      │
+                            └────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Logger                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - minLevel: LogLevel                                 │
-  │ - manager: AsyncLogManager                           │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── uses ──► (1) AsyncLogManager
+  ┌───────────────────────┐        ┌──────────────────────┐
+  │      «immutable»      │        │        «enum»        │
+  │       LogRecord       │        │       LogLevel       │
+  ├───────────────────────┤        ├──────────────────────┤
+  │ - timestamp: long     │        │ DEBUG / INFO / WARN  │
+  │ - level: LogLevel     │        │ ERROR / FATAL        │
+  │ - message: String     │        └──────────────────────┘
+  │ - threadName: String  │
+  └───────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      LogRecord                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - timestamp: long                                    │
-  │ - level: LogLevel                                    │
-  │ - message: String                                    │
-  │ - threadName: String                                 │
-  └──────────────────────────────────────────────────────┘
+  AHA: a bounded queue + single consumer = back-pressure without locks. The worker
+  polls with a timeout so one loop both drains steady-state and flushes on shutdown.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       FileSink                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - lines: List<String>                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements LogSink
-
-  ┌──────────────────────────────────────────────────────┐
-  │                       LogSink                        │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: ConsoleSink, FileSink
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     LogFormatter                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: TextFormatter, JsonFormatter
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ enqueues    △── implements interface    ·· uses enum
+`} />
           <ul>
-            <li><strong>Polymorphic Log Sinks</strong>: Custom output sinks implement a shared <code>LogSink</code> contract, decoupling the output destination from the core logger thread.</li>
-            <li><strong>Isolated Async Coordinator</strong>: <code>AsyncLogManager</code> houses bounded execution queues, protecting developer threads from slow I/O writes.</li>
+            <li><strong>Non-blocking producer</strong>: <code>Logger.log</code> only enqueues onto a bounded queue, so the caller never waits on slow disk or network I/O.</li>
+            <li><strong>Pluggable sinks and formatters</strong>: <code>LogSink</code> and <code>LogFormatter</code> are separate seams, so a JSON-to-file combination needs no new logger code.</li>
+            <li><strong>Immutable records</strong>: a <code>LogRecord</code> is fixed at creation, so it crosses the thread boundary into the consumer without any shared-write risk.</li>
           </ul>
         </div>
       ),
@@ -560,6 +571,23 @@ Domain Class Diagram & Entity Relationships:
               <code>Logger</code> enforces filtering. <code>LogRecord</code> formats data fields. <code>AsyncLogManager</code> directs thread queues.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Single-Consumer Drain & Graceful Shutdown",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The crux of an async logger is decoupling producers from the slow write path while still guaranteeing that nothing buffered is lost at shutdown. A single dedicated consumer thread drains the queue, which keeps sink writes serialized and ordered without per-write locking.</p>
+          <ol>
+            <li><strong>Produce (caller thread)</strong>: the level check runs first so a filtered log costs almost nothing. If it passes, build an immutable record and <code>offer</code> it to the bounded queue, returning immediately.</li>
+            <li><strong>Back-pressure</strong>: a bounded queue is deliberate. When it is full the producer drops the record and warns rather than blocking, so a slow sink can never stall application threads.</li>
+            <li><strong>Consume (background thread)</strong>: the worker polls with a short timeout rather than blocking forever, which lets it wake periodically to re-check the running flag. Each record fans out to every sink in registration order.</li>
+            <li><strong>Graceful drain</strong>: shutdown flips <code>running</code> to false but the loop condition stays alive while the queue is non-empty, so every buffered record is flushed before the thread exits.</li>
+          </ol>
+          <p>The timeout poll is the aha moment: it is what lets a single loop serve both steady-state draining and a clean, bounded shutdown without a separate signalling mechanism.</p>
         </div>
       ),
     },
@@ -606,11 +634,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Thread-safe async logging setups in Java and Python:</p>
+          <p>Thread-safe async logging setups with pluggable formatters and sinks in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A logger is a producer-consumer pipeline with pluggable strategies, so it shares its backbone with message buses, rate limiters, and other throughput-sensitive infrastructure.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/11-pub-sub" className="content-internal-link">Publisher-Subscriber System</Link> scales the same queue-and-consumer fan-out across many topics and subscribers.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> reuses the pluggable-channel idea that sinks model here.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> is another infrastructure component built around bounded buffers and back-pressure.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes each formatter an interchangeable layout policy.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> captures how one record fans out to many registered sinks.</li>
+          </ul>
         </div>
       ),
     },

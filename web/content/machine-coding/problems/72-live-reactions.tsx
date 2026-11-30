@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Live Reactions System";
 export const summary = "Design a live reactions system for streaming events (concerts, sports) handling millions of concurrent emoji reactions per second, aggregating counts in real time, and broadcasting aggregated stats to all viewers.";
@@ -489,49 +490,62 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Sharded counter layouts and background flushing pipelines:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service routes each reaction into one of several per-stream counter shards, then a scheduled aggregator flushes all shards into cumulative totals and broadcasts the delta. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Live Reactions System  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 LiveReactionsService                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - streamBuffers: ConcurrentHashMap<String, Strea...  │
-  │ - timeSeriesStore: ConcurrentHashMap<String, Con...  │
-  │ - cumulativeTotals: ConcurrentHashMap<String, Ma...  │
-  │ - aggregatorScheduler: ScheduledExecutorService      │
-  │ - defaultShardCount: int                             │
-  └──────────────────────────────────────────────────────┘
+  ┌────────────────────────────────────────────────────────────┐
+  │                    LiveReactionsService                    │
+  ├────────────────────────────────────────────────────────────┤
+  │ - streamBuffers: Map<String, StreamReactionBuffer>         │
+  │ - timeSeriesStore: Map<String, Queue<Map>>                 │
+  │ - cumulativeTotals: Map<String, Map<EmojiType, Long>>      │
+  │ - aggregatorScheduler: ScheduledExecutorService            │
+  │ - defaultShardCount: int                                   │
+  ├────────────────────────────────────────────────────────────┤
+  │ + submitReaction(user, stream, emoji)  «AHA random shard»  │
+  │ + getCumulativeStats(stream)                               │
+  │ - flushAllBuffers()  «AHA flush+reset+delta»               │
+  │ - broadcastDeltaSnapshot(stream, delta)                    │
+  └─────────────┬──────────────────────────────────────────────┘
+                │
+                ├──────────────────────────────────┬───────────────────────────────┐
+                │ owns per stream                  │ event                         │ emoji kinds
+                ▼                                  ▼                               ▼
+  ┌───────────────────────────┐     ┌─────────────────────────────┐     ┌─────────────────────┐
+  │   StreamReactionBuffer    │     │        ReactionEvent        │     │       «enum»        │
+  ├───────────────────────────┤     ├─────────────────────────────┤     │      EmojiType      │
+  │ - shards: CounterShard[]  │     │ - userId, streamId: String  │     ├─────────────────────┤
+  │ - shardCount: int         │     │ - emojiType: EmojiType      │     │ LIKE, HEART, LAUGH  │
+  ├───────────────────────────┤     │ - timestampMs: long         │     │ WOW, SAD, FIRE      │
+  │ + recordReaction(type)    │     └─────────────────────────────┘     └─────────────────────┘
+  │ + collectAndReset()       │
+  └───────────────────────────┘
+                ◆ shards[]
+                │
+                ▼
+  ┌───────────────────────────────────────┐
+  │             CounterShard              │
+  ├───────────────────────────────────────┤
+  │ - counts: Map<EmojiType, AtomicLong>  │
+  ├───────────────────────────────────────┤
+  │ + increment(type)                     │
+  │ + flushAndGet()  «atomic getAndSet»   │
+  └───────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    ReactionEvent                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - userId: String                                     │
-  │ - streamId: String                                   │
-  │ - emojiType: EmojiType                               │
-  │ - timestampMs: long                                  │
-  └──────────────────────────────────────────────────────┘
+  StreamReactionBuffer ◆── CounterShard[]  (random routing)   ·   counts aggregate associatively: total = Σ shards
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 StreamReactionBuffer                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - shards: CounterShard[]                             │
-  │ - shardCount: int                                    │
-  └──────────────────────────────────────────────────────┘
+  AHA: a count is ASSOCIATIVE, so sharding is safe: each reaction bumps a RANDOM shard, splitting the hot key
+  across independent atomic counters. The aggregator does flushAndGet = atomic getAndSet(0), so increments arriving
+  mid-flush land in the freshly-zeroed counter (no loss, no double count). Only the per-window DELTA is broadcast.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     CounterShard                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - counts: ConcurrentHashMap<EmojiType, AtomicLong>   │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    ◆── composition (owns)    «enum» emoji types    Σ = sum across shards
+`} />
           <ul>
-            <li><strong>CounterShard</strong>: Manages atomic counters per emoji type.</li>
-            <li><strong>StreamReactionBuffer</strong>: Shards incoming events randomly to minimize write contention.</li>
+            <li><strong>CounterShard</strong>: Holds one atomic counter per emoji type and supports a flush-and-reset snapshot.</li>
+            <li><strong>StreamReactionBuffer</strong>: Owns an array of shards and spreads writes across them to break up hot-key contention.</li>
+            <li><strong>Aggregator</strong>: A scheduled job sums shard deltas, updates cumulative totals, stores a window, and fans out the delta.</li>
           </ul>
         </div>
       ),
@@ -547,6 +561,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Lock-Free Sharding Pattern</strong>: Mitigates write hot-spots on high-traffic streams by sharding concurrent counters.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples count sharding, window aggregation, and event broadcasting.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Counter Sharding & Flush-Reset Delta Aggregation",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Millions of reactions per second on one stream would melt a single counter. The design survives this by splitting the write path and batching the read path.</p>
+          <h3>Sharding To Break The Hot Key</h3>
+          <p>A single atomic counter for a viral stream becomes a contention point where every thread fights for the same cache line. The aha moment is that a count is associative: the total is just the sum of parts. So each reaction increments one of many shards chosen at random, spreading writers across independent counters. Contention drops by roughly the shard count because any two writers rarely touch the same shard.</p>
+          <h3>Flush And Reset Without Losing Events</h3>
+          <p>Every tick the aggregator reads each shard and resets it to zero in one atomic step. Using a single get-and-set means increments that arrive mid-flush land cleanly in the freshly zeroed counter and are captured in the next window, so no reaction is dropped and none is double counted. Summing the shard snapshots gives the delta for the window.</p>
+          <h3>Broadcasting Deltas, Not Totals</h3>
+          <p>Sending the full cumulative total to every viewer each tick wastes bandwidth. Instead the service broadcasts only the per-window delta and lets clients add it to their running total. It also skips the broadcast entirely when a window saw no reactions, keeping idle streams silent.</p>
+          <ol>
+            <li>Route each reaction to a random shard and bump its atomic counter.</li>
+            <li>On each tick, atomically read and zero every shard.</li>
+            <li>Sum shard snapshots into the window delta and cumulative total.</li>
+            <li>Broadcast only the delta, and skip empty windows.</li>
+          </ol>
         </div>
       ),
     },
@@ -598,11 +634,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating lock-free sharding, periodic flushing, time-series history tracking, and delta broadcasting in Java and Python:</p>
+          <p>Production reference implementations demonstrating lock-free sharding, periodic flushing, time-series history tracking, and delta broadcasting in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Live reactions is a high-write aggregation problem, so it connects to other counter, metrics, and real-time designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/74-like-count-sharded" className="content-internal-link">Sharded Like Count</Link> uses the same sharded-counter idea for durable likes.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/75-metrics-aggregator" className="content-internal-link">Metrics Aggregator</Link> shares windowed flush-and-aggregate mechanics.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/76-realtime-dashboard" className="content-internal-link">Realtime Dashboard</Link> consumes these broadcast deltas.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates sharding, aggregation, and broadcast.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> pushes delta snapshots to subscribers.</li>
+          </ul>
         </div>
       ),
     },

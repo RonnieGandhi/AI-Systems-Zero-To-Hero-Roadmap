@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Like Count System (Sharded)";
 export const summary = "Design a like/reaction count system for high-profile posts that handles extreme write throughput via sharded counters, eventual consistency, and periodic rollup.";
@@ -460,50 +461,51 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Shard counter allocations, hash divisions, and aggregation caches:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service hashes each user to a shard of a per-post counter, dedupes likers in a set, and lets a scheduled rollup sum shards into a cached total. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Like Count System (Sharded)  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  ShardedLikeService                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - counters: ConcurrentHashMap<String, ShardedCou...  │
-  │ - postLikesMap: ConcurrentHashMap<String, Set<St...  │
-  │ - statsCache: ConcurrentHashMap<String, PostStats>   │
-  │ - rollupScheduler: ScheduledExecutorService          │
-  │ - defaultShardCount: int                             │
-  └──────────────────────────────────────────────────────┘
+         ┌────────────────────────────────────────────────────┐
+         │                 ShardedLikeService                 │
+         ├────────────────────────────────────────────────────┤
+         │ - counters: Map<String, ShardedCounter>            │
+         │ - postLikesMap: Map<String, Set<String>>           │
+         │ - statsCache: Map<String, PostStats>               │
+         │ - rollupScheduler: ScheduledExecutorService        │
+         │ - defaultShardCount: int                           │
+         ├────────────────────────────────────────────────────┤
+         │ + likePost(user, post)  «AHA dedup + hash shard»   │
+         │ + unlikePost(user, post)  «same shard undo»        │
+         │ + getLikeCountExact(post)  getLikeCountFast(post)  │
+         │ - rollupAllCounts()  «AHA sum shards -> cache»     │
+         └──────────────────────────┬─────────────────────────┘
+                                    │
+                  ┌─────────────────┴──────────────────┬──────────────────────────────────┐
+                  │ per-post counter                   │ rollup cache                     │ event
+                  ▼                                    ▼                                  ▼
+  ┌───────────────────────────────┐      ┌───────────────────────────┐      ┌───────────────────────────┐
+  │        ShardedCounter         │      │         PostStats         │      │         LikeEvent         │
+  ├───────────────────────────────┤      ├───────────────────────────┤      ├───────────────────────────┤
+  │ - shards: AtomicLong[]        │      │ - cachedTotalCount: long  │      │ - userId, postId: String  │
+  │ - shardCount: int             │      │ - lastRollupTimeMs: long  │      │ - action: LikeAction      │
+  ├───────────────────────────────┤      └───────────────────────────┘      │ - timestampMs: long       │
+  │ + increment(i)  decrement(i)  │                                         └───────────────────────────┘
+  │ + sum()  «O(shards)»          │
+  └───────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      LikeEvent                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - userId: String                                     │
-  │ - postId: String                                     │
-  │ - action: LikeAction                                 │
-  │ - timestampMs: long                                  │
-  └──────────────────────────────────────────────────────┘
+  postLikesMap: postId ──▶ Set<userId> (dedup, source of truth)   ·   shard = abs(hash(userId)) % N (deterministic)
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    ShardedCounter                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - shards: AtomicLong[]                               │
-  │ - shardCount: int                                    │
-  └──────────────────────────────────────────────────────┘
+  AHA: shard is chosen DETERMINISTICALLY from userId so unlike() decrements the SAME shard like() incremented
+  -> total stays exact while contention spreads across shards. Set.add() returns new? -> O(1) dedup, counter is
+  a pure tally. Reads split: exact = sum shards O(N); fast = cached rollup O(1), eventually consistent.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      PostStats                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - cachedTotalCount: long                             │
-  │ - lastRollupTimeMs: long                             │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    AtomicLong[] = lock-free shards    rollup = periodic Σ shards into cache
+`} />
           <ul>
-            <li><strong>ShardedCounter</strong>: Allocates an array of atomic counter shards per post.</li>
-            <li><strong>PostStats</strong>: Caches rolled-up aggregates for low-latency queries.</li>
+            <li><strong>ShardedCounter</strong>: An array of atomic counters per post, summed only when an exact total is needed.</li>
+            <li><strong>PostStats</strong>: Caches the last rolled-up total so hot reads skip the shard summation.</li>
+            <li><strong>postLikesMap</strong>: A per-post set of user ids that enforces one like per user.</li>
           </ul>
         </div>
       ),
@@ -519,6 +521,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Proxy Pattern (Cache Proxy)</strong>: Serves cached aggregates from a roll-up index to speed up high-frequency reads.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Separates write-contention mitigation, user deduplication, and scheduled rollup operations.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Hash Sharding, Dedup & Read-Path Split",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A like on a celebrity post is a write hot spot. The design spreads those writes, prevents double counting, and offers two read paths tuned for different needs.</p>
+          <h3>Deterministic Sharding By User</h3>
+          <p>Unlike the random sharding used for pure tallies, a like must be reversible: an unlike has to undo the exact increment it made. The aha moment is to pick the shard deterministically from the user id, so both like and unlike route to the same shard. This spreads contention across shards while guaranteeing a decrement lands on the same counter the increment did, leaving the total exactly correct.</p>
+          <h3>Dedup Before Counting</h3>
+          <p>A per-post set of liker ids is the source of truth for membership. Adding to a set returns whether the value was new, so a repeat like is detected in O(1) and never touches a counter. The counter is purely a fast tally; the set guards correctness.</p>
+          <h3>Exact Versus Fast Reads</h3>
+          <p>Summing shards gives an exact count but costs O(shards) per read, which is wasteful when a slightly stale number is fine. So a background rollup periodically sums the shards and caches the total. The fast read returns that cached value in O(1) and accepts eventual consistency, while the exact read still sums live shards when precision matters. Writers never block on either read.</p>
+          <ol>
+            <li>Check the liker set first and reject duplicates in O(1).</li>
+            <li>Hash the user id to a fixed shard for both like and unlike.</li>
+            <li>Increment or decrement that one atomic shard.</li>
+            <li>Roll up shard sums into a cache for O(1) eventually consistent reads.</li>
+          </ol>
         </div>
       ),
     },
@@ -570,11 +594,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating sharded counters, user deduplication, fast/exact read pathways, and background rollup jobs in Java and Python:</p>
+          <p>Production reference implementations demonstrating sharded counters, user deduplication, fast/exact read pathways, and background rollup jobs in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A sharded like counter is a write-contention and eventual-consistency problem, so it connects to other counter and aggregation designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/72-live-reactions" className="content-internal-link">Live Reactions</Link> shares the sharded-counter write path for high volume.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/75-metrics-aggregator" className="content-internal-link">Metrics Aggregator</Link> shares periodic rollup into cached aggregates.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> shares atomic counters under heavy concurrency.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> splits write sharding, dedup, and rollup.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> frames the exact versus fast read trade-off.</li>
+          </ul>
         </div>
       ),
     },

@@ -4,9 +4,10 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Banking Ledger";
-export const summary = "Design a core banking ledger using double-entry bookkeeping — every financial event creates two journal entries (debit + credit), maintaining immutability, auditability, and balance invariants.";
+export const summary = "Design a core banking ledger using double-entry bookkeeping where every financial event creates two journal entries (a debit and a credit), maintaining immutability, auditability, and balance invariants.";
 export const category = "Fintech";
 export const difficulty = 4;
 export const keyFocus = "Double-entry, Immutability";
@@ -371,6 +372,47 @@ export class BankingLedgerSystem {
     return debitsSum === creditsSum;
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export function runDriver(): void {
+  console.log("=== CORE BANKING LEDGER SIMULATION (TypeScript) ===");
+  const ledger = new BankingLedgerSystem();
+
+  ledger.createAccount({ accountId: "acc-cash", name: "Cash Reserve", type: AccountType.ASSET, currency: "USD" });
+  ledger.createAccount({ accountId: "acc-deposits", name: "Customer Deposits", type: AccountType.LIABILITY, currency: "USD" });
+  ledger.createAccount({ accountId: "acc-revenue", name: "Service Fees", type: AccountType.INCOME, currency: "USD" });
+  console.log("Accounts successfully created: Cash (ASSET), Deposits (LIABILITY), Revenue (INCOME).");
+
+  console.log("\\nPosting initial transactions...");
+  const entry1 = ledger.postTransaction("ref-init-100", "acc-cash", "acc-deposits", 500000, "Initial client cash deposit");
+  console.log("Posted Entry ID: " + entry1.entryId + " | Ref: " + entry1.referenceId + " | Amount: $5000.00");
+  const entry2 = ledger.postTransaction("ref-init-200", "acc-cash", "acc-revenue", 15000, "Account creation service charge");
+  console.log("Posted Entry ID: " + entry2.entryId + " | Ref: " + entry2.referenceId + " | Amount: $150.00");
+
+  console.log("\\nChecking balances as of now:");
+  console.log("Cash Account Balance: $" + ledger.getBalance("acc-cash") / 100.0);
+  console.log("Deposits Account Balance: $" + ledger.getBalance("acc-deposits") / 100.0);
+  console.log("Revenue Account Balance: $" + ledger.getBalance("acc-revenue") / 100.0);
+
+  console.log("\\nTesting Idempotency on duplicate Reference ID (ref-init-100)...");
+  try {
+    ledger.postTransaction("ref-init-100", "acc-cash", "acc-deposits", 500000, "Duplicate attempt");
+    console.log("WARNING: Duplicate transaction succeeded incorrectly!");
+  } catch (e: any) {
+    console.log("SUCCESS: Duplicate transaction blocked as expected. Message: " + e.message);
+  }
+
+  console.log("\\nReversing the service charge transaction (ref-init-200)...");
+  const reversal = ledger.postReversal("ref-init-200", "ref-rev-200");
+  console.log("Reversal Entry ID: " + reversal.entryId + " | Ref: " + reversal.referenceId + " | Amount: $150.00");
+  console.log("Updated Cash Account Balance: $" + ledger.getBalance("acc-cash") / 100.0);
+  console.log("Updated Revenue Account Balance: $" + ledger.getBalance("acc-revenue") / 100.0);
+
+  console.log("\\nVerifying global Trial Balance (Debit == Credit) invariant...");
+  console.log("Ledger is in balance: " + ledger.verifyTrialBalance());
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -597,32 +639,69 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Relationship mapping of Accounts, Journal entries, Invariant trial balances, and Idempotency key stores:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>Every posting writes one immutable journal entry naming a debit and a credit account, guarded by an idempotency set so retries never double-post. Balances are never stored; they are derived by replaying the append-only journal with the account's normal-balance rule. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Banking Ledger  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     JournalEntry                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
+                  ┌─────────────────────────────────────────────────────────────────────────────────────────────┐
+                  │                                     BankingLedgerSystem                                     │
+                  ├─────────────────────────────────────────────────────────────────────────────────────────────┤
+                  │ - accounts: Map<String, Account>                                                            │
+                  │ - journal: List<JournalEntry>  (append-only)                                                │
+                  │ - processedReferenceIds: Set<String>  (idempotency)                                         │
+                  ├─────────────────────────────────────────────────────────────────────────────────────────────┤
+                  │ + createAccount(account)                                                                    │
+                  │ + postTransaction(refId, debitAcc, creditAcc, amount, desc)  «AHA idempotent double-entry»  │
+                  │ + getBalance(accountId, asOf)  «derived replay»                                             │
+                  │ + postReversal(origRefId, newRefId)  verifyTrialBalance()                                   │
+                  └──────────────────────────────────────────────┬──────────────────────────────────────────────┘
+                                                                 │
+                         ┌───────────────────────────────────────┴───┬───────────────────────────────────┐
+                         │ appends                                   │ references                        │ normal balance
+                         ▼                                           ▼                                   ▼
+  ┌────────────────────────────────────────────┐      ┌────────────────────────────┐      ┌────────────────────────────┐
+  │                JournalEntry                │      │          Account           │      │            enum            │
+  ├────────────────────────────────────────────┤      ├────────────────────────────┤      │        AccountType         │
+  │ - entryId, referenceId: String             │      │ - accountId, name: String  │      ├────────────────────────────┤
+  │ - debitAccountId, creditAccountId: String  │      │ - type: AccountType        │      │ ASSET  EXPENSE             │
+  │ - amountCents: long  timestamp: Instant    │      │ - currency: String         │      │ LIABILITY  EQUITY  INCOME  │
+  │ - description: String                      │      └────────────────────────────┘      └────────────────────────────┘
+  └────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Account                        │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
+  AHA: every event = ONE immutable entry debiting one account, crediting another by the SAME amount - conservation of money is baked into the data model.
+  Balances are NEVER stored; getBalance replays the append-only journal with the account's normal-balance rule (ASSET/EXPENSE up on debit; others up on credit).
+  Idempotency: referenceId checked before posting. Corrections post a REVERSING entry (swap debit/credit), never edit history. Trial balance: SUM(debits)=SUM(credits).
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 BankingLedgerSystem                  │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    «enum» AccountType    journal = append-only log    reversal = correcting entry
+`} />
+          <ul>
+            <li><strong>BankingLedgerSystem</strong>: Owns accounts, the append-only journal, and processed reference IDs, and exposes posting, balance, reversal, and trial-balance checks.</li>
+            <li><strong>JournalEntry</strong>: An immutable double-entry record with a debit account, a credit account, an amount, and a reference ID used for idempotency.</li>
+            <li><strong>Account and AccountType</strong>: The account plus its type, which decides whether debits or credits increase its balance.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Double-Entry Posting, Derived Balances & Trial-Balance Invariant",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A ledger is correct only if money is never created or destroyed. Double-entry bookkeeping enforces that structurally, and derived balances plus a trial-balance check keep the whole system auditable.</p>
+          <h3>Idempotent Double-Entry Posting</h3>
+          <p>Each financial event records exactly one journal entry that debits one account and credits another by the same amount. Before writing, the reference ID is checked against the processed set, so a retried request is rejected rather than posted twice. The aha moment is that pairing every debit with an equal credit makes conservation of money an invariant of the data model, not something the application has to remember to enforce.</p>
+          <h3>Derived Balances</h3>
+          <p>Balances are never stored and mutated; they are computed by scanning the journal up to an as-of time and applying the account's normal-balance rule. Asset and expense accounts increase on debits, while liability, equity, and income accounts increase on credits. Because the journal is append-only and immutable, any historical balance is reproducible exactly.</p>
+          <h3>Trial-Balance Invariant and Reversals</h3>
+          <p>System health is proven by one equation: the sum of all debits equals the sum of all credits. A correction never edits history; it posts a reversing entry that swaps debit and credit, preserving the audit trail. This keeps the ledger both immutable and self-verifying.</p>
+          <ol>
+            <li>Reject the post if the reference ID was already processed.</li>
+            <li>Write one immutable entry debiting and crediting equal amounts.</li>
+            <li>Derive any balance by replaying the journal with the normal-balance rule.</li>
+            <li>Verify total debits equal total credits; correct only via reversing entries.</li>
+          </ol>
         </div>
       ),
     },
@@ -688,9 +767,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference class setups featuring normal-balance equations, atomic double-entry logs, and transaction reversals:</p>
+          <p>Clean reference class setups featuring normal-balance equations, atomic double-entry logs, and transaction reversals in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -701,6 +781,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A banking ledger is an immutable, double-entry, idempotent event log, so it connects to wallets, multi-currency transfers, and consistency models.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/92-digital-wallet-advanced" className="content-internal-link">Digital Wallet</Link> builds balances and holds on top of a ledger.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/93-multi-currency" className="content-internal-link">Multi-Currency Transfer</Link> shares currency-matched postings and conversions.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link> shares debit and credit balance reconciliation.</li>
+          </ul>
+          <h3>Design Patterns &amp; Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency &amp; Exactly-Once Effects</Link> explains reference-ID deduplication of postings.</li>
+            <li><Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions</Link> frames atomic multi-account commits.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

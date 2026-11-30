@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Live Comments System";
 export const summary = "Design a live comment system for streaming events that handles high-volume comment ingestion, orders comments by timestamp, applies moderation filtering, and delivers paginated comment streams to viewers.";
@@ -417,39 +418,50 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Ingestion pathways, circular queues, and sequence engines:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service moderates each comment, stamps it with a server-assigned sequence, archives it for replay, and keeps a bounded catch-up buffer for new joiners. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Live Comments System  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Comment                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - streamId: String                                   │
-  │ - authorId: String                                   │
-  │ - text: String                                       │
-  │ - timestampMs: long                                  │
-  │ - sequenceNumber: long                               │
-  │ - status: ModerationStatus                           │
-  └──────────────────────────────────────────────────────┘
+          ┌───────────────────────────────────────────────────────────────┐
+          │                      LiveCommentsService                      │
+          ├───────────────────────────────────────────────────────────────┤
+          │ - commentsStore: Map<String, Queue<Comment>>                  │
+          │ - catchUpBuffers: Map<String, Deque<Comment>>                 │
+          │ - sequenceGenerators: Map<String, AtomicLong>                 │
+          │ - moderationBlacklist: Set<String>                            │
+          │ - catchUpBufferSize: int                                      │
+          ├───────────────────────────────────────────────────────────────┤
+          │ + ingestComment(author, stream, text)  «AHA moderate -> seq»  │
+          │ + getJoinerCatchUpSnapshot(stream)                            │
+          │ + getVODReplayRange(stream, start, end)                       │
+          │ - runModerationFilter(text)  broadcastComment(c)              │
+          └───────────────────────────────┬───────────────────────────────┘
+                                          │
+                      ┌───────────────────┴────────────────────┐
+                      │ stores & buffers                       │ gate status
+                      ▼                                        ▼
+  ┌──────────────────────────────────────┐          ┌────────────────────┐
+  │               Comment                │          │       «enum»       │
+  ├──────────────────────────────────────┤          │  ModerationStatus  │
+  │ - id, streamId, authorId: String     │          ├────────────────────┤
+  │ - text: String                       │          │ PENDING, APPROVED  │
+  │ - timestampMs, sequenceNumber: long  │          │ REJECTED           │
+  │ - status: ModerationStatus           │          └────────────────────┘
+  └──────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 LiveCommentsService                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - commentsStore: ConcurrentHashMap<String, Concu...  │
-  │ - catchUpBuffers: ConcurrentHashMap<String, Conc...  │
-  │ - sequenceGenerators: ConcurrentHashMap<String, ...  │
-  │ - moderationBlacklist: Set<String>                   │
-  │ - catchUpBufferSize: int                             │
-  └──────────────────────────────────────────────────────┘
+  commentsStore: full archive (VOD window)   ·   catchUpBuffers: bounded deque, evicts oldest (recent catch-up)
 
-`
-          } />
+  AHA: ordering is decided at ONE point -- the server assigns a monotonic sequenceNumber per stream, so every
+  viewer renders identically despite clock drift. Moderation runs BEFORE sequencing so rejects never spend a number
+  (dense, gap-free sequence). Two stores: bounded deque = O(1) catch-up in fixed memory; archive = on-demand replay.
+
+  Legend:   ──▶ association    «enum» moderation gate    deque bounded by catchUpBufferSize
+`} />
           <ul>
-            <li><strong>Comment Entity</strong>: Preserves text data, author metadata, sequence counters, and moderation status.</li>
-            <li><strong>CatchUp Buffer</strong>: Implements a circular deque storing recent comments for new stream joiners.</li>
+            <li><strong>Comment</strong>: Carries a server-assigned <code>sequenceNumber</code> and a moderation status, which define ordering and visibility.</li>
+            <li><strong>Catch-up buffer</strong>: A bounded deque of recent comments that bootstraps a viewer joining mid-stream.</li>
+            <li><strong>Comments store</strong>: The full per-stream archive that powers windowed VOD replay.</li>
           </ul>
         </div>
       ),
@@ -465,6 +477,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Iterator / Cursor Pattern</strong>: Provides clean iteration mechanics to pull paginated comment chunks from VOD stores.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates text analysis, sequence number assignment, and VOD persistence.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Server Sequencing, Bounded Buffer & Window Replay",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A live comment feed must look identical to every viewer despite clients sending at wildly different times. Three mechanisms make that happen while keeping memory bounded.</p>
+          <h3>Why Order On The Server</h3>
+          <p>Client clocks drift and network latency varies, so trusting client timestamps would let comments arrive and render out of order. The aha moment is that ordering must be decided at a single point: the server assigns a monotonic sequence number per stream as each approved comment lands. Every viewer then renders by that sequence, so the conversation reads the same for everyone regardless of who lagged.</p>
+          <h3>Moderate Before Sequencing</h3>
+          <p>Moderation runs first, before a sequence is spent. Rejected comments never consume a number and never enter the archive, which keeps the sequence space dense and avoids gaps that would confuse clients. The fast path is a simple blacklist scan, structured so heavier checks could chain after it.</p>
+          <h3>Bounded Catch-Up Versus Full Archive</h3>
+          <p>A viewer joining mid-stream needs recent context, not the entire history. The design keeps two stores: a bounded deque that evicts its oldest entry once it exceeds a fixed size, giving instant catch-up in constant memory, and a full append-only archive used only for on-demand VOD replay over a time window. Separating hot recent reads from cold historical reads keeps the live path cheap.</p>
+          <ol>
+            <li>Run moderation before anything else and drop rejects early.</li>
+            <li>Assign a monotonic server sequence to each approved comment.</li>
+            <li>Append to the archive and push into the bounded catch-up deque.</li>
+            <li>Serve joiners from the deque and replays from the archive by window.</li>
+          </ol>
         </div>
       ),
     },
@@ -517,11 +551,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating sequence generators, circular buffers, moderation filters, and VOD query engines in Java and Python:</p>
+          <p>Production reference implementations demonstrating sequence generators, circular buffers, moderation filters, and VOD query engines in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Live comments blends ordered ingestion, moderation, and fan-out, so it connects to other real-time and messaging designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/72-live-reactions" className="content-internal-link">Live Reactions</Link> shares the high-volume streaming ingest path.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/71-mentions-tagging" className="content-internal-link">Mentions & Tagging</Link> shares content moderation and parsing.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/76-realtime-dashboard" className="content-internal-link">Realtime Dashboard</Link> shares live broadcast delivery concerns.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> composes moderation checks.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates moderation, sequencing, and storage.</li>
+          </ul>
         </div>
       ),
     },

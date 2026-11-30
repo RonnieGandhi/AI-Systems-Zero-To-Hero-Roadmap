@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Auth Service (OAuth / SSO)";
 export const summary = "Design an authentication and authorization service supporting OAuth 2.0 flows, SSO with SAML/OIDC, JWT token issuance with rotation, and RBAC/ABAC policy enforcement.";
@@ -676,6 +677,10 @@ export async function runDemo(): Promise<void> {
 
   console.log("\\n=== TS SIMULATION COMPLETED SUCCESSFULLY ===");
 }
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -997,71 +1002,78 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between Users, OAuth clients, short-lived verification codes, and rotated token records:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The auth service issues a short-lived single-use authorization code, exchanges it for a JWT access token plus an opaque refresh token after verifying PKCE, and rotates refresh tokens within a family so that replay of an old token revokes the whole lineage. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Auth Service (OAuth / SSO)  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  AuthorizationCode                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - code: String                                       │
-  │ - clientId: String                                   │
-  │ - userId: String                                     │
-  │ - redirectUri: String                                │
-  │ - scopes: Set<String>                                │
-  │ - expiresAt: long                                    │
-  │ - codeChallenge: String                              │
-  │ - codeChallengeMethod: String                        │
-  └──────────────────────────────────────────────────────┘
+                                          ┌───────────────────────────────────────────────────────────────────┐
+                                          │                            AuthService                            │
+                                          ├───────────────────────────────────────────────────────────────────┤
+                                          │ - userDb: Map<String, User>  clientDb: Map<String, OAuthClient>   │
+                                          │ - codeDb: Map<String, AuthorizationCode>                          │
+                                          │ - refreshTokenDb: Map<String, RefreshTokenMetadata>               │
+                                          │ - rbacPolicy: Map<String, Set<String>>  jwtSigningSecret: String  │
+                                          ├───────────────────────────────────────────────────────────────────┤
+                                          │ + issueAuthorizationCode(clientId, userId, ...)                   │
+                                          │ + exchangeCode(code, clientId, secret, verifier)  «AHA PKCE»      │
+                                          │ + refreshTokens(refreshToken)  «rotate + revokeFamily»            │
+                                          │ + checkAccess(accessToken, dept, clearance)  «RBAC/ABAC»          │
+                                          └─────────────────────────────────┬─────────────────────────────────┘
+                                                                            │
+                          ┌─────────────────────────────────────────────────┼────────────────────────────┬────────────────────┐
+                          │ issues code                                     │ validates client           │ tracks family      │ issues tokens
+                          ▼                                                 ▼                            │                    ▼
+  ┌───────────────────────────────────────────────┐     ┌─────────────────────────────────────────────┐  │  ┌──────────────────────────────────┐
+  │               AuthorizationCode               │     │                 OAuthClient                 │  │  │            TokenPair             │
+  ├───────────────────────────────────────────────┤     ├─────────────────────────────────────────────┤  │  ├──────────────────────────────────┤
+  │ - code, clientId, userId: String              │     │ - clientId, clientSecretHash: String        │  │  │ - accessToken: String (JWT)      │
+  │ - scopes: Set<String>  expiresAt: long        │     │ - allowedScopes, redirectUris: Set<String>  │  │  │ - refreshToken: String (opaque)  │
+  │ - codeChallenge, codeChallengeMethod: String  │     └─────────────────────────────────────────────┘  │  │ - expiresAt: long                │
+  ├───────────────────────────────────────────────┤                                                      │  └──────────────────────────────────┘
+  │ + isExpired()                                 │                                                      │
+  └───────────────────────────────────────────────┘                                                      ▼
+                                                                                  ┌────────────────────────────────────────────┐
+                                                                                  │            RefreshTokenMetadata            │
+                                                                                  ├────────────────────────────────────────────┤
+                                                                                  │ - token, parentToken: String               │
+                                                                                  │ - userId, clientId: String                 │
+                                                                                  │ - scopes: Set<String>  isRevoked: boolean  │
+                                                                                  └────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     AuthService                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - userDb: Map<String, User>                          │
-  │ - clientDb: Map<String, OAuthClient>                 │
-  │ - codeDb: Map<String, AuthorizationCode>             │
-  │ - refreshTokenDb: Map<String, RefreshTokenMetadata>  │
-  │ - rbacPolicy: Map<String, Set<String>>               │
-  │ - jwtSigningSecret: String                           │
-  └──────────────────────────────────────────────────────┘
+  AHA: the authorization code is useless to an interceptor - exchange REQUIRES the PKCE verifier that never left the real client; code is deleted on first use.
+  Access checks are stateless: verify JWT HMAC signature + read roles/claims locally at the edge (no central DB lookup) for RBAC then ABAC.
+  Refresh rotation records parentToken. Reuse of an already-rotated token = theft signal, so revokeFamilyTree walks the lineage and kills ALL descendants.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         User                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - userId: String                                     │
-  │ - username: String                                   │
-  │ - passwordHash: String                               │
-  │ - roles: Set<String>                                 │
-  │ - attributes: Map<String, String>                    │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     OAuthClient                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - clientId: String                                   │
-  │ - clientSecretHash: String                           │
-  │ - allowedScopes: Set<String>                         │
-  │ - redirectUris: Set<String>                          │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      TokenPair                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - accessToken: String                                │
-  │ - refreshToken: String                               │
-  │ - expiresAt: long                                    │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                 RefreshTokenMetadata                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    PKCE = proof-of-possession    JWT = signed access token    family = refresh-token lineage
+`} />
+          <ul>
+            <li><strong>AuthService</strong>: Holds user, client, code, and refresh-token stores plus the signing secret, and drives the code, exchange, refresh, and access-check flows.</li>
+            <li><strong>AuthorizationCode and OAuthClient</strong>: The single-use PKCE-bound code and the registered client whose scopes and redirect URIs gate the exchange.</li>
+            <li><strong>TokenPair and RefreshTokenMetadata</strong>: The issued access and refresh tokens, with parent pointers that form the revocable rotation family.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: PKCE Code Exchange, Stateless JWT Checks & Refresh-Token Rotation",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>OAuth security rests on three ideas working together: prove the exchanging client is the one that started the flow, validate access without a database round trip, and make stolen refresh tokens self-destruct.</p>
+          <h3>PKCE Code Exchange</h3>
+          <p>The flow starts by issuing a short-lived authorization code bound to a code challenge. To exchange it, the client must present the original verifier, which the server hashes and compares to the stored challenge. The aha moment is that the code alone is useless to an interceptor: without the verifier that never left the legitimate client, the exchange fails, and the code is deleted on first use so it can never be replayed.</p>
+          <h3>Stateless JWT Access Checks</h3>
+          <p>The access token is a signed JWT carrying the subject, audience, roles, and expiry. A resource check verifies the HMAC signature and reads claims locally, so authorization needs no central lookup. RBAC compares the token's roles against the required permission, and ABAC layers attribute conditions on top, all evaluated at the edge.</p>
+          <h3>Refresh-Token Rotation and Family Revocation</h3>
+          <p>Each refresh issues a new token and records its parent, forming a family tree. Presenting a token that was already rotated signals theft, so the service walks the family from that root and revokes every descendant. This turns a single detected reuse into a full-lineage logout, which is the standard defense against refresh-token replay.</p>
+          <ol>
+            <li>Issue a PKCE-bound, single-use authorization code.</li>
+            <li>On exchange, verify the PKCE verifier and delete the code.</li>
+            <li>Validate access by checking the JWT signature and claims locally.</li>
+            <li>Rotate refresh tokens; on reuse, revoke the entire token family.</li>
+          </ol>
         </div>
       ),
     },
@@ -1127,9 +1139,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference class setups featuring PKCE S256 verification, JWT base64 mock compilation, and cascaded parent-child RTR family revocation:</p>
+          <p>Clean reference class setups featuring PKCE S256 verification, JWT base64 mock compilation, and cascaded parent-child RTR family revocation in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -1140,6 +1153,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>An auth service is a token issuer with rate limits, policy checks, and idempotent exchanges, so it connects to rate limiting, access control, and idempotency.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> shares throttling of login and token endpoints.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/103-banking-ledger" className="content-internal-link">Banking Ledger</Link> shares strict single-use and idempotent write invariants.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/92-digital-wallet-advanced" className="content-internal-link">Digital Wallet</Link> shares secure, auditable, concurrency-safe operations.</li>
+          </ul>
+          <h3>Design Patterns &amp; Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> models layered validation of code, client, and PKCE.</li>
+            <li><Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency &amp; Exactly-Once Effects</Link> explains single-use codes and rotation grace windows.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

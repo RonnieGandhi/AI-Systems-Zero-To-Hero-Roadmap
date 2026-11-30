@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Music Playlist Manager";
 export const summary = "Design a music playlist data structure supporting O(1) add, remove, move, and next/prev navigation using a doubly linked list, with shuffle mode and repeat variants.";
@@ -1003,46 +1004,51 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between the Map indexer, DLL nodes, and playback pointers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The manager pairs a doubly linked list with a hash map from song id to node. The list gives ordered traversal and constant-time re-linking, while the map gives constant-time lookup so any operation starts at the right node without a scan. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Music Playlist Manager  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   PlaylistManager                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - head: PlaylistNode                                 │
-  │ - tail: PlaylistNode                                 │
-  │ - current: PlaylistNode                              │
-  │ - nodeMap: Map<String, PlaylistNode>                 │
-  │ - lock: ReentrantLock                                │
-  │ - repeatMode: RepeatMode                             │
-  │ - shuffleMode: ShuffleMode                           │
-  │ - shuffleOrder: List<String>                         │
-  │ - shuffleIndex: int                                  │
-  └──────────────────────────────────────────────────────┘
+   ┌──────────────────────────────────────────────────┐
+   │                 PlaylistManager                  │
+   ├──────────────────────────────────────────────────┤
+   │ - head, tail, current: PlaylistNode              │
+   │ - nodeMap: Map<String, PlaylistNode>             │
+   │ - lock: ReentrantLock                            │
+   │ - repeatMode: RepeatMode                         │
+   │ - shuffleMode: ShuffleMode                       │
+   │ - shuffleOrder: List<String>  shuffleIndex: int  │
+   ├──────────────────────────────────────────────────┤
+   │ + addSong(s)  + removeSong(id)                   │
+   │ + moveBefore(id, target)  «AHA O(1) relink»      │
+   │ + next()  + prev()  «AHA mode-driven»            │
+   │ + toggleShuffle()  «Fisher-Yates»                │
+   └─────────────────────────┬────────────────────────┘
+                             │
+              ┌──────────────┴───────────────┬───────────────────────────┬──────────────────────┐
+              │ links (DLL)                  │ indexes                   │ repeat               │ shuffle
+              ▼                              ▼                           ▼                      ▼
+  ┌───────────────────────┐     ┌─────────────────────────┐     ┌─────────────────┐     ┌───────────────┐
+  │     PlaylistNode      │     │          Song           │     │     «enum»      │     │    «enum»     │
+  ├───────────────────────┤     ├─────────────────────────┤     │   RepeatMode    │     │  ShuffleMode  │
+  │ - song: Song          │     │ - id, title, artist     │     ├─────────────────┤     ├───────────────┤
+  │ - prev: PlaylistNode  │     │ - durationSeconds: int  │     │ NONE, ONE, ALL  │     │ OFF, SHUFFLE  │
+  │ - next: PlaylistNode  │     └─────────────────────────┘     └─────────────────┘     └───────────────┘
+  └───────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Song                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - title: String                                      │
-  │ - artist: String                                     │
-  │ - durationSeconds: int                               │
-  └──────────────────────────────────────────────────────┘
+  nodeMap: songId ──▶ PlaylistNode (O(1) find)   ·   DLL: node ⇄ prev/next (O(1) relink)
+  PlaylistNode ── wraps ──▶ Song
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     PlaylistNode                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
+  AHA: MAP gives O(1) find, DLL gives O(1) relink -> drag-and-drop reorder touches only 2 neighbors.
+  Deleting the CURRENT node advances the pointer first (no dangling). Repeat/shuffle are a POLICY layer over
+  one stored order: shuffle walks a Fisher-Yates permutation by index, so toggling it off restores order intact.
 
-`
-          } />
+  Legend:   ──▶ links/indexes    ⇄ doubly-linked    «enum» playback modes
+`} />
           <ul>
-            <li><strong>PlaylistNode</strong>: Retains strong references to adjacent nodes (prev and next) alongside Song entity objects.</li>
-            <li><strong>PlaylistManager</strong>: Manages DLL head/tail anchors, active node pointers, and lookup tables.</li>
+            <li><strong>PlaylistNode</strong>: Holds references to its previous and next nodes alongside the <code>Song</code>.</li>
+            <li><strong>Map plus list</strong>: <code>nodeMap</code> turns a song id into its node in O(1), so add, remove, and move avoid any linear search.</li>
+            <li><strong>Mode state</strong>: Repeat and shuffle fields decide what next and prev mean without altering the underlying list order.</li>
           </ul>
         </div>
       ),
@@ -1058,6 +1064,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples track entity models (Song) from list navigation rules and playlist layout tables (PlaylistManager).</li>
             <li><strong>Command Pattern (Extension Ready)</strong>: Simplifies undo/redo tracking for playlist adjustments (e.g. undoing a song deletion or movement) by encapsulating actions.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Map-Indexed Linked List & Mode-Driven Traversal",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A playlist must reorder instantly and skip correctly under four combinations of repeat and shuffle. The design rests on one data-structure pairing and one clean split of concerns.</p>
+          <h3>Why A Map Plus A Linked List</h3>
+          <p>A linked list alone gives O(1) insertion and deletion but O(n) lookup to find the node to delete; an array gives O(1) lookup but O(n) shifts on reorder. The aha moment is combining them: a hash map from song id to node provides the pointer in O(1), and the doubly linked list then unlinks or relinks that node by touching only its two neighbors. Drag-and-drop reordering therefore costs a few pointer updates regardless of playlist length.</p>
+          <h3>Removing The Playing Node Safely</h3>
+          <p>Deleting the currently playing node is the subtle case. The manager first advances the current pointer using the same logic that next would use, then unlinks the old node, so playback continues seamlessly rather than dangling on a freed node.</p>
+          <h3>Traversal Is A Separate Policy Layer</h3>
+          <p>The list stores order once; repeat and shuffle only reinterpret how to step through it. Repeat-one returns the same node, repeat-all wraps head to tail, and shuffle walks a precomputed Fisher-Yates permutation by index instead of following next pointers. Keeping the permutation separate means toggling shuffle off restores the original order untouched, because the underlying list was never rearranged.</p>
+          <ol>
+            <li>Look up the target node in the map in O(1).</li>
+            <li>Insert, remove, or move by relinking only neighbor pointers.</li>
+            <li>When deleting the current node, advance the pointer first.</li>
+            <li>Let repeat and shuffle reinterpret traversal over the same list.</li>
+          </ol>
         </div>
       ),
     },
@@ -1110,11 +1138,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating doubly linked lists, O(1) removals, re-linking, and playlist traversal states in Java and Python:</p>
+          <p>Production reference implementations demonstrating doubly linked lists, O(1) removals, re-linking, and playlist traversal states in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A playlist manager is a linked-list plus state-machine problem, so it connects to other ordered-collection and traversal designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory KV Store</Link> shares the map-plus-linked-list pairing used in LRU caches.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/46-podcast-player" className="content-internal-link">Podcast Player</Link> shares playback state and track navigation.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/65-image-gallery" className="content-internal-link">Image Gallery</Link> shares ordered media collection management.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> drives repeat and shuffle traversal modes.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> frames reversible playlist edits for undo.</li>
+          </ul>
         </div>
       ),
     },

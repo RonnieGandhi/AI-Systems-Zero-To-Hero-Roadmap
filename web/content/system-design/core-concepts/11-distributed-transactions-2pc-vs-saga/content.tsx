@@ -1,6 +1,7 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1, diagram2, diagram3 } from "./ascii";
 
 export const title = "Distributed Transactions: 2PC vs Saga";
@@ -25,13 +26,13 @@ const tableSagaStyles = [
   {
     "style": "Choreography",
     "mechanic": "Decentralized: Services listen to events and trigger subsequent actions autonomously.",
-    "pros": "Loose coupling; no single coordinator bottleneck.",
-    "cons": "Highly complex dependency chains; difficult to debug or trace workflows."
+    "pros": "Loose coupling, with no single coordinator bottleneck.",
+    "cons": "Highly complex dependency chains that are difficult to debug or trace."
   },
   {
     "style": "Orchestration",
     "mechanic": "Centralized: A stateful orchestrator orders service actions and schedules compensations.",
-    "pros": "Explicit workflows; centralized error, retry, and timeout controls.",
+    "pros": "Explicit workflows, with centralized error, retry, and timeout controls.",
     "cons": "Orchestrator represents a single point of failure (requires active cluster failover)."
   }
 ];
@@ -107,7 +108,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">2PC sounds safe but blocks under partition and doesn't scale — most interview answers should default to Saga for microservices. Be ready to name compensating actions: "If payment succeeds but inventory fails, we refund." Mention the outbox pattern for reliable event delivery.</p>
+            <p className="text-sm mt-1">2PC sounds safe but blocks under partition and doesn't scale, so most interview answers should default to Saga for microservices. Be ready to name compensating actions: "If payment succeeds but inventory fails, we refund." Mention the outbox pattern for reliable event delivery.</p>
           </div>
         </div>
       )
@@ -118,7 +119,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Cross-service writes need an explicit consistency story — 2PC, saga, or outbox. We frame the choice around three lenses:</p>
+          <p className="text-sm mb-2">Cross-service writes need an explicit consistency story, whether 2PC, saga, or outbox. We frame the choice around three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -142,7 +143,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk both patterns as parallel interview paths. <strong>2PC path:</strong> coordinator prepares all participants, waits for votes, then commits or aborts — strong consistency, blocking under partition. <strong>Saga path:</strong> each service commits locally and publishes events; compensating transactions undo on failure — eventual consistency, no global lock. <strong>Outbox path:</strong> write business row and outbox row in one local transaction; relay publishes to the bus — at-least-once with idempotent consumers.</p>
+          <p className="text-sm">Walk both patterns as parallel interview paths. <strong>2PC path:</strong> the coordinator prepares all participants, waits for votes, then commits or aborts, which gives strong consistency but blocks under partition. <strong>Saga path:</strong> each service commits locally and publishes events, and compensating transactions undo on failure, which gives eventual consistency with no global lock. <strong>Outbox path:</strong> write the business row and the outbox row in one local transaction, then a relay publishes to the bus, which gives at-least-once delivery with idempotent consumers.</p>
           <AsciiDiagram diagram={diagram1} />
           
           <h3>Saga Compensation Model</h3>
@@ -151,7 +152,7 @@ export const content: ConceptContent = {
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Default to saga for long-running flows — 2PC over HTTP microservices is a red flag. Mention idempotency keys and compensating actions; interviewers listen for those words.</p>
+            <p className="text-sm mt-1">Default to saga for long-running flows, because 2PC over HTTP microservices is a red flag. Mention idempotency keys and compensating actions, which are the words interviewers listen for.</p>
           </div>
         </div>
       )
@@ -181,7 +182,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Strong cross-service atomicity and availability pull apart — we state both sides:</p>
+          <p className="text-sm mb-2">Strong cross-service atomicity and availability pull apart, so we state both sides:</p>
           <ContentTable headers={["Criterion Factor", "Use 2PC Option", "Use Saga Option"]} rows={tableDecision} />
         </div>
       )
@@ -192,7 +193,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Coordinator failure, poison messages, and duplicate delivery are saga interview staples — we name mitigations:</p>
+          <p className="text-sm mb-2">Coordinator failure, poison messages, and duplicate delivery are saga interview staples, so we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🛑 Coordinator Lock Stall (2PC)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Workers hold row locks in the prepare phase. If the coordinator crashes before commit/abort, locks may never release.</p>
@@ -214,9 +215,9 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <p className="text-sm mb-2">Checkout, booking, and payment flows are where these patterns appear on the whiteboard:</p>
-          <p className="text-sm">The transactional outbox bridges a local DB commit and an outbound event — the row and the outbox entry commit atomically, then a relay publishes to the message bus:</p>
+          <p className="text-sm">The transactional outbox bridges a local DB commit and an outbound event. The business row and the outbox entry commit atomically, then a relay publishes to the message bus:</p>
           <AsciiDiagram diagram={diagram3} />
-          <p className="text-sm text-muted">For Strangler migration and outbox at the microservices layer, see <strong>Microservices Patterns: Strangler, Saga, &amp; Outbox</strong> (#30).</p>
+          <p className="text-sm text-muted">For Strangler migration and outbox at the microservices layer, see <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Microservices Patterns: Strangler, Saga, and Outbox</Link>.</p>
         </div>
       )
     },
@@ -244,13 +245,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Sagas connect to message queues, idempotency, and microservices outbox patterns:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Microservices Patterns: Strangler, Saga, &amp; Outbox</strong> (#30) — production outbox/CDC wiring and Strangler migration context.</li>
-            <li><strong>Message Queues Fundamentals</strong> — relaying messages safely inside choreographies.</li>
-            <li><strong>Event Sourcing & CQRS</strong>: Reconstructing state histories from event logs.</li>
-            <li><strong>CAP Theorem & Consistency Models</strong>: Balancing read-write availability during network splits.</li>
-          </ul>
+          <p className="text-sm">Sagas connect to message queues, event logs, and consistency trade-offs. The production wiring for outbox and CDC, along with Strangler migration context, lives in <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Microservices Patterns: Strangler, Saga, and Outbox</Link>. The transport that relays saga events safely between services inside a choreography is covered in <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues Fundamentals</Link>. Reconstructing state history from an append-only log, which pairs well with sagas, is the subject of <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>. And the underlying reason you often cannot have strict atomicity across services is the availability-versus-consistency tension described in <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and Consistency Models</Link>.</p>
         </div>
       )
     },
@@ -269,7 +264,7 @@ export const content: ConceptContent = {
           <p className="text-sm">**Production Countermeasures**: Implement application-level safeguards like **Pending Flags** (e.g. mark order status as `PENDING_PAYMENT` to prevent shipping actions) or use **Semantic Locks** (e.g. decrement a user's *available* balance, but preserve their *actual* balance until the Saga fully completes).</p>
 
           <h3>When 2PC Is Not Enough: TCC &amp; 3PC (Brief)</h3>
-          <p className="text-sm"><strong>TCC (Try-Confirm-Cancel)</strong> splits each service call into a reserve phase (Try), a commit (Confirm), and an undo (Cancel) — common in payment holds where 2PC row locks are too heavy. <strong>3PC</strong> adds a pre-commit phase to reduce coordinator-failure blocking but is rarely implemented in production; interviewers mention it to show you know 2PC&apos;s coordinator stall problem. Default recommendation remains: 2PC inside one region with few participants, Saga + outbox for cross-service flows.</p>
+          <p className="text-sm"><strong>TCC (Try-Confirm-Cancel)</strong> splits each service call into a reserve phase (Try), a commit (Confirm), and an undo (Cancel), which is common in payment holds where 2PC row locks are too heavy. <strong>3PC</strong> adds a pre-commit phase to reduce coordinator-failure blocking but is rarely implemented in production, and interviewers mention it mainly to check that you know the 2PC coordinator stall problem. The default recommendation remains to use 2PC inside one region with few participants, and Saga plus outbox for cross-service flows.</p>
         </div>
       )
     }

@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useEffect, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Multi-Currency Wallet";
 export const summary = "Design a multi-currency wallet supporting holdings in multiple currencies, FX conversion at current rates, cross-currency transfers, and precise decimal handling.";
@@ -382,6 +383,10 @@ export function runDemo(): void {
   console.log("Alice USD Balance: " + alice.getBalance(CurrencyCode.USD));
   console.log("Bob EUR Balance: " + bob.getBalance(CurrencyCode.EUR));
 }
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -539,52 +544,78 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Relationship blueprint for FX services, locked quotes, and atomic transfers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A cross-currency transfer composes a rate service and a conversion service: the rate service mints a time-boxed quote, the conversion service applies rate and spread with banker's rounding, and the result debits and credits per-currency balances. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Multi-Currency Wallet  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       FXQuote                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - quoteId: String                                    │
-  │ - from: CurrencyCode                                 │
-  │ - to: CurrencyCode                                   │
-  │ - rate: BigDecimal                                   │
-  │ - fee: BigDecimal                                    │
-  │ - expiresAt: long                                    │
-  └──────────────────────────────────────────────────────┘
+                                       ┌───────────────────────────────────────────────────────────────────────────────────────────┐
+                                       │                                   CrossCurrencyTransfer                                   │
+                                       ├───────────────────────────────────────────────────────────────────────────────────────────┤
+                                       │ - fxRateService: FXRateService                                                            │
+                                       │ - conversionService: ConversionService                                                    │
+                                       ├───────────────────────────────────────────────────────────────────────────────────────────┤
+                                       │ + executeTransfer(sender, receiver, sendCur, recvCur, amt)  «AHA quote->convert->settle»  │
+                                       └─────────────────────────────────────────────┬─────────────────────────────────────────────┘
+                                                                                     │
+                           ┌─────────────────────────────────────────────────────────┼─────────────────────────────────────────────────────────┐
+                           │ quotes rate                                             │ converts                                                │ debits/credits
+                           ▼                                                         ▼                                                         ▼
+  ┌────────────────────────────────────────────────┐      ┌─────────────────────────────────────────────────────┐      ┌──────────────────────────────────────────────┐
+  │                 FXRateService                  │      │                  ConversionService                  │      │               CurrencyBalance                │
+  ├────────────────────────────────────────────────┤      ├─────────────────────────────────────────────────────┤      ├──────────────────────────────────────────────┤
+  │ - exchangeRates: Map<String, BigDecimal>       │      │ + convert(sourceAmount, quote)  «AHA banker round»  │      │ - walletId: String                           │
+  │ - spreadMarkup: double                         │      └─────────────────────────────────────────────────────┘      │ - balances: Map<CurrencyCode, BigDecimal>    │
+  ├────────────────────────────────────────────────┤                                                                   ├──────────────────────────────────────────────┤
+  │ + getMidMarketRate(from, to)  «AHA USD cross»  │                                                                   │ + credit(code, amount)  debit(code, amount)  │
+  │ + generateQuote(from, to, ttlMs)               │                                                                   └──────────────────────────────────────────────┘
+  └────────────────────────────────────────────────┘
+                                                                                     rate service mints quote; balances keyed by currency code
+                                                               ┌─────────────────────┴─────────────────────┐
+                                                               │                                           │
+                                                               ▼                                           ▼
+                                        ┌────────────────────────────────────────────┐          ┌─────────────────────┐
+                                        │                  FXQuote                   │          │        enum         │
+                                        ├────────────────────────────────────────────┤          │    CurrencyCode     │
+                                        │ - quoteId: String  from, to: CurrencyCode  │          ├─────────────────────┤
+                                        │ - rate, fee: BigDecimal  expiresAt: long   │          │ USD  EUR  GBP  JPY  │
+                                        ├────────────────────────────────────────────┤          └─────────────────────┘
+                                        │ + isExpired()  «TTL guard»                 │
+                                        └────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                CrossCurrencyTransfer                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - fxRateService: FXRateService                       │
-  │ - conversionService: ConversionService               │
-  └──────────────────────────────────────────────────────┘
+  AHA: sparse rate table still covers EVERY pair. Missing direct pair? derive via USD cross: rate = (from->USD) × (USD->to).
+  Quotes LOCK a rate + spread for a short TTL; convert() refuses an expired quote so users can't settle at a moved rate.
+  BANKER'S ROUNDING (half-to-even) cancels bias across millions of txns; all balances quantized to 4 dp on every credit/debit.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    FXRateService                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - exchangeRates: Map<String, BigDecimal>             │
-  │ - spreadMarkup: double                               │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   CurrencyBalance                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - walletId: String                                   │
-  │ - balances: Map<CurrencyCode, BigDecimal>            │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                  ConversionService                   │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    TTL = quote lifetime    spread = markup fee    «enum» = value set
+`} />
+          <ul>
+            <li><strong>FXRateService and FXQuote</strong>: Resolve mid-market rates (directly or via a USD cross) and seal them into an expiring quote with a spread fee.</li>
+            <li><strong>ConversionService</strong>: Apply the quoted rate and fee, then round half-to-even to avoid floating-point drift.</li>
+            <li><strong>CrossCurrencyTransfer and CurrencyBalance</strong>: Debit the sender in the source currency and credit the receiver in the target currency held in a per-code map.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Cross-Rate Derivation, Quote Locking & Banker's Rounding",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Money math is unforgiving: a wrong rate path, a stale quote, or naive rounding all leak value over millions of transactions. This design pins down three things: how a rate is found, how long it is valid, and how the final amount is rounded.</p>
+          <h3>Cross-Rate Derivation</h3>
+          <p>Not every currency pair has a direct quote. The rate service first looks for the exact pair; if it is missing it derives the rate through a USD cross by multiplying the source-to-USD and USD-to-target legs. The aha moment is that a sparse rate table still covers every pair as long as each currency has a USD anchor, so the table stays small while coverage stays complete.</p>
+          <h3>Quote Locking With TTL</h3>
+          <p>Rates move continuously, so the price a user sees must be the price they get for a short window. The service mints a quote carrying the rate, the spread fee, and an expiry timestamp. Conversion refuses to execute against an expired quote, which eliminates the race where a user confirms at a rate that has already moved against the platform.</p>
+          <h3>Banker's Rounding</h3>
+          <p>Converting then truncating with ordinary rounding biases totals upward over time because exact halves always round up. Round-half-to-even sends exact halves to the nearest even digit, so rounding errors cancel across many transactions and the books stay balanced. All balances are held at four decimal places and every credit and debit is quantized the same way.</p>
+          <ol>
+            <li>Look up the direct pair, else derive it through the USD cross.</li>
+            <li>Apply the spread fee and seal rate plus expiry into a quote.</li>
+            <li>Reject conversion if the quote has expired.</li>
+            <li>Convert and round half-to-even at four decimals before crediting.</li>
+          </ol>
         </div>
       ),
     },
@@ -624,9 +655,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating currency holdings maps, Banker's rounding calculations, and cross-currency FX flows:</p>
+          <p>Production reference implementations demonstrating currency holdings maps, Banker's rounding calculations, and cross-currency FX flows in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -637,6 +669,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A multi-currency wallet layers FX quoting, precise decimal math, and cross-currency settlement on top of basic balance holdings, so it connects to wallet, exchange, and ledger designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/92-digital-wallet-advanced" className="content-internal-link">Digital Wallet (Advanced)</Link> provides the single-currency balance and transfer core.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/95-crypto-exchange" className="content-internal-link">Crypto Exchange</Link> shares quoting and order settlement across asset pairs.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/103-banking-ledger" className="content-internal-link">Banking Ledger</Link> shares precise money arithmetic and auditability.</li>
+          </ul>
+          <h3>Design Patterns &amp; Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory</Link> builds time-boxed FX quotes with rate, fee, and expiry.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates rate lookup, conversion, and transfer.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

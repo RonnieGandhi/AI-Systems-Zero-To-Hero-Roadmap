@@ -93,6 +93,13 @@ export const HLD_SECTION_META: Partial<Record<SectionType, HldSectionMeta>> = {
     defaultOpen: false,
     wrapperClass: "problem-section-trade-offs",
   },
+  algorithm: {
+    title: "Algorithm & Core Logic",
+    icon: "∑",
+    order: 55,
+    defaultOpen: false,
+    wrapperClass: "problem-section-default",
+  },
   "related-concepts": {
     title: "Related Core Concepts",
     icon: "🔗",

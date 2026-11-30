@@ -1,21 +1,22 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "Message Queues Fundamentals";
-export const summary = "Message queues decouple producers from consumers, buffer traffic spikes, and let slow work run asynchronously — with delivery guarantees you must design for explicitly.";
+export const summary = "Message queues decouple producers from consumers, buffer traffic spikes, and let slow work run asynchronously, with delivery guarantees you must design for explicitly.";
 
 const tableMessagingModels = [
   {
     "model": "Point-to-Point (Queue)",
-    "mechanic": "Each message consumed by exactly one worker; deleted or ACKed after processing.",
-    "use": "Task distribution — checkout jobs, email send, video transcode"
+    "mechanic": "Each message consumed by exactly one worker, then deleted or ACKed after processing.",
+    "use": "Task distribution such as checkout jobs, email send, and video transcode"
   },
   {
     "model": "Pub/Sub (Topic)",
-    "mechanic": "Publisher fans out to multiple independent subscriber groups; each group gets a copy.",
-    "use": "Event notification — order placed → inventory, analytics, and email services all react"
+    "mechanic": "Publisher fans out to multiple independent subscriber groups, and each group gets a copy.",
+    "use": "Event notification, where an order-placed event lets inventory, analytics, and email services all react"
   }
 ];
 
@@ -23,17 +24,17 @@ const tableDataDelivery = [
   {
     "guarantee": "At-Least-Once",
     "mechanic": "Broker redelivers messages until consumer sends positive ACK acknowledgment.",
-    "overhead": "Requires tracking message states and consumer ACKs; forces consumer idempotency."
+    "overhead": "Requires tracking message states and consumer ACKs, and forces consumer idempotency."
   },
   {
     "guarantee": "At-Most-Once",
     "mechanic": "Broker deletes message immediately upon sending to consumer, ignoring failures.",
-    "overhead": "Zero state-tracking overhead; messages can be lost forever on network glitches."
+    "overhead": "Zero state-tracking overhead, but messages can be lost forever on network glitches."
   },
   {
     "guarantee": "Exactly-Once",
     "mechanic": "Combines idempotent producers, transactional commits, and deduplication tables.",
-    "overhead": "Extremely high performance penalty; requires strict distributed coordinator blocks."
+    "overhead": "Extremely high performance penalty, and requires strict distributed coordinator blocks."
   }
 ];
 
@@ -97,7 +98,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">Producers enqueue work; consumers pull at their own pace — the queue absorbs spikes and isolates failures:</p>
+          <p className="text-sm text-muted mb-2">Producers enqueue work while consumers pull at their own pace, so the queue absorbs spikes and isolates failures:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">📭 Decoupled Buffers</p>
@@ -114,7 +115,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">At-least-once delivery is the default — say how you handle duplicates (idempotency keys). Mention visibility timeout and DLQ for poison messages. Don't confuse a task queue (delete after ACK) with Kafka (retained log).</p>
+            <p className="text-sm mt-1">At-least-once delivery is the default, so say how you handle duplicates with idempotency keys. Mention visibility timeout and DLQ for poison messages. Don't confuse a task queue (delete after ACK) with Kafka (retained log).</p>
           </div>
         </div>
       )
@@ -125,7 +126,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Queues decouple producers from consumers — the right pattern depends on delivery guarantees and consumer speed. Three lenses:</p>
+          <p className="text-sm mb-2">Queues decouple producers from consumers, and the right pattern depends on delivery guarantees and consumer speed. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -149,12 +150,12 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk the async path as interview steps. <strong>Step 1 — Produce:</strong> API validates request, publishes message to queue, returns 202/job-id immediately. <strong>Step 2 — Persist:</strong> broker writes message to durable storage. <strong>Step 3 — Consume:</strong> worker pulls message, processes, acks on success. <strong>Step 4 — Retry:</strong> on failure, requeue with backoff or move to DLQ. <strong>Step 5 — Scale:</strong> add workers horizontally; state whether ordering is required per partition.</p>
+          <p className="text-sm">Walk the async path as interview steps. <strong>Step 1 (produce):</strong> the API validates the request, publishes a message to the queue, and returns a 202 and job id immediately. <strong>Step 2 (persist):</strong> the broker writes the message to durable storage. <strong>Step 3 (consume):</strong> a worker pulls the message, processes it, and acks on success. <strong>Step 4 (retry):</strong> on failure, requeue with backoff or move to the DLQ. <strong>Step 5 (scale):</strong> add workers horizontally, and state whether ordering is required per partition.</p>
           <AsciiDiagram diagram={diagram1} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Contrast with Kafka explicitly — "SQS for task queues with delete-on-ack, Kafka when multiple consumers need replay." That one comparison shows protocol maturity.</p>
+            <p className="text-sm mt-1">Contrast with Kafka explicitly, for example "SQS for task queues with delete-on-ack, Kafka when multiple consumers need replay." That one comparison shows protocol maturity.</p>
           </div>
         </div>
       )
@@ -165,16 +166,16 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Point-to-point vs pub/sub, at-least-once vs exactly-once — we compare delivery semantics:</p>
+          <p className="text-sm mb-2">Point-to-point versus pub/sub, and at-least-once versus exactly-once, are the delivery semantics we compare:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Point-to-point vs pub/sub</strong> — queues distribute work; topics broadcast events:</li>
+            <li><strong>Point-to-point versus pub/sub</strong>, where queues distribute work while topics broadcast events:</li>
           </ul>
           <ContentTable headers={["Model", "Delivery Pattern", "Typical Use"]} rows={tableMessagingModels} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
-            <li><strong>Delivery guarantees</strong> — state your contract explicitly:</li>
+            <li><strong>Delivery guarantees</strong>, which you should state as a contract explicitly:</li>
           </ul>
           <ContentTable headers={["Delivery Guarantee", "Operational Mechanic", "Performance / Deduplication Overhead"]} rows={tableDataDelivery} />
-          <p className="text-sm mt-3"><strong>Priority queues</strong> route urgent messages (fraud alerts, payment retries) ahead of bulk work — implement via separate queues with dedicated worker pools or broker-native priority levels; avoid starving low-priority queues entirely.</p>
+          <p className="text-sm mt-3"><strong>Priority queues</strong> route urgent messages like fraud alerts and payment retries ahead of bulk work. Implement them with separate queues and dedicated worker pools, or with broker-native priority levels, and avoid starving low-priority queues entirely.</p>
         </div>
       )
     },
@@ -184,7 +185,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Async decoupling trades immediate consistency for resilience — we articulate both sides:</p>
+          <p className="text-sm mb-2">Async decoupling trades immediate consistency for resilience, so we articulate both sides:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -195,7 +196,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Poison messages, queue backlog, and duplicate delivery are queue interview staples — we name mitigations:</p>
+          <p className="text-sm mb-2">Poison messages, queue backlog, and duplicate delivery are queue interview staples, so we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">☠️ The Poison Pill Blockade</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> A corrupted message payload (e.g. invalid JSON) triggers parser exceptions inside consumer workers. The worker crashes without sending an ACK. The broker redelivers the message to worker B, which also crashes. The queue blocks indefinitely.</p>
@@ -204,7 +205,7 @@ export const content: ConceptContent = {
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🐢 Consumer Lag</span>
-            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Producers enqueue faster than consumers drain the queue; lag grows and end-to-end latency rises.</p>
+            <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Producers enqueue faster than consumers drain the queue, so lag grows and end-to-end latency rises.</p>
             <p className="text-xs"><strong>Mitigation:</strong> Monitor lag and scale consumer workers horizontally when it crosses a threshold.</p>
           </div>
         </div>
@@ -245,12 +246,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Queues connect to Kafka (replayable logs), idempotency, and saga orchestration:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Kafka Architecture & Guarantees</strong>: Durable partitioned append-only event logs.</li>
-            <li><strong>Distributed Transactions: 2PC vs Saga</strong>: Event-driven sagas orchestrating transactions via queues.</li>
-            <li><strong>Circuit Breaker & Retries</strong>: Handling worker timeouts and queue failovers.</li>
-          </ul>
+          <p className="text-sm">Queues connect to replayable logs, cross-service transactions, and resilience patterns. When you need durable, partitioned, append-only logs that many consumer groups can replay, you reach for <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>. The event-driven sagas that orchestrate multi-service transactions over those queues are detailed in <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>. And the way workers survive downstream timeouts and failovers draws on <Link prefetch={false} href="/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads" className="content-internal-link">Circuit Breaker, Retries, and Bulkheads</Link>.</p>
         </div>
       )
     },
@@ -270,7 +266,7 @@ export const content: ConceptContent = {
           <p className="text-sm"><strong>Design warning:</strong> SQS FIFO caps throughput per message group to roughly one consumer thread (~300 QPS without batching). Use strict ordering only when out-of-order processing is unacceptable.</p>
 
           <h3>Task Queue vs Event Log</h3>
-          <p className="text-sm">Message queues (RabbitMQ, SQS) are optimized for task distribution: a message is usually consumed once and deleted. Event logs (Kafka) retain messages for replay and multiple consumer groups — better when several services need the same stream or you need an audit trail. For interview checkout flows and background jobs, a task queue is the default; mention Kafka when you need durable ordered streams at high volume (see <strong>Kafka Architecture & Guarantees</strong>).</p>
+          <p className="text-sm">Message queues like RabbitMQ and SQS are optimized for task distribution, where a message is usually consumed once and deleted. Event logs like Kafka retain messages for replay and multiple consumer groups, which is better when several services need the same stream or you need an audit trail. For interview checkout flows and background jobs, a task queue is the default, and you should mention Kafka when you need durable ordered streams at high volume (see <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>).</p>
         </div>
       )
     }

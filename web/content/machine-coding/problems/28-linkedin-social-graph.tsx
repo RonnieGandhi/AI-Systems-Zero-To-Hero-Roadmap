@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "LinkedIn (Social Graph)";
 export const summary = "Design a highly optimized professional social graph network featuring Bidirectional BFS pathfinding for connection degrees, Strategy-based member recommendations, and Observer notifications.";
@@ -335,6 +336,10 @@ export function runDriver(): void {
   const degreeService = new DegreeOfSeparationService(graph);
   console.log("TS Separations degree (Alice -> Charlie):", degreeService.getDegree("U1", "U3"));
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -513,61 +518,70 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing social graphs, bidirectional traversals, and dynamic recommendation engines:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The graph stores users as adjacency sets and owns the observers that fire when a connection forms. A separate service walks the graph to compute degrees of separation, and recommendations are delegated to a swappable strategy. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+LinkedIn (Social Graph)  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   ConnectionGraph                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - users: Map<String, User>                           │
-  │ - observers: List<GraphObserver>                     │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── maps ──► (Many) Users
-   └──► [has-a] 1 ── notifies ──► (Many) GraphObservers
+                                                  ┌────────────────────────────────────────────────────┐
+                                                  │                  ConnectionGraph                   │
+                                                  ├────────────────────────────────────────────────────┤
+                                                  │ - users: Map<String, User>                         │
+                                                  │ - observers: List<GraphObserver>                   │
+                                                  │ - lock: ReentrantLock                              │
+                                                  ├────────────────────────────────────────────────────┤
+                                                  │ + addUser(u): void                                 │
+                                                  │ + addUndirectedConnection(id1, id2): void  «sync»  │
+                                                  │ + getUser(id): User                                │
+                                                  └──────────────────────────┬─────────────────────────┘
+                                                                             │
+                         ┌───────────────────────────────────────────────────┼───────────────────────────────────────────────────┐
+                         │ stores (nodes)                                    │ recommends-via                                    │ notifies
+                         ▼                                                   ▼                                                   ▼
+  ┌────────────────────────────────────────────┐        ┌─────────────────────────────────────────┐        ┌──────────────────────────────────────────┐
+  │                    User                    │        │               «interface»               │        │               «interface»                │
+  ├────────────────────────────────────────────┤        │         RecommendationStrategy          │        │              GraphObserver               │
+  │ - id, name: String                         │        ├─────────────────────────────────────────┤        ├──────────────────────────────────────────┤
+  │ - connectionIds: Set<String>  «adjacency»  │        │ + recommend(userId, graph): List<User>  │        │ + onConnectionEstablished(u1, u2): void  │
+  │ - skills: Set<String>                      │        └────────────────────△────────────────────┘        └─────────────────────△────────────────────┘
+  ├────────────────────────────────────────────┤                             ┊                                                   ┊
+  │ + addConnection(id): void                  │                             ┊                                                   ┊
+  └────────────────────────────────────────────┘                             ┊                                                   ┊
+                                                                  implements ┊                                                   ┊
+                                                                             ┊                                                   ┊
+                                                                             ┊                                                   ┊
+                                                        ┌────────────────────┴────────────────────┐                   implements ┊
+                                                        │ MutualConnectionsRecommendationStrategy │                              ┊
+                                                        ├─────────────────────────────────────────┤                              ┊
+                                                        │ + recommend(..): List<User>             │                              ┊
+                                                        └─────────────────────────────────────────┘                              ┊
+                                                                                                                                 ┊
+                                                                                                                                 ┊
+                                                                                                                ┌────────────────┴───────────────┐
+                                                                                                                │        NetworkNotifier         │
+                                                                                                                ├────────────────────────────────┤
+                                                                                                                │ + onConnectionEstablished(..)  │
+                                                                                                                └────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │              DegreeOfSeparationService               │
-  ├──────────────────────────────────────────────────────┤
-  │ - graph: ConnectionGraph                             │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── traverses ──► (1) ConnectionGraph
+  ┌───────────────────────────────────────────────────────────────┐
+  │                   DegreeOfSeparationService                   │
+  ├───────────────────────────────────────────────────────────────┤
+  │ - graph: ConnectionGraph                                      │
+  ├───────────────────────────────────────────────────────────────┤
+  │ + getDegree(startId, targetId): int  «AHA bidirectional BFS»  │
+  │ - searchLevel(queue, self, other): int                        │
+  └───────────────────────────────────────────────────────────────┘
+  ·· DegreeOfSeparationService reads ConnectionGraph (traversal separate from storage)
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         User                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - name: String                                       │
-  │ - connectionIds: Set<String>                         │
-  │ - skills: Set<String>                                │
-  └──────────────────────────────────────────────────────┘
+  AHA: bidirectional BFS meets in the middle: ~2·b^(d/2) vs b^d nodes. First time a new
+  neighbor appears in the opposite frontier's visited map = shortest path, stop immediately.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                RecommendationStrategy                │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: MutualConnectionsRecommendationStrategy
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    GraphObserver                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: NetworkNotifier
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ recommends/notifies    △── implements interface
+`} />
           <ul>
-            <li><strong>Optimized Adjacency Sets</strong>: <code>User</code> maintains isolated thread-safe connection ID arrays to query graph links simply.</li>
-            <li><strong>Bi-Directional BFS Resolvers</strong>: <code>DegreeOfSeparationService</code> computes shortest separations between nodes starting concurrently from both boundaries.</li>
+            <li><strong>Adjacency sets</strong>: each <code>User</code> keeps a set of connection ids, which is the compact adjacency-list representation that makes neighbour lookups O(1).</li>
+            <li><strong>Traversal isolated from storage</strong>: <code>DegreeOfSeparationService</code> reads the graph but holds its own search state, keeping pathfinding separate from the data model.</li>
+            <li><strong>Swappable recommendations</strong>: <code>RecommendationStrategy</code> isolates people-you-may-know logic, so mutual-connection and skill-based rankers can coexist.</li>
           </ul>
         </div>
       ),
@@ -575,7 +589,7 @@ Domain Class Diagram & Entity Relationships:
     {
       type: "design-patterns",
       title: "Design Patterns & SOLID Principles",
-      icon: "",
+      icon: "⬡",
       content: (
         <div className="stack-md">
           <ul>
@@ -589,6 +603,26 @@ Domain Class Diagram & Entity Relationships:
               Graph entities represent topological link matrices while traversal engines hold strict, optimized BFS state trees.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Bidirectional BFS & Mutual-Connection Ranking",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The headline algorithm is finding the degree of separation between two people in a massive graph, done efficiently with bidirectional BFS. Recommendations are a second, simpler graph fold.</p>
+          <h3>Why Search From Both Ends</h3>
+          <p>A social graph fans out exponentially: with an average branching factor b, a one-directional BFS to depth d visits on the order of b to the power d nodes. Searching from both the source and the target and meeting in the middle visits only about two times b to the power d-over-two, which for the typical six-degrees graph is a dramatic reduction.</p>
+          <ol>
+            <li>Maintain two frontiers, one growing from the start and one from the target, each with its own visited map recording distance.</li>
+            <li>Expand the frontiers one level at a time, alternating sides.</li>
+            <li>The instant a newly discovered neighbour already appears in the opposite frontier&rsquo;s visited map, the two searches have met: the answer is the sum of the two distances plus the connecting edge.</li>
+          </ol>
+          <p>The aha moment is the meeting condition. Because both sides advance level by level and distances are recorded as nodes are first seen, the first cross-over is guaranteed to be a shortest path, so the search can stop immediately.</p>
+          <h3>Mutual-Connection Recommendations</h3>
+          <p>People-you-may-know is a two-hop count. For each direct connection, scan its connections and tally every second-degree person who is neither you nor already a direct connection. Sorting those candidates by tally surfaces the people with the most friends in common, which is a cheap and surprisingly effective ranking.</p>
         </div>
       ),
     },
@@ -635,11 +669,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating Social Graph pathfinding and recommendations in Java and Python:</p>
+          <p>Clean reference designs demonstrating bidirectional BFS pathfinding and mutual-connection recommendations in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A social graph is a graph-traversal design with pluggable ranking and event notifications, so it links to other graph, recommendation, and observer problems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/25-search-engine-trie" className="content-internal-link">Search Engine with Trie</Link> is another data-structure-heavy design where ranking is a swappable strategy.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/37-discord-slack" className="content-internal-link">Discord / Slack</Link> models another large social system with real-time notifications.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> generalises the connection-event notifications into a full pipeline.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the recommendation algorithm swappable.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> notifies members when a connection is formed.</li>
+          </ul>
         </div>
       ),
     },

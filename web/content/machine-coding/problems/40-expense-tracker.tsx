@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Expense Tracker";
 export const summary = "Design a personal expense tracker supporting transaction entry, category tagging, monthly budget limits, spending summaries, and trend visualization data.";
@@ -321,6 +322,28 @@ export class ExpenseService {
     return summaries;
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export function runDriver(): void {
+  const service = new ExpenseService();
+  service.registerObserver(new UserAlertNotificationService());
+
+  service.setBudget(Category.FOOD, 100.0);
+  service.setBudget(Category.TRAVEL, 150.0);
+
+  console.log("--- Registering Transactions ---");
+  service.addTransaction(12.5, "Starbucks Coffee");
+  service.addTransaction(45.0, "Uber Premium");
+  service.addTransaction(75.0, "Mcdonalds Family Meal"); // food total 87.50 -> warning
+  service.addTransaction(20.0, "Starbucks Snack");       // food total 107.50 -> critical
+
+  console.log("\\n--- Expense Summary breakdown ---");
+  service.getCategorySummaries().forEach((total, cat) => {
+    console.log(cat + ": $" + total.toFixed(2));
+  });
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -493,74 +516,56 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between transactions, category budgets, and service modules:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service tracks transactions, holds a budget per category, delegates auto-categorization to a strategy, and notifies budget observers when spending crosses a threshold. Each budget keeps its own running total under a lock. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Expense Tracker  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    ExpenseService                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - transactions: List<Transaction>                    │
-  │ - budgets: Map<Category, Budget>                     │
-  │ - observers: List<BudgetObserver>                    │
-  │ - categorizationStrategy: CategorizationStrategy     │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── tracks ──► (Many) Transaction
-   ├──► [has-a] 1 ── enforces ──► (Many) Budget
-   ├──► [has-a] 1 ── notifies ──► (Many) BudgetObserver
-   └──► [has-a] 1 ── delegates ──► (1) CategorizationStrategy
+                               ┌─────────────────────────────────────────────────────────────────────────┐
+                               │                             ExpenseService                              │
+                               ├─────────────────────────────────────────────────────────────────────────┤
+                               │ - transactions: List<Transaction>                                       │
+                               │ - budgets: Map<Category, Budget>                                        │
+                               │ - observers: List<BudgetObserver>                                       │
+                               │ - categorizationStrategy: CategorizationStrategy                        │
+                               ├─────────────────────────────────────────────────────────────────────────┤
+                               │ + addTransaction(amount, merchant): void  «AHA categorize + threshold»  │
+                               │ + setBudget(cat, limit): void                                           │
+                               │ + getCategorySummaries(): Map<Category, Double>                         │
+                               └────────────────────────────────────┬────────────────────────────────────┘
+                                                                    │
+               ┌─────────────────────────────────┬──────────────────┴───────────────────┬───────────────────────────────────────────────┐
+               │ tracks                          │ enforces                             │ categorizes-via                               │ alerts
+               ▼                                 ▼                                      ▼                                               ▼
+  ┌─────────────────────────┐    ┌───────────────────────────────┐    ┌───────────────────────────────────┐    ┌────────────────────────────────────────────────┐
+  │       Transaction       │    │            Budget             │    │            «interface»            │    │                  «interface»                   │
+  ├─────────────────────────┤    ├───────────────────────────────┤    │      CategorizationStrategy       │    │                 BudgetObserver                 │
+  │ - id, merchant: String  │    │ - category: Category          │    ├───────────────────────────────────┤    ├────────────────────────────────────────────────┤
+  │ - amount: double        │    │ - limit, spent: double        │    │ + categorize(merchant): Category  │    │ + onThresholdBreached(cat, spent, limit, pct)  │
+  │ - date: Date            │    │ - lock: ReentrantLock         │    └─────────────────△─────────────────┘    └────────────────────────△───────────────────────┘
+  │ - category: Category    │    ├───────────────────────────────┤                      ┊                                               ┊
+  └─────────────────────────┘    │ + addExpense(amount): double  │                      ┊                                               ┊
+                                 └───────────────────────────────┘                      ┊                                               ┊
+                                                                             implements ┊                                    implements ┊
+                                                                                        ┊                                               ┊
+                                                                                        ┊                                               ┊
+                                                                     ┌──────────────────┴─────────────────┐             ┌───────────────┴──────────────┐
+                                                                     │      MerchantKeywordStrategy       │             │ UserAlertNotificationService │
+                                                                     ├────────────────────────────────────┤             ├──────────────────────────────┤
+                                                                     │ - keywords: Map<String, Category>  │             │ + onThresholdBreached(..)    │
+                                                                     ├────────────────────────────────────┤             └──────────────────────────────┘
+                                                                     │ + categorize(merchant)             │
+                                                                     └────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     Transaction                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - amount: double                                     │
-  │ - date: Date                                         │
-  │ - merchant: String                                   │
-  │ - category: Category                                 │
-  └──────────────────────────────────────────────────────┘
+  AHA: addTransaction() categorizes via the strategy, then checks an O(1) running total
+  per Budget and alerts observers ONLY when crossing 85% (warning) or 100% (critical).
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Budget                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - category: Category                                 │
-  │ - limit: double                                      │
-  │ - spent: double                                      │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │               MerchantKeywordStrategy                │
-  ├──────────────────────────────────────────────────────┤
-  │ - keywords: Map<String, Category>                    │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements CategorizationStrategy
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    BudgetObserver                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: UserAlertNotificationService
-
-  ┌──────────────────────────────────────────────────────┐
-  │                CategorizationStrategy                │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: MerchantKeywordStrategy
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ tracks/enforces/alerts    △── implements interface
+`} />
           <ul>
-            <li><strong>Transactional Logs</strong>: <code>Transaction</code> stores basic payment data alongside assigned category tags.</li>
-            <li><strong>Budget Monitors</strong>: <code>Budget</code> pairs category limits with volatile rolling spent counts.</li>
+            <li><strong>Pluggable categorization</strong>: <code>CategorizationStrategy</code> lets merchant-keyword or future ML taggers slot in without touching the service.</li>
+            <li><strong>Per-category budgets</strong>: <code>Budget</code> pairs a limit with a locked running total, so threshold checks stay accurate under concurrency.</li>
+            <li><strong>Threshold alerts</strong>: <code>BudgetObserver</code> receives warning and critical events, decoupling alerting from the posting path.</li>
           </ul>
         </div>
       ),
@@ -579,6 +584,27 @@ Domain Class Diagram & Entity Relationships:
               Registering notification and telemetry services as observers enables dynamic triggers (like warnings at 85% and alerts at 100%) without coupling billing engines directly to notifier logic.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Keyword Categorization & Threshold Aggregation",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>An expense tracker looks simple, but two pieces of logic give it its value: turning a raw merchant string into a category, and rolling running totals up against budgets to fire alerts at the right moment.</p>
+          <h3>Merchant To Category</h3>
+          <p>Classification is a strategy so the rule set can evolve. The default keyword strategy lowercases the merchant string and scans a keyword-to-category map, returning the first match and falling back to an others bucket. Because this is behind an interface, a smarter classifier, say a regex or model-based one, can replace it without changing a line of the service. The aha moment is that auto-categorization should never be hard-coded into the transaction flow; it is a policy that belongs in its own swappable unit.</p>
+          <h3>Incremental Totals Beat Re-summing</h3>
+          <p>A naive tracker would re-sum every transaction in a category to check a budget on each new expense, which is O(n) per insert. Instead each budget keeps a running spent total that is incremented atomically as transactions land, making the budget check O(1). The percentage of limit is computed from that running total, and observers are notified only when it crosses the warning band at eighty-five percent or the critical line at one hundred percent, so alerts fire exactly once per threshold rather than on every transaction.</p>
+          <ol>
+            <li>Auto-categorize the merchant through the strategy.</li>
+            <li>Append the transaction and increment its category&rsquo;s running total.</li>
+            <li>Recompute the percentage of the category budget consumed.</li>
+            <li>Notify observers if the warning or critical threshold is crossed.</li>
+          </ol>
+          <p>Category summaries for reporting are the one place a full aggregation runs, folding all transactions into a per-category map on demand, which keeps the write path fast and the read path flexible.</p>
         </div>
       ),
     },
@@ -625,11 +651,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating budget alarms in Java and Python:</p>
+          <p>Clean reference designs demonstrating strategy-based categorization and threshold-driven budget alarms in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>An expense tracker is a fintech aggregation system with swappable classification and threshold events, so it connects to other fintech and strategy-driven designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link> is the multi-user accounting cousin referenced in the out-of-scope notes.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/19-digital-wallet" className="content-internal-link">Digital Wallet</Link> shares the transaction-ledger fintech domain.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/36-coupon-management" className="content-internal-link">Coupon Management</Link> is another commerce domain built on pluggable rules.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the auto-categorization algorithm.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> fires budget warning and critical alerts.</li>
+          </ul>
         </div>
       ),
     },

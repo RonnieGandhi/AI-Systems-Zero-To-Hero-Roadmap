@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Mentions & Tagging System";
 export const summary = "Design a mentions and tagging system for a social platform that parses @user and #hashtag tokens from post content, resolves usernames to IDs, stores tag associations, and sends mention notifications.";
@@ -312,7 +313,7 @@ async function runDemo() {
   console.log("Creating Alice's post...");
   const post = service.createPost("user_abc", "Hey @Bob! This LLD is amazing! #coding #typescript");
 
-  console.log(\`Post ID: \&{post.id}\`);
+  console.log(\`Post ID: \${post.id}\`);
   console.log(\`Mentions resolved: \${Array.from(post.mentionedUserIds)}\`);
   console.log(\`Hashtags: \${Array.from(post.hashtags)}\`);
 
@@ -485,40 +486,48 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between the parsers, indexing registries, and notification systems:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service parses each post for tokens, resolves usernames against a registry, stores posts, and maintains an inverted hashtag index for trend queries. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Mentions & Tagging System  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                MentionsTaggingService                │
-  ├──────────────────────────────────────────────────────┤
-  │ - posts: ConcurrentHashMap<String, Post>             │
-  │ - userRegistry: ConcurrentHashMap<String, String>    │
-  │ - hashtagIndex: ConcurrentHashMap<String, Concur...  │
-  │ - notificationLog: ConcurrentLinkedQueue<String>     │
-  │ - rwLock: ReentrantReadWriteLock                     │
-  │ - MENTION_PATTERN: final Pattern                     │
-  │ - HASHTAG_PATTERN: final Pattern                     │
-  └──────────────────────────────────────────────────────┘
+  ┌──────────────────────────────────────────────────────────────┐
+  │                    MentionsTaggingService                    │
+  ├──────────────────────────────────────────────────────────────┤
+  │ - posts: ConcurrentHashMap<String, Post>                     │
+  │ - userRegistry: Map<String, String>                          │
+  │ - hashtagIndex: Map<String, Queue<String>>                   │
+  │ - notificationLog: ConcurrentLinkedQueue<String>             │
+  │ - MENTION_PATTERN, HASHTAG_PATTERN: Pattern                  │
+  ├──────────────────────────────────────────────────────────────┤
+  │ + createPost(authorId, content)  «AHA parse + set dedup»     │
+  │ + getTrendingHashtags(windowMs, topN)  «AHA inverted index»  │
+  │ - parseMentions(text)  parseHashtags(text)                   │
+  │ - triggerNotification(userId, postId)                        │
+  └─────────────────┬────────────────────────────────────────────┘
+                    │ stores posts
+                    ▼
+  ┌──────────────────────────────────┐
+  │               Post               │
+  ├──────────────────────────────────┤
+  │ - id, authorId, content: String  │
+  │ - createdAtMs: long              │
+  │ - mentionedUserIds: Set<String>  │
+  │ - hashtags: Set<String>          │
+  └──────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Post                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - authorId: String                                   │
-  │ - content: String                                    │
-  │ - createdAtMs: long                                  │
-  │ - mentionedUserIds: Set<String>                      │
-  │ - hashtags: Set<String>                              │
-  └──────────────────────────────────────────────────────┘
+  userRegistry: username ──▶ userId (resolve @mention)   ·   hashtagIndex: #tag ──▶ [postId...] (inverted index)
 
-`
-          } />
+  AHA: one regex pass extracts @tokens and #tokens; collecting resolved ids into a SET auto-dedupes repeated
+  mentions -> notify once. Trending uses the INVERTED index (#tag -> postIds) so a query touches only posts under
+  each tag, counts those inside the window, and keeps top-N -- reads stay cheap because writes index eagerly.
+
+  Legend:   ──▶ association    Set = automatic dedup    inverted index powers windowed top-N trends
+`} />
           <ul>
-            <li><strong>Post Entity</strong>: Holds author IDs, text content, resolved mentioned user ID sets, and extracted hashtag lists.</li>
-            <li><strong>HashtagIndex</strong>: Links tags to posts, serving as the data source for trend calculations.</li>
+            <li><strong>Post</strong>: Captures the raw content plus the resolved mentioned user ids and extracted hashtags.</li>
+            <li><strong>Hashtag index</strong>: An inverted map from tag to post ids, which is the data source for trending calculations.</li>
+            <li><strong>User registry</strong>: Maps a normalized username to its stable user id so mentions resolve to real accounts.</li>
           </ul>
         </div>
       ),
@@ -534,6 +543,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples post formatting, username validation, tag indexing, and notifications into independent services.</li>
             <li><strong>Observer Pattern</strong>: Notifies mentioned users out-of-band to prevent notification delivery latency from blocking post publishing.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Token Parsing, Set Dedup & Inverted Index Trends",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Two operations dominate this system: turning free text into resolved entities at write time, and ranking tags over a time window at read time. Each leans on a different structure.</p>
+          <h3>Parse Once, Resolve, Deduplicate</h3>
+          <p>A single regex pass over the content extracts every <code>@token</code> and <code>#token</code>. The aha moment is using a set as the collector: a post that says the same name three times should notify that person once, and collecting resolved ids into a set makes deduplication automatic rather than an extra pass. Unknown usernames simply fail to resolve and drop out, so only real accounts enter the mention set.</p>
+          <h3>Inverted Index For Trends</h3>
+          <p>Trending would be O(all posts) if computed by scanning everything. Instead each hashtag maps to the list of post ids that used it, an inverted index built incrementally at write time. A trend query then touches only the posts under each tag, counts those inside the window, and keeps the heaviest few. Writing does a little extra work so that reads stay cheap, which matches the read-heavy nature of trend panels.</p>
+          <h3>Windowed Top-N Selection</h3>
+          <p>For each tag the service counts posts newer than the window start, discards tags with no recent activity, and sorts the survivors by count to take the top N. Because the candidate set is already narrowed by the index, the sort runs over tags rather than over the whole corpus.</p>
+          <ol>
+            <li>Scan the content once for mention and hashtag tokens.</li>
+            <li>Resolve usernames and collect ids into a set to dedupe.</li>
+            <li>Append the post id under each hashtag in the inverted index.</li>
+            <li>For trends, count recent posts per tag and take the top N.</li>
+          </ol>
         </div>
       ),
     },
@@ -586,11 +617,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating token parsing, username resolution, trend computation, and deduplicated notification routing in Java and Python:</p>
+          <p>Production reference implementations demonstrating token parsing, username resolution, trend computation, and deduplicated notification routing in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A mentions and tagging system combines parsing, an inverted index, and notifications, so it connects to other social and search designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/73-live-comments" className="content-internal-link">Live Comments</Link> shares content ingestion and fan-out of updates.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/70-follower-system" className="content-internal-link">Follower System</Link> supplies the audience that mention notifications reach.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/65-image-gallery" className="content-internal-link">Image Gallery</Link> shares the inverted tag index pattern.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps parsing logic for mentions versus hashtags.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> dispatches mention notifications out of band.</li>
+          </ul>
         </div>
       ),
     },

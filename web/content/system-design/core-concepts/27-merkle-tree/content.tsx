@@ -1,6 +1,7 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "Merkle Tree";
@@ -60,7 +61,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">Merkle trees let you compare two large datasets by comparing root hashes instead of every byte. We use them for sync efficiency — Git, Dynamo anti-entropy, and blockchain all rely on this pattern.</p>
+          <p className="text-sm mb-3">Merkle trees let you compare two large datasets by comparing root hashes instead of every byte. We use them for sync efficiency, and Git, Dynamo anti-entropy, and blockchain all rely on this pattern.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -84,7 +85,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">A single SHA-256 of a 1 TB file changes if <em>any</em> byte changes — but comparing two hashes cannot pinpoint <em>where</em> they diverge. Merkle trees enable O(log N) divergence detection. Problem <strong>#03 Key-Value Store</strong> uses Merkle trees for anti-entropy repair across replicas.</p>
+          <p className="text-sm text-muted mb-2">A single SHA-256 of a 1 TB file changes if <em>any</em> byte changes, but comparing two hashes cannot pinpoint <em>where</em> they diverge. Merkle trees enable O(log N) divergence detection. The <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> problem uses Merkle trees for anti-entropy repair across replicas.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">👑 Root Hash Identity</p>
@@ -101,7 +102,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Don't dive into Merkle trees unless the prompt involves sync or integrity verification. Explain: hash leaves, hash pairs up the tree, compare roots — if roots differ, recurse down the differing branches only.</p>
+            <p className="text-sm mt-1">Don't dive into Merkle trees unless the prompt involves sync or integrity verification. Explain that you hash the leaves, hash pairs up the tree, and compare roots, and if the roots differ you recurse down only the differing branches.</p>
           </div>
         </div>
       )
@@ -112,7 +113,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Merkle trees hash subtrees into a root — efficient sync and integrity proofs across distributed nodes. Three lenses:</p>
+          <p className="text-sm mb-2">Merkle trees hash subtrees into a root, enabling efficient sync and integrity proofs across distributed nodes. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -136,12 +137,12 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk anti-entropy sync as interview steps. <strong>Step 1 — Build tree:</strong> leaf hashes per key/block, parent = hash(left || right). <strong>Step 2 — Compare roots:</strong> replicas exchange root hashes — match means identical. <strong>Step 3 — Descend:</strong> on mismatch, compare child hashes to find divergent subtree. <strong>Step 4 — Sync:</strong> transfer only differing blocks — O(log n) comparisons vs O(n) full scan. <strong>Step 5 — Verify:</strong> client verifies inclusion proof along path to root.</p>
+          <p className="text-sm">Walk anti-entropy sync as interview steps. <strong>Step 1 (build tree):</strong> compute leaf hashes per key or block, where each parent is hash(left || right). <strong>Step 2 (compare roots):</strong> replicas exchange root hashes, and a match means identical. <strong>Step 3 (descend):</strong> on a mismatch, compare child hashes to find the divergent subtree. <strong>Step 4 (sync):</strong> transfer only the differing blocks, which is O(log n) comparisons rather than an O(n) full scan. <strong>Step 5 (verify):</strong> the client verifies the inclusion proof along the path to the root.</p>
           <AsciiDiagram diagram={diagram1} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Contrast with full checksum scan — "compare root hashes first, descend only on mismatch." That O(log n) argument is what interviewers want.</p>
+            <p className="text-sm mt-1">Contrast it with a full checksum scan by saying "compare root hashes first, descend only on mismatch." That O(log n) argument is what interviewers want.</p>
           </div>
         </div>
       )
@@ -152,12 +153,9 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Tree depth, hash function choice, and fan-out determine sync efficiency — we compare:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Anti-entropy sync steps</strong> — from root comparison to block transfer:</li>
-          </ul>
+          <p className="text-sm mb-2">Tree depth, hash function choice, and fan-out determine sync efficiency, which we compare across the anti-entropy sync steps from root comparison to block transfer:</p>
           <ContentTable headers={["Sync Phase Step", "State Mechanic", "Network / Compute Overhead"]} rows={tableComparisons} />
-          <p className="text-sm mt-3"><strong>vs flat checksums:</strong> MD5/SHA of the whole file detects corruption but requires re-transferring the entire file to find diffs. Merkle trees localize divergence — only mismatched leaf blocks cross the network. <strong>Divergent-path walk:</strong> Node A root ≠ Node B root → compare children at depth 1 → left matches (skip entire left subtree) → right differs → recurse until one leaf block differs → transfer only that block.</p>
+          <p className="text-sm mt-3"><strong>Versus flat checksums:</strong> An MD5 or SHA of the whole file detects corruption but requires re-transferring the entire file to find diffs. Merkle trees localize divergence, so only mismatched leaf blocks cross the network. <strong>Divergent-path walk:</strong> when Node A's root differs from Node B's root, you compare children at depth 1, skip the entire left subtree when it matches, descend into the right branch that differs, and recurse until one leaf block differs, then transfer only that block.</p>
         </div>
       )
     },
@@ -167,7 +165,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Bandwidth-efficient sync trades tree maintenance overhead — we state both:</p>
+          <p className="text-sm mb-2">Bandwidth-efficient sync trades against tree maintenance overhead, so we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -178,7 +176,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Collision assumptions, unbalanced trees, and concurrent updates — we name pitfalls:</p>
+          <p className="text-sm mb-2">Collision assumptions, unbalanced trees, and concurrent updates are the usual pitfalls, so we name them:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🌩️ The CPU Hashing Storm (High update frequencies)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> In high-throughput databases (thousands of updates/sec), updating values triggers recursive parent re-hashing up to the Root, exhausting CPU cycles and choking queries.</p>
@@ -228,14 +226,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Merkle trees connect to gossip protocols, distributed file systems, and Cassandra repair:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>#08 Replication &amp; Leader Election</strong> — replica sync after partitions.</li>
-            <li><strong>#28 Gossip Protocol</strong> — anti-entropy rounds exchange Merkle roots.</li>
-            <li><strong>#05 Consistent Hashing</strong> — partition ranges with per-range Merkle trees.</li>
-            <li><strong>#03 Key-Value Store</strong> (problem) — Merkle repair in Dynamo-style systems.</li>
-            <li><strong>#92 BitTorrent</strong> (problem) — per-piece hash verification in P2P transfers.</li>
-          </ul>
+          <p className="text-sm">Merkle trees connect to replication, gossip, and consistent hashing. They drive the replica sync after partitions in <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>, and the anti-entropy rounds in <Link prefetch={false} href="/system-design/core-concepts/28-gossip-protocol" className="content-internal-link">Gossip Protocol</Link> exchange Merkle roots. The partition ranges in <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link> each carry a per-range Merkle tree. For full builds, the <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> problem uses Merkle repair in Dynamo-style systems, and the <Link prefetch={false} href="/system-design/problems/92-p2p-file-transfer-bittorrent" className="content-internal-link">P2P File Transfer (BitTorrent)</Link> problem uses per-piece hash verification in P2P transfers.</p>
         </div>
       )
     },

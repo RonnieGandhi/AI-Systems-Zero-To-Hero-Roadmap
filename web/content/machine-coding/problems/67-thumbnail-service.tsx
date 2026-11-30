@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Thumbnail Service";
 export const summary = "Design a thumbnail generation service that accepts image upload events, generates multiple resolution variants asynchronously, stores results, and notifies callers on completion.";
@@ -679,49 +680,56 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Worker-pool thread allocations, non-blocking queues, and job states:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service accepts jobs through an API-facing method, buffers them in a blocking queue, and lets a worker pool pull work using a pluggable image processor. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Thumbnail Service  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     ThumbnailJob                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - originalImageId: String                            │
-  │ - resolutions: List<Resolution>                      │
-  │ - status: JobStatus                                  │
-  │ - retries: int                                       │
-  │ - maxRetries: int                                    │
-  │ - generatedPaths: Map<String, String>                │
-  │ - errorMessage: String                               │
-  │ - createdAtMs: long                                  │
-  └──────────────────────────────────────────────────────┘
+              ┌───────────────────────────────────────────────────────┐
+              │                   ThumbnailService                    │
+              ├───────────────────────────────────────────────────────┤
+              │ - jobs: ConcurrentHashMap<String, ThumbnailJob>       │
+              │ - jobQueue: BlockingQueue<String>                     │
+              │ - callbacks: Map<String, List<String>>                │
+              │ - workerPool: ExecutorService                         │
+              │ - retryScheduler: ScheduledExecutorService            │
+              ├───────────────────────────────────────────────────────┤
+              │ + submitJob(imageId, res, cb)  «AHA idempotency key»  │
+              │ + getJobStatus(id)                                    │
+              │ - processJob(job)  «AHA back-off retry»               │
+              │ - calculateIdempotencyKey(...)                        │
+              └───────────────────────────┬───────────────────────────┘
+                                          │
+                      ┌───────────────────┴───────────────────┬───────────────────────────┬─────────────────────────┐
+                      │ tracks                                │ uses                      │ targets                 │ state
+                      ▼                                       ▼                           ▼                         ▼
+  ┌───────────────────────────────────────┐     ┌──────────────────────────┐     ┌────────────────┐     ┌──────────────────────┐
+  │             ThumbnailJob              │     │       «interface»        │     │   Resolution   │     │        «enum»        │
+  ├───────────────────────────────────────┤     │      ImageProcessor      │     ├────────────────┤     │      JobStatus       │
+  │ - id, originalImageId: String         │     ├──────────────────────────┤     │ - width: int   │     ├──────────────────────┤
+  │ - resolutions: List<Resolution>       │     │ + process(imageId, res)  │     │ - height: int  │     │ PENDING, PROCESSING  │
+  │ - status: JobStatus  retries: int     │     └─────────────△────────────┘     └────────────────┘     │ DONE, FAILED         │
+  │ - generatedPaths: Map<String,String>  │                   ┊                                         └──────────────────────┘
+  └───────────────────────────────────────┘       implements  ┊
+                                                              ┊
+                                           ┌──────────────────┴───────────────────┐
+                                           ┊                                      ┊
+                            ┌──────────────┴─────────────┐        ┌───────────────┴───────────────┐
+                            │ HighQualityImageProcessor  │        │      FastImageProcessor       │
+                            ├────────────────────────────┤        ├───────────────────────────────┤
+                            │ + process(...)  «Lanczos»  │        │ + process(...)  «fast scale»  │
+                            └────────────────────────────┘        └───────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   ThumbnailService                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - jobs: ConcurrentHashMap<String, ThumbnailJob>      │
-  │ - jobQueue: BlockingQueue<String>                    │
-  │ - callbacks: ConcurrentHashMap<String, List<Stri...  │
-  │ - workerPool: ExecutorService                        │
-  │ - retryScheduler: ScheduledExecutorService           │
-  │ - defaultMaxRetries: int                             │
-  └──────────────────────────────────────────────────────┘
+  AHA: idempotency key = hash(imageId + SORTED resolutions) -> same work collapses onto ONE job, even across
+  concurrent callers. On transient failure the worker re-queues after 2^retries * baseline, capped by maxRetries,
+  so a struggling transcoder gets geometric back-off instead of a tight retry storm.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      Resolution                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - width: int                                         │
-  │ - height: int                                        │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    △ implements    «interface» strategy    «enum» job states
+`} />
           <ul>
-            <li><strong>ThumbnailJob Entity</strong>: Tracks execution variables, back-off counts, resolution sets, and destination paths.</li>
-            <li><strong>BlockingQueue Pool</strong>: Decouples high-volume API requests from active thumbnail generation threads.</li>
+            <li><strong>ThumbnailService</strong>: Owns the job registry, the blocking queue, the worker pool, and the retry scheduler.</li>
+            <li><strong>ImageProcessor strategy</strong>: Workers call an interface, so high-quality and fast transcoders swap without touching queue logic.</li>
+            <li><strong>ThumbnailJob</strong>: Carries status, retry count, and the generated paths per resolution, acting as the shared unit of state.</li>
           </ul>
         </div>
       ),
@@ -740,6 +748,26 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Idempotent Consumer Pattern</strong>: Prevents duplicating resource-intensive image compression tasks for the same requested dimensions.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples file uploads, job queueing, image resizing, and completion webhooks into independent classes.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Idempotency Keys & Exponential Back-off Retries",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Two ideas keep this service correct under duplicate requests and flaky transcoders: a deterministic idempotency key and a capped exponential back-off.</p>
+          <h3>Deterministic Idempotency Keys</h3>
+          <p>The same image requested at the same resolutions must not be transcoded twice, even if two clients fire the request at once. The aha moment is that the key is derived from content, not from time or a random id. The service sorts the resolution list into a canonical order, concatenates it with the image id, and hashes the result. Because sorting removes ordering differences, two requests that ask for the same work always collapse onto the same key and therefore the same job.</p>
+          <h3>Capped Exponential Back-off</h3>
+          <p>Transcoding can fail transiently when a buffer or network blip occurs. Retrying immediately would hammer a struggling dependency, so each failed attempt waits <code>2^retries</code> times a baseline before re-queueing. The delay grows geometrically, which spreads load during an incident, and a maximum retry count prevents an unprocessable image from cycling forever. On exceeding the cap the job is marked failed and the callback fires once.</p>
+          <ol>
+            <li>Canonicalize the resolution list by sorting it.</li>
+            <li>Hash image id plus resolutions into a stable job key.</li>
+            <li>Reuse an existing job for that key, or enqueue a new one.</li>
+            <li>On failure, re-queue after a growing delay until the cap is hit.</li>
+          </ol>
         </div>
       ),
     },
@@ -791,11 +819,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating thread pools, blocking queues, back-off retry logic, and webhook callbacks in Java and Python:</p>
+          <p>Production reference implementations demonstrating thread pools, blocking queues, back-off retry logic, and webhook callbacks in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A thumbnail service is an async job-processing system, so it connects to other queue, worker, and media problems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/51-package-manager" className="content-internal-link">Package Manager</Link> shares dependency-driven job scheduling.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/65-image-gallery" className="content-internal-link">Image Gallery</Link> consumes the generated thumbnails downstream.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> shares back-pressure concerns under load.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps image processors behind one interface.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates queueing, processing, and notification.</li>
+          </ul>
         </div>
       ),
     },

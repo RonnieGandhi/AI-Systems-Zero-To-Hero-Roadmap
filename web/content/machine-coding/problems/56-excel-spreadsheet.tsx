@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Excel / Spreadsheet Engine";
 export const summary = "Design an in-memory spreadsheet engine supporting cell value/formula assignment, reference resolution (`A1` style), dependency-ordered recalculation, and circular reference detection.";
@@ -878,6 +879,10 @@ export function runSpreadsheetSimulation() {
   console.log("Updated B1 after A1=10 (expected 10+15+25 = 50): " + sheet.getCellValue("B1"));
   console.log("=== TS SIMULATION RUN COMPLETE ===");
 }
+
+
+// Run the demo (directly executable).
+runSpreadsheetSimulation();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -1131,39 +1136,49 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Spreadsheet internal DAG relationships mapping Cell references:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The spreadsheet owns a map of cells, and each cell tracks two edge sets: the cells it reads from and the cells that read from it. These two directions are the backbone of both cycle detection and cascading recalculation. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Excel / Spreadsheet Engine  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Cell                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - rawInput: String                                   │
-  │ - computedValue: Object                              │
-  │ - dependencies: Set<String>                          │
-  │ - dependents: Set<String>                            │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── references (dependencies) ──► (Many) Cells
-   └──► [has-a] 1 ── propagates to (dependents) ──► (Many) Cells
+          ┌─────────────────────────────────────────────────────┐
+          │                     Spreadsheet                     │
+          ├─────────────────────────────────────────────────────┤
+          │ - cells: Map<String, Cell>                          │
+          │ - rwLock: ReentrantReadWriteLock                    │
+          ├─────────────────────────────────────────────────────┤
+          │ + setCell(name, input)  «AHA cycle-check + recalc»  │
+          │ + getCellValue(name)                                │
+          │ - hasCycle(start)  - recalculate(start)             │
+          │ - getTopologicalOrder(start)                        │
+          └──────────────────────────┬──────────────────────────┘
+                                     │
+                  ┌──────────────────┴──────────────────┐
+                  │ owns (map)                          │ evaluates to
+                  ▼                                     ▼
+  ┌──────────────────────────────┐          ┌───────────────────────┐
+  │             Cell             │          │   «number | error»    │
+  ├──────────────────────────────┤          │     ComputedValue     │
+  │ - name: String               │          ├───────────────────────┤
+  │ - rawInput: String           │          │ Double                │
+  │ - computedValue: Object      │          │ #VAL!  #REF!  #CIRC!  │
+  │ - dependencies: Set<String>  │          └───────────────────────┘
+  │ - dependents: Set<String>    │
+  └──────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     Spreadsheet                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - cells: Map<String, Cell>                           │
-  │ - rwLock: ReentrantReadWriteLock                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── owns ──► (Many) Cells
+  Cell ── references ──▶ Cell (dependencies: inputs, scanned for cycles)
+  Cell ── propagates ──▶ Cell (dependents: consumers, drive cascading recalc)
 
-`
-          } />
+  AHA: an edit installs a TRIAL dependency set, then stack-colored DFS rejects back edges and rolls
+  back untouched. Recalc walks ONLY the dependents cone so inputs precede consumers; an error value
+  short-circuits downstream, tainting exactly its cone and nothing else.
+
+  Legend:   ──▶ owns/evaluates    references=inputs    propagates=consumers
+`} />
           <ul>
-            <li><strong>Cell</strong>: Represents a coordinate container holding raw input inputs, resolved computed double or error string, and topological graph vectors.</li>
+            <li><strong>Cell</strong>: Represents a coordinate container holding raw input, a resolved computed number or error string, and its two dependency edge sets.</li>
             <li><strong>Spreadsheet</strong>: Map container managing active coordinates, building topological orderings, and orchestrating evaluations.</li>
+            <li><strong>Two directed edge sets</strong>: <code>dependencies</code> points at inputs for cycle checks, while <code>dependents</code> points at consumers for cascading recalculation.</li>
           </ul>
         </div>
       ),
@@ -1179,6 +1194,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Observer Pattern</strong>: Cells act as publishers notifying their dependents whenever their local computed state resolves to a new value.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples topological order computation from individual cell parser and math expression evaluators.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Cycle Detection & Topological Recalculation",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A spreadsheet is a directed graph of cells. Every edit must answer two graph questions before showing a number: does this formula create a cycle, and in what order must the affected cells be recomputed. Getting either wrong produces either an infinite loop or a stale value.</p>
+          <h3>Rejecting Cycles Before They Commit</h3>
+          <p>When a formula is assigned, the engine first parses out its references and tentatively installs them as the cell&rsquo;s dependencies. It then runs a depth-first search that colors nodes on the current recursion stack. If the walk ever revisits a node already on the stack, a cycle exists and the edit is rolled back to the previous dependencies. The aha moment is that the check happens on a trial graph, so a rejected formula leaves the sheet exactly as it was.</p>
+          <h3>Recomputing Only The Affected Sub-Graph</h3>
+          <p>A naive engine recomputes every cell on every edit. Instead, the engine walks the dependents direction starting from the edited cell, producing an order where a cell always appears before the cells that read it. Evaluating in that order guarantees each formula sees fresh inputs. Because the walk only follows dependents, untouched regions of the sheet are never recomputed, which is what keeps large sheets responsive.</p>
+          <h3>Propagating Errors As Values</h3>
+          <p>An error such as a non-numeric input or a bad reference is treated as a first-class value. When an evaluated cell yields an error string, any dependent that consumes it short-circuits to the same error, so a single bad cell visibly taints exactly its downstream cone and nothing else.</p>
+          <ol>
+            <li>Parse references and install them as a trial dependency set.</li>
+            <li>Run stack-colored DFS; on a back edge, roll back and reject.</li>
+            <li>Order the edited cell and its dependents so inputs precede consumers.</li>
+            <li>Evaluate in order, short-circuiting errors to downstream cells.</li>
+          </ol>
         </div>
       ),
     },
@@ -1222,11 +1259,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating pre-order topological evaluation and cycle blocking in Java and Python:</p>
+          <p>Clean reference designs demonstrating pre-order topological evaluation and cycle blocking in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A spreadsheet engine is a dependency-graph recalculation problem, so it connects to other DAG, parsing, and reactive designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/47-workflow-engine" className="content-internal-link">Workflow Engine</Link> shares DAG scheduling and topological ordering.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/51-package-manager" className="content-internal-link">Package Manager</Link> shares cycle detection over a dependency graph.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/52-news-feed-ranker" className="content-internal-link">News Feed Ranker</Link> shares incremental re-evaluation driven by changing inputs.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/interpreter" className="content-internal-link">Interpreter</Link> parses and evaluates cell formulas.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> lets a cell notify its dependents on change.</li>
+          </ul>
         </div>
       ),
     },

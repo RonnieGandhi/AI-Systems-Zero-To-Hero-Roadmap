@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Snake & Ladder";
 export const summary = "Design a Snake & Ladder board game supporting multiple players, configurable snakes/ladders, and dice rolls with win detection.";
@@ -297,6 +298,10 @@ export function runDriver(): void {
   }
   console.log("--- Simulation Ended. Total Turns: " + turns + " ---");
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -445,63 +450,56 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing clean encapsulation of state and simulation rules:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The diagram spreads the five classes so the single orchestrator at the top and the three collaborators it holds read at a glance. Every field and method shown maps directly to the code blueprint, which keeps the model and the implementation in sync.</p>
+          <AsciiDiagram diagram={`
+Snake & Ladder  ·  UML Class Diagram
+==============================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     GameManager                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - board: Board                                       │
-  │ - dice: DiceStrategy                                 │
-  │ - players: Queue<Player>                             │
-  │ - winner: Player                                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── owns ──► (1) Board
-   ├──► [has-a] 1 ── owns ──► (1) Dice
-   └──► [has-a] 1 ── holds ──► (Many) Players
+                                      ┌───────────────────────────┐
+                                      │        GameManager        │
+                                      ├───────────────────────────┤
+                                      │ - board: Board            │
+                                      │ - dice: DiceStrategy      │
+                                      │ - players: Queue<Player>  │
+                                      │ - winner: Player          │
+                                      ├───────────────────────────┤
+                                      │ + takeTurn(): void        │
+                                      │ + isGameOver(): bool      │
+                                      │ + getWinner(): Player     │
+                                      └─────────────┬─────────────┘
+                                                    │
+                  ┌─────────────────────────────────┼─────────────────────────────┐
+                  │                                 │                             │
+                  ▼                                 ▼                             ▼
+  ┌───────────────────────────────┐        ┌────────────────┐        ┌─────────────────────────┐
+  │             Board             │        │  «interface»   │        │         Player          │
+  ├───────────────────────────────┤        │  DiceStrategy  │        ├─────────────────────────┤
+  │ - size: int                   │        ├────────────────┤        │ - name: String          │
+  │ - specialCells: Map<int,int>  │        │ + roll(): int  │        │ - position: int         │
+  ├───────────────────────────────┤        └────────△───────┘        ├─────────────────────────┤
+  │ + addSnake(h, t): void        │                 ┊                │ + getPosition(): int    │
+  │ + addLadder(s, e): void       │                 ┊                │ + setPosition(p): void  │
+  │ + getNextPosition(p): int     │      implements ┊                └─────────────────────────┘
+  └───────────────────────────────┘                 ┊
+                                          ┌─────────┴─────────┐
+                                          │   StandardDice    │
+                                          ├───────────────────┤
+                                          │ - sides: int      │
+                                          │ - random: Random  │
+                                          ├───────────────────┤
+                                          │ + roll(): int     │
+                                          └───────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Board                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - size: int                                          │
-  │ - specialCells: Map<Integer, Integer>                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── maps ──► (Many) Head
+  AHA: a snake and a ladder are the same move, a jump to another cell, so
+  one specialCells map (head or base -> destination) models both, and the
+  win rule fires only on an EXACT landing on the final cell.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Player                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - position: int                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     StandardDice                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - sides: int                                         │
-  │ - random: Random                                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements DiceStrategy
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     DiceStrategy                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: StandardDice
-
-`
-          } />
+  Legend:   ◆── composition / holds      △── implements
+`} />
           <ul>
-            <li><strong>Encapsulated Game State</strong>: <code>Board</code> exposes cell traversal logic but holds no player state. It remains entirely immutable during execution.</li>
-            <li><strong>Polymorphic Entities</strong>: Snakes and Ladders are simplified to key-value entries in a <code>specialCells</code> lookup map to minimize class proliferation.</li>
+            <li><strong>Encapsulated game state</strong>: <code>Board</code> exposes cell traversal logic but holds no player state, so it stays effectively read-only once the snakes and ladders are configured.</li>
+            <li><strong>Collapsed entities</strong>: snakes and ladders are modelled as key-value entries in one <code>specialCells</code> map rather than separate classes, because a snake is just a jump to a lower cell and a ladder a jump to a higher one.</li>
+            <li><strong>Interface seam</strong>: the <code>DiceStrategy</code> interface is the extension point an interviewer probes, since a loaded or scripted die for deterministic tests plugs in without touching the game loop.</li>
           </ul>
         </div>
       ),
@@ -520,6 +518,28 @@ Domain Class Diagram & Entity Relationships:
               Using a clean abstraction for Dice allows swapping standard rolling logic for loaded dice configurations or rigged testing dice interfaces seamlessly.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Fewest Dice Throws to Win",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>
+            A frequent follow-up asks for the minimum number of dice throws needed to reach the final cell on a given board. Model the board as a graph where every cell has an edge to the six cells reachable by one throw, and a snake or ladder rewrites the landing cell to its destination. Because every throw costs exactly one move, a breadth-first search from cell 1 finds the shortest path in <code>O(N)</code> time and <code>O(N)</code> space for an <code>N</code>-cell board.
+          </p>
+          <ol>
+            <li>Start a BFS queue with cell <code>1</code> at distance <code>0</code> and mark it visited.</li>
+            <li>Pop a cell, then for each die face <code>1..6</code> compute the raw landing cell.</li>
+            <li>If that cell is a snake head or ladder base, follow <code>specialCells</code> to its destination before enqueuing.</li>
+            <li>The first time the search reaches the final cell, its recorded distance is the fewest throws.</li>
+            <li>Skip any landing cell beyond the board so an overshoot never enters the queue.</li>
+          </ol>
+          <p>
+            The same graph view answers richer variants. If the interviewer adds &ldquo;which starting board layout is hardest&rdquo;, you reuse the BFS distance as a difficulty score, and if they add a &ldquo;teleport&rdquo; power-up you add extra edges rather than rewriting the traversal.
+          </p>
         </div>
       ),
     },
@@ -572,11 +592,36 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Modular clean implementations in all 3 target languages:</p>
+          <p>Modular clean implementations in all three target languages:</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Snake and Ladder is the gateway to turn-based game modelling. The same board-plus-game-loop skeleton and the strategy seam for randomness reappear across these problems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/09-tic-tac-toe" className="content-internal-link">Tic-Tac-Toe</Link> shares the turn loop and win-detection structure on a grid rather than a linear track.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/14-chess-game" className="content-internal-link">Chess Game</Link> extends the board game into move validation and undo via the Command pattern.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/33-deck-of-cards-poker" className="content-internal-link">Deck of Cards / Poker</Link> reuses the randomness seam for shuffling and a rule engine for scoring.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> keeps <code>DiceStrategy</code> swappable for loaded or scripted dice.</li>
+          </ul>
+          <h3>Core Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">System Design Interview Patterns</Link> frames how to scope and model a small simulation like this under time pressure.</li>
+          </ul>
         </div>
       ),
     },

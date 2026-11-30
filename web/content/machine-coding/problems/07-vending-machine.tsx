@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Vending Machine";
 export const summary = "Design a vending machine that accepts coins/notes, dispenses products, handles insufficient funds, gives change, and supports admin restocking.";
@@ -492,6 +493,10 @@ export function runDriver(): void {
 }
 
 
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -763,94 +768,66 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing clean separation of state entities and context classes:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The machine is the state context: it holds references to all four state objects and forwards every user action to the current one. Each concrete state implements the same interface and decides which transition to take, while product and coin data stay in their own small classes. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Vending Machine  ·  UML Class Diagram
+================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    VendingMachine                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - inventory: Map<String, Product>                    │
-  │ - coinInventory: Map<Coin, Integer>                  │
-  │ - currentBalance: double                             │
-  │ - currentState: State                                │
-  │ - selectedProductCode: String                        │
-  │ - lock: ReentrantLock                                │
-  │ - idleState: State                                   │
-  │ - hasMoneyState: State                               │
-  │ - dispensingState: State                             │
-  │ - outOfStockState: State                             │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── possesses ──► (1) State
-   ├──► [has-a] 1 ── possesses ──► (1) HasMoneyState
-   ├──► [has-a] 1 ── possesses ──► (1) DispensingState
-   ├──► [has-a] 1 ── tracks ──► (1) Map
-   ├──► [has-a] 1 ── tracks ──► (1) Product
-   ├──► [has-a] 1 ── tracks ──► (1) Map
-   └──► [has-a] 1 ── tracks ──► (1) Integer
+                                        ┌──────────────────────────────────────┐
+                                        │            VendingMachine            │
+                                        ├──────────────────────────────────────┤
+                                        │ - inventory: Map<String, Product>    │
+                                        │ - coinInventory: Map<Coin, Integer>  │
+                                        │ - currentBalance: double             │
+                                        │ - currentState: State                │
+                                        │ - selectedProductCode: String        │
+                                        │ - lock: ReentrantLock                │
+                                        ├──────────────────────────────────────┤
+                                        │ + insertCoin(coin): void  «sync»     │
+                                        │ + selectProduct(code): void  «sync»  │
+                                        │ + dispense(): void  «sync»           │
+                                        │ + cancel(): void  «sync»             │
+                                        │ + returnChange(amt): bool            │
+                                        │ + setState(s): void                  │
+                                        └───────────────────┬──────────────────┘
+                                                            │
+                  ┌─────────────────────────────────────────┼───────────────────────────────────┐
+                  │                                         │                                   │
+                  ▼                                         ▼                                   ▼
+  ┌──────────────────────────────┐          ┌───────────────────────────────┐          ┌─────────────────┐
+  │         «interface»          │          │            Product            │          │     «enum»      │
+  │            State             │          ├───────────────────────────────┤          │      Coin       │
+  ├──────────────────────────────┤          │ - code: String                │          ├─────────────────┤
+  │ + insertCoin(coin): void     │          │ - price: double               │          │ NICKEL (0.05)   │
+  │ + selectProduct(code): void  │          │ - quantity: int               │          │ DIME (0.10)     │
+  │ + dispense(): void           │          ├───────────────────────────────┤          │ QUARTER (0.25)  │
+  │ + cancel(): void             │          │ + decrement(): void  «sync»   │          │ DOLLAR (1.00)   │
+  └───────────────△──────────────┘          │ + restock(qty): void  «sync»  │          └─────────────────┘
+                  ┊                         └───────────────────────────────┘
+                  ┊  implements (State pattern)
+                  ┊
+                  ┊
+                  ┊
+                  ┼──────────────────────────────────┬──────────────────────────────────┬──────────────────────────────────┐
+                  ┊                                  ┊                                  ┊                                  ┊
+   ┌──────────────┴─────────────┐     ┌──────────────┴─────────────┐     ┌──────────────┴─────────────┐     ┌──────────────┴─────────────┐
+   │         IdleState          │     │       HasMoneyState        │     │      DispensingState       │     │      OutOfStockState       │
+   ├────────────────────────────┤     ├────────────────────────────┤     ├────────────────────────────┤     ├────────────────────────────┤
+   │ - machine: VendingMachine  │     │ - machine: VendingMachine  │     │ - machine: VendingMachine  │     │ - machine: VendingMachine  │
+   └────────────────────────────┘     └────────────────────────────┘     └────────────────────────────┘     └────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Product                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - code: String                                       │
-  │ - price: double                                      │
-  │ - quantity: int                                      │
-  └──────────────────────────────────────────────────────┘
+  AHA: VendingMachine is the context; it forwards every action to currentState,
+  which decides the next state. returnChange() is greedy high-to-low over real coin
+  stock, and refuses + refunds if exact change is impossible.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    HasMoneyState                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - machine: VendingMachine                            │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements State
+  Legend:   ◆── context holds states    ┄▶ uses    △── implements    ·· depends on enum
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      IdleState                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - machine: VendingMachine                            │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements State
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   OutOfStockState                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - machine: VendingMachine                            │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements State
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   DispensingState                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - machine: VendingMachine                            │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements State
-
-  ┌──────────────────────────────────────────────────────┐
-  │                        State                         │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: IdleState, HasMoneyState, DispensingState, OutOfStockState
-
-  ┌──────────────────────────────────────────────────────┐
-  │                 VendingMachineDriver                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  VendingMachine tracks Product (inventory) and Coin (coinInventory + change).
+`} />
           <ul>
-            <li><strong>State Context Pattern</strong>: <code>VendingMachine</code> holds the active State reference, delegating all operations to polymorphic state methods.</li>
-            <li><strong>Decoupled Product Management</strong>: <code>Product</code> handles thread-safe quantites internally without leaking inventory state.</li>
+            <li><strong>State context</strong>: <code>VendingMachine</code> keeps one active <code>State</code> and delegates insert, select, dispense, and cancel to it, so the sprawling if-else logic vanishes into focused classes.</li>
+            <li><strong>Polymorphic transitions</strong>: each of the four states handles the same four actions and knows only its own valid next step, which makes adding a maintenance state a localized change.</li>
+            <li><strong>Self-contained inventory</strong>: <code>Product</code> guards its own quantity, so restocking and dispensing never corrupt the count.</li>
           </ul>
         </div>
       ),
@@ -872,6 +849,32 @@ Domain Class Diagram & Entity Relationships:
               Each state class is strictly responsible for handling its single lifecycle state boundaries, making adding states (e.g. maintenance) simple.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Greedy Change Making",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <h3>Returning change with the fewest coins</h3>
+          <p>
+            After a purchase the machine owes the difference between money inserted and the price. It walks the denominations from largest to smallest, takes as many of each as both the remaining change and the physical coin stock allow, and subtracts what it dispenses. Working high to low hands back the fewest coins for the standard currency set, which is why real machines are stocked with canonical denominations.
+          </p>
+          <ol>
+            <li>Round the change to whole cents to kill floating point drift.</li>
+            <li>For each denomination from dollar down to nickel, take <code>min(needed, inStock)</code> coins and reduce the remainder.</li>
+            <li>If anything is still owed after the smallest coin, the machine cannot make exact change.</li>
+          </ol>
+          <h3>Why greedy is not always right, and why it works here</h3>
+          <p>
+            Greedy change making is only optimal for canonical coin systems like the US set. With an odd system, say coins of one, three, and four, greedy can miss the best answer, and exact change then needs a dynamic programming pass over the amount. For the standard denominations in this machine, greedy is both optimal and far cheaper, so it is the right call.
+          </p>
+          <h3>Failing safely when coins run out</h3>
+          <p>
+            A machine can owe change it physically cannot give. The routine first computes the full plan against real coin counts and only commits the deduction when the remainder reaches zero. If it cannot, it refuses the dispense and refunds the whole amount, and the dispensing state rolls the product count back so stock and cash stay consistent.
+          </p>
         </div>
       ),
     },
@@ -928,11 +931,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs showing transactional state transitions and inventory updates in Java and Python:</p>
+          <p>Clean reference designs showing state transitions, greedy change making, and inventory updates in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>The vending machine is the textbook State pattern problem, paired with a greedy change-making algorithm. Both ideas carry directly into other device and workflow designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/13-atm-machine" className="content-internal-link">ATM Machine</Link> is the close cousin: a cash-dispensing state machine with the same change-making concern.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/03-elevator-system" className="content-internal-link">Elevator System</Link> models another physical device as a state machine with direction transitions.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/09-tic-tac-toe" className="content-internal-link">Tic-Tac-Toe</Link> drives gameplay through explicit turn and win states.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> replaces nested conditionals with one class per machine phase.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> isolates the change-making policy behind a swappable seam.</li>
+          </ul>
         </div>
       ),
     },

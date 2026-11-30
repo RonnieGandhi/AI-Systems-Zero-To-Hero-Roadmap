@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Stock Brokerage System";
 export const summary = "Design a concurrent Stock Brokerage System featuring a price-time priority matching engine, dynamic Command-based trading transactions, and Observer trade event notification pipelines.";
@@ -330,6 +331,10 @@ export function runDriver(): void {
   cmd1.execute();
   cmd2.execute();
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -502,77 +507,91 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between order commands, books, matching engines, and observers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The brokerage maps each ticker to its own order book, which holds the bid and ask priority queues under a lock and notifies trade observers on every fill. Orders enter through commands so that placement and cancellation can be audited and undone uniformly. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Stock Brokerage  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      OrderBook                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - symbol: String                                     │
-  │ - bids: PriorityQueue<Order>                         │
-  │ - asks: PriorityQueue<Order>                         │
-  │ - bookLock: ReentrantLock                            │
-  │ - observers: List<TradeObserver>                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── possesses ──► (Many) TradeObservers
-   ├──► [has-a] 1 ── contains ──► (2) PriorityQueues
-   └──► [has-a] 1 ── matches ──► (1) Orders
+                      ┌───────────────────────────────────────┐
+                      │            BrokerageSystem            │
+                      ├───────────────────────────────────────┤
+                      │ - orderBooks: Map<String, OrderBook>  │
+                      │ - logger: TransactionLogger           │
+                      ├───────────────────────────────────────┤
+                      │ + placeOrder(order): void             │
+                      │ + cancelOrder(symbol, orderId): void  │
+                      └───────────────────┬───────────────────┘
+                                          │ owns per symbol
+                                          ▼
+                 ┌────────────────────────────────────────────────┐
+                 │                   OrderBook                    │
+                 ├────────────────────────────────────────────────┤
+                 │ - symbol: String                               │
+                 │ - bids: PriorityQueue<Order>  «max by price»   │
+                 │ - asks: PriorityQueue<Order>  «min by price»   │
+                 │ - bookLock: ReentrantLock                      │
+                 │ - observers: List<TradeObserver>               │
+                 ├────────────────────────────────────────────────┤
+                 │ + addOrder(order): void  «sync»                │
+                 │ + cancelOrder(orderId): void                   │
+                 │ - matchOrders(): void  «AHA price-time cross»  │
+                 └────────────────────────┬───────────────────────┘
+                                          │
+                  ┌───────────────────────┴────────────────────────┐
+                  │ matches (fills)                                │ notifies
+                  ▼                                                ▼
+  ┌───────────────────────────────┐          ┌───────────────────────────────────────────┐
+  │             Order             │          │                «interface»                │
+  ├───────────────────────────────┤          │               TradeObserver               │
+  │ - id, userId, symbol: String  │          ├───────────────────────────────────────────┤
+  │ - type: OrderType             │          │ + onTradeExecuted(buy, sell, qty, price)  │
+  │ - side: OrderSide             │          └─────────────────────△─────────────────────┘
+  │ - quantity: int               │                                ┊
+  │ - limitPrice: double          │                                ┊
+  │ - timestamp: long             │                                ┊
+  ├───────────────────────────────┤                                ┊
+  │ + deductQuantity(qty): void   │                                ┊
+  │ + isFilled(): boolean         │                     implements ┊
+  └───────────────────────────────┘                                ┊
+                                                                   ┊
+                                                                   ┊
+                                                                   ┊
+                                                   ┌───────────────┴──────────────┐
+                                                   │      TransactionLogger       │
+                                                   ├──────────────────────────────┤
+                                                   │ + onTradeExecuted(..): void  │
+                                                   └──────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   BrokerageSystem                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - orderBooks: Map<String, OrderBook>                 │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── maps ──► (Many) OrderBooks
+  ┌───────────────────────┐
+  │      «interface»      │
+  │     OrderCommand      │
+  ├───────────────────────┤
+  │ + execute(): boolean  │
+  │ + undo(): void        │
+  └───────────△───────────┘
+              ┊
+   implements ┊
+  ┌───────────┴────────────────┐
+  │     PlaceOrderCommand      │
+  ├────────────────────────────┤
+  │ - system: BrokerageSystem  │
+  │ - order: Order             │
+  ├────────────────────────────┤
+  │ + execute(): boolean       │
+  │ + undo(): void             │
+  └────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Order                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - userId: String                                     │
-  │ - symbol: String                                     │
-  │ - type: OrderType                                    │
-  │ - side: OrderSide                                    │
-  │ - quantity: int                                      │
-  │ - limitPrice: double                                 │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
+  ·· PlaceOrderCommand wraps placeOrder/cancelOrder for uniform audit + undo
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  PlaceOrderCommand                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - system: BrokerageSystem                            │
-  │ - order: Order                                       │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements OrderCommand
+  AHA: a crossing trade executes at the STANDING order's price, so posting a limit
+  order can only improve your fill, never worsen it (rewards resting liquidity).
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     OrderCommand                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: PlaceOrderCommand
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    TradeObserver                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: TransactionLogger
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ matches/notifies    △── implements interface
+`} />
           <ul>
-            <li><strong>Atomic Share Orders</strong>: <code>Order</code> keeps track of purchase side (BUY/SELL), price constraints, and timestamps.</li>
-            <li><strong>Command Pattern Actions</strong>: <code>PlaceOrderCommand</code> handles audit executions uniformly.</li>
+            <li><strong>Per-symbol order books</strong>: <code>BrokerageSystem</code> isolates matching per ticker, so a busy symbol never blocks an idle one.</li>
+            <li><strong>Price-time priority queues</strong>: <code>OrderBook</code> keeps bids descending and asks ascending, breaking ties by timestamp so earlier orders fill first.</li>
+            <li><strong>Command and observer seams</strong>: <code>PlaceOrderCommand</code> wraps every action for auditing, and <code>TradeObserver</code> broadcasts fills without coupling the matcher to logging.</li>
           </ul>
         </div>
       ),
@@ -594,6 +613,27 @@ Domain Class Diagram & Entity Relationships:
               <code>OrderBook</code> holds lists; <code>MatchingEngine</code> crosses bids; <code>Portfolio</code> tracks assets.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Price-Time Priority Matching",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The heart of the system is the matching engine. It must pair buyers with sellers fairly and deterministically, which the exchange world formalises as price-time priority: the best price wins, and among equal prices the order that arrived first wins.</p>
+          <h3>Two Ordered Books</h3>
+          <p>Bids are held in a max-priority queue keyed by limit price, so the highest buyer sits on top. Asks are held in a min-priority queue, so the cheapest seller sits on top. Both break ties on the nanosecond timestamp, which is what gives earlier orders their time priority.</p>
+          <h3>The Matching Sweep</h3>
+          <ol>
+            <li>After inserting a new order, peek the top bid and the top ask.</li>
+            <li>If the top bid price is at least the top ask price, the two cross and a trade happens.</li>
+            <li>The fill quantity is the minimum of the two remaining quantities, and the execution price is the standing order&rsquo;s price, which rewards whoever posted liquidity first.</li>
+            <li>Deduct the filled quantity from both, broadcast the trade to observers, and poll any order that reached zero.</li>
+            <li>Repeat while the books still cross; stop the instant the best bid falls below the best ask.</li>
+          </ol>
+          <p>The aha moment is executing at the resting order&rsquo;s price rather than the incoming order&rsquo;s. An aggressive buyer willing to pay 150 that matches an ask resting at 149.50 fills at 149.50, so posting a limit order can only ever improve your price, never worsen it.</p>
         </div>
       ),
     },
@@ -643,11 +683,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating order-matching engines in Java and Python:</p>
+          <p>Clean reference designs demonstrating price-time priority order-matching engines in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A brokerage is a concurrent transaction engine built from priority queues, commands, and event broadcasts, so it shares its backbone with other fintech and queueing designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/19-digital-wallet" className="content-internal-link">Digital Wallet</Link> is the balance-and-settlement side of the same fintech story.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/32-job-scheduler" className="content-internal-link">Job Scheduler</Link> is another priority-queue-driven engine that orders work deterministically.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> generalises the trade-execution notifications into a full pipeline.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> encapsulates each trading action for auditing and undo.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> broadcasts executed trades to loggers and downstream systems.</li>
+          </ul>
         </div>
       ),
     },

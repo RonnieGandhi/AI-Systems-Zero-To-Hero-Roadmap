@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Movie Booking (BookMyShow)";
 export const summary = "Design a movie ticket booking system supporting concurrent seat reservations, preventing double-booking, and handling payment failure with rollback.";
@@ -506,6 +507,10 @@ export function runDriver() {
     console.log("Booking D tries to take S4, S5 now:", bookingD ? "SUCCESS" : "FAILED");
   }, 2000);
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -603,7 +608,10 @@ class Booking:
         self.amount = amount
         self.state = BookingState.PENDING
         self.created_at = time.time() * 1000
-        self.lock = threading.Lock()
+        # Reentrant: callers (confirm_booking / cleanup) hold this lock, then call
+        # confirm()/cancel() which re-acquire it. Java intrinsic locks are reentrant;
+        # Python's Lock is not, so use RLock to match the intended semantics.
+        self.lock = threading.RLock()
 
     def confirm(self):
         with self.lock:
@@ -753,85 +761,75 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural blueprint showing entities and reservation states:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service holds the live bookings and a pricing strategy, and it drives the two-phase reservation across shows and their seats. Each seat owns a lock and a small status state machine, while a booking owns its own state machine over the seats it holds. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Movie Booking (BookMyShow)  ·  UML Class Diagram
+====================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Booking                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - show: Show                                         │
-  │ - seats: List<Seat>                                  │
-  │ - amount: double                                     │
-  │ - state: BookingState                                │
-  │ - createdAt: long                                    │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── links ──► (Many) Seats
-   ├──► [has-a] 1 ── links ──► (1) BookingState
-   ├──► [has-a] 1 ── links ──► (1) CONFIRMED
-   └──► [has-a] 1 ── links ──► (1) EXPIRED
+                                                        ┌──────────────────────────────────────────┐
+                                                        │              BookingService              │
+                                                        ├──────────────────────────────────────────┤
+                                                        │ - bookings: Map<String, Booking>         │
+                                                        │ - pricingStrategy: PricingStrategy       │
+                                                        │ - ttlMs: long                            │
+                                                        ├──────────────────────────────────────────┤
+                                                        │ + createBooking(show, seatIds): Booking  │
+                                                        │ + confirmBooking(id): bool               │
+                                                        │ + cancelBooking(id): void                │
+                                                        │ + cleanupExpiredBookings(): void         │
+                                                        └─────────────────────┬────────────────────┘
+                                                                              │
+                  ┌───────────────────────────────────────┬───────────────────┴────────────────────┬──────────────────────────────────────────────┐
+                  │                                       │                                        │                                              │
+                  ▼                                       ▼                                        ▼                                              ▼
+  ┌───────────────────────────────┐        ┌─────────────────────────────┐        ┌─────────────────────────────────┐        ┌─────────────────────────────────────────┐
+  │             Seat              │        │            Show             │        │             Booking             │        │               «interface»               │
+  ├───────────────────────────────┤        ├─────────────────────────────┤        ├─────────────────────────────────┤        │             PricingStrategy             │
+  │ - id: String                  │        │ - id: String                │        │ - id: String                    │        ├─────────────────────────────────────────┤
+  │ - category: SeatCategory      │        │ - movie: String             │        │ - show: Show                    │        │ + calculatePrice(cat, weekend): double  │
+  │ - status: SeatStatus          │        │ - isWeekend: boolean        │        │ - seats: List<Seat>             │        └─────────────────────────────────────────┘
+  │ - reservationTime: long       │        │ - seats: Map<String, Seat>  │        │ - amount: double                │                             △
+  │ - lock: ReentrantLock         │        └─────────────────────────────┘        │ - state: BookingState           │                             ┊
+  ├───────────────────────────────┤                                               │ - createdAt: long               │                             ┊
+  │ + reserve(ttl): bool          │                                               ├─────────────────────────────────┤                             ┊
+  │ + book(): void                │                                               │ + confirm(): void  «sync»       │                             ┊
+  │ + release(): void             │                                               │ + cancel(reason): void  «sync»  │                             ┊
+  │ + getStatus(ttl): SeatStatus  │                                               └─────────────────────────────────┘                             ┊
+  └───────────────────────────────┘                                                                                                               ┊
+                                                                                                                                                  ┊
+                                                                                                                                                  ┊
+                                                                                                                                                  ┊
+                                                                                                                                                  ┊ implements
+                                                                                                                                                  ┊
+                                                                                                                                                  ┊
+                                                                                                                             ┌─────────────────────────────────────────┐
+                                                                                                                             │         DynamicPricingStrategy          │
+                                                                                                                             ├─────────────────────────────────────────┤
+                                                                                                                             │ + calculatePrice(cat, weekend): double  │
+                                                                                                                             └─────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Seat                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - category: SeatCategory                             │
-  │ - status: SeatStatus                                 │
-  │ - reservationTime: long                              │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── possesses ──► (1) ReentrantLock
-   ├──► [has-a] 1 ── possesses ──► (1) SeatStatus
-   ├──► [has-a] 1 ── possesses ──► (1) RESERVED
-   └──► [has-a] 1 ── possesses ──► (1) BOOKED
+  ┌──────────────┐        ┌────────────┐        ┌──────────────┐
+  │    «enum»    │        │   «enum»   │        │    «enum»    │
+  │ SeatCategory │        │ SeatStatus │        │ BookingState │
+  ├──────────────┤        ├────────────┤        ├──────────────┤
+  │ SILVER       │        │ AVAILABLE  │        │ PENDING      │
+  │ GOLD         │        │ RESERVED   │        │ CONFIRMED    │
+  │ VIP          │        │ BOOKED     │        │ CANCELLED    │
+  └──────────────┘        └────────────┘        │ EXPIRED      │
+                                                └──────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Show                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - movie: String                                      │
-  │ - isWeekend: boolean                                 │
-  │ - seats: Map<String, Seat>                           │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── maps ──► (Many) Seats
-   ├──► [has-a] 1 ── maps ──► (1) Gold
-   └──► [has-a] 1 ── maps ──► (1) VIP
+  AHA: createBooking() sorts seat ids then locks them in that global order,
+  so two groups fighting for S5,S6 can never deadlock; any failure rolls back
+  every seat already held. Reserved seats expire by TTL, so abandoned holds self-heal.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    BookingService                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - bookings: Map<String, Booking>                     │
-  │ - pricingStrategy: PricingStrategy                   │
-  │ - ttlMs: long                                        │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── utilizes ──► (1) PricingStrategy
+  Legend:   ◆── composition / owns    ┄▶ uses (strategy)    △── implements    ·· depends on enum
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      BMSDriver                       │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   PricingStrategy                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: DynamicPricingStrategy
-
-`
-          } />
+  Seat uses SeatCategory + SeatStatus; Booking uses BookingState.
+`} />
           <ul>
-            <li><strong>Fine-Grained Concurrency Lock</strong>: Each <code>Seat</code> contains a dedicated mutex lock, allowing localized concurrency checks without locking the entire theater or show.</li>
-            <li><strong>Strategy Encapsulation</strong>: decoupled pricing strategy processes amounts based on seat categories and dates.</li>
+            <li><strong>Per-seat lock and status</strong>: each <code>Seat</code> carries its own <code>ReentrantLock</code> and moves through AVAILABLE, RESERVED, and BOOKED, so contention stays at one seat rather than the whole show.</li>
+            <li><strong>Booking state machine</strong>: a <code>Booking</code> transitions PENDING to CONFIRMED, CANCELLED, or EXPIRED, and each transition drives the matching seat operation.</li>
+            <li><strong>Pricing seam</strong>: the service delegates to <code>PricingStrategy</code>, so weekend or surge pricing changes only the concrete strategy.</li>
           </ul>
         </div>
       ),
@@ -853,6 +851,33 @@ Domain Class Diagram & Entity Relationships:
               Avoids deadlocks by sorting the requested seat IDs alphabetically prior to acquiring locks. This guarantees that concurrent threads requesting overlapping seats acquire locks in the exact same sequence.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Atomic Multi-Seat Hold with Ordered Locking",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <h3>Holding several seats atomically</h3>
+          <p>
+            A group booking must grab every requested seat or none at all. The reservation walks the seats one by one, locks each, and tries to flip it from AVAILABLE to RESERVED. The moment one seat is already taken, it stops and releases every seat it had already grabbed in this attempt, so no partial hold ever leaks. This is the all-or-nothing property, applied in memory rather than through a database transaction.
+          </p>
+          <h3>Why the seats are sorted first</h3>
+          <p>
+            Two people both asking for seats five and six could deadlock if one locks five while the other locks six, each then waiting forever for the other. Sorting the requested seat ids before locking forces every thread to acquire locks in the same global order, which removes the circular wait that deadlock needs. This lock-ordering rule is the key insight and costs only one sort per request.
+          </p>
+          <ol>
+            <li>Resolve seat ids to seat objects, then sort them by id.</li>
+            <li>Lock and reserve each seat in order, tracking the ones acquired.</li>
+            <li>On the first failure, release all acquired seats and return nothing.</li>
+            <li>On full success, create a PENDING booking and start the hold timer.</li>
+          </ol>
+          <h3>Time-to-live holds instead of a cleanup sweep</h3>
+          <p>
+            A reserved seat records the moment it was held. Any later read of its status that finds the hold older than the time-to-live treats the seat as free again, so an abandoned checkout self-heals even before the background cleanup pass runs. This lazy expiry keeps seats from being locked up forever by users who never pay.
+          </p>
         </div>
       ),
     },
@@ -902,11 +927,37 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs showing transactional booking mechanics and thread-safety in Java and Python:</p>
+          <p>Clean reference designs showing transactional booking mechanics, ordered locking, and TTL holds in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Movie booking is the canonical concurrent reservation problem: hold scarce resources atomically, confirm on payment, and self-heal abandoned holds. The same pattern drives most ticketing and inventory systems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link> shares the reserve-then-pay flow with instantaneous rather than seat-grid allocation.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/04-meeting-scheduler" className="content-internal-link">Meeting Scheduler</Link> applies the same atomic check-then-reserve to time intervals.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/16-hotel-booking" className="content-internal-link">Hotel Booking System</Link> extends seat holds into date-range reservations with the same rollback discipline.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes weekend and surge pricing swappable.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> models the seat and booking lifecycles.</li>
+          </ul>
+          <h3>Core Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link> keeps a retried payment from charging or booking twice.</li>
+          </ul>
         </div>
       ),
     },

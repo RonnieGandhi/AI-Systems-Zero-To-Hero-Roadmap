@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Image Gallery";
 export const summary = "Design an image gallery app supporting album creation, image upload with metadata, hierarchical folder organization, tag-based search, and shared album access.";
@@ -766,61 +767,52 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Composite folder organization hierarchy and inverted tag lookup structures:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service owns the folder tree, the image store, and an inverted tag index, all behind a read-write lock. A folder links to its subfolders and images by id, and each image carries its EXIF value object and tag set. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Image Gallery  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Image                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - filename: String                                   │
-  │ - filePath: String                                   │
-  │ - uploadTimeMs: long                                 │
-  │ - tags: Set<String>                                  │
-  │ - exifMetadata: ExifMetadata                         │
-  │ - folderId: String                                   │
-  └──────────────────────────────────────────────────────┘
+                               ┌──────────────────────────────────────────────────┐
+                               │                  GalleryService                  │
+                               ├──────────────────────────────────────────────────┤
+                               │ - folders: Map<String, Folder>                   │
+                               │ - images: Map<String, Image>                     │
+                               │ - tagIndex: Map<String, Set<String>>             │
+                               │ - rwLock: ReentrantReadWriteLock                 │
+                               │ - secretKey: String                              │
+                               ├──────────────────────────────────────────────────┤
+                               │ + uploadImage(..)  + createFolder(..)            │
+                               │ + searchImagesByTags(tags)  «AHA set intersect»  │
+                               │ + generateShareLink(album, ttl)  «AHA HMAC»      │
+                               │ + validateShareLink(..)                          │
+                               └─────────────────────────┬────────────────────────┘
+                                                         │
+                  ┌──────────────────────────────────────┼───────────────────────────────────────┐
+                  │ owns tree                            │ stores & indexes                      │ describes
+                  ▼                                      ▼                                       ▼
+  ┌───────────────────────────────┐      ┌───────────────────────────────┐      ┌─────────────────────────────────┐
+  │            Folder             │      │             Image             │      │             «value»             │
+  ├───────────────────────────────┤      ├───────────────────────────────┤      │          ExifMetadata           │
+  │ - id, name, parentId          │      │ - id, filename, filePath      │      ├─────────────────────────────────┤
+  │ - subfolderIds: List<String>  │      │ - uploadTimeMs: long          │      │ - fileSizeBytes, width, height  │
+  │ - imageIds: List<String>      │      │ - tags: Set<String>           │      │ - cameraModel                   │
+  └───────────────────────────────┘      │ - exifMetadata: ExifMetadata  │      │ - gpsLatitude, gpsLongitude     │
+                                         │ - folderId: String            │      └─────────────────────────────────┘
+                                         └───────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    GalleryService                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - folders: Map<String, Folder>                       │
-  │ - images: Map<String, Image>                         │
-  │ - tagIndex: Map<String, Set<String>>                 │
-  │ - rwLock: ReentrantReadWriteLock                     │
-  │ - secretKey: String                                  │
-  │ - ROOT_FOLDER_ID: final String                       │
-  └──────────────────────────────────────────────────────┘
+  Folder ── contains ──▶ subfolders + images (composite)   ·   Image ── carries ──▶ ExifMetadata
+  tagIndex: tag ──▶ Set<imageId>   (multi-tag AND = set intersection, smallest-first)
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     ExifMetadata                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - fileSizeBytes: long                                │
-  │ - widthPixels: int                                   │
-  │ - heightPixels: int                                  │
-  │ - cameraModel: String                                │
-  │ - gpsLatitude: double                                │
-  │ - gpsLongitude: double                               │
-  └──────────────────────────────────────────────────────┘
+  AHA: multi-tag AND = INTERSECTION of per-tag id sets. Any empty posting list short-circuits to empty;
+  intersecting smallest-set-first bounds work by the RAREST tag. Share links are STATELESS: sign (album:expiry)
+  with HMAC+secret, validate by recomputing and comparing in CONSTANT time -> unforgeable, no server session.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Folder                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - name: String                                       │
-  │ - parentId: String                                   │
-  │ - subfolderIds: List<String>                         │
-  │ - imageIds: List<String>                             │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ owns/stores/carries    rwLock: concurrent readers    «value» immutable EXIF
+`} />
           <ul>
-            <li><strong>Folder Entity</strong>: Retains list links referencing subfolders and raw image nodes (Composite Pattern base).</li>
-            <li><strong>ExifMetadata Entity</strong>: Implements value-object properties detailing file metrics.</li>
+            <li><strong>Folder</strong>: References subfolders and images by id, forming a composite tree.</li>
+            <li><strong>Inverted tag index</strong>: <code>tagIndex</code> maps each tag to a set of image ids for fast multi-tag intersection.</li>
+            <li><strong>ExifMetadata</strong>: A value object holding file size, dimensions, camera model, and GPS.</li>
           </ul>
         </div>
       ),
@@ -836,6 +828,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Inverted Index Design</strong>: Avoids linear scanning by structuring tag searches using an O(1) lookup set mapping tags directly to matched image IDs.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates image entities from EXIF extractors and token signing services.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Inverted Tag Intersection & Stateless Share Links",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Two ideas give the gallery its speed and its safety: an inverted index that turns multi-tag search into set intersection, and a signed link that proves access without any server-side session.</p>
+          <h3>Multi-Tag Search As Set Intersection</h3>
+          <p>Scanning every image for every tag would be linear in the library size. Instead each tag maps to the set of image ids carrying it, so an AND query becomes the intersection of a few small sets. The aha moment is ordering and short-circuiting: if any tag has an empty posting list the whole AND is empty and the search returns immediately, and intersecting from the smallest set first keeps the work proportional to the rarest tag rather than the most common.</p>
+          <h3>Stateless Access Via Signed Tokens</h3>
+          <p>A share link must grant access without the server storing a row per link. The service builds a payload of album id and expiry, then signs it with HMAC using a secret only the server knows. Anyone can read the parameters but nobody can forge the signature, so validation is a pure recomputation: hash the payload again and compare. Because the expiry is inside the signed payload, a tampered expiry invalidates the signature, which is what makes the link both self-describing and unforgeable.</p>
+          <h3>Comparing Signatures Safely</h3>
+          <p>Signature comparison runs in constant time rather than bailing at the first mismatched character. This closes a timing side channel where an attacker could otherwise learn the correct signature byte by byte from response-time differences.</p>
+          <ol>
+            <li>Look up the posting set for each query tag.</li>
+            <li>Return empty if any tag is missing, else intersect smallest-first.</li>
+            <li>Sign album id and expiry with HMAC to mint a share link.</li>
+            <li>Validate by recomputing the HMAC and comparing in constant time.</li>
+          </ol>
         </div>
       ),
     },
@@ -888,11 +902,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating nested folders, O(1) multi-tag queries, and stateless HMAC links in Java and Python:</p>
+          <p>Production reference implementations demonstrating nested folders, O(1) multi-tag queries, and stateless HMAC links in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>An image gallery is a hierarchy plus inverted-index search problem, so it connects to other catalog, tagging, and sharing designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/57-email-client" className="content-internal-link">Email Client</Link> shares folder hierarchy and inverted-index search.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/67-thumbnail-service" className="content-internal-link">Thumbnail Service</Link> shares media metadata and content pipelines.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/66-music-playlist" className="content-internal-link">Music Playlist</Link> shares tag-driven organization of media items.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> models the nested folder tree.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates storage, indexing, and link signing.</li>
+          </ul>
         </div>
       ),
     },

@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Game Leaderboard (Min-Heap/Skip List)";
 export const summary = "Design a game leaderboard with O(log n) rank updates, efficient top-K queries, nearby-rank window queries, and tie-breaking by timestamp.";
@@ -326,6 +327,10 @@ export function runDemo(): void {
     console.log("Rank #" + entry.rank + ": " + entry.playerId + " - Score: " + entry.score);
   });
 }
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -481,40 +486,67 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Entity relationships and hierarchical skip list indexing models:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A concurrent leaderboard pairs a hash map from player to current score with a sorted skip-list set of composite score keys, letting it update, rank, and slice in logarithmic time while returning leaderboard entries. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Game Leaderboard  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     PlayerScore                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - playerId: String                                   │
-  │ - score: double                                      │
-  │ - timestamp: long                                    │
-  │ - score: double                                      │
-  │ - timestamp: long                                    │
-  │ - playerId: String                                   │
-  └──────────────────────────────────────────────────────┘
+                                   ┌────────────────────────────────────────────────────────────┐
+                                   │                   ConcurrentLeaderboard                    │
+                                   ├────────────────────────────────────────────────────────────┤
+                                   │ - playerMap: ConcurrentHashMap<String, PlayerScore>        │
+                                   │ - sortedScores: ConcurrentSkipListSet<ScoreKey>            │
+                                   ├────────────────────────────────────────────────────────────┤
+                                   │ + updateScore(playerId, score)  «AHA update both indexes»  │
+                                   │ + getRank(id)  getTopK(k)  getWindow(id, n)                │
+                                   └──────────────────────────────┬─────────────────────────────┘
+                                                                  │
+                    ┌─────────────────────────────────────────────┴─┬───────────────────────────────────────────┐
+                    │ O(1) lookup                                   │ sorted order                              │ returns
+                    ▼                                               ▼                                           ▼
+  ┌───────────────────────────────────┐      ┌────────────────────────────────────────────┐      ┌─────────────────────────────┐
+  │            PlayerScore            │      │                  ScoreKey                  │      │      LeaderboardEntry       │
+  ├───────────────────────────────────┤      ├────────────────────────────────────────────┤      ├─────────────────────────────┤
+  │ - playerId: String                │      │ - score: double  timestamp: long           │      │ - playerId: String          │
+  │ - score: double  timestamp: long  │      │ - playerId: String                         │      │ - score: double  rank: int  │
+  ├───────────────────────────────────┤      ├────────────────────────────────────────────┤      └─────────────────────────────┘
+  │ + setScore(score, timestamp)      │      │ + compareTo(other)  «AHA composite order»  │
+  └───────────────────────────────────┘      └────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   LeaderboardEntry                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - playerId: String                                   │
-  │ - score: double                                      │
-  │ - rank: int                                          │
-  └──────────────────────────────────────────────────────┘
+  AHA: TWO indexes, one update. Map gives O(1) 'what is X's score'; sorted set gives rank order. updateScore() fixes BOTH:
+       read old -> remove old key from sorted set -> insert new key -> overwrite map. Drift between them = wrong ranks.
+  Composite key = score DESC, then timestamp ASC (earlier wins ties), then id. Total order => stable, reproducible ranks.
+  top-K reads the front K (O(K)); window finds the index and slices N each side; size-augmented skip list makes rank O(log n).
 
-  ┌──────────────────────────────────────────────────────┐
-  │                ConcurrentLeaderboard                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - playerMap: ConcurrentHashMap<String, PlayerScore>  │
-  │ - sortedScores: ConcurrentSkipListSet<ScoreKey>      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    composite key = (score, ts, id)    skip list = probabilistic O(log n) index
+`} />
+          <ul>
+            <li><strong>ConcurrentLeaderboard</strong>: Owns the two indexes and exposes updateScore, getRank, getTopK, and getWindow.</li>
+            <li><strong>PlayerScore and ScoreKey</strong>: The hash-map value for O(1) lookup, and the sorted composite key that encodes score, timestamp, and id ordering.</li>
+            <li><strong>LeaderboardEntry</strong>: The denormalized result carrying player, score, and computed rank.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Dual Index, Composite Key Ordering & Window Slicing",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A leaderboard must answer two very different questions quickly: where does one player stand, and who are the top players. A single structure cannot do both well, so the design keeps two indexes that are updated together.</p>
+          <h3>The Dual Index</h3>
+          <p>A hash map from player id to current score gives O(1) access to any player's latest value, while a sorted set of score keys keeps everyone in rank order. The aha moment is that an update must touch both: read the old value from the map, remove its stale key from the sorted set, then insert the new key and overwrite the map. Keeping the two in lockstep is what lets rank queries stay correct after every score change.</p>
+          <h3>Composite Key Ordering</h3>
+          <p>Ties are not left to chance. The sort key compares by score descending first, then by timestamp ascending so the player who reached a score earlier ranks higher, and finally by player id to guarantee a total order. Because the comparator is deterministic and total, no two entries ever compare equal by accident, which keeps the sorted structure stable and ranks reproducible.</p>
+          <h3>Top-K And Window Slicing</h3>
+          <p>With entries already in order, top-K is just reading the first K from the front in O(K). A nearby-rank window finds the target's index, then slices N entries on each side, clamping at the ends of the board. A production implementation augments skip-list nodes with subtree sizes so both the rank count and the window offset resolve in logarithmic time rather than a linear scan.</p>
+          <ol>
+            <li>On update, remove the old key, insert the new key, and refresh the map.</li>
+            <li>Order by score descending, then earliest timestamp, then id.</li>
+            <li>Read the front K entries for top-K in O(K).</li>
+            <li>Locate the player, then slice N neighbors on each side for the window.</li>
+          </ol>
         </div>
       ),
     },
@@ -555,9 +587,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating composite score keys, sorted skip lists, dynamic rank lookup, and sliding rank windows:</p>
+          <p>Production reference implementations demonstrating composite score keys, sorted skip lists, dynamic rank lookup, and sliding rank windows in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -568,6 +601,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A leaderboard keeps a live sorted structure for fast rank, top-K, and window queries with deterministic tie-breaking, so it connects to ranking, aggregation, and metrics designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/100-search-ranking" className="content-internal-link">Search Ranking</Link> shares ordered top-K retrieval over scored items.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/75-metrics-aggregator" className="content-internal-link">Metrics Aggregator</Link> shares high-throughput score updates and queries.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/82-tinder-advanced" className="content-internal-link">Tinder (Advanced)</Link> shares score-ranked candidate ordering.</li>
+          </ul>
+          <h3>Design Patterns &amp; Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the comparator for different ranking and tie-break rules.</li>
+            <li><Link prefetch={false} href="/system-design/core-concepts/13-redis-patterns-for-interview-systems" className="content-internal-link">Redis Patterns</Link> power sorted-set leaderboards at production scale.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

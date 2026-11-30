@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Shared Calendar";
 export const summary = "Design a shared team calendar with event creation, recurring event support (daily/weekly/monthly/custom RRULE), conflict detection across participants, and timezone-aware display.";
@@ -388,6 +389,10 @@ export function runDemo(): void {
     console.log("Event: " + occ.event.title + " | Start: " + occ.start.toISOString() + " | End: " + occ.end.toISOString());
   });
 }
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -565,50 +570,69 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Class model illustrating recurrence patterns, organizer status, and conflict checkers:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A shared calendar service holds events and invite responses, and on a range query it expands each event's recurrence rule into concrete occurrences, filters declined invites, and checks overlaps. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Shared Calendar  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    CalendarEvent                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - title: String                                      │
-  │ - organizer: String                                  │
-  │ - attendees: Set<String>                             │
-  │ - startTime: ZonedDateTime                           │
-  │ - duration: Duration                                 │
-  │ - recurrenceRule: RecurrenceRule                     │
-  └──────────────────────────────────────────────────────┘
+                                                 ┌──────────────────────────────────────────────────────────────┐
+                                                 │                    SharedCalendarService                     │
+                                                 ├──────────────────────────────────────────────────────────────┤
+                                                 │ - events: List<CalendarEvent>                                │
+                                                 │ - inviteResponses: Map<String, Map<String, ResponseStatus>>  │
+                                                 ├──────────────────────────────────────────────────────────────┤
+                                                 │ + createEvent(event)  respondToInvite(id, email, status)     │
+                                                 │ + getSchedule(email, start, end)  «AHA expand + filter»      │
+                                                 │ + hasConflict(email, start, end)  «overlap test»             │
+                                                 └───────────────────────────────┬──────────────────────────────┘
+                                                                                 │
+                           ┌─────────────────────────────────────────────────────┴────┬────────────────────────────────────────────────┐
+                           │ stores events                                            │ expands rule                  yields instances │
+                           ▼                                                          ▼                                                ▼
+  ┌─────────────────────────────────────────────────┐      ┌────────────────────────────────────────────────────┐      ┌──────────────────────────────┐
+  │                  CalendarEvent                  │      │                   RecurrenceRule                   │      │       EventOccurrence        │
+  ├─────────────────────────────────────────────────┤      ├────────────────────────────────────────────────────┤      ├──────────────────────────────┤
+  │ - id, title, organizer: String                  │      │ - frequency: Frequency  interval: int              │      │ - event: CalendarEvent       │
+  │ - attendees: Set<String>                        │      │ - until: LocalDate                                 │      │ - start, end: ZonedDateTime  │
+  │ - startTime: ZonedDateTime  duration: Duration  │      │ - exceptionDates: Set<LocalDate>                   │      └──────────────────────────────┘
+  │ - recurrenceRule: RecurrenceRule                │      ├────────────────────────────────────────────────────┤
+  └─────────────────────────────────────────────────┘      │ + expand(start, rangeStart, rangeEnd)  «AHA lazy»  │
+                                                           │ + addException(date)                               │
+                                                           └────────────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    RecurrenceRule                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - frequency: Frequency                               │
-  │ - interval: int                                      │
-  │ - until: LocalDate                                   │
-  │ - exceptionDates: Set<LocalDate>                     │
-  └──────────────────────────────────────────────────────┘
+  AHA: store ONE event + a rule, not hundreds of rows. expand() steps from start, emits only occurrences inside the window.
+  Cancel a single occurrence by adding its date to exceptionDates - no need to split or rewrite the series.
+  Overlap iff a.start < b.end AND a.end > b.start (symmetric). All instants are UTC; convert to viewer's zone only at DISPLAY.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   EventOccurrence                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - event: CalendarEvent                               │
-  │ - start: ZonedDateTime                               │
-  │ - end: ZonedDateTime                                 │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                SharedCalendarService                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - events: List<CalendarEvent>                        │
-  │ - inviteResponses: ConcurrentHashMap<String, Map...  │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    RRULE = recurrence rule    exception = skipped date    UTC = canonical storage zone
+`} />
+          <ul>
+            <li><strong>SharedCalendarService</strong>: Owns events and invite responses, and serves schedule and conflict queries over a time range.</li>
+            <li><strong>CalendarEvent and RecurrenceRule</strong>: Store the event once with a compact rule; expand materializes concrete start times while honoring exception dates.</li>
+            <li><strong>EventOccurrence</strong>: A single concrete instance with absolute start and end used for conflict and display.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Lazy Recurrence Expansion, Overlap Detection & UTC Normalization",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A calendar looks simple until recurrence, exceptions, and timezones collide. The design keeps storage compact, generates instances only when needed, and reasons about time in a single canonical zone.</p>
+          <h3>Lazy Recurrence Expansion</h3>
+          <p>A daily meeting over a year is not stored as hundreds of rows; it is one event plus a rule describing frequency, interval, and an end date. When a range is queried the rule is expanded by stepping from the start, emitting only the occurrences that fall inside the window and skipping any date in the exception set. The aha moment is that materializing occurrences on demand keeps storage tiny while still letting a query see every instance, and cancelling one occurrence is just adding a date to the exception set rather than splitting the series.</p>
+          <h3>Overlap Detection</h3>
+          <p>Two intervals conflict exactly when each starts before the other ends. Conflict checking expands every relevant series for a participant across the window, then applies that single overlap predicate. Because the test is symmetric and cheap, it scales to many attendees by running per person over their expanded schedule.</p>
+          <h3>UTC Normalization</h3>
+          <p>All instants are stored in UTC and converted to a viewer's timezone only at display time. This avoids the classic bugs where daylight-saving shifts or mixed offsets make the same meeting appear at different absolute times. Comparisons and expansion run in UTC, so correctness never depends on who is looking.</p>
+          <ol>
+            <li>Store each event once as a start plus a recurrence rule.</li>
+            <li>On a range query, expand the rule and drop exception dates.</li>
+            <li>Detect conflicts with the starts-before-ends overlap test per participant.</li>
+            <li>Keep everything in UTC and convert to the viewer's zone only for display.</li>
+          </ol>
         </div>
       ),
     },
@@ -647,9 +671,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating rule expanders, dynamic conflicts, exclusions, and timezone conversions:</p>
+          <p>Production reference implementations demonstrating rule expanders, dynamic conflicts, exclusions, and timezone conversions in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -660,6 +685,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A shared calendar expands recurrence rules on demand, detects overlaps across participants, and renders UTC times per timezone, so it connects to scheduling and interval designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/04-meeting-scheduler" className="content-internal-link">Meeting Scheduler</Link> shares interval conflict detection across attendees.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/77-oncall-pager" className="content-internal-link">On-Call Pager</Link> shares recurring schedule and rotation expansion.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/98-backup-manager" className="content-internal-link">Backup Manager</Link> shares cron-like recurring job scheduling.</li>
+          </ul>
+          <h3>Design Patterns &amp; Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> gives each recurrence frequency its own expansion rule.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/flyweight" className="content-internal-link">Flyweight</Link> materializes occurrences on the fly instead of storing them.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

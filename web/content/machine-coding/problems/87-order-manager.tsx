@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useEffect } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Order Manager";
 export const summary = "Design an order management system tracking orders through their lifecycle with state transitions, compensation on failure, and event emission for downstream services.";
@@ -220,6 +221,8 @@ class OrderManager {
         }
     }
 
+    public Order getOrder(String orderId) {
+        return orderRepository.get(orderId);
     }
 }
 
@@ -456,17 +459,17 @@ async function runDemo() {
   console.log("Current Order Status: " + order.status);
 
   try {
-    console.log("\nAttempting illegal transition from CONFIRMED to DELIVERED...");
+    console.log("\\nAttempting illegal transition from CONFIRMED to DELIVERED...");
     manager.transitionTo("ORD-12345", OrderStatus.DELIVERED, "Operator");
   } catch (e: any) {
     console.log("Caught Expected Error: " + e.message);
   }
 
-  console.log("\nCancelling order to test compensating transaction...");
+  console.log("\\nCancelling order to test compensating transaction...");
   manager.transitionTo("ORD-12345", OrderStatus.CANCELLED, "Customer");
   console.log("Final Order Status: " + order.status);
 
-  console.log("\nAudit Log History:");
+  console.log("\\nAudit Log History:");
   auditService.getLogsForOrder("ORD-12345").forEach(log => {
     console.log(" - Status changed from " + log.fromStatus + 
                 " to " + log.toStatus + " by " + log.actor);
@@ -703,89 +706,59 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural blueprint mapping out state controls and Saga callbacks:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The order manager coordinates an order through a state machine, writing to an audit service, publishing events, and triggering compensations on terminal failures. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Order Manager  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    AuditLogEntry                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - orderId: String                                    │
-  │ - fromStatus: OrderStatus                            │
-  │ - toStatus: OrderStatus                              │
-  │ - actor: String                                      │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
+                                                                    ┌──────────────────────────────────────────────────────────────┐
+                                                                    │                         OrderManager                         │
+                                                                    ├──────────────────────────────────────────────────────────────┤
+                                                                    │ - orderRepository: Map<String, Order>                        │
+                                                                    │ - stateMachine: OrderStateMachine                            │
+                                                                    │ - eventPublisher: OrderEventPublisher                        │
+                                                                    │ - auditService: AuditService                                 │
+                                                                    │ - compensationService: CompensationService                   │
+                                                                    ├──────────────────────────────────────────────────────────────┤
+                                                                    │ + transitionTo(orderId, next, actor)  «AHA guard + fan-out»  │
+                                                                    │ + registerOrder(order)  getOrder(id)                         │
+                                                                    └───────────────────────────────┬──────────────────────────────┘
+                                                                                                    │
+                               ┌─────────────────────────────────────────────────────┬──────────────┴─────────────────────────┬───────────────────────────────────────────┐
+                               │ guards with                                         │ audits                                 │ emits                                     │ compensates
+                               ▼                                                     ▼                                        ▼                                           ▼
+  ┌─────────────────────────────────────────────────────────┐    ┌───────────────────────────────────────┐    ┌──────────────────────────────┐    ┌──────────────────────────────────────────────┐
+  │                    OrderStateMachine                    │    │             AuditService              │    │         «interface»          │    │             CompensationService              │
+  ├─────────────────────────────────────────────────────────┤    ├───────────────────────────────────────┤    │     OrderEventPublisher      │    ├──────────────────────────────────────────────┤
+  │ - validTransitions: Map<OrderStatus, Set<OrderStatus>>  │    │ - logs: List<AuditLogEntry>           │    ├──────────────────────────────┤    │ + triggerPaymentRefund(id, amt)  «AHA Saga»  │
+  ├─────────────────────────────────────────────────────────┤    ├───────────────────────────────────────┤    │ + publish(event)  «fan-out»  │    │ + triggerInventoryRestoration(id, items)     │
+  │ + isValidTransition(from, to)  «table lookup»           │    │ + logTransition(id, from, to, actor)  │    └──────────────────────────────┘    └──────────────────────────────────────────────┘
+  └─────────────────────────────────────────────────────────┘    └───────────────────────────────────────┘
+                                                                                                    manages orders · line items · events
+                                                                 ┌────────────────────────────────┬─┴───────────────────────────────────┐
+                                                                 │                                │                                     │
+                                                                 ▼                                ▼                                     ▼
+                                                   ┌───────────────────────────┐      ┌──────────────────────┐      ┌──────────────────────────────────────┐
+                                                   │           Order           │      │      OrderItem       │      │              OrderEvent              │
+                                                   ├───────────────────────────┤      ├──────────────────────┤      ├──────────────────────────────────────┤
+                                                   │ - orderId: String         │      │ - productId: String  │      │ - eventId, orderId: String           │
+                                                   │ - items: List<OrderItem>  │      │ - quantity: int      │      │ - fromStatus, toStatus: OrderStatus  │
+                                                   │ - status: OrderStatus     │      │ - unitPrice: double  │      │ - timestamp: long                    │
+                                                   │ - totalAmount: double     │      └──────────────────────┘      └──────────────────────────────────────┘
+                                                   ├───────────────────────────┤
+                                                   │ + setStatus(status)       │
+                                                   └───────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     OrderManager                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - orderRepository: Map<String, Order>                │
-  │ - stateMachine: OrderStateMachine                    │
-  │ - eventPublisher: OrderEventPublisher                │
-  │ - auditService: AuditService                         │
-  │ - compensationService: CompensationService           │
-  └──────────────────────────────────────────────────────┘
+  AHA: correctness is DATA. transitionTo() looks up validTransitions[current] and rejects anything not in the set. The whole
+  method is serialized per order, so status is COMMITTED first, then audit appended, then event published (observers never see a lie).
+  Terminal states (CANCELLED/REFUNDED) fire a SAGA: each forward step has a matching compensating action (refund + restock).
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      OrderEvent                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - eventId: String                                    │
-  │ - orderId: String                                    │
-  │ - fromStatus: OrderStatus                            │
-  │ - toStatus: OrderStatus                              │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                        Order                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - orderId: String                                    │
-  │ - items: List<OrderItem>                             │
-  │ - status: OrderStatus                                │
-  │ - totalAmount: double                                │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      OrderItem                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - productId: String                                  │
-  │ - quantity: int                                      │
-  │ - unitPrice: double                                  │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                  OrderStateMachine                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - validTransitions: Map<OrderStatus, Set<OrderSt...  │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     AuditService                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - logs: List<AuditLogEntry>                          │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                 CompensationService                  │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                 OrderEventPublisher                  │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    «interface» publisher    state table = Map<from, Set<to>>    Saga = forward + compensating step
+`} />
           <ul>
-            <li><strong>OrderStateMachine</strong>: Core config mapping out valid transition routes.</li>
-            <li><strong>CompensationService</strong>: Restores external entities if transaction errors occur.</li>
-            <li><strong>AuditService</strong>: Read-only ledger tracking all status changes.</li>
+            <li><strong>OrderStateMachine</strong>: Holds the allowed transition map so an illegal move is rejected before any side effect runs.</li>
+            <li><strong>CompensationService</strong>: Executes Saga rollbacks (refund and inventory restore) when an order is cancelled or refunded.</li>
+            <li><strong>AuditService and OrderEventPublisher</strong>: Record every transition as an append-only log and emit a domain event for downstream services.</li>
           </ul>
         </div>
       ),
@@ -801,6 +774,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Saga Pattern (Choreography / Orchestration)</strong>: Executes local transaction steps and dispatches compensating actions if steps are cancelled or rejected.</li>
             <li><strong>Open/Closed Principle (OCP)</strong>: New order states or custom events can be added without modifying the core orchestrator.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Guarded State Transitions With Saga Compensation",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>An order is a long-lived workflow where every change must be legal, recorded, and reversible. The core is a guarded state transition that fans out into auditing, eventing, and conditional compensation.</p>
+          <h3>State Machine As A Transition Table</h3>
+          <p>Rather than scatter if-checks across the codebase, the allowed moves live in one map from each status to the set of statuses it may become. A transition first looks up the current status and asks whether the target is in that set, rejecting anything else with an explicit error. The aha moment is that correctness becomes data: adding or removing an edge is a one-line table change, and the same lookup guards every caller uniformly.</p>
+          <h3>Atomic Commit, Then Fan-Out</h3>
+          <p>A transition is ordered carefully so observers never see a lie. The status is validated and committed first, then the audit log is appended, then the domain event is published. Because the whole method is serialized per order, two concurrent requests cannot interleave and drive the order into an impossible state, and an identical repeat transition is a no-op for idempotency.</p>
+          <h3>Compensating Saga On Terminal Failure</h3>
+          <p>Some transitions are not just status flips; cancelling or refunding must undo real-world effects. When the target is a failure state, the manager invokes compensations that refund payment and restore reserved inventory. Modeling these as explicit compensating actions, rather than a single distributed transaction, is the Saga pattern: each forward step has a matching backward step that returns the system to a consistent state.</p>
+          <ol>
+            <li>Look up allowed targets for the current status in the transition table.</li>
+            <li>Reject illegal moves and treat identical moves as idempotent no-ops.</li>
+            <li>Commit the status, append the audit entry, then publish the event.</li>
+            <li>Run compensating refund and restock actions on terminal failure states.</li>
+          </ol>
         </div>
       ),
     },
@@ -854,9 +849,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating order state validation, audit log capture, and Saga compensations:</p>
+          <p>Production reference implementations demonstrating order state validation, audit log capture, and Saga compensations in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -867,6 +863,28 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>The order manager is a finite state machine with compensating transactions and event emission, so it connects to other lifecycle and workflow designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/86-inventory-advanced" className="content-internal-link">Inventory Management (Advanced)</Link> supplies the allocations an order consumes.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/85-shopping-cart-merge" className="content-internal-link">Shopping Cart (Guest Merge)</Link> produces the cart that becomes an order.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/77-oncall-pager" className="content-internal-link">On-Call Pager</Link> shares state-driven escalation and event handling.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> encapsulates per-status transition rules.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> publishes order events to downstream consumers.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open/Closed</Link> lets new states and events be added without touching the orchestrator.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

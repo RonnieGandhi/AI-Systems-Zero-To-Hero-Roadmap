@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Airport Management System";
 export const summary = "Design an airport management system supporting flight scheduling, gate assignment, baggage belt allocation, and ground crew dispatch with conflict detection.";
@@ -370,6 +371,10 @@ export class Main {
     console.log(\`Flight AA101 assigned to Gate \${assigned.id}\`);
   }
 }
+
+
+// Run the demo (directly executable).
+Main.run();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -523,58 +528,57 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Class model detailing gate schedule interval booking collections:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The assignment service manages gates and a flight-to-gate map. Each gate keeps a list of booked time intervals behind a lock and knows which aircraft types it fits. Flights carry a schedule plus an accumulating delay. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Airport Management System  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Flight                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - flightNumber: String                               │
-  │ - aircraftType: AircraftType                         │
-  │ - scheduledTime: long                                │
-  │ - duration: long                                     │
-  │ - delay: long                                        │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── assigned to ──► (1) Gate
+                        ┌────────────────────────────────────────────────────────────────┐
+                        │                     GateAssignmentService                      │
+                        ├────────────────────────────────────────────────────────────────┤
+                        │ - gates: List<Gate>                                            │
+                        │ - flightToGateMap: Map<String, Gate>                           │
+                        │ - rwLock: ReentrantReadWriteLock                               │
+                        ├────────────────────────────────────────────────────────────────┤
+                        │ + assignGate(flight, buffer): Gate  «first compatible + free»  │
+                        │ + handleFlightDelay(flight, delay, buffer)  «AHA reassign»     │
+                        └────────────────────────────────┬───────────────────────────────┘
+                                                         │
+                             ┌───────────────────────────┴────────────────────────────┐
+                             │ manages Gates                                          │ assigns Flights
+                             ▼                                                        ▼
+  ┌─────────────────────────────────────────────────────┐        ┌─────────────────────────────────────────┐
+  │                        Gate                         │        │                 Flight                  │
+  ├─────────────────────────────────────────────────────┤        ├─────────────────────────────────────────┤
+  │ - id: String                                        │        │ - flightNumber: String                  │
+  │ - compatibleTypes: Set<AircraftType>                │        │ - aircraftType: AircraftType            │
+  │ - schedule: List<TimeInterval>                      │        │ - scheduledTime, duration, delay: long  │
+  │ - lock: ReentrantReadWriteLock                      │        ├─────────────────────────────────────────┤
+  ├─────────────────────────────────────────────────────┤        │ + addDelay(ms)                          │
+  │ + isCompatible(type): boolean                       │        │ + getActualStart/EndTime()              │
+  │ + hasConflict(start, end): boolean  «overlap test»  │        └─────────────────────────────────────────┘
+  │ + bookInterval(..)  + removeInterval(..)            │
+  └──────────────────────────┬──────────────────────────┘
+                             │
+                             │ books
+                             ▼
+                ┌─────────────────────────┐
+                │      TimeInterval       │
+                ├─────────────────────────┤
+                │ - start, end: long      │
+                │ - flightNumber: String  │
+                └─────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Gate                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - compatibleTypes: Set<AircraftType>                 │
-  │ - schedule: List<TimeInterval>                       │
-  │ - lock: ReentrantReadWriteLock                       │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── owns ──► (Many) TimeIntervals
+  AHA: overlap iff max(startA,startB) < min(endA,endB) -> ONE comparison replaces all before/after/inside cases.
+  Booked window includes a turnaround buffer. On delay: shift window, try to KEEP the gate, migrate only if
+  the shifted window now conflicts -> minimal reassignment, not a full reschedule.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                GateAssignmentService                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - gates: List<Gate>                                  │
-  │ - flightToGateMap: Map<String, Gate>                 │
-  │ - rwLock: ReentrantReadWriteLock                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── manages ──► (Many) Gates
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     TimeInterval                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - start: long                                        │
-  │ - end: long                                          │
-  │ - flightNumber: String                               │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ manages/assigns    ▼── books intervals
+`} />
           <ul>
-            <li><strong>TimeInterval</strong>: Represents an absolute bound epoch millisecond range booked for a specific flight identifier.</li>
-            <li><strong>Compatible Set</strong>: Fast constant-time lookup maps indicating gate structural compatibility against specific aircraft profiles.</li>
+            <li><strong>Interval booking</strong>: Each <code>Gate</code> stores occupied <code>TimeInterval</code> ranges and rejects any overlap, turning gate allocation into interval scheduling.</li>
+            <li><strong>Compatibility sets</strong>: A gate&rsquo;s <code>compatibleTypes</code> set gives O(1) matching so only physically suitable gates are considered.</li>
+            <li><strong>Delay cascades</strong>: <code>GateAssignmentService</code> re-evaluates a delayed flight&rsquo;s interval and migrates it to a new gate only when its current gate conflicts.</li>
           </ul>
         </div>
       ),
@@ -594,6 +598,28 @@ Domain Class Diagram & Entity Relationships:
       ),
     },
     {
+      type: "algorithm",
+      title: "Algorithm: Interval Conflict Detection & Delay Reassignment",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Gate scheduling is the interval-scheduling problem in disguise. A gate can hold one aircraft at a time, so every assignment reduces to asking whether a requested time window overlaps anything already booked, and delays make those windows move.</p>
+          <h3>Overlap Is One Clean Comparison</h3>
+          <p>Two intervals overlap exactly when the later start is before the earlier end, written as max(startA, startB) is less than min(endA, endB). The aha moment is that this single comparison replaces a tangle of edge cases about one interval being before, after, or inside another. A gate is free for a window if that test returns false against every booked interval, and the booked window deliberately includes a turnaround buffer so ground crews have time between aircraft.</p>
+          <h3>Assignment Is Compatibility Plus Non-Overlap</h3>
+          <p>To place a flight, the service scans gates and picks the first that both fits the aircraft type and has no conflicting interval, then books it. Compatibility is a constant-time set check, so the real cost is the overlap scan, which stays small because a gate holds few flights per day.</p>
+          <h3>Delays Trigger Minimal Reassignment</h3>
+          <p>When a flight is delayed, its interval shifts later. The service removes the old booking, recomputes the window, and first tries to keep the same gate. Only if the shifted window now collides with another booking does it release the gate and re-run assignment to migrate the flight. This keeps flights at their original gate whenever possible and reassigns just the ones that truly conflict, avoiding a disruptive full reschedule.</p>
+          <ol>
+            <li>Compute the flight&rsquo;s window including the turnaround buffer.</li>
+            <li>Pick the first compatible gate with no overlapping interval and book it.</li>
+            <li>On delay, remove the old interval and shift the window.</li>
+            <li>Keep the gate if still free, otherwise release and reassign.</li>
+          </ol>
+        </div>
+      ),
+    },
+    {
       type: "execution-workflows",
       title: "Core Execution Workflows",
       icon: "{ }",
@@ -603,7 +629,7 @@ Domain Class Diagram & Entity Relationships:
           <ol>
             <li>An arriving flight requests gate assignment.</li>
             <li>The system compiles flight timestamps and adds the aircraft turnaround buffer.</li>
-            <li>The \`GateAssignmentService\` iterates through physical gates checking structural compatibility.</li>
+            <li>The <code>GateAssignmentService</code> iterates through physical gates checking structural compatibility.</li>
             <li>For compatible gates, the system validates that the target interval has no overlap: <code>max(start1, start2) &lt; min(end1, end2)</code>.</li>
             <li>Upon delay signals, old slots are removed, new intervals are evaluated, and conflict cascades trigger immediate gate reassignment algorithms.</li>
           </ol>
@@ -632,11 +658,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating interval-scheduling gate assignments in Java and Python:</p>
+          <p>Clean reference designs demonstrating interval-scheduling gate assignments in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Airport management is interval scheduling over compatible resources with reactive reassignment, so it connects to other booking and allocation designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/04-meeting-scheduler" className="content-internal-link">Meeting Scheduler</Link> is the canonical interval-conflict scheduling problem.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/34-car-rental-system" className="content-internal-link">Car Rental System</Link> shares time-window resource reservation.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/06-movie-booking-bms" className="content-internal-link">Movie Booking (BookMyShow)</Link> shares conflict-free seat and slot allocation.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps turnaround and reassignment policies.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> notifies terminals and crews on delays.</li>
+          </ul>
         </div>
       ),
     },

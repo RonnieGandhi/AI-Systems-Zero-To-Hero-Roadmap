@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "In-Memory Cache (LRU/LFU)";
 export const summary = "Design a thread-safe in-memory cache with configurable eviction strategies (LRU, LFU), dynamic dynamic TTL expiration, and comprehensive telemetry metrics tracking.";
@@ -349,6 +350,10 @@ export function runDriver(): void {
   const stats = cache.getStats();
   console.log("Hits: " + stats.hits + ", Misses: " + stats.misses + ", Evictions: " + stats.evictions);
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -522,27 +527,59 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Strategy Pattern layout representing interchangeable eviction algorithms:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The cache owns the key-value store, a stats counter, and a pluggable eviction strategy. The strategy is notified on every access, put, and remove so it can maintain its own ordering, and it alone decides which key to evict. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+In-Memory Cache (LRU/LFU)  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      CacheStats                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - hits: LongAdder                                    │
-  │ - misses: LongAdder                                  │
-  │ - evictions: LongAdder                               │
-  │ - capacity: int                                      │
-  │ - store: Map<K, CacheEntry<V>>                       │
-  │ - evictionStrategy: EvictionStrategy<K>              │
-  │ - stats: CacheStats                                  │
-  │ - rwLock: ReentrantReadWriteLock                     │
-  └──────────────────────────────────────────────────────┘
+                                ┌──────────────────────────────────────────────────┐
+                                │               InMemoryCache<K, V>                │
+                                ├──────────────────────────────────────────────────┤
+                                │ - capacity: int                                  │
+                                │ - store: Map<K, CacheEntry<V>>                   │
+                                │ - evictionStrategy: EvictionStrategy<K>          │
+                                │ - stats: CacheStats                              │
+                                │ - rwLock: ReentrantReadWriteLock                 │
+                                ├──────────────────────────────────────────────────┤
+                                │ + get(key): V                                    │
+                                │ + put(key, value, ttlMs): void  «evict if full»  │
+                                │ + getStats(): CacheStats                         │
+                                └─────────────────────────┬────────────────────────┘
+                                                          │
+                    ┌─────────────────────────────────────┼───────────────────────────────────────┐
+                    │ evicts-via                          │ stores (values)                       │ records
+                    ▼                                     ▼                                       ▼
+  ┌───────────────────────────────────┐      ┌─────────────────────────┐      ┌───────────────────────────────────────┐
+  │            «interface»            │      │      CacheEntry<V>      │      │              CacheStats               │
+  │        EvictionStrategy<K>        │      ├─────────────────────────┤      ├───────────────────────────────────────┤
+  ├───────────────────────────────────┤      │ - value: V              │      │ - hits, misses, evictions: LongAdder  │
+  │ + onAccess(key): void             │      │ - expiryTime: long      │      ├───────────────────────────────────────┤
+  │ + onPut(key): void                │      ├─────────────────────────┤      │ + recordHit/Miss/Eviction()           │
+  │ + onRemove(key): void             │      │ + isExpired(): boolean  │      └───────────────────────────────────────┘
+  │ + evict(): K  «AHA picks victim»  │      └─────────────────────────┘
+  └──────────────△────────────────────┘
+                 ┊
+      implements ┊
+                 ├──────────────────────────────────────────┐
+                 ┊                                          ┊
+  ┌──────────────┴─────────────┐        ┌───────────────────┴────────────────────┐
+  │   LRUEvictionStrategy<K>   │        │         LFUEvictionStrategy<K>         │
+  ├────────────────────────────┤        ├────────────────────────────────────────┤
+  │ - order: LinkedHashSet<K>  │        │ - counts: Map<K, Integer>              │
+  ├────────────────────────────┤        │ - timestamps: Map<K, Long>             │
+  │ + evict(): K  «oldest»     │        ├────────────────────────────────────────┤
+  └────────────────────────────┘        │ + evict(): K  «min count, oldest tie»  │
+                                        └────────────────────────────────────────┘
 
-`
-          } />
+  ·· cache forwards onAccess/onPut/onRemove to the strategy; strategy alone names the victim
+
+  Legend:   ◆── owns    ──▶ uses/records    △── implements interface
+`} />
+          <ul>
+            <li><strong>Pluggable eviction</strong>: <code>EvictionStrategy</code> hides whether recency (LRU) or frequency (LFU) drives eviction, chosen at construction.</li>
+            <li><strong>Lazy TTL</strong>: each <code>CacheEntry</code> carries its own expiry, so staleness is resolved on read without a background sweeper.</li>
+            <li><strong>Separated telemetry</strong>: <code>CacheStats</code> isolates hit, miss, and eviction counters from the coordination logic in <code>InMemoryCache</code>.</li>
+          </ul>
         </div>
       ),
     },
@@ -560,6 +597,21 @@ Domain Class Diagram & Entity Relationships:
               <code>CacheStats</code> measures cache hit metadata, <code>CacheEntry</code> monitors lifespans, and <code>InMemoryCache</code> controls coordination.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: O(1) LRU and Tie-Broken LFU Eviction",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The defining challenge of a cache is choosing a victim quickly. Both eviction policies here must keep get and put close to constant time, otherwise the cache becomes the bottleneck it was meant to remove.</p>
+          <h3>LRU in Constant Time</h3>
+          <p>Least-recently-used eviction needs the oldest key available instantly. The classic answer is a hash map paired with a doubly linked list, or equivalently an insertion-ordered set. On every access the key is removed and re-added so it moves to the most-recent end, and eviction simply takes the key at the oldest end. Both operations are O(1) because the map gives direct node access and relinking touches only neighbours.</p>
+          <h3>LFU and the Tie-Breaker</h3>
+          <p>Least-frequently-used eviction tracks an access count per key and evicts the smallest. The subtle part is ties: when several keys share the lowest count, the policy falls back to evicting the one accessed longest ago, so a second timestamp map breaks the tie. The reference implementation scans for the minimum, which is simple and interview-friendly; a production version would bucket keys by frequency to reach O(1).</p>
+          <p>The aha moment is that eviction policy is pure bookkeeping kept entirely outside the store. The cache never inspects access patterns itself; it only forwards onAccess, onPut, and onRemove events and later asks the strategy to name a victim, which is what makes swapping LRU for LFU a one-line change.</p>
         </div>
       ),
     },
@@ -605,11 +657,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating interchangeable eviction caches in Java and Python:</p>
+          <p>Clean reference designs demonstrating interchangeable LRU and LFU eviction caches in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>An in-memory cache is an infrastructure primitive built on swappable policies and concurrent access, so it shares its backbone with other infrastructure and strategy-driven designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory Key-Value Store</Link> is the un-evicted sibling that this cache extends with capacity and TTL.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> is another concurrent infrastructure component with time-bound state.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/30-distributed-id-gen" className="content-internal-link">Distributed ID Generator</Link> is a companion infrastructure building block that also prizes lock-efficient throughput.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the eviction policy swappable at construction.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates telemetry, entry lifespan, and coordination.</li>
+          </ul>
         </div>
       ),
     },

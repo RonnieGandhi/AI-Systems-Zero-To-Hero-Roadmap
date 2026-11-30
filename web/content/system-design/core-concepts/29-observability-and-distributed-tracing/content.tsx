@@ -1,6 +1,7 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "Observability & Distributed Tracing";
@@ -10,17 +11,17 @@ const tablePillars = [
   {
     "pillar": "Logs (Event Records)",
     "mechanic": "Structured, timestamped text lines (JSON) recording discrete local events.",
-    "role": "Rich context detail; answers what went wrong inside a specific thread."
+    "role": "Rich context detail that answers what went wrong inside a specific thread."
   },
   {
     "pillar": "Metrics (Numeric Counters)",
     "mechanic": "Pre-aggregated time-series numeric values (CPU%, QPS, memory profiles).",
-    "role": "Low-overhead monitors; answers whether there is a problem and how large it is."
+    "role": "Low-overhead monitors that answer whether there is a problem and how large it is."
   },
   {
     "pillar": "Traces (Request Pathways)",
     "mechanic": "Correlated spans tracking a single request flow across multiple microservices nodes.",
-    "role": "End-to-end request paths; answers where latency or errors occur across services."
+    "role": "End-to-end request paths that answer where latency or errors occur across services."
   }
 ];
 
@@ -60,7 +61,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">You can't debug a distributed system from logs alone. We instrument metrics (what), logs (why), and traces (where in the call graph) — and tie them together with a shared trace ID.</p>
+          <p className="text-sm mb-3">You can't debug a distributed system from logs alone. We instrument metrics (what), logs (why), and traces (where in the call graph), and tie them together with a shared trace ID.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -84,7 +85,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">Metrics tell you <em>something is wrong</em>; logs tell you <em>what happened locally</em>; traces tell you <em>where in the call chain</em>. You need all three, but at different cost — concept <strong>#33 Time-Series Storage</strong> covers metrics backends; problem <strong>#33 Distributed Tracing</strong> is the tracing HLD.</p>
+          <p className="text-sm text-muted mb-2">Metrics tell you <em>something is wrong</em>, logs tell you <em>what happened locally</em>, and traces tell you <em>where in the call chain</em>. You need all three, but at different cost. The metrics backends are covered in <Link prefetch={false} href="/system-design/core-concepts/33-time-series-and-metrics-storage" className="content-internal-link">Time-Series and Metrics Storage</Link>, and the <Link prefetch={false} href="/system-design/problems/33-distributed-tracing" className="content-internal-link">Distributed Tracing</Link> problem is the full tracing HLD.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">🪵 The Log Microscope</p>
@@ -112,7 +113,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">You cannot fix what you cannot see — metrics, logs, and traces are the production debugging stack. Three lenses:</p>
+          <p className="text-sm mb-2">You cannot fix what you cannot see, and metrics, logs, and traces are the production debugging stack. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -136,12 +137,12 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk a traced request as interview steps. <strong>Step 1 — Ingress:</strong> gateway generates trace-id, spans root span. <strong>Step 2 — Propagate:</strong> inject trace context headers on every RPC hop. <strong>Step 3 — Span per service:</strong> each microservice records start/end, tags, errors. <strong>Step 4 — Export:</strong> spans batch to collector (Jaeger, Tempo). <strong>Step 5 — Correlate:</strong> link metrics (RED) and logs via trace-id for incident drill-down.</p>
+          <p className="text-sm">Walk a traced request as interview steps. <strong>Step 1 (ingress):</strong> the gateway generates a trace-id and opens the root span. <strong>Step 2 (propagate):</strong> inject trace context headers on every RPC hop. <strong>Step 3 (span per service):</strong> each microservice records start and end times, tags, and errors. <strong>Step 4 (export):</strong> spans batch to a collector such as Jaeger or Tempo. <strong>Step 5 (correlate):</strong> link metrics (RED) and logs via the trace-id for incident drill-down.</p>
           <AsciiDiagram diagram={diagram1} />
 
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Mention RED (rate, errors, duration) for each service and trace-id propagation across gRPC — that shows ops maturity beyond drawing boxes.</p>
+            <p className="text-sm mt-1">Mention RED (rate, errors, duration) for each service and trace-id propagation across gRPC, since that shows ops maturity beyond drawing boxes.</p>
           </div>
         </div>
       )
@@ -152,14 +153,11 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Metrics vs logs vs traces — three pillars with different cardinality and cost — we compare:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>The three pillars</strong> — complementary views of system behavior:</li>
-          </ul>
+          <p className="text-sm mb-2">Metrics, logs, and traces are three pillars with different cardinality and cost, which we compare as complementary views of system behavior:</p>
           <ContentTable headers={["Observability Pillar", "Data Model & Mechanic", "Architectural Role"]} rows={tablePillars} />
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
-            <li><strong>SLI / SLO / error budget</strong> — an SLI is a measured signal (e.g., p99 latency &lt; 300ms); an SLO is the target (99.9% of requests meet it over 30 days); the error budget is how much failure you can afford before feature freeze. Burn-rate alerts fire when budget consumption accelerates.</li>
-            <li><strong>Cost order of magnitude</strong> — metrics: ~2 bytes/sample compressed, cheap at millions/sec. Logs: ~500 bytes–2 KB per line, 100–1000x more expensive than metrics at same QPS. Traces: ~1–5 KB per span, most expensive — sample aggressively on success paths, retain all errors.</li>
+            <li><strong>SLI, SLO, and error budget</strong>: An SLI is a measured signal (for example, p99 latency below 300ms), an SLO is the target (99.9% of requests meet it over 30 days), and the error budget is how much failure you can afford before a feature freeze. Burn-rate alerts fire when budget consumption accelerates.</li>
+            <li><strong>Cost order of magnitude</strong>: Metrics are roughly 2 bytes per sample compressed and cheap at millions per second. Logs are roughly 500 bytes to 2 KB per line, which is 100 to 1000 times more expensive than metrics at the same QPS. Traces are roughly 1 to 5 KB per span and the most expensive, so sample aggressively on success paths and retain all errors.</li>
           </ul>
         </div>
       )
@@ -170,7 +168,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Full visibility trades storage cost and instrumentation overhead — we state both:</p>
+          <p className="text-sm mb-2">Full visibility trades against storage cost and instrumentation overhead, so we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -181,7 +179,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Cardinality explosion, missing context propagation, and sampling bias — we name mitigations:</p>
+          <p className="text-sm mb-2">Cardinality explosion, missing context propagation, and sampling bias are the usual pitfalls, so we name mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">Trace storage cost at scale</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> At 50k requests/sec, storing every span and debug log fills Elasticsearch quickly and can cost more than the services being monitored.</p>
@@ -231,15 +229,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Observability connects to circuit breakers, Kafka consumer lag metrics, and microservices patterns:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>#33 Time-Series &amp; Metrics Storage</strong> — Prometheus/TSDB backends for metrics.</li>
-            <li><strong>#25 Circuit Breaker, Retries &amp; Bulkheads</strong> — instrument breaker state and retry counts.</li>
-            <li><strong>#20 Stream Processing Basics</strong> — real-time metric aggregation pipelines.</li>
-            <li><strong>#33 Distributed Tracing</strong> (problem) — span propagation and sampling HLD.</li>
-            <li><strong>#40 Real-Time Dashboard</strong> (problem) — metrics visualization and alerting.</li>
-            <li><strong>#41 Log Aggregation</strong> (problem) — structured log search at scale.</li>
-          </ul>
+          <p className="text-sm">Observability connects to metrics storage, resilience instrumentation, and stream aggregation. The Prometheus and TSDB backends for metrics live in <Link prefetch={false} href="/system-design/core-concepts/33-time-series-and-metrics-storage" className="content-internal-link">Time-Series and Metrics Storage</Link>, while breaker state and retry counts come from <Link prefetch={false} href="/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads" className="content-internal-link">Circuit Breakers, Retries, and Bulkheads</Link>. Real-time metric aggregation pipelines are built on <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link>. For full builds, the <Link prefetch={false} href="/system-design/problems/33-distributed-tracing" className="content-internal-link">Distributed Tracing</Link> problem is the span propagation and sampling HLD, the <Link prefetch={false} href="/system-design/problems/40-realtime-dashboard-metrics" className="content-internal-link">Real-Time Dashboard</Link> problem covers metrics visualization and alerting, and the <Link prefetch={false} href="/system-design/problems/41-log-aggregation-search" className="content-internal-link">Log Aggregation</Link> problem covers structured log search at scale.</p>
         </div>
       )
     },

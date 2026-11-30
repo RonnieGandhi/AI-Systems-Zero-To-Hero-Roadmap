@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Parking Lot";
 export const summary = "Design a multi-floor parking lot that supports entry/exit gates, spot allocation by vehicle type, ticket generation, fee calculation, and pluggable payment processing.";
@@ -778,104 +779,74 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The structured domain model below shows the hierarchy of a robust Object-Oriented Parking Lot implementation:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The diagram below captures each class with its data members and public operations, plus the interfaces and relationships that bind them. Every method shown maps directly to a method in the code blueprint, so the model and the implementation stay in lockstep.</p>
+          <AsciiDiagram diagram={`
+Parking Lot  ·  UML Class Diagram
+======================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Ticket                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - counter: final AtomicInteger                       │
-  │ - ticketId: String                                   │
-  │ - vehicle: Vehicle                                   │
-  │ - spot: ParkingSpot                                  │
-  │ - entryTime: long                                    │
-  │ - exitTime: long                                     │
-  │ - fee: double                                        │
-  │ - isPaid: boolean                                    │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── references ──► (1) Vehicle
-   └──► [has-a] 1 ── references ──► (1) ParkingSpot
+                                 ┌────────────────────────────────────┐
+                                 │            «singleton»             │
+                                 │             ParkingLot             │
+                                 ├────────────────────────────────────┤
+                                 │ - floors: List<ParkingFloor>       │
+                                 │ - activeTickets: Map<id, Ticket>   │
+                                 │ - pricingStrategy: PricingStrategy │
+                                 ├────────────────────────────────────┤
+                                 │ + parkVehicle(v): Ticket           │
+                                 │ + checkoutVehicle(id, type): bool  │
+                                 │ - isSpotCompatible(v, s): bool     │
+                                 └─────────────────┬──────────────────┘
+                                                   │
+               ┌───────────────────────────────────┼───────────────────────────────────┐
+               │ composition ◆                     │ uses                              │
+               │                                   ▼                                   ▼
+  ┌────────────▼─────────────┐        ┌──────────────────────────┐        ┌──────────────────────────┐
+  │       ParkingFloor       │        │       «interface»        │        │        «factory»         │
+  ├──────────────────────────┤        │     PricingStrategy      │        │      PaymentFactory      │
+  │ - name: String           │        ├──────────────────────────┤        ├──────────────────────────┤
+  │ - spots: List<Spot>      │        │ + calculateFee(ms):double│        │ + createPayment(t, amt): │
+  ├──────────────────────────┤        └────────────△─────────────┘        │         Payment          │
+  │ + addSpot(s): void       │                     ┊                      └────────────┬─────────────┘
+  │ + getSpots(): List       │                     ┊                                   │
+  └────────────┬─────────────┘          implements ┊                                   │
+               │                                   ┊                           creates │
+               │ composition ◆                     ┊                                   │
+               │                                   ┊                                   │
+  ┌────────────▼─────────────┐        ┌────────────┴─────────────┐        ┌────────────▼─────────────┐
+  │       ParkingSpot        │        │      HourlyPricing       │        │        «abstract»        │
+  ├──────────────────────────┤        ├──────────────────────────┤        │         Payment          │
+  │ - type: SpotType         │        │ - hourlyRate: double     │        ├──────────────────────────┤
+  │ - isFree: boolean        │        ├──────────────────────────┤        │ - amount: double         │
+  ├──────────────────────────┤        │ + calculateFee(ms):double│        ├──────────────────────────┤
+  │ + reserve(v): bool       │        └──────────────────────────┘        │ + process(): bool        │
+  │      «synchronized»      │                                            └────────────△─────────────┘
+  │ + release(): void        │                                                 extends │
+  └────────────┬─────────────┘                                   CashPayment · CardPayment · UPIPayment
+               │
+               │ holds
+               │
+  ┌────────────▼─────────────┐ association   ┌──────────────────────────┐
+  │        «abstract»        │◀──────────────│          Ticket          │
+  │         Vehicle          │               ├──────────────────────────┤
+  ├──────────────────────────┤               │ - ticketId: String       │
+  │ - licensePlate: String   │               │ - vehicle, spot  (refs)  │
+  │ - type: VehicleType      │               │ - entryTime/exitTime/fee │
+  └────────────△─────────────┘               ├──────────────────────────┤
+               │                             │ + pay(): void            │
+       extends │                             └──────────────────────────┘
+  Motorcycle · Car · Truck
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      ParkingLot                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - floors: List<ParkingFloor>                         │
-  │ - activeTickets: ConcurrentHashMap<String, Ticket>   │
-  │ - pricingStrategy: PricingStrategy                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── owns ──► (Many) ParkingFloor
+  AHA (thread safety): ParkingSpot.reserve() reads isFree AND flips it inside ONE
+  synchronized block, so two entry gates racing for the last free spot can never
+  both win, which removes double-booking on the hot allocation path.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     ParkingSpot                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - type: SpotType                                     │
-  │ - currentVehicle: Vehicle                            │
-  │ - isFree: boolean                                    │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── holds ──► (0..1) Vehicle
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     ParkingFloor                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - spots: List<ParkingSpot>                           │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── owns ──► (Many) ParkingSpot
-
-  ┌──────────────────────────────────────────────────────┐
-  │                       Payment                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - transactionId: String                              │
-  │ - amount: double                                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: CashPayment, CardPayment, UPIPayment
-
-  ┌──────────────────────────────────────────────────────┐
-  │                       Vehicle                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - licensePlate: String                               │
-  │ - type: VehicleType                                  │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: Motorcycle, Car, Truck
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    HourlyPricing                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - hourlyRate: double                                 │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements PricingStrategy
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   PricingStrategy                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: HourlyPricing
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    PaymentFactory                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ◆── composition (owns lifecycle)    △── inheritance / implements
+            ┊─▶ dependency (uses / creates)     ◀── association (references)
+`} />
           <ul>
-            <li><strong>Composition Pattern</strong>: <code>ParkingLot</code> acts as a composite anchor containing <code>ParkingFloor</code> arrays which themselves compose <code>ParkingSpot</code> objects.</li>
-            <li><strong>Polymorphic Spot Matching</strong>: Type compatibility is managed using enums (<code>VehicleType</code> and <code>SpotType</code>), mapped at runtime.</li>
+            <li><strong>Composition spine</strong>: <code>ParkingLot</code> owns many <code>ParkingFloor</code> objects, and each floor owns many <code>ParkingSpot</code> objects, so releasing the lot tears down the whole tree in one place.</li>
+            <li><strong>Polymorphic spot matching</strong>: the <code>isSpotCompatible</code> compatibility matrix maps a <code>VehicleType</code> to the set of <code>SpotType</code> values it may occupy, which keeps allocation rules in one readable method rather than scattered conditionals.</li>
+            <li><strong>Interface seams</strong>: <code>PricingStrategy</code> and the <code>Payment</code> hierarchy are the two extension points an interviewer usually probes, because new pricing rules and new payment rails plug in without touching the orchestrator.</li>
           </ul>
         </div>
       ),
@@ -891,12 +862,38 @@ Domain Class Diagram & Entity Relationships:
               Injecting a <code>PricingStrategy</code> interface (with concrete implementations like <code>HourlyPricing</code> and <code>FlatRatePricing</code>) into the billing engine allows easy adjustments without rewriting exit-gate ticket verification.
             </li>
             <li><strong>Singleton Pattern (ParkingLot)</strong>:
-              Orchestrating state across distinct physical gates requires a single, concurrent source of truth (<code>ParkingLotManager</code>) to prevent overallocation or inconsistent occupancy counts.
+              Orchestrating state across distinct physical gates requires a single, concurrent source of truth (<code>ParkingLot</code>) to prevent overallocation or inconsistent occupancy counts.
             </li>
             <li><strong>Factory Pattern (Payment Processor)</strong>:
-              Resolves dynamic payment modes (Cash, Card, UPI) through a factory resolver at checkout, keeping the payment controller decoupling robust.
+              Resolves dynamic payment modes (Cash, Card, UPI) through a factory at checkout, which keeps the checkout controller decoupled from every concrete payment class.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Spot Allocation",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <h3>Baseline: linear best-fit scan</h3>
+          <p>
+            The reference implementation walks floors and spots in order and parks the vehicle in the first compatible free spot it finds. This is simple, correct, and easy to reason about in an interview. The cost is <code>O(F × S)</code> per entry, where <code>F</code> is the number of floors and <code>S</code> the spots per floor, so a full lot scanned on every arrival becomes the bottleneck once traffic climbs.
+          </p>
+          <ol>
+            <li>For each floor, scan its spots in order.</li>
+            <li>Skip a spot when it is occupied or when its <code>SpotType</code> cannot hold the vehicle&rsquo;s <code>VehicleType</code>.</li>
+            <li>On the first match, atomically reserve the spot, mint a <code>Ticket</code>, and return.</li>
+            <li>When no floor yields a spot, reject entry and keep the gate closed.</li>
+          </ol>
+          <h3>Optimization: per-type free-spot index (the aha moment)</h3>
+          <p>
+            To make allocation <code>O(1)</code>, keep one queue of free spots per <code>SpotType</code> rather than rescanning the whole lot. Parking pops the head of the queue for a compatible type, and checkout pushes the released spot back. When a motorcycle can also use a compact or large spot, consult the queues in a preferred order so small vehicles do not starve large spots that trucks need. This keeps the hot path constant time while the compatibility rules stay in one place.
+          </p>
+          <p>
+            If the interviewer asks for the nearest spot to an entry gate instead of any spot, swap each queue for a min-heap keyed by walking distance from that gate. Allocation stays <code>O(log S)</code> and the rest of the design is untouched, which is exactly why the free-spot index sits behind the same reserve and release methods.
+          </p>
         </div>
       ),
     },
@@ -909,7 +906,7 @@ Domain Class Diagram & Entity Relationships:
           <h3>1. Vehicle Entry Workflow</h3>
           <ol>
             <li>Vehicle pulls up to Entry Gate and triggers sensor.</li>
-            <li>System queries <code>ParkingLotManager</code> for an available spot matching the vehicle type.</li>
+            <li>The <code>ParkingLot</code> orchestrator is queried for an available spot matching the vehicle type.</li>
             <li>If spot is found:
               <ol type="a">
                 <li>Spot is marked as occupied (atomically).</li>
@@ -925,7 +922,7 @@ Domain Class Diagram & Entity Relationships:
             <li>Vehicle arrives at Exit Gate and scans <code>Ticket</code>.</li>
             <li>System calculates duration: <code>duration = currentTime - entryTime</code>.</li>
             <li>The active <code>PricingStrategy</code> calculates total fees.</li>
-            <li>User selects payment method; the <code>PaymentFactory</code> resolves details and issues a checkout transaction.</li>
+            <li>The user selects a payment method, and the <code>PaymentFactory</code> resolves the concrete processor before issuing a checkout transaction.</li>
             <li>Upon success, the associated <code>ParkingSpot</code> is released, gate barrier raises, and a receipt prints.</li>
           </ol>
         </div>
@@ -954,11 +951,39 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Below is a clean, multi-language codebase blueprint showcasing our design patterns and thread-safety strategies in Java and Python:</p>
+          <p>Below is a clean, multi-language blueprint that puts the design patterns and thread-safety strategies into runnable Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>The parking lot shares its allocation, reservation, and payment machinery with several other machine coding problems. Explore these to see the same patterns applied under different constraints.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/06-movie-booking-bms" className="content-internal-link">Movie Booking (BookMyShow)</Link> takes the same reserve-then-pay flow and adds seat-level locking with payment rollback.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/16-hotel-booking" className="content-internal-link">Hotel Booking System</Link> allocates rooms over date ranges, which generalises spot allocation into interval reservations.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/34-car-rental-system" className="content-internal-link">Car Rental System</Link> reuses fleet allocation with strategy-based pricing and return billing.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/03-elevator-system" className="content-internal-link">Elevator System</Link> is the sibling infrastructure problem where a dispatch strategy replaces the spot compatibility matrix.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleton" className="content-internal-link">Singleton</Link> keeps one authoritative <code>ParkingLot</code> so occupancy never forks across gates.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes <code>PricingStrategy</code> swappable at runtime.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory</Link> resolves the concrete <code>Payment</code> type at checkout.</li>
+          </ul>
+          <h3>Core Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link> explains how to make checkout safe against retried payment calls.</li>
+          </ul>
         </div>
       ),
     },

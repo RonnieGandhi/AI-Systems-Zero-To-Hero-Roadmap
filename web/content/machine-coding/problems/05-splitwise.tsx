@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Splitwise";
 export const summary = "Design an expense-splitting app where users can add shared expenses, track who owes whom, and settle debts with minimum cash-flow transactions.";
@@ -650,6 +651,10 @@ export async function runDriver(): Promise<void> {
     console.log("  -> " + plan);
   }
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -921,82 +926,68 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structured layout showcasing decoupling of split styles and central service operations:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service holds the directed balance graph and fans out to the expense record, the pluggable split strategy resolved through a factory, and the abstract split hierarchy. Concrete strategies validate and compute shares, while the split subclasses carry per-user amounts. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Splitwise  ·  UML Class Diagram
+============================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Split                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - user: User                                         │
-  │ - amount: double                                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [is-a] inherited by: EqualSplit, ExactSplit, PercentSplit
-   ├──► [has-a] 1 ── holds ──► (1) User
-   └──► [has-a] 1 ── holds ──► (1) Amount
+                           ┌───────────────────────────────────────────────────┐
+                           │                 SplitwiseService                  │
+                           ├───────────────────────────────────────────────────┤
+                           │ - users: Map<String, User>                        │
+                           │ - balanceSheet: Map<String, Map<String, Double>>  │
+                           │ - expenses: List<Expense>                         │
+                           │ - lock: ReentrantLock                             │
+                           ├───────────────────────────────────────────────────┤
+                           │ + addExpense(desc, amt, by, splits, type)         │
+                           │ + settleUp(): List<String>                        │
+                           │ - updateBalance(a, b, amt): void                  │
+                           └─────────────────────────┬─────────────────────────┘
+                                                     │
+               ┌─────────────────────────────────────┼────────────────────────────────────────────────────┐
+               │                                     │                                                    │
+               ▼                                     ▼                                                    ▼
+  ┌─────────────────────────┐   ┌────────────────────────────────────────┐                      ┌───────────────────┐
+  │         Expense         │   │              «interface»               │                      │    «abstract»     │
+  ├─────────────────────────┤   │          ExpenseSplitStrategy          │                      │       Split       │
+  │ - id: String            │   ├────────────────────────────────────────┤                      ├───────────────────┤
+  │ - description: String   │   │ + calculateAndValidate(splits, total)  │                      │ - user: User      │
+  │ - amount: double        │   └────────────────────△───────────────────┘                      │ # amount: double  │
+  │ - paidBy: User          │                        ┊                                          └─────────△─────────┘
+  │ - splits: List<Split>   │                        ┊                                                    │
+  │ - splitType: SplitType  │             implements ┊                                                    │
+  └─────────────────────────┘                        ┊                                                    │
+                                                     ┊                                            extends │
+                   ┌─────────────────────────────────┼─────────────────────────────────┐                  │
+                   ┊                                 ┊                                 ┊                  │
+    ┌──────────────┴──────────────┐   ┌──────────────┴──────────────┐   ┌──────────────┴──────────────┐   │
+    │     EqualSplitStrategy      │   │     ExactSplitStrategy      │   │    PercentSplitStrategy     │   │
+    ├─────────────────────────────┤   ├─────────────────────────────┤   ├─────────────────────────────┤   │
+    │ + calculateAndValidate(..)  │   │ + calculateAndValidate(..)  │   │ + calculateAndValidate(..)  │   │
+    └─────────────────────────────┘   └─────────────────────────────┘   └─────────────────────────────┘   │
+                                                                                                          │
+                                                                                 ┌────────────────────────┼──────────────────────────┐
+                                                                                 │                        │                          │
+  ┌─────────────────────────────────────────┐    ┌──────────────────┐      ┌─────┴──────┐   ┌─────────────┴────────────┐   ┌─────────┴──────────┐
+  │       ExpenseSplitStrategyFactory       │    │       User       │      │ EqualSplit │   │        ExactSplit        │   │    PercentSplit    │
+  ├─────────────────────────────────────────┤    ├──────────────────┤      ├────────────┤   ├──────────────────────────┤   ├────────────────────┤
+  │ - strategies: Map<SplitType, Strategy>  │    │ - id: String     │      └────────────┘   │ + ExactSplit(user, amt)  │   │ - percent: double  │
+  ├─────────────────────────────────────────┤    │ - name: String   │                       └──────────────────────────┘   └────────────────────┘
+  │ + getStrategy(type): Strategy           │    │ - email: String  │
+  └─────────────────────────────────────────┘    └──────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Expense                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - description: String                                │
-  │ - amount: double                                     │
-  │ - paidBy: User                                       │
-  │ - splits: List<Split>                                │
-  │ - splitType: SplitType                               │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── aggregates ──► (Many) Splits
+  AHA: settleUp() nets every pairwise debt into one balance per person,
+  then greedily pays the largest debtor to the largest creditor (heaps),
+  giving <= N-1 transfers; shares floor to cents and dump the remainder on split[0].
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   SplitwiseService                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - users: Map<String, User>                           │
-  │ - balanceSheet: Map<String, Map<String, Double>>     │
-  │ - expenses: List<Expense>                            │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── tracks ──► (1) BalanceSheet
+  Legend:   ◆── composition / owns    ┄▶ uses (factory+strategy)    △── implements / extends
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         User                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - name: String                                       │
-  │ - email: String                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     PercentSplit                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - percent: double                                    │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] extends Split
-
-  ┌──────────────────────────────────────────────────────┐
-  │             ExpenseSplitStrategyFactory              │
-  ├──────────────────────────────────────────────────────┤
-  │ - strategies: final Map<SplitType, ExpenseSplitS...  │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                 ExpenseSplitStrategy                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: EqualSplitStrategy, ExactSplitStrategy, PercentSplitStrategy
-
-`
-          } />
+  Factory resolves one ExpenseSplitStrategy per SplitType and hands it to SplitwiseService.
+`} />
           <ul>
-            <li><strong>Strategy Inheritance</strong>: <code>Split</code> acts as a polymorphic abstract base, enabling split type behaviors (Equal vs Percentage) to extend dynamically.</li>
-            <li><strong>Graph Balance Sheet</strong>: <code>BalanceSheet</code> stores a consolidated directed graph representation (<code>Map&lt;User, Map&lt;User, Double&gt;&gt;</code>) of net values.</li>
+            <li><strong>Directed balance graph</strong>: <code>balanceSheet</code> is a <code>Map&lt;User, Map&lt;User, Double&gt;&gt;</code>, so who owes whom is one consolidated graph rather than a row per expense.</li>
+            <li><strong>Strategy plus factory</strong>: each split type has its own validator, and the factory resolves the right one by <code>SplitType</code>, so adding a new rule never touches the service.</li>
+            <li><strong>Polymorphic splits</strong>: <code>Split</code> is the abstract base, and <code>EqualSplit</code>, <code>ExactSplit</code>, and <code>PercentSplit</code> extend it to carry their own share data.</li>
           </ul>
         </div>
       ),
@@ -1015,6 +1006,35 @@ Domain Class Diagram & Entity Relationships:
               Decoupling debt settlement algorithms from storage collections allows you to upgrade standard greedy solvers to complex cycle-detection systems without refactoring the core Balance maps.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Minimum Cash Flow Settlement",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <h3>From a web of debts to a net position per person</h3>
+          <p>
+            After many expenses the pairwise debts form a tangled graph. The first step collapses it: for each person, sum every amount they owe and every amount owed to them into a single net figure. A negative net means the person is a debtor, a positive net means a creditor, and the sum of all nets is always zero because every dollar lent is a dollar borrowed.
+          </p>
+          <h3>Greedy matching of the largest debtor to the largest creditor</h3>
+          <p>
+            The settlement then repeatedly pairs the person who owes the most with the person who is owed the most, transfers the smaller of the two magnitudes, and drops whoever reaches zero. Clearing the biggest balance each round removes at least one person per transfer, which keeps the number of payments low. A max-heap of creditors and a min-heap of debtors gives the two extremes in logarithmic time per step.
+          </p>
+          <ol>
+            <li>Aggregate net balances, then split people into debtors and creditors.</li>
+            <li>Pull the largest debtor and largest creditor, settle <code>min(debt, credit)</code>, and record the payment.</li>
+            <li>Re-insert whoever still has a non-zero balance, and repeat until both heaps drain.</li>
+          </ol>
+          <p>
+            This greedy pass produces at most N minus 1 transfers for N people, which is excellent in practice. Finding the provably minimum number of transfers is NP-hard because it is equivalent to a subset-sum partition, so the greedy heap approach is the standard interview answer and only a brute-force subset search can do better on tiny inputs.
+          </p>
+          <h3>Guarding against floating point drift</h3>
+          <p>
+            Splitting ten dollars three ways leaves a one-cent remainder, so every strategy floors each share to cents and then pushes the leftover onto the first participant. All comparisons use a small epsilon rather than exact equality, which keeps a stray fraction of a cent from spawning a phantom one-cent debt.
+          </p>
         </div>
       ),
     },
@@ -1076,11 +1096,37 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations showing robust split allocations and graph settlement algorithms in Java and Python:</p>
+          <p>Production reference implementations showing robust split allocations, floating-point protection, and the heap-based settlement in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Splitwise combines a pluggable calculation strategy with a graph-reduction algorithm over money. Both halves recur across fintech and ledger-style designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/19-digital-wallet" className="content-internal-link">Digital Wallet</Link> moves money between accounts with the same balance-consistency and atomicity concerns.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/13-atm-machine" className="content-internal-link">ATM Machine</Link> adds transactional state and withdrawal limits on top of balance tracking.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link> shows the same strategy-plus-factory pairing applied to pricing.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes equal, exact, and percentage splitting interchangeable.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory</Link> resolves the concrete split strategy from a <code>SplitType</code>.</li>
+          </ul>
+          <h3>Core Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link> explains how a retried expense avoids corrupting the balance graph.</li>
+          </ul>
         </div>
       ),
     },

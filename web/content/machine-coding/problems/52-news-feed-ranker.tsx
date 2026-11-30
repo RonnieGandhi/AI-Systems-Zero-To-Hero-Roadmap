@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "News Feed Ranker";
 export const summary = "Design a news feed ranking system that selects and scores posts from a user's social graph, applies engagement-based ranking signals, and produces a personalized, paginated feed.";
@@ -316,6 +317,10 @@ export class Main {
     feed.forEach(post => console.log(\`  - [\${post.authorId}] \${post.content}\`));
   }
 }
+
+
+// Run the demo (directly executable).
+Main.run();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -460,49 +465,47 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout modeling scoring extractors and generation pipelines:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The feed service holds posts by author, the follow graph, and per-user affinities. For each request it builds scored candidates using a stateless signal extractor, sorts them, caps per author, and paginates. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+News Feed Ranker  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     FeedService                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - authorPosts: Map<String, List<Post>>               │
-  │ - userFollows: Map<String, Set<String>>              │
-  │ - userAffinities: Map<String, Map<String, Double>>   │
-  │ - lock: ReentrantReadWriteLock                       │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── queries ──► (1) SignalExtractor
-   └──► [has-a] 1 ── ranks candidates to ──► (1) Feed
+                             ┌────────────────────────────────────────────────────────────────────────────┐
+                             │                                FeedService                                 │
+                             ├────────────────────────────────────────────────────────────────────────────┤
+                             │ - authorPosts: Map<String, List<Post>>                                     │
+                             │ - userFollows: Map<String, Set<String>>                                    │
+                             │ - userAffinities: Map<String, Map<String, Double>>                         │
+                             │ - lock: ReentrantReadWriteLock                                             │
+                             ├────────────────────────────────────────────────────────────────────────────┤
+                             │ + addPost(p)  + followUser(a, b)                                           │
+                             │ + getFeed(user, page, size, cap, decay): List<Post>  «AHA score+sort+cap»  │
+                             └──────────────────────────────────────┬─────────────────────────────────────┘
+                                                                    │
+                        ┌───────────────────────────────────────────┼────────────────────────────────────────┐
+                        │ scores-with                               │ ranks                                  │ retrieves
+                        ▼                                           ▼                                        ▼
+  ┌──────────────────────────────────────────┐      ┌───────────────────────────────┐      ┌──────────────────────────────────┐
+  │               «stateless»                │      │         FeedCandidate         │      │               Post               │
+  │             SignalExtractor              │      ├───────────────────────────────┤      ├──────────────────────────────────┤
+  ├──────────────────────────────────────────┤      │ - post: Post                  │      │ - id, authorId, content: String  │
+  │ + computeRecencyDecay(..)  «e^(-λ·age)»  │      │ - score: double               │      │ - timestamp: long                │
+  │ + computeEngagementScore(..)             │      ├───────────────────────────────┤      │ - likes, comments, shares: int   │
+  │ + computeEdgeWeight(..)                  │      │ + compareTo(o)  «desc score»  │      └──────────────────────────────────┘
+  └──────────────────────────────────────────┘      └───────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Post                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - authorId: String                                   │
-  │ - content: String                                    │
-  │ - timestamp: long                                    │
-  │ - likes: int                                         │
-  │ - comments: int                                      │
-  │ - shares: int                                        │
-  │ - post: Post                                         │
-  │ - score: double                                      │
-  └──────────────────────────────────────────────────────┘
+                                                                    FeedCandidate wraps a Post + transient score (ranking never mutates the Post)
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   SignalExtractor                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
+  AHA: score = engagement × decay × affinity (MULTIPLICATIVE) -> a post must be engaging AND recent AND
+  relevant to rank. Decay = e^(-λ·ageHours) keeps the feed fresh. After sorting, a per-author cap is applied
+  as a post-sort pass so the best posts still win but no single author dominates; then slice for the page.
 
-`
-          } />
+  Legend:   ◆── owns    ──▶ scores/ranks/retrieves
+`} />
           <ul>
-            <li><strong>FeedCandidate Wrapper</strong>: Attaches temporary evaluation scores to a base \`Post\` entity for clean, mutable sorting.</li>
-            <li><strong>Affinity Affinity Edge Map</strong>: Tracks bidirectional closeness metrics between users to boost close friends.</li>
+            <li><strong>Candidate scoring</strong>: <code>FeedCandidate</code> pairs a post with a transient score, so ranking never mutates the underlying <code>Post</code>.</li>
+            <li><strong>Pluggable signals</strong>: <code>SignalExtractor</code> keeps recency, engagement, and affinity as separate pure functions that combine into one score.</li>
+            <li><strong>Graph-backed retrieval</strong>: <code>FeedService</code> gathers candidates only from authors the user follows, bounding the work per request.</li>
           </ul>
         </div>
       ),
@@ -515,9 +518,31 @@ Domain Class Diagram & Entity Relationships:
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Pattern</strong>: Enables swappable rank evaluation models, supporting switching from manual linear weights to machine-learned heuristics cleanly.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates scoring maths (\`SignalExtractor\`) entirely from graph queries (\`FeedService\`).</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates scoring maths (<code>SignalExtractor</code>) entirely from graph queries (<code>FeedService</code>).</li>
             <li><strong>Open-Closed Principle (OCP)</strong>: Adding new signals (e.g. hashtags, media types) requires no architectural redesign of the core traverser.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Multi-Signal Scoring, Decay & Diversity",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Ranking a feed is a blend-and-sort problem. The engine must fuse several incomparable signals into one number, keep fresh content from being buried by old viral posts, and stop any single prolific author from dominating the screen.</p>
+          <h3>One Score From Many Signals</h3>
+          <p>Each candidate post gets three signals: an engagement score weighting shares above comments above likes, a time-decay factor, and an affinity edge weight for how close the viewer is to the author. The aha moment is the multiplicative combination: engagement is multiplied by decay and by affinity rather than added. Multiplication means a stale post or a near-stranger author drags the whole score toward zero, so a post must be engaging and recent and relevant to rank highly, which matches how real feeds feel.</p>
+          <h3>Exponential Decay Keeps The Feed Fresh</h3>
+          <p>Recency uses exponential decay, e to the power of negative lambda times age in hours. A brand-new post keeps nearly its full score while a day-old post is heavily discounted, and the decay rate lambda is a single tunable knob controlling how fast the feed forgets. This prevents one hugely popular old post from permanently outranking everything new.</p>
+          <h3>Diversity Capping After The Sort</h3>
+          <p>After sorting by score, the engine walks the ranked list and admits at most a fixed number of posts per author, skipping the rest. Doing this as a post-sort pass, rather than during scoring, guarantees the best posts still win while no author monopolizes the feed. Only then is the list sliced for the requested page.</p>
+          <ol>
+            <li>Gather candidate posts from followed authors.</li>
+            <li>Score each as engagement times decay times affinity.</li>
+            <li>Sort descending, then cap posts per author for diversity.</li>
+            <li>Slice the capped list to the requested page.</li>
+          </ol>
         </div>
       ),
     },
@@ -562,11 +587,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating personalized feed ranking in Java and Python:</p>
+          <p>Clean reference designs demonstrating personalized feed ranking in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A feed ranker fuses graph retrieval, weighted scoring, and diversity, so it connects to other social-graph and ranking designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/28-linkedin-social-graph" className="content-internal-link">LinkedIn Social Graph</Link> supplies the follow graph these candidates come from.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/45-tinder-swipe-engine" className="content-internal-link">Tinder Swipe Engine</Link> shares multi-signal candidate ranking.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/49-fraud-detection-rules" className="content-internal-link">Fraud Detection Rules</Link> shares weighted multi-signal scoring.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps ranking and scoring models.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates signal extraction from graph retrieval.</li>
+          </ul>
         </div>
       ),
     },

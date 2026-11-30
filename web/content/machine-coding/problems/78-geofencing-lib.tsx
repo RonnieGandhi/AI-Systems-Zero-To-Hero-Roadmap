@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Geofencing Library";
 export const summary = "Design a geofencing library supporting polygon zone creation, point-in-polygon containment tests, entry/exit event generation, and efficient spatial indexing for large numbers of zones.";
@@ -633,71 +634,66 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Geo-filtering processes, Ray-Casting checks, and transition workflows:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A location update flows through the spatial index for a cheap bounding-box filter, then the ray-casting tester for exact containment, and finally a set diff that emits enter and exit events. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Geofencing Library  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    GeofenceEvent                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - userId: String                                     │
-  │ - zoneId: String                                     │
-  │ - type: EventType                                    │
-  │ - timestampMs: long                                  │
-  └──────────────────────────────────────────────────────┘
+                         ┌─────────────────────────────────────────────────────────┐
+                         │                     GeofenceMonitor                     │
+                         ├─────────────────────────────────────────────────────────┤
+                         │ - spatialIndex: SpatialIndex                            │
+                         │ - userActiveZonesMap: Map<String, Set<String>>          │
+                         ├─────────────────────────────────────────────────────────┤
+                         │ + updateLocation(userId, point)  «AHA set-diff events»  │
+                         └────────────────────────────┬────────────────────────────┘
+                                                      │
+                          ┌───────────────────────────┴────────────────────────────┬─────────────────────────────────────────────┐
+                          │ prefilter zones                                        │ exact test                                  │ emits
+                          ▼                                                        ▼                                             ▼
+  ┌───────────────────────────────────────────────┐     ┌────────────────────────────────────────────────────┐     ┌───────────────────────────┐
+  │                 SpatialIndex                  │     │                      «static»                      │     │       GeofenceEvent       │
+  ├───────────────────────────────────────────────┤     │                PointInPolygonTester                │     ├───────────────────────────┤
+  │ - zones: List<GeoZone>                        │     ├────────────────────────────────────────────────────┤     │ - userId, zoneId: String  │
+  ├───────────────────────────────────────────────┤     │ + contains(point, zone)  «AHA ray cast, even-odd»  │     │ - type: EventType         │
+  │ + addZone(z)  removeZone(id)                  │     └────────────────────────────────────────────────────┘     │ - timestampMs: long       │
+  │ + getCandidates(point)  «AHA bbox prefilter»  │                                                                └───────────────────────────┘
+  └───────────────────────────────────────────────┘
+                          ◆ zones[]
+                          │
+                          ▼
+           ┌─────────────────────────────┐
+           │           GeoZone           │
+           ├─────────────────────────────┤
+           │ - zoneId, name: String      │
+           │ - polygon: List<Point>      │
+           │ - boundingBox: BoundingBox  │
+           └─────────────────────────────┘
+                          holds bbox + polygon of Point
+                ┌─────────┴───────────────────┐
+                │                             │
+                ▼                             ▼
+  ┌───────────────────────────┐      ┌────────────────┐
+  │        BoundingBox        │      │     Point      │
+  ├───────────────────────────┤      ├────────────────┤
+  │ - minLat, maxLat: double  │      │ - lat: double  │
+  │ - minLng, maxLng: double  │      │ - lng: double  │
+  ├───────────────────────────┤      └────────────────┘
+  │ + contains(p)             │
+  └───────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     BoundingBox                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - minLat: double                                     │
-  │ - maxLat: double                                     │
-  │ - minLng: double                                     │
-  │ - maxLng: double                                     │
-  └──────────────────────────────────────────────────────┘
+  Pipeline:  point ─bbox O(1)─▶ candidates ─ray cast─▶ containing set ─diff vs prev─▶ ENTER / EXIT events
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       GeoZone                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - zoneId: String                                     │
-  │ - name: String                                       │
-  │ - polygon: List<Point>                               │
-  │ - boundingBox: BoundingBox                           │
-  └──────────────────────────────────────────────────────┘
+  AHA: a cheap axis-aligned BBOX rejects most zones before any polygon math (N -> K candidates). Ray casting
+  then counts edge crossings: ODD = inside, EVEN = outside (handles concave shapes). ENTER/EXIT fall out of a
+  SET DIFFERENCE between the user's previous and current zone sets -- no special-casing of transitions.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Point                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - lat: double                                        │
-  │ - lng: double                                        │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   GeofenceMonitor                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - spatialIndex: SpatialIndex                         │
-  │ - userActiveZonesMap: ConcurrentHashMap<String, ...  │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     SpatialIndex                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - zones: List<GeoZone>                               │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                 PointInPolygonTester                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association/flow    ◆── composition    «static» pure geometry    even-odd rule = containment
+`} />
           <ul>
-            <li><strong>GeoZone</strong>: Contains polygon vertices and a fast bounding box pre-filter coordinate window.</li>
-            <li><strong>SpatialIndex</strong>: Maintains registered zones, returning candidate lists for location points.</li>
-            <li><strong>GeofenceMonitor</strong>: Manages user active zone maps and builds ENTER/EXIT event timelines.</li>
+            <li><strong>GeoZone</strong>: Pairs the exact polygon with a precomputed bounding box used as a fast pre-filter.</li>
+            <li><strong>SpatialIndex</strong>: Narrows the candidate zones for a point before any expensive geometry runs.</li>
+            <li><strong>GeofenceMonitor</strong>: Diffs the previous and current zone sets per user to produce enter and exit events.</li>
           </ul>
         </div>
       ),
@@ -713,6 +709,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>State Transition Observer Pattern</strong>: Listens for location coordinates and translates changes into geofence crossings.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates coordinates representation, polygon bounding boxes, crossing geometry, index lookups, and lifecycle state changes.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Bounding-Box Prefilter, Ray Casting & Set Diff",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Deciding which zones a moving user is inside, cheaply and correctly, rests on three layered ideas: a coarse filter, an exact geometric test, and a transition diff.</p>
+          <h3>Cheap Rejection Before Expensive Geometry</h3>
+          <p>Running full point-in-polygon math against every zone would cost O(total vertices) per location update. The aha moment is that most zones can be rejected almost for free using an axis-aligned bounding box: if the point is outside a zone's min and max latitude or longitude, it cannot possibly be inside the polygon. The index checks these rectangles first and narrows thousands of zones down to a handful of real candidates, so the costly test runs only where it might matter.</p>
+          <h3>Ray Casting For Exact Containment</h3>
+          <p>For each surviving candidate the tester casts a horizontal ray from the point and counts how many polygon edges it crosses. An odd number of crossings means the point is inside, even means outside, which is the classic even-odd rule. This handles concave and oddly shaped zones that a simple distance check cannot, and it runs in time proportional to the polygon's edges.</p>
+          <h3>Events From A Set Difference</h3>
+          <p>Containment alone is not enough; users want to know when they cross a boundary. The monitor keeps the set of zones a user was last inside and compares it with the freshly computed set. Zones newly present fire an enter event, zones newly absent fire an exit, and unchanged zones stay silent. Modeling transitions as a set difference makes enter and exit fall out naturally with no special casing.</p>
+          <ol>
+            <li>Reject far zones using bounding-box comparisons.</li>
+            <li>Ray cast against each candidate and apply the even-odd rule.</li>
+            <li>Build the current set of containing zones.</li>
+            <li>Diff against the previous set to emit enter and exit events.</li>
+          </ol>
         </div>
       ),
     },
@@ -769,11 +787,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating spatial indices, ray-casting point-in-polygon containment tests, and entry/exit monitors in Java and Python:</p>
+          <p>Production reference implementations demonstrating spatial indices, ray-casting point-in-polygon containment tests, and entry/exit monitors in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A geofencing library is a spatial indexing and geometry problem, so it connects to other location and search designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/79-foursquare-checkin" className="content-internal-link">Foursquare Check-in</Link> builds location features on top of zone containment.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/60-property-rental-airbnb" className="content-internal-link">Property Rental</Link> shares geo search and bounding-box filtering.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/69-user-presence" className="content-internal-link">User Presence</Link> shares per-user state diffing and events.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> isolates the containment test behind a clean boundary.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates indexing, geometry, and event tracking.</li>
+          </ul>
         </div>
       ),
     },

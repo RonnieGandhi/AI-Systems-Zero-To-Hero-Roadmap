@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Hotel Booking System";
 export const summary = "Design a hotel booking system supporting room search by date range and type, reservation management, concurrent booking prevention, and cancellation with refund policy.";
@@ -317,6 +318,10 @@ export function runDriver() {
     hotel.cancelReservation(r1.id, now); // Should yield 50% refund since it's 24 hours in advance
   }
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -462,60 +467,64 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between hotel rooms and bookings:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service owns the room inventory and reservation ledger and delegates refund maths to a pluggable cancellation strategy. Each room carries its own lock so bookings for different rooms never contend, and each reservation knows how to test its own date overlap. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Hotel Booking System  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 HotelBookingService                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - rooms: Map<String, Room>                           │
-  │ - reservations: List<Reservation>                    │
-  │ - cancellationStrategy: CancellationStrategy         │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── maps ──► (Many) Rooms
-   ├──► [has-a] 1 ── maps ──► (Many) Reservations
-   └──► [has-a] 1 ── delegates ──► (1) CancellationStrategy
+                                        ┌──────────────────────────────────────────────────┐
+                                        │               HotelBookingService                │
+                                        ├──────────────────────────────────────────────────┤
+                                        │ - rooms: Map<String, Room>                       │
+                                        │ - reservations: List<Reservation>                │
+                                        │ - cancellationStrategy: CancellationStrategy     │
+                                        ├──────────────────────────────────────────────────┤
+                                        │ + findAvailableRooms(in, out, type): List<Room>  │
+                                        │ + bookRoom(guest, roomId, in, out): Reservation  │
+                                        │ + cancelReservation(resId, time): double         │
+                                        └─────────────────────────┬────────────────────────┘
+                                                                  │
+                 ┌────────────────────────────────────────────────┼───────────────────────────────────────────────────────┐
+                 │ owns                                           │ ledger                                                │ delegates
+                 ▼                                                ▼                                                       ▼
+  ┌─────────────────────────────┐        ┌────────────────────────────────────────────────┐        ┌────────────────────────────────────────────┐
+  │            Room             │        │                  Reservation                   │        │                «interface»                 │
+  ├─────────────────────────────┤        ├────────────────────────────────────────────────┤        │            CancellationStrategy            │
+  │ - id: String                │        │ - id: String                                   │        ├────────────────────────────────────────────┤
+  │ - type: RoomType            │        │ - guestName: String                            │        │ + calculateRefund(paid, in, time): double  │
+  │ - basePrice: double         │        │ - room: Room                                   │        └───────────────────△────────────────────────┘
+  │ - lock: ReentrantLock       │        │ - checkIn, checkOut: long                      │                            ┊
+  ├─────────────────────────────┤        │ - cost: double                                 │                            ┊
+  │ + getLock(): ReentrantLock  │        │ - cancelled: boolean                           │                            ┊
+  └─────────────────────────────┘        ├────────────────────────────────────────────────┤                            ┊
+                                         │ + overlaps(start, end): bool  «AHA half-open»  │                            ┊
+                                         │ + cancel(): void                               │                            ┊
+                                         └────────────────────────────────────────────────┘                            ┊
+                                                                                                                       ┊ implements
+                                                                                                            ┌──────────┴────────────────┐
+                                                                                                            ┊                           ┊
+                                                                                     ┌────────────────────────────────┐     ┌───────────────────────────────────┐
+                                                                                     │  FlexibleCancellationStrategy  │     │ NonRefundableCancellationStrategy │
+                                                                                     ├────────────────────────────────┤     ├───────────────────────────────────┤
+                                                                                     │ + calculateRefund(..): double  │     │ + calculateRefund(..): double     │
+                                                                                     └────────────────────────────────┘     └───────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     Reservation                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - guestName: String                                  │
-  │ - room: Room                                         │
-  │ - checkIn: long                                      │
-  │ - checkOut: long                                     │
-  │ - cost: double                                       │
-  │ - cancelled: boolean                                 │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── references ──► (1) Room
+   ┌──────────────────────────┐
+   │          «enum»          │
+   │         RoomType         │
+   ├──────────────────────────┤
+   │ SINGLE / DOUBLE / SUITE  │
+   └──────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         Room                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - type: RoomType                                     │
-  │ - basePrice: double                                  │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
+  AHA: lock lives on Room, not the service, so different rooms book in parallel.
+  Commit re-checks overlap under the lock to close the check-then-act race.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 CancellationStrategy                 │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: FlexibleCancellationStrategy, NonRefundableCancellationStrategy
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ references    △── implements interface    ·· uses enum
+`} />
           <ul>
-            <li><strong>Polymorphic Room Profiles</strong>: <code>Room</code> registers individual types and prices.</li>
-            <li><strong>Overlapping Reservations</strong>: <code>Reservation</code> houses guest profiles, check-in indices, and overlap calculations.</li>
+            <li><strong>Per-room locking</strong>: the lock lives on <code>Room</code>, not the service, so concurrent bookings for different rooms run fully in parallel.</li>
+            <li><strong>Self-describing intervals</strong>: <code>Reservation.overlaps</code> encapsulates the half-open interval test, keeping the service loop trivial.</li>
+            <li><strong>Swappable refund policy</strong>: <code>CancellationStrategy</code> isolates refund rules so flexible and non-refundable tiers coexist without touching the service.</li>
           </ul>
         </div>
       ),
@@ -537,6 +546,26 @@ Domain Class Diagram & Entity Relationships:
               <code>Reservation</code> is solely responsible for checking overlaps. <code>HotelBookingService</code> registers inventory.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Interval Overlap & Check-Then-Act Booking",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Two sub-problems sit at the heart of this design: deciding whether two date ranges collide, and committing a booking safely when many guests race for the same room. Both have a clean, standard answer.</p>
+          <h3>Half-Open Interval Overlap</h3>
+          <p>Treat every stay as the half-open range <code>[checkIn, checkOut)</code>. Two ranges overlap when <code>existingCheckIn &lt; newCheckOut</code> and <code>newCheckIn &lt; existingCheckOut</code>. The half-open convention is the aha moment: a guest checking out on the same morning another checks in does not count as a conflict, which is exactly how real hotels turn rooms over.</p>
+          <h3>Safe Commit Under Contention</h3>
+          <ol>
+            <li>Read the room and compute an optimistic availability scan without holding a lock, so searches stay cheap.</li>
+            <li>Acquire the per-room lock before committing.</li>
+            <li><strong>Re-scan under the lock</strong>: this second check closes the check-then-act window where two threads both saw the room free a moment earlier.</li>
+            <li>Create the reservation, append it to the ledger, and release the lock.</li>
+          </ol>
+          <p>The re-check inside the lock is what makes the difference between a demo and a correct system: without it, two concurrent bookings can both pass the first scan and double-book the same night.</p>
         </div>
       ),
     },
@@ -582,11 +611,32 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical reference designs showing booking security in Java and Python:</p>
+          <p>Practical reference designs showing fine-grained locking and pluggable refund policies in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Hotel booking is the canonical interval-reservation problem, so it shares its core with any system that reserves a scarce resource across a time window or a seat map.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/04-meeting-scheduler" className="content-internal-link">Meeting Scheduler</Link> solves the same interval-overlap problem for calendar slots instead of nights.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/06-movie-booking-bms" className="content-internal-link">Movie Ticket Booking (BookMyShow)</Link> applies the same concurrent-reservation guard to seats.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/12-library-management" className="content-internal-link">Library Management System</Link> reserves scarce copies with the same overlap and availability logic.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the cancellation and refund policy swappable.</li>
+          </ul>
         </div>
       ),
     },

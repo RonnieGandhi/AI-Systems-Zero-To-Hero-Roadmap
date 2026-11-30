@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "File System (Unix-like)";
 export const summary = "Design an in-memory Unix-like file system using the Composite Pattern to manage directories and files uniformly, supported by fine-grained read-write locks for safe concurrent operations and recursive resolution.";
@@ -346,12 +347,12 @@ export class FileSystem {
           current.addChild(newDir);
           current = newDir;
         } else {
-          throw new Error(\`Path directory segment \text{\${token}} does not exist\`);
+          throw new Error(\`Path directory segment \${token} does not exist\`);
         }
       } else if (next.isDirectory()) {
         current = next as Directory;
       } else {
-        throw new Error(\`Name conflict: \text{\${token}} is a file\`);
+        throw new Error(\`Name conflict: \${token} is a file\`);
       }
     }
   }
@@ -384,6 +385,10 @@ export function runDriver(): void {
   const varDir = fs.resolvePath("/var") as Directory;
   console.log(\`Total space in /var: \${varDir.getSize()} bytes\`);
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -513,14 +518,13 @@ class FileSystem:
                     raise FileExistsError(f"Name conflict: '{token}' is a file")
 
     def create_file(self, path: str, content: str):
-        with self._global_lock:
-            last_slash = path.rfind("/")
-            parent_path = path[:max(1, last_slash)]
-            file_name = path[last_slash + 1:]
+        last_slash = path.rfind("/")
+        parent_path = path[:max(1, last_slash)]
+        file_name = path[last_slash + 1:]
 
-            self.mkdir(parentPath=parent_path, recursive=True) if not self.resolve_path(parent_path) else None
-            
-        # Call resolve and write outside major locks
+        if not self.resolve_path(parent_path):
+            self.mkdir(parent_path, recursive=True)
+
         parent = self.resolve_path(parent_path)
         if parent and parent.is_directory():
             f = File(file_name)
@@ -575,56 +579,59 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between composite elements in the hierarchical tree:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>This is the Composite pattern in its purest form: an abstract <code>FileSystemNode</code> is the shared base, a <code>File</code> is the leaf, and a <code>Directory</code> is the composite that holds more nodes. The <code>FileSystem</code> owns the root and resolves paths by walking children. Because leaves and composites share one interface, operations like size work recursively without type checks. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+File System (Unix-like)  ·  UML Class Diagram
+====================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      Directory                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - children: Map<String, FileSystemNode>              │
-  │ - rwLock: ReadWriteLock                              │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [is-a] extends FileSystemNode
-   └──► [has-a] 1 ── aggregates ──► (Many) FileSystemNode
+  ┌────────────────────────────────────────────────────────┐
+  │                       FileSystem                       │
+  ├────────────────────────────────────────────────────────┤
+  │ - root: Directory                                      │
+  │ - globalLock: ReadWriteLock                            │
+  ├────────────────────────────────────────────────────────┤
+  │ + resolvePath(path): FileSystemNode  «AHA token walk»  │
+  │ + mkdir(path, recursive): void                         │
+  │ + createFile(path, content): void                      │
+  └───────────────────────────┬────────────────────────────┘
+                              │ owns root / resolves
+                              ▼
+            ┌─────────────────────────────────────────┐
+            │               «abstract»                │
+            │             FileSystemNode              │
+            ├─────────────────────────────────────────┤
+            │ # name: String                          │⟲─────────────────────────┐
+            │ # parent: Directory                     │                          │
+            │ # creationTime, lastModifiedTime: long  │                          │
+            ├─────────────────────────────────────────┤                          │
+            │ + isDirectory(): boolean  «abstract»    │                          │
+            │ + getSize(): int  «abstract»            │                          │ aggregates many FileSystemNode (recursion)
+            └────────────────────△────────────────────┘                          │
+                                 ┊                                               │
+                ┌────────────────┴────────────────────────────────┐              │
+                ┊ extends (leaf)              extends (composite) ┊              │
+                ┊                                                 ┊              │
+  ┌─────────────┴────────────┐              ┌─────────────────────┴──────────────┴─────┐
+  │           File           │              │                Directory                 │
+  ├──────────────────────────┤              ├──────────────────────────────────────────┤
+  │ - content: String        │              │ - children: Map<String, FileSystemNode>  │
+  │ - rwLock: ReadWriteLock  │              │ - rwLock: ReadWriteLock                  │
+  ├──────────────────────────┤              ├──────────────────────────────────────────┤
+  │ + read(): String         │              │ + addChild(node): void                   │
+  │ + write(content): void   │              │ + removeChild(name): void                │
+  │ + getSize(): int         │              │ + getSize(): int  «sum children»         │
+  └──────────────────────────┘              └──────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      FileSystem                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - root: Directory                                    │
-  │ - globalLock: ReadWriteLock                          │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── controls ──► (1) Directory
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    FileSystemNode                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - parent: Directory                                  │
-  │ - creationTime: long                                 │
-  │ - lastModifiedTime: long                             │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: File, Directory
+  AHA: Composite pattern. File = leaf, Directory = composite, both are FileSystemNode.
+  getSize() recurses with no type checks: a directory just sums getSize() of children.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         File                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - content: String                                    │
-  │ - rwLock: ReadWriteLock                              │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] extends FileSystemNode
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ resolves    △── extends abstract    ⟲ self-aggregation (tree)
+`} />
           <ul>
-            <li><strong>Polymorphic Composite Entities</strong>: <code>FileSystemNode</code> exposes parent paths, creation timestamps, and abstract directory checking.</li>
-            <li><strong>Directory Component</strong>: Aggregates multiple polymorphic nodes, computing the total dynamic space usage on demand.</li>
+            <li><strong>Uniform node contract</strong>: callers invoke <code>getSize</code> on any node, and a directory simply sums its children, so a file and a folder are handled by the same code.</li>
+            <li><strong>Self-referential composite</strong>: a <code>Directory</code> holds a map of <code>FileSystemNode</code>, which is what gives the tree arbitrary depth.</li>
+            <li><strong>Read-write locking per node</strong>: files and directories each carry a read-write lock, so many concurrent reads proceed while a write takes exclusive access.</li>
           </ul>
         </div>
       ),
@@ -643,6 +650,25 @@ Domain Class Diagram & Entity Relationships:
               <code>File</code> manages raw content access and locks; <code>Directory</code> maintains children collections and structure; <code>FileSystem</code> coordinates parsing and traversal operations.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Path Resolution & Recursive Size",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Two algorithms define the file system: resolving a textual path into a node, and computing the size of a subtree. Both exploit the composite structure.</p>
+          <h3>Token-by-Token Path Resolution</h3>
+          <ol>
+            <li>Split the path on the separator and discard empty segments so that leading and trailing slashes are harmless.</li>
+            <li>Start at the root and consume one token at a time. A <code>.</code> is skipped and a <code>..</code> climbs to the parent, clamped at the root so paths can never escape above it.</li>
+            <li>For a normal token, confirm the current node is a directory, then descend into the named child. If any step fails, the path does not exist and resolution returns null.</li>
+          </ol>
+          <p>The aha moment is treating <code>..</code> and <code>.</code> as ordinary tokens with special transitions rather than pre-parsing the path: this keeps resolution a simple linear walk and makes relative navigation fall out naturally.</p>
+          <h3>Recursive Size as a Composite Fold</h3>
+          <p>Size is where the Composite pattern pays off. A file returns its content length directly, while a directory returns the sum of <code>getSize()</code> over its children. Because both expose the same method, the recursion needs no type branching: the tree folds into a single number, and the same call works whether you ask a single file or the entire root.</p>
         </div>
       ),
     },
@@ -689,11 +715,31 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Practical reference designs showing Unix-like file hierarchies in Java and Python:</p>
+          <p>Practical reference designs showing Unix-like file hierarchies with composite nodes and read-write locking in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A file system is the archetypal tree-of-components design, so it links to other hierarchical and storage-oriented problems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory Key-Value Store</Link> is another in-memory storage design with concurrent access concerns.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/15-logger-library" className="content-internal-link">Logger Library</Link> shares the sink-to-file write path and infrastructure focus.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> lets files and directories be treated uniformly in one tree.</li>
+          </ul>
         </div>
       ),
     },

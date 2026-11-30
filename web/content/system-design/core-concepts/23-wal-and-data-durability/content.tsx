@@ -1,10 +1,11 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1, diagram2, diagram3 } from "./ascii";
 
 export const title = "Write-Ahead Logging (WAL)";
-export const summary = "Write-ahead logging records transaction intents to a sequential on-disk log before updating data pages — the foundation of crash recovery and durable commits in most databases.";
+export const summary = "Write-ahead logging records transaction intents to a sequential on-disk log before updating data pages, which is the foundation of crash recovery and durable commits in most databases.";
 
 const tableFsyncPolicies = [
   {
@@ -77,7 +78,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">Every durable database you name in an interview almost certainly uses a write-ahead log. We append changes to the WAL before applying them to data pages — that's how crash recovery works.</p>
+          <p className="text-sm mb-3">Every durable database you name in an interview almost certainly uses a write-ahead log. We append changes to the WAL before applying them to data pages, and that is how crash recovery works.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -118,7 +119,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">WAL connects replication and durability: async replicas trail the primary's WAL; sync replication waits for WAL flush on replicas. If they ask "what happens on crash," say uncommitted WAL entries are replayed on restart.</p>
+            <p className="text-sm mt-1">WAL connects replication and durability. Async replicas trail the primary's WAL, while sync replication waits for the WAL flush on replicas. If they ask "what happens on crash," say uncommitted WAL entries are replayed on restart.</p>
           </div>
         </div>
       )
@@ -129,7 +130,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">WAL is how databases survive crashes — write the log first, apply to pages later. Three lenses:</p>
+          <p className="text-sm mb-2">WAL is how databases survive crashes, writing the log first and applying to pages later. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -153,7 +154,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk the WAL path as interview steps. <strong>Step 1 — Commit:</strong> transaction appends record to WAL on disk. <strong>Step 2 — fsync:</strong> force WAL to persistent storage before ACK. <strong>Step 3 — Apply:</strong> background process updates in-memory/disk pages. <strong>Step 4 — Checkpoint:</strong> flush dirty pages, truncate old WAL segments. <strong>Step 5 — Replica:</strong> stream WAL to followers for replication.</p>
+          <p className="text-sm">Walk the WAL path as interview steps. <strong>Step 1 (commit):</strong> the transaction appends a record to the WAL on disk. <strong>Step 2 (fsync):</strong> force the WAL to persistent storage before the ACK. <strong>Step 3 (apply):</strong> a background process updates in-memory and on-disk pages. <strong>Step 4 (checkpoint):</strong> flush dirty pages and truncate old WAL segments. <strong>Step 5 (replica):</strong> stream the WAL to followers for replication.</p>
           <AsciiDiagram diagram={diagram1} />
           
           <h3>The Crash Recovery Pipeline</h3>
@@ -162,7 +163,7 @@ export const content: ConceptContent = {
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">When they ask "what happens on crash mid-transaction," walk WAL replay — uncommitted records roll back, committed records replay. That beats hand-waving about "ACID."</p>
+            <p className="text-sm mt-1">When they ask "what happens on crash mid-transaction," walk through WAL replay, where uncommitted records roll back and committed records replay. That beats hand-waving about "ACID."</p>
           </div>
         </div>
       )
@@ -173,12 +174,12 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Write-ahead ordering, checkpoint frequency, and group commit — key characteristics we cite:</p>
+          <p className="text-sm mb-2">Write-ahead ordering, checkpoint frequency, and group commit are the key characteristics we cite:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li><strong>Log Sequence Number (LSN)</strong>: An ever-increasing unique integer assigned to every WAL transaction to verify precise sync order.</li>
             <li><strong>Sequential Disk I/O</strong>: Eliminates mechanical head latency by only appending records to the end of the log file.</li>
             <li><strong>Checkpointing</strong>: Background sweep flushes all dirty memory pages to disk, letting the engine safely truncate old WAL segments.</li>
-            <li><strong>Fsync policy trade-offs</strong> — durability vs latency vs throughput:</li>
+            <li><strong>Fsync policy trade-offs</strong>: how durability, latency, and throughput balance against each other, shown below.</li>
           </ul>
           <ContentTable headers={["Policy", "Durability", "Latency", "Throughput"]} rows={tableFsyncPolicies} />
         </div>
@@ -190,7 +191,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Durability guarantees cost write latency — we compare sync vs group commit:</p>
+          <p className="text-sm mb-2">Durability guarantees cost write latency, so we compare synchronous commits against group commit:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -201,7 +202,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Disk full on WAL volume, replay time after crash — we name failure modes:</p>
+          <p className="text-sm mb-2">A full WAL volume and long replay time after a crash are the main failure modes, so we name them:</p>
           <div className="stack-md">
             <div className="p-4 rounded-xl border border-line bg-panel">
               <span className="text-sm font-bold text-accent">⚡ Synchronous Fsync Saturation</span>
@@ -253,9 +254,9 @@ export const content: ConceptContent = {
             </ul>
             <span className="text-sm font-bold text-accent block mt-3 mb-2">🚫 Skip or mention briefly when:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>Data is ephemeral (Redis cache without AOF, session tokens) — durability is not required.</li>
-              <li>You use managed append-only logs (Kafka, concept <strong>#18</strong>) at the application layer — the broker&apos;s log replaces a custom WAL.</li>
-              <li>Eventual consistency is acceptable and you already have replication via gossip or quorum (concept <strong>#08</strong>) — WAL is an implementation detail inside the DB, not your design focus.</li>
+              <li>Data is ephemeral (Redis cache without AOF, session tokens), where durability is not required.</li>
+              <li>You use managed append-only logs such as <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka</Link> at the application layer, where the broker&apos;s log replaces a custom WAL.</li>
+              <li>Eventual consistency is acceptable and you already have replication via gossip or quorum, as covered in <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>, where WAL is an implementation detail inside the DB rather than your design focus.</li>
             </ul>
           </div>
         </div>
@@ -267,14 +268,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">WAL connects to replication failover, Kafka logs, and distributed transactions:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>#19 Event Sourcing &amp; CQRS</strong> — CDC tails the database WAL to feed projection streams (see also problem <strong>#102 CDC Pipeline</strong>).</li>
-            <li><strong>#18 Kafka Architecture</strong> — application-level append log with similar durability trade-offs.</li>
-            <li><strong>#22 RAID &amp; Durability Basics</strong> — physical disk layer beneath WAL files.</li>
-            <li><strong>#03 Key-Value Store</strong> (problem) — LSM engines pair WAL with SSTable flushes.</li>
-            <li><strong>#78 Banking Ledger</strong> (problem) — synchronous WAL/fsync on every financial commit.</li>
-          </ul>
+          <p className="text-sm">WAL connects to replication failover, Kafka logs, and distributed transactions. CDC pipelines tail the database WAL to feed the projection streams in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>, which is built end to end in the <Link prefetch={false} href="/system-design/problems/102-cdc-pipeline" className="content-internal-link">CDC Pipeline</Link> problem. <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link> is an application-level append log with similar durability trade-offs, while <Link prefetch={false} href="/system-design/core-concepts/22-raid-and-durability-basics" className="content-internal-link">RAID and Durability Basics</Link> is the physical disk layer beneath WAL files. For full builds, the <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> problem pairs a WAL with SSTable flushes in LSM engines, and the <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger</Link> problem relies on synchronous WAL and fsync on every financial commit.</p>
         </div>
       )
     },
@@ -285,7 +279,7 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>Fsync Group Commit Internals</h3>
-          <p className="text-sm">Under heavy write concurrency, engines batch commits into a single <code>fsync</code> via group commit instead of flushing after every transaction — trading a few milliseconds of latency for much higher throughput.</p>
+          <p className="text-sm">Under heavy write concurrency, engines batch commits into a single <code>fsync</code> via group commit instead of flushing after every transaction, trading a few milliseconds of latency for much higher throughput.</p>
 
           <h3>ARIES Recovery Algorithm Internals</h3>
           <p className="text-sm">Most recovery implementations follow the <strong>ARIES</strong> model in three phases on boot:</p>

@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Real-time Dashboard";
 export const summary = "Design a real-time metrics dashboard that streams live data to browser clients over WebSocket, materializes frequently-queried aggregates, and handles connection lifecycle.";
@@ -574,68 +575,70 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Real-time data flow, subscriber lists, and throttle loops:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service maps each metric to its subscribing sessions, serves a cached snapshot on connect, and throttles per-session pushes through a background flush loop. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Real-time Dashboard  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   DashboardSession                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - sessionId: String                                  │
-  │ - connection: ClientConnection                       │
-  │ - subscribedMetrics: Set<String>                     │
-  │ - lastPushTimeMap: ConcurrentHashMap<String, Long>   │
-  │ - pendingUpdates: ConcurrentHashMap<String, Metr...  │
-  └──────────────────────────────────────────────────────┘
+                  ┌────────────────────────────────────────────────────────────┐
+                  │                  RealtimeDashboardService                  │
+                  ├────────────────────────────────────────────────────────────┤
+                  │ - activeSessions: Map<String, DashboardSession>            │
+                  │ - metricSubscriptions: Map<String, Set<DashboardSession>>  │
+                  │ - viewCache: MaterializedViewCache                         │
+                  │ - scheduler: ScheduledExecutorService                      │
+                  │ - throttleIntervalMs: long                                 │
+                  ├────────────────────────────────────────────────────────────┤
+                  │ + subscribeClient(sid, metric)  «replay snapshot»          │
+                  │ + ingestMetric(metric, value)  «AHA coalesce throttle»     │
+                  │ - flushThrottledUpdates()  «AHA periodic drain»            │
+                  │ + disconnectSession(sid)  «cleanup refs»                   │
+                  └──────────────────────────────┬─────────────────────────────┘
+                                                 │
+                         ┌───────────────────────┴───────────────────────┬───────────────────────────────────┐
+                         │ per-client state                              │ latest snapshot     metric sample │
+                         ▼                                               ▼                                   ▼
+  ┌─────────────────────────────────────────────┐     ┌────────────────────────────────────┐     ┌───────────────────────┐
+  │              DashboardSession               │     │       MaterializedViewCache        │     │      MetricValue      │
+  ├─────────────────────────────────────────────┤     ├────────────────────────────────────┤     ├───────────────────────┤
+  │ - sessionId: String                         │     │ - cache: Map<String, MetricValue>  │     │ - metricName: String  │
+  │ - connection: ClientConnection              │     ├────────────────────────────────────┤     │ - value: double       │
+  │ - subscribedMetrics: Set<String>            │     │ + update(m, v)  + get(m)           │     │ - timestampMs: long   │
+  │ - lastPushTimeMap: Map<String, Long>        │     └────────────────────────────────────┘     └───────────────────────┘
+  │ - pendingUpdates: Map<String, MetricValue>  │
+  └──────────────┬──────────────────────────────┘
+                 │ holds
+                 │
+                 ▼
+  ┌────────────────────────────┐
+  │        «interface»         │
+  │      ClientConnection      │
+  ├────────────────────────────┤
+  │ + sendUpdate(MetricValue)  │
+  └──────────────△─────────────┘
+                 ┊
+      implements ┊
+                 ┊
+  ┌──────────────┴───────┐
+  │ MockClientConnection │
+  ├──────────────────────┤
+  │ - clientId: String   │
+  ├──────────────────────┤
+  │ + sendUpdate(v)      │
+  └──────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │               RealtimeDashboardService               │
-  ├──────────────────────────────────────────────────────┤
-  │ - activeSessions: ConcurrentHashMap<String, Dash...  │
-  │ - metricSubscriptions: ConcurrentHashMap<String,...  │
-  │ - viewCache: MaterializedViewCache                   │
-  │ - scheduler: ScheduledExecutorService                │
-  │ - throttleIntervalMs: long                           │
-  └──────────────────────────────────────────────────────┘
+  metricSubscriptions: metric ──▶ Set<DashboardSession> (fan-out)   ·   session coalesces to ONE pendingUpdate/metric
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     MetricValue                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - metricName: String                                 │
-  │ - value: double                                      │
-  │ - timestampMs: long                                  │
-  └──────────────────────────────────────────────────────┘
+  AHA: throttle by COALESCING, not dropping -- a too-soon update overwrites the pending value so only the LATEST
+  survives; a periodic flush delivers it once the window elapses (bounded rate, always converges to truth). The
+  materialized cache replays the latest value on subscribe, so a joining client renders a correct baseline instantly.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                 MockClientConnection                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - clientId: String                                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements ClientConnection
-
-  ┌──────────────────────────────────────────────────────┐
-  │                MaterializedViewCache                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - cache: ConcurrentHashMap<String, MetricValue>      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   ClientConnection                   │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: MockClientConnection
-
-`
-          } />
+  Legend:   ──▶ association    △ implements    «interface» transport    pendingUpdates = coalesced per metric
+`} />
           <ul>
-            <li><strong>DashboardSession</strong>: Represents a single connected client session, managing its own list of metrics.</li>
-            <li><strong>MaterializedViewCache</strong>: Pre-computes and holds snapshots of all metrics for instantaneous connection boosts.</li>
-            <li><strong>RealtimeDashboardService</strong>: Conducts connection management, handles subscription lists, and runs the throttle sweep.</li>
+            <li><strong>DashboardSession</strong>: Tracks a client's subscriptions, its last push time per metric, and a coalesced pending update.</li>
+            <li><strong>MaterializedViewCache</strong>: Holds the latest value per metric so a joining client gets an instant baseline.</li>
+            <li><strong>ClientConnection</strong>: An interface so the real socket transport swaps in behind the same push method used by the mock.</li>
           </ul>
         </div>
       ),
@@ -651,6 +654,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Materialized View Cache Pattern</strong>: Boosts read speed by serving fresh pre-aggregated snapshots instantly on startup.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples streaming engines, subscription trackers, client socket models, and the backpressure/throttle scheduler.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Coalescing Throttle & Materialized Snapshots",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A dashboard must feel live without drowning the browser. Two mechanisms balance freshness against load: a coalescing throttle on the push path and a materialized view for instant joins.</p>
+          <h3>Throttle By Coalescing, Not Dropping</h3>
+          <p>A metric can update far faster than a human can read or a UI can repaint. Pushing every tick would flood the socket and freeze the page, yet simply dropping updates risks showing a stale value. The aha moment is to coalesce: if a metric was pushed too recently, the newest value overwrites any pending update for that metric rather than queuing a backlog. A periodic flush then delivers at most the latest value once the throttle window elapses. The client always converges to the true current value while the push rate stays bounded.</p>
+          <h3>Materialized View For Instant Joins</h3>
+          <p>A client connecting mid-stream would otherwise see a blank panel until the next update arrives, which could be seconds away. The service keeps a materialized cache of the latest value per metric and replays it immediately on subscribe, so the dashboard renders a correct baseline the instant it connects.</p>
+          <h3>Lifecycle Cleanup</h3>
+          <p>Every subscription creates references in both the session and the per-metric subscriber set. On disconnect the service walks the session's metrics and removes it from each set, preventing a slow memory leak and stopping pushes to a dead connection.</p>
+          <ol>
+            <li>On subscribe, replay the cached snapshot for an instant baseline.</li>
+            <li>On update, push immediately if the throttle window has passed.</li>
+            <li>Otherwise overwrite the pending value so only the latest survives.</li>
+            <li>Flush pending values periodically and clean up on disconnect.</li>
+          </ol>
         </div>
       ),
     },
@@ -707,11 +732,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating real-time WebSocket pushes, materialized cache views, and adaptive throttle loops in Java and Python:</p>
+          <p>Production reference implementations demonstrating real-time WebSocket pushes, materialized cache views, and adaptive throttle loops in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A realtime dashboard is a pub-sub push system with caching, so it connects to other streaming and aggregation designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/75-metrics-aggregator" className="content-internal-link">Metrics Aggregator</Link> produces the series this dashboard renders.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/72-live-reactions" className="content-internal-link">Live Reactions</Link> shares throttled delta broadcasting.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/69-user-presence" className="content-internal-link">User Presence</Link> shares subscription and fan-out lifecycle.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> pushes metric updates to subscribed sessions.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates streaming, caching, and throttling.</li>
+          </ul>
         </div>
       ),
     },

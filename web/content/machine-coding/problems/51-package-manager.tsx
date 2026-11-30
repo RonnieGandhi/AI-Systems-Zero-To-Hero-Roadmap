@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo, useEffect } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Package Manager";
 export const summary = "Design a package manager supporting package installation with dependency resolution, version constraint satisfaction, conflict detection, and lock file generation.";
@@ -375,6 +376,10 @@ export class Main {
     }
   }
 }
+
+
+// Run the demo (directly executable).
+Main.run();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -538,51 +543,51 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Object structural map delineating registry data and traversal entities:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The resolver queries a registry of package versions and walks each package&rsquo;s dependency constraints via depth-first search, emitting a flat resolved map. Versions compare by major, minor, and patch; constraints test candidate versions. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Package Manager  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  DependencyResolver                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - registry: Registry                                 │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── queries ──► (1) Registry
-   └──► [has-a] 1 ── outputs ──► (1) Resolved
+                                         ┌────────────────────────────────────────────────────────────────────────────────┐
+                                         │                               DependencyResolver                               │
+                                         ├────────────────────────────────────────────────────────────────────────────────┤
+                                         │ - registry: Registry                                                           │
+                                         ├────────────────────────────────────────────────────────────────────────────────┤
+                                         │ + resolve(root, constraint): Map<String,String>  «AHA DFS + conflict + cycle»  │
+                                         └────────────────────────────────────────┬───────────────────────────────────────┘
+                                                                                  │
+                           ┌──────────────────────────────────────────────────────┼────────────────────────────────────────────────────┐
+                           │ queries                                              │ reads                                              │ checks
+                           ▼                                                      ▼                                                    ▼
+  ┌─────────────────────────────────────────────────┐      ┌─────────────────────────────────────────────┐      ┌─────────────────────────────────────────────┐
+  │                    Registry                     │      │               PackageMetadata               │      │            DependencyConstraint             │
+  ├─────────────────────────────────────────────────┤      ├─────────────────────────────────────────────┤      ├─────────────────────────────────────────────┤
+  │ - packages: Map<String, List<PackageMetadata>>  │      │ - name: String                              │      │ - packageName: String                       │
+  ├─────────────────────────────────────────────────┤      │ - version: PackageVersion                   │      │ - constraint: String                        │
+  │ + register(pkg)                                 │      │ - dependencies: List<DependencyConstraint>  │      ├─────────────────────────────────────────────┤
+  │ + getVersions(name): List                       │      └──────────────────────┬──────────────────────┘      │ + isSatisfiedBy(ver): boolean  «^ ~ exact»  │
+  └─────────────────────────────────────────────────┘                             │                             └─────────────────────────────────────────────┘
+                                                                                  │
+                                                                                  │ versioned by
+                                                                                  ▼
+                                                                   ┌─────────────────────────────┐
+                                                                   │       PackageVersion        │
+                                                                   ├─────────────────────────────┤
+                                                                   │ - major, minor, patch: int  │
+                                                                   ├─────────────────────────────┤
+                                                                   │ + compareTo(o): int         │
+                                                                   └─────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   PackageMetadata                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - name: String                                       │
-  │ - version: PackageVersion                            │
-  │ - dependencies: List<DependencyConstraint>           │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── owns dependencies ──► (Many) DependencyConstraints
+  AHA: DFS pins the highest version satisfying each constraint. A shared dep (diamond) is pinned ONCE;
+  on re-visit it must still satisfy the new constraint or it's a CONFLICT. A 'visiting' set = live DFS path:
+  reaching a package already in it = back edge = CIRCULAR dependency -> abort. Output = flat lockfile map.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Registry                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - packages: Map<String, List<PackageMetadata>>       │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── maps packages to ──► (Many) PackageMetadata
-
-  ┌──────────────────────────────────────────────────────┐
-  │                 DependencyConstraint                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - packageName: String                                │
-  │ - constraint: String                                 │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ queries/reads/checks    ▼── versioned by
+`} />
           <ul>
-            <li><strong>PackageVersion comparison</strong>: Custom comparable objects executing ordered hierarchical major, minor, patch comparisons.</li>
-            <li><strong>Constraint checks</strong>: Logical strategies checking boundaries recursively during DFS search phases.</li>
+            <li><strong>Semantic versions</strong>: <code>PackageVersion</code> compares major, minor, and patch in order, which is what lets caret and tilde ranges select the highest compatible build.</li>
+            <li><strong>Constraint matching</strong>: <code>DependencyConstraint</code> encapsulates one range check, so new operators plug in without touching the resolver.</li>
+            <li><strong>Flat lockfile</strong>: <code>DependencyResolver</code> flattens the whole graph into one name-to-version map, the deterministic lock file every install reuses.</li>
           </ul>
         </div>
       ),
@@ -596,8 +601,30 @@ Domain Class Diagram & Entity Relationships:
           <ul>
             <li><strong>Composite Pattern</strong>: Utilized to structure the dependency tree where package constraints and packages share deep compositional nodes.</li>
             <li><strong>Strategy Pattern</strong>: Enables swappable version matching algorithms for different package management engines (e.g. semantic version vs arbitrary commit hashes).</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples the constraint evaluation strategy (`DependencyConstraint`) from the topological tree traverser (`DependencyResolver`).</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples the constraint evaluation strategy (<code>DependencyConstraint</code>) from the topological tree traverser (<code>DependencyResolver</code>).</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: DFS Resolution, Conflict & Cycle Detection",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Dependency resolution is a graph problem wearing a package-manager costume. The resolver must pick one version of each package that satisfies every constraint reaching it, detect impossible combinations, and refuse to loop forever on cycles.</p>
+          <h3>Depth-First Resolution With A Highest-Compatible Pick</h3>
+          <p>Starting from the root, the resolver visits each package depth-first. For a package it has not yet pinned, it scans available versions newest-first and takes the first one that satisfies the current constraint, then recurses into that version&rsquo;s own dependencies. Choosing the highest compatible version greedily is what keeps a lock file fresh without an exhaustive search.</p>
+          <h3>The Diamond Problem And Conflict Detection</h3>
+          <p>The aha moment is how shared dependencies are handled. When two packages both depend on a third, that third is reached twice. The resolver pins it once; the second time it arrives, it does not re-resolve but instead checks that the already-pinned version still satisfies the new constraint. If it does, the diamond collapses cleanly to one version; if it does not, that is a genuine version conflict and resolution fails loudly rather than silently installing two incompatible copies.</p>
+          <h3>Cycle Detection Via The Recursion Stack</h3>
+          <p>A separate visiting set tracks packages currently on the recursion stack. If resolution reaches a package already in that set, it has found a back edge, a circular dependency, and aborts. Packages are removed from the visiting set as their subtree completes, so the set is the live DFS path, not the set of everything ever seen.</p>
+          <ol>
+            <li>Depth-first visit each package, pinning the highest version that satisfies its constraint.</li>
+            <li>On revisiting a pinned package, verify the pin still satisfies the new constraint or fail.</li>
+            <li>Track the active path in a visiting set and abort on a back edge.</li>
+            <li>Emit the flattened name-to-version map as the lock file.</li>
+          </ol>
         </div>
       ),
     },
@@ -645,9 +672,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating deterministic dependency graph resolution in Java and Python:</p>
+          <p>Clean reference designs demonstrating deterministic dependency graph resolution in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -658,6 +686,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A package manager is a DFS over a dependency graph with conflict and cycle detection, so it connects to other graph-traversal and resolution designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/47-workflow-engine" className="content-internal-link">Workflow Engine</Link> shares DAG traversal and dependency ordering.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/28-linkedin-social-graph" className="content-internal-link">LinkedIn Social Graph</Link> shares graph traversal and cycle reasoning.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/39-in-memory-db-sql" className="content-internal-link">In-Memory Database with SQL</Link> shares constraint evaluation over structured records.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps version-matching schemes.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> models the nested dependency tree.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

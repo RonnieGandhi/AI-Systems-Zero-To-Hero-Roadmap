@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Discord / Slack (Messaging)";
 export const summary = "Design a team messaging platform supporting workspaces, channels, direct messages, real-time message delivery, read receipts, and online presence.";
@@ -122,6 +123,7 @@ class Workspace {
     public String getId() { return id; }
     public void addChannel(Channel ch) { channels.put(ch.getChannelId(), ch); }
     public Channel getChannel(String chId) { return channels.get(chId); }
+    public Map<String, Channel> getChannels() { return channels; }
     public void addMember(String userId) { members.add(userId); }
     public boolean hasMember(String userId) { return members.contains(userId); }
 }
@@ -185,7 +187,7 @@ class MessagingService {
         // Auto-subscribe to all workspace channels the user belongs to
         for (Workspace ws : workspaceRegistry.values()) {
             if (ws.hasMember(userId)) {
-                for (Channel ch : ws.channels.values()) {
+                for (Channel ch : ws.getChannels().values()) {
                     ch.subscribe(session);
                 }
             }
@@ -197,7 +199,7 @@ class MessagingService {
         presenceManager.setPresence(userId, UserPresence.OFFLINE);
         if (session != null) {
             for (Workspace ws : workspaceRegistry.values()) {
-                for (Channel ch : ws.channels.values()) {
+                for (Channel ch : ws.getChannels().values()) {
                     ch.unsubscribe(session);
                 }
             }
@@ -457,6 +459,38 @@ export class MessagingService {
     this.readReceiptTracker.markAsRead(senderId, chId, msgId);
   }
 }
+
+// ─── DEMO DRIVER (directly executable) ───────────────────────────────────────
+export function runDriver(): void {
+  const service = new MessagingService();
+
+  const ws = new Workspace("W-TECH", "TechCorp");
+  ws.addChannel(new Channel("C-DEV", "development"));
+  ws.addChannel(new Channel("C-RANDOM", "random"));
+  ws.addMember("U-Alice");
+  ws.addMember("U-Bob");
+  service.registerWorkspace(ws);
+
+  service.presenceManager.watchPresence("U-Alice", "U-Bob");
+
+  console.log("--- Users logging in ---");
+  service.userLogin("U-Alice", "S-ALICE-101");
+  service.userLogin("U-Bob", "S-BOB-202");
+
+  console.log("\\n--- Sending channel message ---");
+  service.postMessage("W-TECH", "C-DEV", "U-Alice", "Hey Bob, did you review the PR?");
+
+  console.log("\\n--- Simulating status update ---");
+  service.presenceManager.setPresence("U-Bob", UserPresence.AWAY);
+
+  console.log("\\n--- Bob logging out ---");
+  service.userLogout("U-Bob");
+
+  console.log("\\n--- Alice posting after Bob logged out ---");
+  service.postMessage("W-TECH", "C-DEV", "U-Alice", "I'll merge it then!");
+}
+
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -710,96 +744,76 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between messaging workspaces, channels, sessions, and pub-sub topics:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The messaging service owns the workspace registry, active sessions, presence, and read receipts. A workspace contains channels, and each channel is a pub-sub topic that fans messages out to its subscribers. A user session is itself a subscriber, which is how a logged-in user receives live messages. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Discord / Slack (Messaging)  ·  UML Class Diagram
+========================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Channel                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - channelId: String                                  │
-  │ - name: String                                       │
-  │ - history: List<Message>                             │
-  │ - activeSubscribers: Set<MessageSubscriber>          │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── publishes ──► (Many) Messages
-   └──► [has-a] 1 ── has ──► (Many) Subscribers
+                                                             ┌────────────────────────────────────────────────────────────┐
+                                                             │                      MessagingService                      │
+                                                             ├────────────────────────────────────────────────────────────┤
+                                                             │ - workspaceRegistry: Map<String, Workspace>                │
+                                                             │ - activeSessions: Map<String, UserSession>                 │
+                                                             │ - presenceManager: PresenceManager                         │
+                                                             │ - readReceiptTracker: ReadReceiptTracker                   │
+                                                             ├────────────────────────────────────────────────────────────┤
+                                                             │ + userLogin(userId, sessionId): void  «AHA subscribe all»  │
+                                                             │ + userLogout(userId): void                                 │
+                                                             │ + postMessage(ws, ch, sender, text): void                  │
+                                                             └──────────────────────────────┬─────────────────────────────┘
+                                                                                            │
+                    ┌──────────────────────────────────────────────┬────────────────────────┴────────────────────────┬──────────────────────────────────────────────┐
+                    │ registers                                    │ delivers-via                                    │ presence                                     │ receipts
+                    ▼                                              ▼                                                 ▼                                              ▼
+  ┌───────────────────────────────────┐    ┌──────────────────────────────────────────────┐    ┌───────────────────────────────────────────┐    ┌───────────────────────────────────────┐
+  │             Workspace             │    │                   «topic»                    │    │              PresenceManager              │    │          ReadReceiptTracker           │
+  ├───────────────────────────────────┤    │                   Channel                    │    ├───────────────────────────────────────────┤    ├───────────────────────────────────────┤
+  │ - id, name: String                │    ├──────────────────────────────────────────────┤    │ - presenceMap: Map<String, UserPresence>  │    │ - readReceipts: Map<String, Map<..>>  │
+  │ - channels: Map<String, Channel>  │    │ - channelId, name: String                    │    │ - presenceWatchers: Map<..>               │    ├───────────────────────────────────────┤
+  │ - members: Set<String>            │    │ - history: List<Message>                     │    ├───────────────────────────────────────────┤    │ + markAsRead(user, ch, msgId)         │
+  ├───────────────────────────────────┤    │ - activeSubscribers: Set<MessageSubscriber>  │    │ + setPresence(..)                         │    └───────────────────────────────────────┘
+  │ + addChannel(ch)                  │    ├──────────────────────────────────────────────┤    │ + watchPresence(..)                       │
+  │ + hasMember(userId): boolean      │    │ + subscribe(sub)/unsubscribe(sub)            │    └───────────────────────────────────────────┘
+  └───────────────────────────────────┘    │ + publish(msg): void  «fan-out»              │
+                                           └──────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      Workspace                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - name: String                                       │
-  │ - channels: Map<String, Channel>                     │
-  │ - members: Set<String>                               │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── contains ──► (Many) Channels
+  ┌───────────────────────────────┐
+  │            Message            │
+  ├───────────────────────────────┤
+  │ - id, senderId: String        │
+  │ - channelId, content: String  │
+  │ - timestamp: long             │
+  └───────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                       Message                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - senderId: String                                   │
-  │ - channelId: String                                  │
-  │ - content: String                                    │
-  │ - timestamp: long                                    │
-  └──────────────────────────────────────────────────────┘
+  ·· Channel holds Messages (history) and notifies MessageSubscribers on publish
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   MessagingService                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - workspaceRegistry: Map<String, Workspace>          │
-  │ - activeSessions: Map<String, UserSession>           │
-  │ - presenceManager: PresenceManager                   │
-  │ - readReceiptTracker: ReadReceiptTracker             │
-  └──────────────────────────────────────────────────────┘
+  ┌─────────────────────────┐
+  │       «interface»       │
+  │    MessageSubscriber    │
+  ├─────────────────────────┤
+  │ + onMessage(msg): void  │
+  │ + getUserId(): String   │
+  └────────────△────────────┘
+               ┊
+   implements  ┊
+               ┊
+  ┌────────────┴─────────────────┐
+  │         UserSession          │
+  ├──────────────────────────────┤
+  │ - sessionId, userId: String  │
+  ├──────────────────────────────┤
+  │ + onMessage(msg): void       │
+  └──────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                         User                         │
-  ├──────────────────────────────────────────────────────┤
-  │ - userId: String                                     │
-  │ - username: String                                   │
-  └──────────────────────────────────────────────────────┘
+  AHA: a UserSession IS a subscriber. Login subscribes the session to every member channel;
+  'being subscribed' == 'being online', so fan-out needs no separate online-user lookup.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     UserSession                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - sessionId: String                                  │
-  │ - userId: String                                     │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements MessageSubscriber
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   PresenceManager                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - presenceMap: Map<String, UserPresence>             │
-  │ - presenceWatchers: Map<String, Set<String>>         │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                  ReadReceiptTracker                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - readReceipts: Map<String, Map<String, String>>     │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                  MessageSubscriber                   │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: UserSession
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ registers/delivers    △── implements interface
+`} />
           <ul>
-            <li><strong>Polymorphic Channels</strong>: <code>Channel</code> manages message history logs and active subscriber connections.</li>
-            <li><strong>Active Session Handlers</strong>: <code>Session</code> links socket endpoints to specific user profiles to push incoming payloads.</li>
+            <li><strong>Channel as a topic</strong>: <code>Channel</code> keeps history and a subscriber set, publishing each message to every active subscriber.</li>
+            <li><strong>Session is the subscriber</strong>: <code>UserSession</code> implements <code>MessageSubscriber</code>, so login subscribes it and logout removes it.</li>
+            <li><strong>Side concerns split out</strong>: <code>PresenceManager</code> and <code>ReadReceiptTracker</code> keep status and receipts off the hot delivery path.</li>
           </ul>
         </div>
       ),
@@ -818,6 +832,27 @@ Domain Class Diagram & Entity Relationships:
               <code>Channel</code> handles message lists and notifications; <code>SessionManager</code> tracks online status; <code>PresenceService</code> manages heartbeat monitors.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Pub-Sub Fan-Out & Session Subscription",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The engine of a chat system is message fan-out: one post must reach every connected member of a channel, and only the connected ones. The clean way to model this is publish-subscribe, where the channel is the topic and each live session is a subscriber.</p>
+          <h3>The Channel As A Topic</h3>
+          <p>A channel keeps two things: an append-only history and a set of active subscribers. Publishing a message appends it to history and then iterates the subscriber set, calling each one. This decouples the sender completely from the receivers; the poster never knows who is online, and a subscriber never knows who sent what, which is exactly the Observer pattern applied to messaging.</p>
+          <h3>Subscription Follows The Session Lifecycle</h3>
+          <p>The aha moment is that a user session is itself a subscriber. When a user logs in, the service creates a session and subscribes it to every channel in the workspaces they belong to, so they immediately start receiving live traffic. When they log out, the same session is unsubscribed everywhere and their presence flips to offline. Because membership in the subscriber set is what determines delivery, there is no separate online-user lookup on the hot path; being subscribed is being online.</p>
+          <ol>
+            <li>Login creates a session and subscribes it to all member channels.</li>
+            <li>Posting validates membership, appends to history, and fans out to subscribers.</li>
+            <li>The sender is auto-marked as having read the message just posted.</li>
+            <li>Logout unsubscribes the session from every channel and clears presence.</li>
+          </ol>
+          <p>Read receipts and presence ride alongside as independent maps. A receipt is just the last message id a user has seen per channel, and presence is a small state map with optional watchers, so neither slows down the core fan-out loop.</p>
         </div>
       ),
     },
@@ -865,11 +900,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Clean reference designs demonstrating pub-sub channels in Java and Python:</p>
+          <p>Clean reference designs demonstrating pub-sub channels, session subscription, and presence in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A messaging platform is a pub-sub fan-out system with sessions and presence, so it connects to other observer-driven and large-scale social designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> extends fan-out to offline and multi-channel delivery.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/28-linkedin-social-graph" className="content-internal-link">LinkedIn Social Graph</Link> models another large social system with connection events.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/15-logger-library" className="content-internal-link">Logger Library</Link> shares the publish-and-subscribe appender fan-out mechanics.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> powers the channel-to-subscriber message fan-out.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/mediator" className="content-internal-link">Mediator</Link> frames the service as the hub coordinating users and channels.</li>
+          </ul>
         </div>
       ),
     },

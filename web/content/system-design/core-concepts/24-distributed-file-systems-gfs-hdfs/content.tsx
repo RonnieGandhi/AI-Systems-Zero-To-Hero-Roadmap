@@ -1,21 +1,22 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "Distributed File Systems: GFS & HDFS";
-export const summary = "GFS and HDFS spread large files across commodity servers as fixed-size blocks. A NameNode holds metadata; DataNodes store bytes and replicate for rack-aware durability.";
+export const summary = "GFS and HDFS spread large files across commodity servers as fixed-size blocks. A NameNode holds metadata, while DataNodes store bytes and replicate for rack-aware durability.";
 
 const tableNodes = [
   {
     "node": "Master / NameNode",
     "mechanic": "Maintains directory tree hierarchy and maps file paths to block arrays in RAM.",
-    "role": "Single Coordinator (saves metadata edit logs to disk; does NOT touch file data bytes)."
+    "role": "Single Coordinator (saves metadata edit logs to disk and does NOT touch file data bytes)."
   },
   {
     "node": "Worker / DataNode",
     "mechanic": "Stores raw 64 MB / 128 MB data block segments on local Linux file disks.",
-    "role": "Data Store (streams block bytes directly to clients; executes 3x replication loops)."
+    "role": "Data Store (streams block bytes directly to clients and executes 3x replication loops)."
   }
 ];
 
@@ -33,14 +34,14 @@ const tableUsage = [
   {
     "system": "ML Training Data Lake",
     "dfs": "HDFS or cloud object store (S3 + Spark)",
-    "rationale": "Terabyte Parquet datasets land as large sequential files. Many teams now skip on-prem HDFS and read S3 directly — same append-only access pattern, managed durability."
+    "rationale": "Terabyte Parquet datasets land as large sequential files. Many teams now skip on-prem HDFS and read S3 directly, which keeps the same append-only access pattern with managed durability."
   }
 ];
 
 const tableTradeoffs = [
   {
     "benefit": "**Sequential Throughput Economy** (streaming massive 128 MB blocks directly from DataNodes achieves bare-metal disk throughput speeds)",
-    "cost": "**No Random Modifies** (files are strictly append-only; editing bytes inside the middle of a file is completely unsupported)"
+    "cost": "**No Random Modifies** (files are strictly append-only, so editing bytes inside the middle of a file is completely unsupported)"
   },
   {
     "benefit": "**Commodity Fleet Durability** (built-in 3x replication across distinct hardware server racks shields against routine host failures)",
@@ -60,7 +61,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">When data is too big for one disk, distributed file systems split files into chunks across commodity machines. GFS and HDFS are the textbook models — master for metadata, chunkservers for bytes.</p>
+          <p className="text-sm mb-3">When data is too big for one disk, distributed file systems split files into chunks across commodity machines. GFS and HDFS are the textbook models, with a master for metadata and chunkservers for bytes.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -84,7 +85,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">GFS/HDFS solved &quot;store multi-TB files on cheap disks&quot; for the MapReduce era. Modern cloud data lakes often replace HDFS with <strong>S3 + Spark/Presto</strong> (concept <strong>#21</strong>) — same sequential read pattern, no NameNode RAM ceiling. Still name GFS/HDFS when the interviewer asks about Hadoop-era architecture or block replication mechanics.</p>
+          <p className="text-sm text-muted mb-2">GFS/HDFS solved &quot;store multi-TB files on cheap disks&quot; for the MapReduce era. Modern cloud data lakes often replace HDFS with <strong>S3 plus Spark or Presto</strong>, as covered in <Link prefetch={false} href="/system-design/core-concepts/21-storage-types-block-file-object" className="content-internal-link">Storage Types: Block, File, Object</Link>, which keeps the same sequential read pattern with no NameNode RAM ceiling. Still name GFS/HDFS when the interviewer asks about Hadoop-era architecture or block replication mechanics.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">👑 Decoupled Master Control</p>
@@ -101,7 +102,7 @@ export const content: ConceptContent = {
           </div>
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">You rarely design a new GFS — but the pattern appears in S3 (object + metadata separation) and HBase. Mention single master bottleneck, large chunk size (64MB), and append-only writes. Good for batch analytics, not low-latency OLTP.</p>
+            <p className="text-sm mt-1">You rarely design a new GFS, but the pattern appears in S3 (object and metadata separation) and HBase. Mention the single master bottleneck, the large chunk size (64MB), and append-only writes. It is good for batch analytics, not low-latency OLTP.</p>
           </div>
         </div>
       )
@@ -112,7 +113,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Distributed file systems split large files across commodity nodes — GFS and HDFS are the textbook models. Three lenses:</p>
+          <p className="text-sm mb-2">Distributed file systems split large files across commodity nodes, and GFS and HDFS are the textbook models. Three lenses:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -136,12 +137,12 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk GFS architecture as interview steps. <strong>Step 1 — Client:</strong> library splits file into 64 MB chunks. <strong>Step 2 — Master:</strong> metadata server maps chunk → chunkserver locations. <strong>Step 3 — Write:</strong> pipeline chain replication to chunkservers. <strong>Step 4 — Read:</strong> client contacts master for locations, reads from nearest replica. <strong>Step 5 — Fault:</strong> master re-replicates under-replicated chunks.</p>
+          <p className="text-sm">Walk GFS architecture as interview steps. <strong>Step 1 (client):</strong> the library splits the file into 64 MB chunks. <strong>Step 2 (master):</strong> the metadata server maps each chunk to its chunkserver locations. <strong>Step 3 (write):</strong> pipeline chain replication writes to chunkservers. <strong>Step 4 (read):</strong> the client contacts the master for locations and reads from the nearest replica. <strong>Step 5 (fault):</strong> the master re-replicates under-replicated chunks.</p>
           <AsciiDiagram diagram={diagram1} />
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">
             <p className="text-xs font-bold">In the room</p>
-            <p className="text-sm mt-1">Note the single master metadata bottleneck — interviewers often ask how you'd scale metadata (sharded namespace, ZFS-style, or object store migration).</p>
+            <p className="text-sm mt-1">Note the single master metadata bottleneck, since interviewers often ask how you'd scale metadata (sharded namespace, ZFS-style, or object store migration).</p>
           </div>
         </div>
       )
@@ -152,10 +153,7 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Large chunk size, single master, and append-only writes — design characteristics we compare:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Cluster roles</strong> — who holds metadata vs data bytes:</li>
-          </ul>
+          <p className="text-sm mb-2">Large chunk size, a single master, and append-only writes are the design characteristics we compare, starting with the cluster roles that separate who holds metadata from who holds the data bytes:</p>
           <ContentTable headers={["Node Type", "Operational Mechanic", "Architectural Role"]} rows={tableNodes} />
         </div>
       )
@@ -166,7 +164,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Petabyte scale on cheap hardware trades master bottleneck and latency — we state both:</p>
+          <p className="text-sm mb-2">Petabyte scale on cheap hardware trades against the master bottleneck and latency, so we state both:</p>
           <ContentTable headers={["Benefit", "Cost"]} rows={tableTradeoffs} />
         </div>
       )
@@ -177,7 +175,7 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Master SPOF, small-file overhead, and hotspot chunks — we volunteer mitigations:</p>
+          <p className="text-sm mb-2">The master SPOF, small-file overhead, and hotspot chunks are the usual pitfalls, so we volunteer mitigations:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">Small-file NameNode pressure</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Millions of small files (10 KB each) each consume block metadata in NameNode RAM (~150 bytes per block). The master runs out of memory and the cluster stalls.</p>
@@ -227,14 +225,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">GFS/HDFS connect to object storage evolution, RAID, and stream processing inputs:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>#21 Storage Types: Block, File, Object</strong> — NFS vs DFS vs S3 positioning.</li>
-            <li><strong>#22 RAID &amp; Durability Basics</strong> — rack replication replaces host-level RAID.</li>
-            <li><strong>#23 Write-Ahead Log (WAL)</strong> — HBase WAL segments stored as HDFS blocks.</li>
-            <li><strong>#38 User Analytics Pipeline</strong> (problem) — modern S3-based lake often supersedes HDFS.</li>
-            <li><strong>#41 Log Aggregation</strong> (problem) — large sequential log files on distributed storage.</li>
-          </ul>
+          <p className="text-sm">GFS/HDFS connect to object storage evolution, RAID, and stream processing inputs. The positioning of NFS versus DFS versus S3 is covered in <Link prefetch={false} href="/system-design/core-concepts/21-storage-types-block-file-object" className="content-internal-link">Storage Types: Block, File, Object</Link>, while rack replication replaces the host-level RAID described in <Link prefetch={false} href="/system-design/core-concepts/22-raid-and-durability-basics" className="content-internal-link">RAID and Durability Basics</Link>. HBase WAL segments, from <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">Write-Ahead Logging (WAL)</Link>, are stored as HDFS blocks. For full builds, the <Link prefetch={false} href="/system-design/problems/38-user-analytics-pipeline" className="content-internal-link">User Analytics Pipeline</Link> problem shows how a modern S3-based lake often supersedes HDFS, and the <Link prefetch={false} href="/system-design/problems/41-log-aggregation-search" className="content-internal-link">Log Aggregation</Link> problem stores large sequential log files on distributed storage.</p>
         </div>
       )
     },

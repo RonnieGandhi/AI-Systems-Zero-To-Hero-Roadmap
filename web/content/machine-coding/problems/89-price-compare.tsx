@@ -4,6 +4,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Price Comparison Engine";
 export const summary = "Design a price comparison engine that ingests product prices from multiple retailers, normalizes product entities across sources, detects the same product, and serves the best-price query.";
@@ -420,6 +421,10 @@ export function runDemo() {
   
   console.log("=== END OF TYPESCRIPT SIMULATION ===");
 };
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -611,74 +616,53 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Entity structure of normalizers, matchers, and indexed stores:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A raw retailer product flows through a normalizer and matcher into a canonical product, whose per-retailer prices live in an index that the best-price service queries. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Price Comparison Engine  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                   RetailerProduct                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - retailerId: String                                 │
-  │ - rawTitle: String                                   │
-  │ - price: double                                      │
-  │ - currency: String                                   │
-  │ - barcode: String                                    │
-  │ - url: String                                        │
-  └──────────────────────────────────────────────────────┘
+                                                          ┌──────────────────────────────────────────────────────┐
+                                                          │                   BestPriceService                   │
+                                                          ├──────────────────────────────────────────────────────┤
+                                                          │ - priceIndex: PriceIndex                             │
+                                                          │ - maxAgeMs: long                                     │
+                                                          ├──────────────────────────────────────────────────────┤
+                                                          │ + getBestPrices(canonicalId)  «AHA fresh then sort»  │
+                                                          └───────────────────────────┬──────────────────────────┘
+                                                                                      │
+                           ┌──────────────────────────────────────────────────────────┴┬──────────────────────────────────────────────────────────┐
+                           │ cleans                                                    │ resolves                                                 │ reads index
+                           ▼                                                           ▼                                                          ▼
+  ┌────────────────────────────────────────────────┐      ┌─────────────────────────────────────────────────────────┐      ┌─────────────────────────────────────────────┐
+  │                   Normalizer                   │      │                      EntityMatcher                      │      │                 PriceIndex                  │
+  ├────────────────────────────────────────────────┤      ├─────────────────────────────────────────────────────────┤      ├─────────────────────────────────────────────┤
+  │ + normalize(rawTitle, barcode)  «strip noise»  │      │ + match(rawProduct, catalog)  «AHA barcode -> Jaccard»  │      │ - prices: Map<String, List<RetailerPrice>>  │
+  └────────────────────────────────────────────────┘      │ + calculateJaccard(s1, s2)                              │      ├─────────────────────────────────────────────┤
+                                                          └─────────────────────────────────────────────────────────┘      │ + addPrice(id, price)  getPrices(id)        │
+                                                                                                                           └─────────────────────────────────────────────┘
+                                                                                      raw feed -> canonical -> timestamped prices
+                                         ┌────────────────────────────────────────────┼─────────────────────────────────────────────┐
+                                         │                                            │                                             │
+                                         ▼                                            ▼                                             ▼
+                      ┌────────────────────────────────────┐      ┌──────────────────────────────────────┐      ┌──────────────────────────────────────┐
+                      │          RetailerProduct           │      │          NormalizedProduct           │      │            RetailerPrice             │
+                      ├────────────────────────────────────┤      ├──────────────────────────────────────┤      ├──────────────────────────────────────┤
+                      │ - retailerId, rawTitle: String     │      │ - canonicalId, cleanedTitle: String  │      │ - retailerId: String  price: double  │
+                      │ - price: double  currency: String  │      │ - brand, model: String               │      │ - url: String  lastUpdated: long     │
+                      │ - barcode, url: String             │      │ - barcode: String                    │      ├──────────────────────────────────────┤
+                      └────────────────────────────────────┘      └──────────────────────────────────────┘      │ + isStale(maxAgeMs)  «TTL»           │
+                                                                                                                └──────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  NormalizedProduct                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - canonicalId: String                                │
-  │ - cleanedTitle: String                               │
-  │ - brand: String                                      │
-  │ - model: String                                      │
-  │ - barcode: String                                    │
-  └──────────────────────────────────────────────────────┘
+  AHA: cleanest-first matching. Normalize (lowercase + strip 'unlocked/refurbished/...') turns text matching into a SET compare.
+  Resolve by EXACT barcode (certain, O(1) key) BEFORE fuzzy Jaccard = |A∩B| / |A∪B| above a 0.65 threshold (bounds bad merges).
+  Best-price query FILTERS stale prices by TTL first, THEN sorts ascending, so a cheap-but-stale price can never win.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    RetailerPrice                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - retailerId: String                                 │
-  │ - price: double                                      │
-  │ - currency: String                                   │
-  │ - url: String                                        │
-  │ - lastUpdated: long                                  │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   BestPriceService                   │
-  ├──────────────────────────────────────────────────────┤
-  │ - priceIndex: PriceIndex                             │
-  │ - maxAgeMs: long                                     │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      PriceIndex                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - prices: Map<String, List<RetailerPrice>>           │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    EntityMatcher                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      Normalizer                      │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ association    Jaccard = word-set overlap    TTL = max price age    barcode = exact identity key
+`} />
           <ul>
-            <li><strong>RetailerProduct</strong>: Raw ingestion model containing retailer-specific strings and pricing.</li>
-            <li><strong>NormalizedProduct</strong>: Cleaned model mapping brand, model, and barcode.</li>
-            <li><strong>PriceIndex</strong>: Master storage aggregating verified retailer prices per canonical product.</li>
+            <li><strong>RetailerProduct and NormalizedProduct</strong>: The messy ingested listing versus the cleaned canonical entity with brand, model, and barcode.</li>
+            <li><strong>Normalizer and EntityMatcher</strong>: Strip marketing noise, then resolve the listing to a canonical product by exact barcode first, fuzzy title second.</li>
+            <li><strong>PriceIndex and BestPriceService</strong>: Store timestamped per-retailer prices and serve the freshest ascending-price list.</li>
           </ul>
         </div>
       ),
@@ -694,6 +678,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Factory Pattern</strong>: Utilizes <code>Normalizer</code> to construct cleaned <code>NormalizedProduct</code> entities from raw inputs.</li>
             <li><strong>Liskov Substitution Principle (LSP)</strong>: Promotes interchangeable similarity algorithms (Levenshtein, Jaccard) to compute title scores.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Title Normalization, Two-Tier Entity Resolution & Freshest-Price Query",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The hard part of price comparison is not sorting numbers; it is deciding that two differently worded listings are the same product, then keeping only prices that are still trustworthy.</p>
+          <h3>Normalization As Noise Removal</h3>
+          <p>Retailer titles are full of marketing noise: casing, suffixes like unlocked or refurbished, and color variants. Normalization lowercases the title and strips those tokens so comparison operates on a stable core string, and it extracts a brand so related listings cluster. The aha moment is that cleaning the input first turns an open-ended text problem into a much cheaper set comparison.</p>
+          <h3>Two-Tier Entity Resolution</h3>
+          <p>Matching runs cheapest-first. If a barcode is present it is an exact identifier, so a direct lookup resolves the product with certainty and zero ambiguity. Only when no barcode matches does the system fall back to fuzzy matching, computing Jaccard word overlap against canonical titles and accepting the best candidate above a confidence threshold. Trying the exact key before the fuzzy scan keeps the common case fast and the uncertain case bounded, and the threshold guards against sloppy merges.</p>
+          <h3>Freshest-Price Query With Staleness</h3>
+          <p>Prices decay. Each retailer price carries a timestamp, and the best-price query first filters out anything older than a configurable TTL, then sorts the survivors ascending. Filtering before sorting means a cheap but stale price never wins, so the answer reflects what a shopper could actually pay right now.</p>
+          <ol>
+            <li>Normalize the title by lowercasing and stripping marketing tokens.</li>
+            <li>Resolve by exact barcode, then fall back to Jaccard title matching.</li>
+            <li>Accept a fuzzy match only above the similarity threshold.</li>
+            <li>Drop stale prices by TTL, then sort the rest ascending.</li>
+          </ol>
         </div>
       ),
     },
@@ -742,9 +748,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating normalization cleanups, Jaccard matching, and price querying:</p>
+          <p>Production reference implementations demonstrating normalization cleanups, Jaccard matching, and price querying in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -755,6 +762,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A price comparison engine ingests, normalizes, de-duplicates by entity, and serves a ranked query, so it connects to other catalog and matching designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/88-review-system" className="content-internal-link">Review & Rating System</Link> shares Jaccard-based text matching and aggregation.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/84-video-rec-engine" className="content-internal-link">Video Recommendation Engine</Link> shares ranked retrieval over a catalog.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/86-inventory-advanced" className="content-internal-link">Inventory Management (Advanced)</Link> shares multi-source product state aggregation.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps between barcode-exact and fuzzy entity matching.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates normalization, matching, and indexing.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

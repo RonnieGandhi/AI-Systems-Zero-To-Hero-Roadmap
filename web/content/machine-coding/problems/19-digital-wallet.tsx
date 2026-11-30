@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Digital Wallet";
 export const summary = "Design a highly robust digital wallet supporting top-up, withdraw, atomic peer-to-peer transfers with alphabetical lock-ordering, and full transaction histories using the Command Pattern to facilitate atomic rollback operations.";
@@ -347,6 +348,10 @@ export function runDriver(): void {
   service.rollbackTransaction(t1.id);
   console.log(\`ACC-01 after rollback: \${w1.balance} | ACC-02 after rollback: \${w2.balance}\`);
 }
+
+
+// Run the demo (directly executable).
+runDriver();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
@@ -480,7 +485,7 @@ if __name__ == "__main__":
     t1 = service.execute_transfer("PY-KEY-101", "ACC-01", "ACC-02", Decimal("200.00"))
     print(f"ACC-01 Balance: {w1.balance} | ACC-02 Balance: {w2.balance}")
 
-    print(f"\nRolling back transaction: {t1.get_id()}")
+    print(f"\\nRolling back transaction: {t1.get_id()}")
     service.rollback_transaction(t1.get_id())
     print(f"ACC-01 Balance after rollback: {w1.balance} | ACC-02 Balance after rollback: {w2.balance}")
 `;
@@ -522,58 +527,67 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Structural layout showing relationships between wallets, transaction commands, and the wallet coordinator service:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service tracks wallets, enforces idempotency, and records every transfer as a self-contained command on an append-only ledger. Each transfer is modelled as a <code>TransactionCommand</code> that knows how to both apply and reverse itself, and each wallet carries its own lock so account-level operations stay independent. Every field and method mirrors the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Digital Wallet  ·  UML Class Diagram
+====================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                        Wallet                        │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - balance: BigDecimal                                │
-  │ - lock: ReentrantLock                                │
-  └──────────────────────────────────────────────────────┘
-   │
-   ├──► [has-a] 1 ── possesses ──► (1) ReentrantLock
-   └──► [has-a] 1 ── possesses ──► (1) Decimal
+          ┌─────────────────────────────────────────────────────────────────┐
+          │                          WalletService                          │
+          ├─────────────────────────────────────────────────────────────────┤
+          │ - wallets: Map<String, Wallet>                                  │
+          │ - idempotencyStore: Map<String, TransactionCommand>             │
+          │ - ledger: List<TransactionCommand>                              │
+          ├─────────────────────────────────────────────────────────────────┤
+          │ + registerWallet(w): void                                       │
+          │ + executeTransfer(key, srcId, destId, amt): TransactionCommand  │
+          │ + rollbackTransaction(txnId): void                              │
+          └────────────────────────────────┬────────────────────────────────┘
+                                           │
+                 ┌─────────────────────────┴─────────────────────────┐
+                 │ tracks                                            │ records (ledger)
+                 ▼                                                   ▼
+  ┌─────────────────────────────┐                  ┌───────────────────────────────────┐
+  │           Wallet            │                  │            «interface»            │
+  ├─────────────────────────────┤                  │        TransactionCommand         │
+  │ - id: String                │                  ├───────────────────────────────────┤
+  │ - balance: BigDecimal       │                  │ + execute(): boolean              │
+  │ - lock: ReentrantLock       │                  │ + undo(): void                    │
+  ├─────────────────────────────┤                  │ + getStatus(): TransactionStatus  │
+  │ + debit(amt): boolean       │                  └──────────────────△────────────────┘
+  │ + credit(amt): void         │                                     ┊
+  │ + getLock(): ReentrantLock  │                                     ┊
+  └─────────────────────────────┘                                     ┊
+                                                                      ┊ implements
+                                               ┌──────────────────────────────────────────┐
+                                               │            P2PTransferCommand            │
+                                               ├──────────────────────────────────────────┤
+                                               │ - id: String                             │
+                                               │ - source, destination: Wallet            │
+                                               │ - amount: BigDecimal                     │
+                                               │ - status: TransactionStatus              │
+                                               ├──────────────────────────────────────────┤
+                                               │ + execute(): boolean  «AHA sorted lock»  │
+                                               │ + undo(): void                           │
+                                               └──────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    WalletService                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - wallets: Map<String, Wallet>                       │
-  │ - idempotencyStore: Map<String, TransactionCommand>  │
-  │ - ledger: List<TransactionCommand>                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [has-a] 1 ── tracks ──► (Many) Wallets
+     ┌───────────────────────┐
+     │        «enum»         │
+     │   TransactionStatus   │
+     ├───────────────────────┤
+     │ PENDING / SUCCESS     │
+     │ FAILED / ROLLED_BACK  │
+     └───────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  P2PTransferCommand                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - source: Wallet                                     │
-  │ - destination: Wallet                                │
-  │ - amount: BigDecimal                                 │
-  │ - status: TransactionStatus                          │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements TransactionCommand
+  AHA: both transfer directions lock wallets in the SAME id-sorted order, so a cyclic
+  wait can never form (resource ordering). undo() replays the transfer in reverse.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  TransactionCommand                  │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: P2PTransferCommand
-
-`
-          } />
+  Legend:   ◆── owns    ──▶ records    △── implements interface    ·· uses enum
+`} />
           <ul>
-            <li><strong>Command Pattern Representation</strong>: Transactions are modeled as command objects, maintaining internal states (PENDING, SUCCESS, FAILED, ROLLED_BACK) and referencing target wallets directly.</li>
-            <li><strong>Atomic Account Protection</strong>: Wallets contain individual ReentrantLocks to support high-performance thread safety.</li>
+            <li><strong>Reversible commands</strong>: <code>P2PTransferCommand</code> captures source, destination, and amount so a rollback is a single <code>undo()</code>, not a bespoke reversal routine.</li>
+            <li><strong>Per-wallet locking</strong>: the lock lives on <code>Wallet</code>, so two transfers touching different accounts never contend.</li>
+            <li><strong>Idempotent ledger</strong>: <code>WalletService</code> caches commands by key, so a retried transfer returns the original result instead of double-charging.</li>
           </ul>
         </div>
       ),
@@ -595,6 +609,25 @@ Domain Class Diagram & Entity Relationships:
               <code>Wallet</code> handles balance adjustments; <code>TransactionCommand</code> manages the concrete atomic transfer execution; <code>WalletService</code> manages registration, ledger auditing, and rollback triggers.
             </li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Ordered Locking for Deadlock-Free Transfers",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The signature hazard in a wallet system is the mutual-transfer deadlock: thread A moves money from wallet X to Y while thread B moves money from Y to X. If each thread locks its own source first, A holds X and waits for Y while B holds Y and waits for X, and both hang forever.</p>
+          <h3>Lock Ordering</h3>
+          <ol>
+            <li>Before acquiring any lock, sort the two wallets by their stable ids.</li>
+            <li>Always lock the lower id first and the higher id second, regardless of transfer direction.</li>
+            <li>Perform the debit-then-credit under both locks, then release in reverse order.</li>
+          </ol>
+          <p>The aha moment is that a global, consistent lock ordering makes a cyclic wait impossible: every thread that wants both locks requests them in the same sequence, so a cycle in the wait-for graph can never form. This is the classic resource-ordering solution to the dining-philosophers problem applied to money.</p>
+          <h3>Atomicity and Rollback</h3>
+          <p>The debit is checked before the credit, so a failed balance check leaves both accounts untouched and the command simply reports FAILED. A successful transfer stores enough state that <code>undo()</code> can replay it in reverse, which is what turns the ledger into something you can safely roll back entry by entry.</p>
         </div>
       ),
     },
@@ -649,11 +682,32 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Thread-safe, command-pattern-driven financial transfer blueprints in Java and Python:</p>
+          <p>Thread-safe, command-driven financial transfer blueprints with ordered locking and rollback in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A digital wallet is the canonical money-movement design, so it connects to other transactional, settlement, and undo-centric problems.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link> builds on balance tracking and settlement between accounts.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/13-atm-machine" className="content-internal-link">ATM Machine</Link> performs the same atomic debit flow against a single account.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory Key-Value Store</Link> shares the reversible-operation model behind transactional rollback.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> encapsulates each transfer so it can be applied, logged, and reversed.</li>
+          </ul>
         </div>
       ),
     },

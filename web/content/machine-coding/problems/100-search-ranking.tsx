@@ -4,9 +4,10 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Search Ranking (Learning to Rank)";
-export const summary = "Design the LLD of a learning-to-rank search system — feature extraction per query-document pair, model scoring, NDCG evaluation, and online/offline ranking pipeline.";
+export const summary = "Design the LLD of a learning-to-rank search system covering feature extraction per query document pair, model scoring, NDCG evaluation, and an online and offline ranking pipeline.";
 export const category = "Search";
 export const difficulty = 4;
 export const keyFocus = "NDCG, Feature Engineering";
@@ -319,6 +320,10 @@ export function runDemo(): void {
   const ndcg = NDCGEvaluator.computeNDCG(relevanceScores, 3);
   console.log("\\nCalculated Model Quality Metric: NDCG@3 = " + ndcg.toFixed(4));
 }
+
+
+// Run the demo (directly executable).
+runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
@@ -475,72 +480,80 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Entity structure linking document indexes, feature extractors, score models, and quality evaluators:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>A two-stage pipeline retrieves candidates, turns each document into a feature vector, scores it through a pluggable ranking model, and measures quality with NDCG. The model is an interface so a linear scorer can be swapped for a tree model without touching extraction. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Search Ranking (Learning to Rank)  ·  UML Class Diagram
+========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    SearchDocument                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - id: String                                         │
-  │ - content: String                                    │
-  │ - pageRank: double                                   │
-  │ - clickThroughRate: double                           │
-  │ - publishTimeMs: long                                │
-  └──────────────────────────────────────────────────────┘
+┌────────────────────────────┐
+│         interface          │
+│        RankingModel        │
+├────────────────────────────┤
+│ + score(features): double  │
+└────────────────────────────┘
+               △
+               │
+               implements
+┌────────────────────────────────────────────┐
+│             LinearRankingModel             │
+├────────────────────────────────────────────┤
+│ - wBm25, wPageRank: double                 │
+│ - wCtr, wRecency: double                   │
+├────────────────────────────────────────────┤
+│ + score(features): double  «weighted sum»  │
+└────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    FeatureVector                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - bm25: double                                       │
-  │ - pageRank: double                                   │
-  │ - ctr: double                                        │
-  │ - recency: double                                    │
-  └──────────────────────────────────────────────────────┘
+  Feature Pipeline (Stage 2):
+  ┌────────────────────────────────────────────────────┐     ┌───────────────────────────┐     ┌─────────────────────────────────────────────────────┐
+  │                   BM25Extractor                    │     │       FeatureVector       │     │                    NDCGEvaluator                    │
+  ├────────────────────────────────────────────────────┤     ├───────────────────────────┤     ├─────────────────────────────────────────────────────┤
+  │ - K1, B, AVG_DOC_LENGTH: double                    │     │ - bm25, pageRank: double  │     │ + computeNDCG(relevance, k)  «position-discounted»  │
+  ├────────────────────────────────────────────────────┤     │ - ctr, recency: double    │     └─────────────────────────────────────────────────────┘
+  │ + compute(query, docContent)  «AHA tf saturation»  │     └───────────────────────────┘
+  └────────────────────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                  LinearRankingModel                  │
-  ├──────────────────────────────────────────────────────┤
-  │ - wBm25: double                                      │
-  │ - wPageRank: double                                  │
-  │ - wCtr: double                                       │
-  │ - wRecency: double                                   │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] implements RankingModel
+  Domain Entities:
+  ┌───────────────────────────────────────┐          ┌────────────────────────┐
+  │            SearchDocument             │          │       ScoredDoc        │
+  ├───────────────────────────────────────┤          ├────────────────────────┤
+  │ - id, content: String                 │          │ - doc: SearchDocument  │
+  │ - pageRank, clickThroughRate: double  │          │ - score: double        │
+  │ - publishTimeMs: long                 │          └────────────────────────┘
+  └───────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    BM25Extractor                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - K1: final double                                   │
-  │ - B: final double                                    │
-  │ - AVG_DOC_LENGTH: final double                       │
-  └──────────────────────────────────────────────────────┘
+  AHA: Stage 1 = cheap index recall (broad candidates). Stage 2 = expensive feature + model scoring on ONLY those candidates - latency stays bounded.
+  BM25 saturates term frequency against doc length, so keyword stuffing stops helping past a point. Model reads ONLY FeatureVector via score().
+  NDCG@K discounts gains by position then normalizes by the ideal order: 1.0 = perfect ranking. Swap LinearRankingModel for a tree model freely.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    NDCGEvaluator                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      ScoredDoc                       │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                     RankingModel                     │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-   │
-   └──► [is-a] inherited by: LinearRankingModel
-
-`
-          } />
+  Legend:   △ implements    ──▶ association    FeatureVector = model input    NDCG = ranking quality metric
+`} />
+          <ul>
+            <li><strong>RankingModel and LinearRankingModel</strong>: The scoring contract and a weighted-sum implementation; swapping models never touches feature extraction.</li>
+            <li><strong>BM25Extractor and FeatureVector</strong>: Compute the relevance signal and pack it with PageRank, CTR, and recency into the vector the model consumes.</li>
+            <li><strong>NDCGEvaluator</strong>: Scores ranking quality against labeled relevance so model changes can be compared objectively.</li>
+          </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Two-Stage Retrieval, Feature Assembly & NDCG Quality Scoring",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>Ranking search results is three problems stacked together: find candidates cheaply, score them richly, and prove the ranking is actually good. Each stage uses a different tool.</p>
+          <h3>Two-Stage Retrieval</h3>
+          <p>Scoring every document with a heavy model is wasteful. Stage one uses an inexpensive match (an inverted-index lookup) to pull a broad candidate set, and stage two applies the expensive feature extraction and model scoring only to those candidates. The aha moment is that cheap recall followed by expensive precision keeps latency bounded while still letting the final ranking use rich signals.</p>
+          <h3>Feature Assembly and Pluggable Scoring</h3>
+          <p>Each candidate becomes a feature vector: a BM25 relevance score combined with PageRank, click-through rate, and recency. The ranking model consumes only this vector through a single score method, so a linear weighted sum and a future tree model are interchangeable. BM25 itself balances term frequency against document length so that stuffing a keyword stops helping past a saturation point.</p>
+          <h3>NDCG Quality Scoring</h3>
+          <p>To compare two models you need a number. NDCG discounts gains logarithmically by position, then normalizes by the ideal ordering, yielding a value in a fixed range where 1 means the ranking matches the best possible order. Because it is position-aware, it rewards putting the most relevant result first, not merely somewhere in the list.</p>
+          <ol>
+            <li>Stage one retrieves a broad candidate set with a cheap index match.</li>
+            <li>Stage two builds a feature vector per candidate, including BM25.</li>
+            <li>A pluggable model scores each vector and the list is sorted by score.</li>
+            <li>NDCG at K normalizes position-discounted gains to grade the ranking.</li>
+          </ol>
         </div>
       ),
     },
@@ -579,9 +592,10 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating BM25 calculations, linear ranking models, and NDCG@K evaluators:</p>
+          <p>Production reference implementations demonstrating BM25 calculations, linear ranking models, and NDCG@K evaluators in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
         </div>
@@ -592,6 +606,27 @@ Domain Class Diagram & Entity Relationships:
       title: "Interactive Simulator",
       icon: "❖",
       content: <Simulator />,
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>Learning to rank sits on top of retrieval, feature serving, and leaderboard-style ordering, so it connects to search, feature stores, and ranked lists.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/94-email-search" className="content-internal-link">Email Search</Link> shares inverted-index retrieval and TF-IDF style scoring.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/99-feature-store" className="content-internal-link">Feature Store</Link> supplies the signals that feed the ranking feature vector.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/96-leaderboard-games" className="content-internal-link">Leaderboard</Link> shares score-driven ordering and top-K slicing.</li>
+          </ul>
+          <h3>Design Patterns &amp; Concepts</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the ranking model swappable behind one score method.</li>
+            <li><Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing &amp; Query Optimization</Link> explains the cheap first-stage candidate retrieval.</li>
+          </ul>
+        </div>
+      ),
     },
   ],
 };

@@ -1,10 +1,11 @@
 import type { ConceptContent } from "@/content/content-types";
 import { ContentTable, CodeBlock } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 import { diagram1 } from "./ascii";
 
 export const title = "Client-Server vs Peer-to-Peer Architecture";
-export const summary = "Choose client-server when you need centralized control and strong consistency; choose peer-to-peer when bulk distribution cost matters more than a single source of truth.";
+export const summary = "Choose client-server when you need centralized control and strong consistency. Choose peer-to-peer when bulk distribution cost matters more than a single source of truth.";
 
 const tableDataComparison = [
   {
@@ -23,7 +24,7 @@ const tableDataComparison = [
     "dimension": "Network Egress Cost",
     "client_server": "Linear with traffic volume",
     "peer_to_peer": "Sub-linear (Peers upload data)",
-    "hybrid": "Control is fixed; bulk is P2P shared"
+    "hybrid": "Control stays fixed while bulk data is shared P2P"
   }
 ];
 
@@ -46,12 +47,12 @@ const tableUsage = [
   {
     "system": "Steam Game Patches",
     "architecture": "Hybrid (CDN + P2P delivery)",
-    "why": "Central manifest for integrity checks; peers share chunks to cut origin egress on multi-GB updates."
+    "why": "A central manifest handles integrity checks while peers share chunks to cut origin egress on multi-GB updates."
   },
   {
     "system": "Zoom Video Calls",
     "architecture": "Client-Server (SFU-based)",
-    "why": "Central Selective Forwarding Units mix streams; P2P mesh fails with >3 participants."
+    "why": "Central Selective Forwarding Units mix streams, whereas a P2P mesh falls apart beyond three participants."
   }
 ];
 
@@ -78,7 +79,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-3">When an interviewer asks how you&apos;d distribute a large file or handle real-time media, you&apos;re really choosing who owns state and who pays for egress. Client-server and P2P are the two poles — most production systems land somewhere in between.</p>
+          <p className="text-sm mb-3">When an interviewer asks how you&apos;d distribute a large file or handle real-time media, you&apos;re really choosing who owns state and who pays for egress. Client-server and P2P are the two poles, and most production systems land somewhere in between.</p>
           <div className="p-4 rounded-xl border border-line bg-panel flex flex-col gap-3">
             <div>
               <p className="text-xs font-bold mt-1">What:</p>
@@ -90,7 +91,7 @@ export const content: ConceptContent = {
             </div>
             <div>
               <p className="text-xs font-bold mt-1">Usually used for:</p>
-              <p className="text-sm mt-1">Large media distribution, real-time communication topologies, and centralized API gateways — often as a hybrid (tracker + P2P data plane).</p>
+              <p className="text-sm mt-1">Large media distribution, real-time communication topologies, and centralized API gateways, often as a hybrid that pairs a tracker with a P2P data plane.</p>
             </div>
           </div>
         </div>
@@ -102,7 +103,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="text-sm text-muted mb-2">We let the workload pick the topology — don&apos;t default to P2P just because it sounds modern:</p>
+          <p className="text-sm text-muted mb-2">We let the workload pick the topology, and we do not default to P2P just because it sounds modern:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel">
               <p className="text-xs font-bold mt-1">👑 Single Point of Governance</p>
@@ -130,7 +131,7 @@ export const content: ConceptContent = {
       icon: "🎯",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Topology is not a aesthetic choice — it determines who owns consistency, who pays egress, and how hard failover is. We use three lenses to justify our pick:</p>
+          <p className="text-sm mb-2">Topology is not an aesthetic choice. It determines who owns consistency, who pays egress, and how hard failover becomes. We use three lenses to justify our pick:</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg border border-line bg-panel border-l-4 border-l-accent-2">
               <p className="text-xs font-bold mt-1">Needed When:</p>
@@ -154,7 +155,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Narrate the diagram as two parallel interview paths. <strong>Client-server path:</strong> every request routes through central hosts — easy governance, predictable latency, origin pays all egress. <strong>P2P path:</strong> a discovery step (tracker or DHT) maps peers, then bytes flow on direct links — origin egress drops but control weakens. <strong>Hybrid path:</strong> centralize metadata and auth, decentralize bulk transfer. Say which path your prompt needs before drawing boxes.</p>
+          <p className="text-sm">Narrate the diagram as two parallel interview paths. <strong>Client-server path:</strong> every request routes through central hosts, which gives easy governance and predictable latency while the origin pays all egress. <strong>P2P path:</strong> a discovery step (a tracker or a DHT) maps peers, then bytes flow on direct links, so origin egress drops but control weakens. <strong>Hybrid path:</strong> centralize metadata and auth while you decentralize the bulk transfer. Say which path your prompt needs before you start drawing boxes.</p>
           <AsciiDiagram diagram={diagram1} />
         </div>
       )
@@ -165,7 +166,7 @@ export const content: ConceptContent = {
       icon: "📋",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Once we pick a topology, we compare dimensions side by side — interviewers expect us to articulate why client-server or P2P wins for this workload:</p>
+          <p className="text-sm mb-2">Once we pick a topology, we compare dimensions side by side, because interviewers expect us to articulate why client-server or P2P wins for this workload:</p>
           <ul className="list-disc pl-4 space-y-1 text-sm">
             <li>Client-server, P2P, and hybrid topologies differ on control, consistency, and egress cost:</li>
           </ul>
@@ -195,17 +196,17 @@ export const content: ConceptContent = {
       icon: "⚠️",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">P2P interviews almost always pivot to these failure modes — we bring them up proactively:</p>
+          <p className="text-sm mb-2">P2P interviews almost always pivot to these failure modes, so we bring them up proactively:</p>
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">🧱 NAT Traversal (STUN/TURN)</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> Home routers and symmetric NATs block inbound connections, so two peers often cannot open a direct socket.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Use STUN to discover public endpoints; fall back to TURN relay servers when direct paths fail (~10% of connections).</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Use STUN to discover public endpoints, and fall back to TURN relay servers when direct paths fail, which happens on roughly 10% of connections.</p>
           </div>
 
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent">☠️ Leech Starvation</span>
             <p className="text-xs text-muted mt-1 mb-2"><strong>Problem:</strong> If downloaders never upload, the swarm runs out of seeds and new downloads stall.</p>
-            <p className="text-xs"><strong>Mitigation:</strong> Incentivize reciprocity — BitTorrent&apos;s tit-for-tat throttles peers that refuse to upload.</p>
+            <p className="text-xs"><strong>Mitigation:</strong> Incentivize reciprocity. BitTorrent&apos;s tit-for-tat strategy throttles peers that refuse to upload.</p>
           </div>
         </div>
       )
@@ -231,11 +232,11 @@ export const content: ConceptContent = {
           <div className="p-4 rounded-xl border border-line bg-panel">
             <span className="text-sm font-bold text-accent-2 block mb-2">🎯 Stay Client-Server When:</span>
             <ul className="list-disc pl-4 space-y-1 text-xs">
-              <li>You need a single source of truth — ledgers, inventory counts, booking seats, or auth sessions where conflicting writes are catastrophic.</li>
-              <li>Compliance, audit trails, or access control must be enforced centrally (payments, healthcare records, enterprise SaaS).</li>
-              <li>Payloads are small and egress cost is manageable — most mobile APIs and CRUD backends never justify P2P complexity.</li>
-              <li>Clients cannot reliably reach each other (symmetric NAT, mobile networks) and TURN relay costs would erase P2P savings.</li>
-              <li>Strong ordering or exactly-once semantics matter more than bandwidth savings (chat, notifications, collaborative editing).</li>
+              <li>You need a single source of truth, such as ledgers, inventory counts, booking seats, or auth sessions where conflicting writes are catastrophic.</li>
+              <li>Compliance, audit trails, or access control must be enforced centrally, as in payments, healthcare records, and enterprise SaaS.</li>
+              <li>Payloads are small and egress cost is manageable, so most mobile APIs and CRUD backends never justify P2P complexity.</li>
+              <li>Clients cannot reliably reach each other because of symmetric NAT or mobile networks, and TURN relay costs would erase the P2P savings anyway.</li>
+              <li>Strong ordering or exactly-once semantics matter more than bandwidth savings, as in chat, notifications, and collaborative editing.</li>
             </ul>
           </div>
 
@@ -256,12 +257,7 @@ export const content: ConceptContent = {
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p className="text-sm mb-2">Topology choices connect to discovery, caching, and key routing — follow these threads when the interviewer pushes deeper:</p>
-          <ul className="list-disc pl-4 space-y-1 text-sm">
-            <li><strong>Gossip Membership Protocol</strong> — decentralized cluster membership without a central registry.</li>
-            <li><strong>CDN & Edge Delivery</strong> — centralized edge caching when you still want a origin but need global read scale.</li>
-            <li><strong>Consistent Hashing</strong> — stable key placement in DHT and distributed cache rings.</li>
-          </ul>
+          <p className="text-sm">Topology choices connect to discovery, caching, and key routing, so these are the threads to follow when the interviewer pushes deeper. The decentralized membership used in P2P swarms is exactly what the <Link prefetch={false} href="/system-design/core-concepts/28-gossip-protocol" className="content-internal-link">Gossip Protocol</Link> provides when there is no central registry to track who is alive. When you want to keep a central origin but still need global read scale, <Link prefetch={false} href="/system-design/core-concepts/16-cdn-and-edge-delivery" className="content-internal-link">CDN and Edge Delivery</Link> gives you centralized edge caching without a full P2P data plane. And the stable key placement that lets a DHT or a distributed cache ring survive node churn is the job of <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>.</p>
         </div>
       )
     },

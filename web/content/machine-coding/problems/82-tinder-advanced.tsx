@@ -2,9 +2,10 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Tinder Advanced (Elo/Glicko)";
-export const summary = "Design the advanced ranking and score update system for a dating app — computing attractiveness scores using Elo/Glicko, personalizing candidate ordering, and managing score decay for inactive users.";
+export const summary = "Design the advanced ranking and score update system for a dating app, computing attractiveness scores using Elo or Glicko, personalizing candidate ordering, and managing score decay for inactive users.";
 export const category = "Social";
 export const difficulty = 4;
 export const keyFocus = "Elo/Glicko Scoring";
@@ -651,70 +652,44 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Rating modifications, score decays, and candidate recommendations:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The ranking service owns every user score and delegates to pluggable math engines for Elo updates, Glicko batch updates, inactivity decay, and candidate sorting. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Tinder Advanced (Elo / Glicko)  ·  UML Class Diagram
+============================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      UserScore                       │
-  ├──────────────────────────────────────────────────────┤
-  │ - userId: String                                     │
-  │ - eloRating: double                                  │
-  │ - glickoRating: double                               │
-  │ - ratingDeviation: double                            │
-  │ - lastActiveAt: long                                 │
-  └──────────────────────────────────────────────────────┘
+                                                                                                  ┌───────────────────────────────────────────────┐
+                                                                                                  │             TinderRankingService              │
+                                                                                                  ├───────────────────────────────────────────────┤
+                                                                                                  │ - userScores: Map<String, UserScore>          │
+                                                                                                  ├───────────────────────────────────────────────┤
+                                                                                                  │ + recordSwipe(swiperId, swipeeId, result)     │
+                                                                                                  │ + getRecommendations(swiperId, candidateIds)  │
+                                                                                                  │ + registerUser(userId)                        │
+                                                                                                  └───────────────────────┬───────────────────────┘
+                                                                                                                          │
+                     ┌──────────────────────────────────────────────────┬─────────────────────────────────────────────────┴──┬───────────────────────────────────────────────┬──────────────────────────────────────────────────┐
+                     │ scores                                           │ Elo                                                │ Glicko                                        │ decay                                            │ rank
+                     ▼                                                  ▼                                                    ▼                                               ▼                                                  ▼
+  ┌────────────────────────────────────┐   ┌─────────────────────────────────────────────────────────┐   ┌───────────────────────────────────────┐   ┌───────────────────────────────────────────────┐   ┌────────────────────────────────────────────┐
+  │             UserScore              │   │                        «static»                         │   │               «static»                │   │                   «static»                    │   │                  «static»                  │
+  ├────────────────────────────────────┤   │                       EloUpdater                        │   │             GlickoUpdater             │   │                  ScoreDecay                   │   │              CandidateSorter               │
+  │ - userId: String                   │   ├─────────────────────────────────────────────────────────┤   ├───────────────────────────────────────┤   ├───────────────────────────────────────────────┤   ├────────────────────────────────────────────┤
+  │ - eloRating, glickoRating: double  │   │ - DEFAULT_K, NEW_USER_K: double                         │   │ - Q, PI_SQR: double                   │   │ - DECAY_CONSTANT_C, MAX_RD: double            │   │ + rankCandidates(swiper, cands)            │
+  │ - ratingDeviation: double          │   ├─────────────────────────────────────────────────────────┤   ├───────────────────────────────────────┤   ├───────────────────────────────────────────────┤   │ - calculateRankScore(..)  «explore boost»  │
+  │ - lastActiveAt: long               │   │ + updateRatings(a, b, result)  «AHA expectation error»  │   │ + updateGlicko(user, opps, outcomes)  │   │ + decayRatingDeviation(user)  «AHA widen RD»  │   └────────────────────────────────────────────┘
+  └────────────────────────────────────┘   └─────────────────────────────────────────────────────────┘   │ + g(rd)  expectedScore(..)            │   └───────────────────────────────────────────────┘
+                                                                                                         └───────────────────────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                     SwipeOutcome                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - swiperId: String                                   │
-  │ - swipeeId: String                                   │
-  │ - result: SwipeResult                                │
-  │ - timestampMs: long                                  │
-  └──────────────────────────────────────────────────────┘
+  AHA: each swipe is a 'match'. expected = 1/(1 + 10^((Rb-Ra)/400)); rating += K * (outcome - expected). Expected results
+  barely move ratings; upsets move them a lot. Glicko adds rating DEVIATION (confidence): new users swing fast, regulars settle.
+  Idle > 7 days -> RD widens by sqrt(RD^2 + c^2*days) (capped). Ranker adds exploration boost ~ RD so new profiles get surfaced.
 
-  ┌──────────────────────────────────────────────────────┐
-  │                      EloUpdater                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - DEFAULT_K: final double                            │
-  │ - NEW_USER_K: final double                           │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                      ScoreDecay                      │
-  ├──────────────────────────────────────────────────────┤
-  │ - DECAY_CONSTANT_C: final double                     │
-  │ - MAX_RD: final double                               │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                    GlickoUpdater                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - Q: final double                                    │
-  │ - PI_SQR: final double                               │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                 TinderRankingService                 │
-  ├──────────────────────────────────────────────────────┤
-  │ - userScores: ConcurrentHashMap<String, UserScore>   │
-  └──────────────────────────────────────────────────────┘
-
-  ┌──────────────────────────────────────────────────────┐
-  │                   CandidateSorter                    │
-  ├──────────────────────────────────────────────────────┤
-  │                                                      │
-  └──────────────────────────────────────────────────────┘
-
-`
-          } />
+  Legend:   ──▶ delegates to    «static» stateless math engine    RD = rating deviation (uncertainty)    K = learning rate
+`} />
           <ul>
-            <li><strong>UserScore</strong>: Manages rating parameters (Elo, Glicko, and deviation metrics).</li>
-            <li><strong>EloUpdater & GlickoUpdater</strong>: Modifies user scores after dynamic outcomes.</li>
-            <li><strong>ScoreDecay</strong>: Dynamically adjusts uncertainty (RD) based on activity time gaps.</li>
+            <li><strong>UserScore</strong>: Holds the Elo rating, Glicko rating, rating deviation, and last-active timestamp for one profile.</li>
+            <li><strong>EloUpdater and GlickoUpdater</strong>: Stateless strategies that recompute ratings from the expected-outcome formula after each swipe.</li>
+            <li><strong>ScoreDecay and CandidateSorter</strong>: Widen uncertainty for idle users and blend compatibility with a cold-start exploration boost.</li>
           </ul>
         </div>
       ),
@@ -730,6 +705,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Decorator Pattern</strong>: Decorates recommendations with decay checks and uncertainty boosts prior to final sorting.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples swipe registration, ELO expected math, Glicko interval calculations, rating decay timers, and final recommendation sorting.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Elo Expectation, Glicko Uncertainty & Decay",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>The scoring core is three ideas borrowed from competitive rating systems: an expected-outcome formula, an uncertainty that grows and shrinks, and an exploration boost that gives new profiles a fair chance.</p>
+          <h3>Elo As An Expectation Error</h3>
+          <p>Every swipe is treated like a match between two players. The expected probability that the higher-rated profile is liked follows the logistic curve, and each rating moves by a K-factor times the gap between the actual outcome and that expectation. The aha moment is that a like from a low-rated swiper onto a high-rated swipee barely moves anyone, because it was expected, while an upset shifts both ratings sharply. This self-correcting error term is what makes Elo converge.</p>
+          <h3>Glicko Rating Deviation</h3>
+          <p>A plain Elo number hides how confident the system is. Glicko attaches a rating deviation that represents uncertainty: a brand-new profile starts with a wide deviation so its rating can swing fast, and a frequently rated profile narrows toward a stable value. The batch update folds every opponent in a rating period into one adjustment, weighting each by how certain that opponent's own rating is.</p>
+          <h3>Inactivity Decay And Cold-Start Exploration</h3>
+          <p>Ratings grow stale when a user disappears, so after a week of inactivity the rating deviation widens again by the square-root decay rule, capped at a ceiling. The ranker then adds an exploration boost proportional to deviation, deliberately surfacing high-uncertainty profiles so the system gathers the swipes it needs to rate them accurately.</p>
+          <ol>
+            <li>Compute expected outcome from the rating gap with the logistic curve.</li>
+            <li>Nudge both ratings by the K-factor times the expectation error.</li>
+            <li>Track and narrow rating deviation as evidence accumulates.</li>
+            <li>Widen deviation on inactivity and boost high-deviation candidates.</li>
+          </ol>
         </div>
       ),
     },
@@ -780,11 +777,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating ELO calculators, Glicko-1 formulas, rating deviations, and candidate ranking sorters in Java and Python:</p>
+          <p>Production reference implementations demonstrating ELO calculators, Glicko-1 formulas, rating deviations, and candidate ranking sorters in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>This system is a ranking and scoring engine with pluggable formulas, so it connects to other recommendation and matching designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/84-video-rec-engine" className="content-internal-link">Video Recommendation Engine</Link> shares candidate scoring and ranked retrieval.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/79-foursquare-checkin" className="content-internal-link">Foursquare Check-in</Link> shares rule-driven scoring and badge logic.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/75-metrics-aggregator" className="content-internal-link">Metrics Aggregator</Link> shares statistical aggregation over streams of events.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps between Elo and Glicko scoring formulas.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> isolates updating, decay, and ranking.</li>
+          </ul>
         </div>
       ),
     },

@@ -23,6 +23,7 @@ export type SectionType =
   | "requirements-scope"
   | "class-diagram"
   | "design-patterns"
+  | "algorithm"
   | "execution-workflows"
   | "concurrency-strategy"
   | "code-blueprint"

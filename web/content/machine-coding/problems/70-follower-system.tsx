@@ -2,6 +2,7 @@ import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
+import Link from "@/components/link";
 
 export const title = "Follower / Following System";
 export const summary = "Design a follower/following system supporting asymmetric relationships (follow without approval), mutual follow detection, follower/following counts, and efficient feed candidate lookup.";
@@ -506,35 +507,47 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Adjacency tables and mutual intersections mapped out:</p>
-          <AsciiDiagram diagram={
-            `
-Domain Class Diagram & Entity Relationships:
-======================================================
+          <p>The service stores the social graph as two mirrored adjacency maps plus denormalized count caches, all guarded by a read-write lock. Field and method names mirror the code blueprint.</p>
+          <AsciiDiagram diagram={`
+Follower / Following System  ·  UML Class Diagram
+================================================================================================================
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    FollowService                     │
-  ├──────────────────────────────────────────────────────┤
-  │ - followersMap: ConcurrentHashMap<String, Set<St...  │
-  │ - followingMap: ConcurrentHashMap<String, Set<St...  │
-  │ - followerCounts: ConcurrentHashMap<String, Atom...  │
-  │ - followingCounts: ConcurrentHashMap<String, Ato...  │
-  │ - rwLock: ReentrantReadWriteLock                     │
-  └──────────────────────────────────────────────────────┘
+  ┌─────────────────────────────────────────────────────────────┐
+  │                        FollowService                        │
+  ├─────────────────────────────────────────────────────────────┤
+  │ - followersMap: Map<String, Set<String>>                    │
+  │ - followingMap: Map<String, Set<String>>                    │
+  │ - followerCounts: Map<String, AtomicInteger>                │
+  │ - followingCounts: Map<String, AtomicInteger>               │
+  │ - rwLock: ReentrantReadWriteLock                            │
+  ├─────────────────────────────────────────────────────────────┤
+  │ + follow(follower, followee)  «AHA mirror both maps»        │
+  │ + unfollow(follower, followee)                              │
+  │ + isMutual(a, b)  getMutualFollows(u)  «AHA set intersect»  │
+  │ + getFollowerCount(u)  «AHA O(1) cache»                     │
+  └───────────┬─────────────────────────────────────────────────┘
+              │ records edges
+              ▼
+  ┌───────────────────────┐
+  │    FollowRelation     │
+  ├───────────────────────┤
+  │ - followerId: String  │
+  │ - followeeId: String  │
+  │ - createdAtMs: long   │
+  └───────────────────────┘
 
-  ┌──────────────────────────────────────────────────────┐
-  │                    FollowRelation                    │
-  ├──────────────────────────────────────────────────────┤
-  │ - followerId: String                                 │
-  │ - followeeId: String                                 │
-  │ - createdAtMs: long                                  │
-  └──────────────────────────────────────────────────────┘
+  followingMap: userId ──▶ Set<followeeId>   ·   followersMap: userId ──▶ Set<followerId>   (same edge, both ways)
 
-`
-          } />
+  AHA: each follow is written TWICE (follower's following-set + followee's followers-set) so BOTH directions
+  read in O(1) -- space-for-time. Mutuals = following ∩ followers (iterate the smaller set). Atomic counters
+  are kept in sync with every edge change, so getFollowerCount is O(1) and never scans a celebrity's follower set.
+
+  Legend:   ──▶ association    ∩ set intersection    dual maps mirror one edge    counts denormalized for O(1)
+`} />
           <ul>
-            <li><strong>FollowRelation</strong>: Records follower IDs, followee IDs, and timestamps.</li>
-            <li><strong>FollowService</strong>: Drives relationships, graph indexing, mutual searches, and count caches.</li>
+            <li><strong>Mirrored maps</strong>: <code>followingMap</code> and <code>followersMap</code> store the same edge from both directions for O(1) lookups either way.</li>
+            <li><strong>Count caches</strong>: Atomic follower and following counters avoid scanning large sets just to answer a size query.</li>
+            <li><strong>FollowRelation</strong>: A lightweight edge record capturing who followed whom and when.</li>
           </ul>
         </div>
       ),
@@ -550,6 +563,28 @@ Domain Class Diagram & Entity Relationships:
             <li><strong>Proxy / Cache Pattern</strong>: Protects servers from computing <code>Set.size()</code> on high-follower accounts by tracking metrics in an atomic count cache.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates follow state updates from timeline layouts and message routing.</li>
           </ul>
+        </div>
+      ),
+    },
+    {
+      type: "algorithm",
+      title: "Algorithm: Mirrored Adjacency, Mutual Intersection & Count Caches",
+      icon: "∑",
+      content: (
+        <div className="stack-md">
+          <p>A follow graph must answer two very different questions quickly: who follows me and whom do I follow. One adjacency map cannot serve both cheaply, which drives the central design choice here.</p>
+          <h3>Why Store The Edge Twice</h3>
+          <p>A single map from user to followees answers who do I follow in O(1), but answering who follows me would require scanning every user. The aha moment is to store each follow edge in two maps at once: once under the follower's following set and once under the followee's followers set. Both directions then read in O(1), at the cost of writing two entries per follow. This mirrored adjacency is the classic space-for-time trade that social graphs rely on.</p>
+          <h3>Mutual Follows By Set Intersection</h3>
+          <p>Two users are mutual when each follows the other. Rather than checking pairs one by one, the mutual set for a user is the intersection of the people they follow with the people who follow them. Iterating the smaller set and testing membership in the larger yields the mutuals in time proportional to the smaller set, which is what powers direct-message eligibility.</p>
+          <h3>Denormalized Counts</h3>
+          <p>Follower counts are read constantly on profile loads, and calling size on a celebrity's follower set repeatedly is wasteful. The design keeps atomic counters that increment and decrement alongside each edge change, so a count read is a single O(1) lookup that never touches the underlying set.</p>
+          <ol>
+            <li>Write each follow into both the following and followers maps.</li>
+            <li>Answer either direction of the relationship in O(1).</li>
+            <li>Compute mutuals by intersecting the two sets of the user.</li>
+            <li>Maintain atomic counters so size queries stay O(1).</li>
+          </ol>
         </div>
       ),
     },
@@ -600,11 +635,33 @@ Domain Class Diagram & Entity Relationships:
       icon: "›",
       content: (
         <div className="stack-md">
-          <p>Production reference implementations demonstrating asymmetric relationships, mutual follow intersections, and atomic count caching in Java and Python:</p>
+          <p>Production reference implementations demonstrating asymmetric relationships, mutual follow intersections, and atomic count caching in Java, TypeScript, and Python.</p>
           <CodeTabs
             java={javaCode}
+            typescript={typescriptCode}
             python={pythonCode}
           />
+        </div>
+      ),
+    },
+    {
+      type: "related-concepts",
+      title: "Related Problems & Concepts",
+      icon: "🔗",
+      content: (
+        <div className="stack-md">
+          <p>A follower system is a bidirectional graph with denormalized counters, so it underpins other social and feed designs.</p>
+          <h3>Related Machine Coding Problems</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/68-ephemeral-stories" className="content-internal-link">Ephemeral Stories</Link> reads this graph to build follower feeds.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/69-user-presence" className="content-internal-link">User Presence</Link> uses the graph as its subscriber set for fan-out.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/10-in-memory-kv-store" className="content-internal-link">In-Memory KV Store</Link> shares map-backed state with atomic updates.</li>
+          </ul>
+          <h3>Design Patterns Used Here</h3>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> isolates graph state from feeds and messaging.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> frames push versus pull fan-out for celebrity scale.</li>
+          </ul>
         </div>
       ),
     },

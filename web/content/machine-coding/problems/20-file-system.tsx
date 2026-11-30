@@ -603,15 +603,15 @@ File System (Unix-like)  ·  UML Class Diagram
             │ # name: String                          │⟲─────────────────────────┐
             │ # parent: Directory                     │                          │
             │ # creationTime, lastModifiedTime: long  │                          │
-            ├─────────────────────────────────────────┤ aggregates many FileSystemNode (recursion)
+            ├─────────────────────────────────────────┤                          │
             │ + isDirectory(): boolean  «abstract»    │                          │
-            │ + getSize(): int  «abstract»            │                          │
-            └────────────────────┬────────────────────┘                          │
-                                 │                                               │
+            │ + getSize(): int  «abstract»            │                          │ aggregates many FileSystemNode (recursion)
+            └────────────────────△────────────────────┘                          │
+                                 ┊                                               │
                 ┌────────────────┴────────────────────────────────┐              │
-                ▼                                                 ▼              │
-          extends (leaf)                                    extends (composite)  │
-  ┌──────────────────────────┐              ┌──────────────────────────────────────────┐
+                ┊ extends (leaf)              extends (composite) ┊              │
+                ┊                                                 ┊              │
+  ┌─────────────┴────────────┐              ┌─────────────────────┴──────────────┴─────┐
   │           File           │              │                Directory                 │
   ├──────────────────────────┤              ├──────────────────────────────────────────┤
   │ - content: String        │              │ - children: Map<String, FileSystemNode>  │

@@ -598,19 +598,17 @@ Meeting Scheduler  ·  UML Class Diagram
   ├────────────────────────────────────┤          │        RoomSelectionStrategy        │          ├───────────────────────┤
   │ - id: String                       │          ├─────────────────────────────────────┤          │ - id: String          │
   │ - capacity: int                    │          │ + selectRoom(rooms, n, slot): Room  │          │ - room: Room          │
-  │ - bookings: List<Booking>          │          └─────────────────────────────────────┘          │ - timeSlot: TimeSlot  │
-  │ - lock: ReentrantLock              │                             △                             │ - organizer: String   │
+  │ - bookings: List<Booking>          │          └──────────────────△──────────────────┘          │ - timeSlot: TimeSlot  │
+  │ - lock: ReentrantLock              │                             ┊                             │ - organizer: String   │
   ├────────────────────────────────────┤                             ┊                             └───────────────────────┘
   │ + isAvailable(slot): bool  «sync»  │                             ┊
   │ + book(b): bool  «sync»            │                             ┊
   │ + getBookings(): List  «sync»      │                             ┊
   └────────────────────────────────────┘                             ┊
-                                                                     ┊ implements
-                                                                     ┊
-                                                                     ┊
-                                                ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈
-                                               ┊                                              ┊
-                           ┌─────────────────────────────────────┐      ┌─────────────────────────────────────┐
+                                                          implements ┊
+                                              ┌──────────────────────┴─────────────────────┐
+                                              ┊                                            ┊
+                           ┌──────────────────┴──────────────────┐      ┌──────────────────┴──────────────────┐
                            │    BestFitRoomSelectionStrategy     │      │    FirstFitRoomSelectionStrategy    │
                            ├─────────────────────────────────────┤      ├─────────────────────────────────────┤
                            │ + selectRoom(rooms, n, slot): Room  │      │ + selectRoom(rooms, n, slot): Room  │

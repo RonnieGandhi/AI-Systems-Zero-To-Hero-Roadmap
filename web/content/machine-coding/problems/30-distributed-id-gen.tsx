@@ -373,18 +373,21 @@ export const content: ProblemContent = {
 Distributed ID Generator  ·  UML Class Diagram
 ========================================================================================================
 
-  ┌──────────────────────┐            ┌──────────────────────────────┐
-  │     «interface»      │            │         «interface»          │
-  │ IdGenerationStrategy │            │        ClockProvider         │
-  ├──────────────────────┤            ├──────────────────────────────┤
-  │ + nextId(): String   │            │ + currentTimeMillis(): long  │
-  └──────────────────────┘            └──────────────────────────────┘
-
-  ┌────────────────────────────────────────────────────┐
-  │                SnowflakeIdStrategy                 │
-  ├────────────────────────────────────────────────────┤
-  │ - machineId: long                                  │
-  │ - clockProvider: ClockProvider                     │
+  ┌──────────────────────┐
+  │     «interface»      │
+  │ IdGenerationStrategy │
+  ├──────────────────────┤
+  │ + nextId(): String   │
+  └───────────────△──────┘
+                  ┊
+       implements ┊
+                  ├───────────────────────────────────────────────────────┐
+                  ┊                                                       ┊
+  ┌───────────────┴────────────────────────────────────┐      ┌───────────┴────────────┐
+  │                SnowflakeIdStrategy                 │      │ UUIDGenerationStrategy │
+  ├────────────────────────────────────────────────────┤      ├────────────────────────┤
+  │ - machineId: long                                  │      │ + nextId(): String     │
+  │ - clockProvider: ClockProvider                     │      └────────────────────────┘
   │ - epoch, timestampLeftShift: long                  │
   │ - machineIdShift, sequenceMask: long               │
   │ - lastTimestamp, sequence: long                    │
@@ -392,22 +395,23 @@ Distributed ID Generator  ·  UML Class Diagram
   ├────────────────────────────────────────────────────┤
   │ + nextId(): String  «AHA bit-pack + skew backoff»  │
   │ - waitNextMillis(last): long                       │
-  └────────────────────────────────────────────────────┘
-                             △ implements IdGenerationStrategy    ··▶ uses ClockProvider
-
-  ┌────────────────────────┐
-  │ UUIDGenerationStrategy │
-  ├────────────────────────┤
-  │ + nextId(): String     │
-  └────────────────────────┘
-               △ implements IdGenerationStrategy
-
-  ┌──────────────────────────────┐
-  │     SystemClockProvider      │
-  ├──────────────────────────────┤
-  │ + currentTimeMillis(): long  │
-  └──────────────────────────────┘
-                  △ implements ClockProvider
+  └────────────────────────────┬───────────────────────┘
+                               │ uses
+                               ▼
+                ┌──────────────────────────────┐
+                │         «interface»          │
+                │        ClockProvider         │
+                ├──────────────────────────────┤
+                │ + currentTimeMillis(): long  │
+                └──────────────△───────────────┘
+                               ┊
+                    implements ┊
+                               ┊
+                ┌──────────────┴───────────────┐
+                │     SystemClockProvider      │
+                ├──────────────────────────────┤
+                │ + currentTimeMillis(): long  │
+                └──────────────────────────────┘
 
   64-bit id:  [ 1 sign ][ 41 timestamp ][ 10 machineId ][ 12 sequence ]
 

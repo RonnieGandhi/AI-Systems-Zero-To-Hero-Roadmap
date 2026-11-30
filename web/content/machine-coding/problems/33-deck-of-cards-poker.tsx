@@ -601,31 +601,32 @@ Deck of Cards / Poker  ·  UML Class Diagram
   │ + reset(): void  «sync»            │          │ - handRank: HandRank                           │
   │ + shuffle(): void  «Fisher-Yates»  │          │ - tieBreakers: List<Integer>                   │
   │ + deal(count): List<Card>          │          ├────────────────────────────────────────────────┤
-  └────────────────────────────────────┘          │ - evaluate(): void  «AHA freq-table classify»  │
-                                                  │ - checkStraight(): boolean                     │
-                                                  │ + compareTo(other): int  «kickers»             │
-                                                  └────────────────────────────────────────────────┘
-
-                                                │
-                                  ┌──────────────────────────┐
-                                  │   «value, Comparable»    │
-                                  │           Card           │
-                                  ├──────────────────────────┤
-                                  │ - rank: Rank             │
-                                  │ - suit: Suit             │
+  └─────────────────────────────────┬──┘          │ - evaluate(): void  «AHA freq-table classify»  │
+                                    │             │ - checkStraight(): boolean                     │
+                                    │             │ + compareTo(other): int  «kickers»             │
+                                    │             └─────┬─────────────────────────┬────────────────┘
+                                    │ deals Cards       │ evaluates 5 Cards       │ classifies
+                                    ▼                   ▼                         ▼
+                                  ┌──────────────────────────┐   ┌─────────────────────────────────┐
+                                  │   «value, Comparable»    │   │             «enum»              │
+                                  │           Card           │   │            HandRank             │
+                                  ├──────────────────────────┤   ├─────────────────────────────────┤
+                                  │ - rank: Rank             │   │ HIGH_CARD..ROYAL_FLUSH (score)  │
+                                  │ - suit: Suit             │   └─────────────────────────────────┘
                                   ├──────────────────────────┤
                                   │ + compareTo(other): int  │
-                                  └──────────────────────────┘
-
-                     deals Cards                                           evaluates 5 Cards
-
-  ┌───────────────────┐      ┌──────────────────┐      ┌─────────────────────────────────┐
-  │      «enum»       │      │      «enum»      │      │             «enum»              │
-  │       Rank        │      │       Suit       │      │            HandRank             │
-  ├───────────────────┤      ├──────────────────┤      ├─────────────────────────────────┤
-  │ TWO..ACE (value)  │      │ SPADES, HEARTS,  │      │ HIGH_CARD..ROYAL_FLUSH (score)  │
-  └───────────────────┘      │ DIAMONDS, CLUBS  │      └─────────────────────────────────┘
-                             └──────────────────┘
+                                  └────┬─────────────────────┘
+                                       │
+                        ┌──────────────┴──────────────┐
+                        │ rank                        │ suit
+                        ▼                             ▼
+              ┌───────────────────┐         ┌──────────────────┐
+              │      «enum»       │         │      «enum»      │
+              │       Rank        │         │       Suit       │
+              ├───────────────────┤         ├──────────────────┤
+              │ TWO..ACE (value)  │         │ SPADES, HEARTS,  │
+              └───────────────────┘         │ DIAMONDS, CLUBS  │
+                                            └──────────────────┘
 
   ·· Card uses Rank + Suit; PokerHand classifies into HandRank
 

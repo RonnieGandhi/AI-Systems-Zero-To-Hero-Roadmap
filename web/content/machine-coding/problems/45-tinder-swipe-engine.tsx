@@ -709,28 +709,28 @@ Tinder Swipe Engine  ·  UML Class Diagram
                           │ + recordSwipe(swiper, swipee, dir): boolean  «AHA mutual»  │
                           └──────────────────────────────┬─────────────────────────────┘
                                                          │
-                   ┌─────────────────────────────────────┼──────────────────────────────────────┐
-                   │ ranks                               │ creates                              │ notifies
-                   ▼                                     ▼                                      ▼
-  ┌────────────────────────────────┐      ┌─────────────────────────────┐      ┌────────────────────────────────┐
-  │          UserProfile           │      │            Match            │      │          «interface»           │
-  ├────────────────────────────────┤      ├─────────────────────────────┤      │         MatchListener          │
-  │ - id, name, gender: String     │      │ - id: String  «sorted A:B»  │      ├────────────────────────────────┤
-  │ - latitude, longitude: double  │      │ - userA, userB: String      │      │ + onMatchCreated(match, a, b)  │
-  │ - age, eloScore: int           │      │ - timestamp: long           │      └────────────────────────────────┘
-  ├────────────────────────────────┤      └─────────────────────────────┘
-  │ + updateElo(oppElo, dir)       │
-  └────────────────┬───────────────┘
-                   │
-                   │ uses
-                   ▼
-  ┌──────────────────────────────────────┐
-  │               GeoUtils               │
-  ├──────────────────────────────────────┤
-  │ - EARTH_RADIUS_KM: double            │
-  ├──────────────────────────────────────┤
-  │ + distance(..): double  «Haversine»  │
-  └──────────────────────────────────────┘
+                   ┌──────────────────┬──────────────────┼──────────────────────────────────────┐
+                   │ ranks            │ uses             │ creates                              │ notifies
+                   ▼                  │                  ▼                                      ▼
+  ┌────────────────────────────────┐  │   ┌─────────────────────────────┐      ┌────────────────────────────────┐
+  │          UserProfile           │  │   │            Match            │      │          «interface»           │
+  ├────────────────────────────────┤  │   ├─────────────────────────────┤      │         MatchListener          │
+  │ - id, name, gender: String     │  │   │ - id: String  «sorted A:B»  │      ├────────────────────────────────┤
+  │ - latitude, longitude: double  │  │   │ - userA, userB: String      │      │ + onMatchCreated(match, a, b)  │
+  │ - age, eloScore: int           │  │   │ - timestamp: long           │      └────────────────────────────────┘
+  ├────────────────────────────────┤  │   └─────────────────────────────┘
+  │ + updateElo(oppElo, dir)       │  │
+  └────────────────────────────────┘  │
+                                      │
+                                      │
+                                      ▼
+                 ┌──────────────────────────────────────┐
+                 │               GeoUtils               │
+                 ├──────────────────────────────────────┤
+                 │ - EARTH_RADIUS_KM: double            │
+                 ├──────────────────────────────────────┤
+                 │ + distance(..): double  «Haversine»  │
+                 └──────────────────────────────────────┘
 
   AHA: recordSwipe records a LIKE in the swipee's 'likesReceived' set, then checks the swiper's own
   'likesReceived' for the swipee -> O(1) reciprocity. Match id = sorted(A,B) so A:B == B:A (no duplicates).

@@ -810,32 +810,22 @@ Auction System  ·  UML Class Diagram
                                      │ + registerProxyBid(..)  + closeAuction(..)                         │
                                      └──────────────────────────────────┬─────────────────────────────────┘
                                                                         │
-                            ┌───────────────────────────────────────────┼─────────────────────────────────────┐
-                            │ coordinates                               │ tracks                              │ holds
-                            ▼                                           ▼                                     ▼
-  ┌───────────────────────────────────────────────────┐      ┌────────────────────┐      ┌────────────────────────────────────────┐
-  │                      Auction                      │      │        Bid         │      │                ProxyBid                │
-  ├───────────────────────────────────────────────────┤      ├────────────────────┤      ├────────────────────────────────────────┤
-  │ - id, itemName: String                            │      │ - bidder: String   │      │ - bidder: String                       │
-  │ - reservePrice, startPrice, bidIncrement: double  │      │ - amount: double   │      │ - maxAmount: double  «hidden ceiling»  │
-  │ - endTime, antiSnipingWindowMillis: long          │      │ - timestamp: long  │      └────────────────────────────────────────┘
-  │ - currentHighestBid: Bid                          │      └────────────────────┘
+                            ┌───────────────────────────────────────────┼─────────────────────────────────────┬──────────────────────────────────────┐
+                            │ coordinates                               │ tracks                              │ holds                                │ notifies
+                            ▼                                           ▼                                     ▼                                      ▼
+  ┌───────────────────────────────────────────────────┐      ┌────────────────────┐      ┌────────────────────────────────────────┐      ┌────────────────────────┐
+  │                      Auction                      │      │        Bid         │      │                ProxyBid                │      │      «interface»       │
+  ├───────────────────────────────────────────────────┤      ├────────────────────┤      ├────────────────────────────────────────┤      │      BidObserver       │
+  │ - id, itemName: String                            │      │ - bidder: String   │      │ - bidder: String                       │      ├────────────────────────┤
+  │ - reservePrice, startPrice, bidIncrement: double  │      │ - amount: double   │      │ - maxAmount: double  «hidden ceiling»  │      │ + onBidAccepted(..)    │
+  │ - endTime, antiSnipingWindowMillis: long          │      │ - timestamp: long  │      └────────────────────────────────────────┘      │ + onAuctionClosed(..)  │
+  │ - currentHighestBid: Bid                          │      └────────────────────┘                                                      └────────────────────────┘
   │ - activeProxyBid: ProxyBid                        │
   │ - lock: ReentrantLock                             │
   ├───────────────────────────────────────────────────┤
   │ + updateHighestBid(b)                             │
   │ + extendEndTime(t)                                │
-  └─────────────────────────┬─────────────────────────┘
-                            │
-                            │ notifies
-                            ▼
-               ┌────────────────────────┐
-               │      «interface»       │
-               │      BidObserver       │
-               ├────────────────────────┤
-               │ + onBidAccepted(..)    │
-               │ + onAuctionClosed(..)  │
-               └────────────────────────┘
+  └───────────────────────────────────────────────────┘
 
   AHA: a standing proxy auto-counters +1 increment above a challenger, never revealing its max -> the
   visible price tracks the SECOND-highest willingness to pay. A bid inside the closing window EXTENDS

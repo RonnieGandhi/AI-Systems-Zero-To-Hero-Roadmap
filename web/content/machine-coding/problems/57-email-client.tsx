@@ -763,10 +763,10 @@ Email Client  ·  UML Class Diagram
   │ - emailIds: Set<String>  │     │ - threadId                   │     │ - bodyIndex (weight x1)     │     └──────────────┬──────────────┘
   └──────────────────────────┘     │ - read: boolean              │     ├─────────────────────────────┤                    │
                                    └──────────────────────────────┘     │ + index(e)  + search(q)     │                    │
-                                                                        └─────────────────────────────┘                    │
+                                                                        └─────────────────────────────┘                    │ delegates
                                                                                                                            │
                                                                                                                            │
-                                                                                                                           ▽ delegates
+                                                                                                                           ▼
                                                                                                                  ┌───────────────────┐
                                                                                                                  │    «interface»    │
                                                                                                                  │  FilterStrategy   │

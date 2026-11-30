@@ -793,16 +793,17 @@ Discord / Slack (Messaging)  ·  UML Class Diagram
   ├─────────────────────────┤
   │ + onMessage(msg): void  │
   │ + getUserId(): String   │
-  └─────────────────────────┘
-
-  ┌──────────────────────────────┐
+  └────────────△────────────┘
+               ┊
+   implements  ┊
+               ┊
+  ┌────────────┴─────────────────┐
   │         UserSession          │
   ├──────────────────────────────┤
   │ - sessionId, userId: String  │
   ├──────────────────────────────┤
   │ + onMessage(msg): void       │
   └──────────────────────────────┘
-                  △ implements MessageSubscriber
 
   AHA: a UserSession IS a subscriber. Login subscribes the session to every member channel;
   'being subscribed' == 'being online', so fan-out needs no separate online-user lookup.

@@ -812,16 +812,15 @@ Review & Rating System  ·  UML Class Diagram
   ├──────────────────────────────────────────────┤    │    SpamFilter     │    ├────────────────────────────────────────────┤    ├───────────────────────────────────────────┤
   │ - reviewId, userId, productId: String        │    ├───────────────────┤    │ + aggregate(reviews)  «AHA verified 1.5x»  │    │ + sort(reviews)  «helpful, then recency»  │
   │ - rating: int  reviewText: String            │    │ + isSpam(review)  │    └────────────────────────────────────────────┘    └───────────────────────────────────────────┘
-  │ - isVerified: boolean  status: ReviewStatus  │    └───────────────────┘
-  │ - upvotes, downvotes: AtomicInteger          │
-  ├──────────────────────────────────────────────┤
-  │ + getHelpfulScore()  «up/(up+down)»          │
-  └──────────────────────────────────────────────┘
-                                                                △  implemented by
+  │ - isVerified: boolean  status: ReviewStatus  │    └─────────△─────────┘
+  │ - upvotes, downvotes: AtomicInteger          │              ┊
+  ├──────────────────────────────────────────────┤              ┊
+  │ + getHelpfulScore()  «up/(up+down)»          │              ┊
+  └──────────────────────────────────────────────┘              ┊
+                                                     implements ┊
                                       ┌─────────────────────────┴─────────────────────────┐
-                                      │                                                   │
-                                      ▼                                                   ▼
-              ┌───────────────────────────────────────────────┐     ┌──────────────────────────────────────────┐
+                                      ┊                                                   ┊
+              ┌───────────────────────┴───────────────────────┐     ┌─────────────────────┴────────────────────┐
               │           ContentDuplicationFilter            │     │           VelocityAbuseFilter            │
               ├───────────────────────────────────────────────┤     ├──────────────────────────────────────────┤
               │ - userReviewTexts: Map<String, List<String>>  │     │ - userLastSubmitTime: Map<String, Long>  │

@@ -1023,36 +1023,36 @@ Crypto Wallet  ·  UML Class Diagram
   │                                Wallet                                 │        │                    BlockchainLedger                    │
   ├───────────────────────────────────────────────────────────────────────┤        ├────────────────────────────────────────────────────────┤
   │ - name: String                                                        │        │ - chain: List<Block>                                   │
-  │ - keys: Map<String, KeyPair>                                          │        │ - utxoPool: Map<String, UTXO>                          │
-  │ - ledger: BlockchainLedger                                            │        │ - addressKeys: Map<String, PublicKey>                  │
+  │ - keys: Map<String, KeyPair>                                          │ holds  │ - utxoPool: Map<String, UTXO>                          │
+  │ - ledger: BlockchainLedger                                            │───────▶│ - addressKeys: Map<String, PublicKey>                  │
   ├───────────────────────────────────────────────────────────────────────┤        │ - lock: ReentrantReadWriteLock                         │
   │ + generateNewAddress(): String                                        │        ├────────────────────────────────────────────────────────┤
   │ + getBalance(): double                                                │        │ + submitTransaction(tx): boolean  «AHA atomic verify»  │
   │ + createTransaction(to, amt, fee): Transaction  «coin select + sign»  │        │ + getBalance(addr): double                             │
-  └───────────────────────────────────┬───────────────────────────────────┘        └────────────────────────────┬───────────────────────────┘
-                                      │                                                                         │
-                                      │ builds                                                                  │ maintains
-                                      ▼                                                                         ▼
-  ┌─────────────────────────────────────┐      ┌────────────────────────────────────┐      ┌─────────────────────────┐
-  │             Transaction             │      │               Block                │      │          UTXO           │
-  ├─────────────────────────────────────┤      ├────────────────────────────────────┤      ├─────────────────────────┤
-  │ - id: String  «SHA-256 hash»        │      │ - hash, previousHash: String       │      │ - txId: String          │
-  │ - inputs: List<TransactionInput>    │      │ - transactions: List<Transaction>  │      │ - outputIndex: int      │
-  │ - outputs: List<TransactionOutput>  │      │ - timestamp: long                  │      │ - amount: double        │
-  │ - fee: double                       │      └─┬──────────────────────────────────┘      │ - ownerAddress: String  │
-  ├─────────────────────────────────────┤        │                                         └─────────────────────────┘
-  │ + sign(privKey)                     │        │
-  │ + verify(keys, pool): boolean       │        │
-  └───────────┬─────────────────────────┘        │
-              │                                  │
-              │ consumes                         │ creates
-              ▼                                  ▼
-  ┌──────────────────────┐        ┌─────────────────────────────┐
-  │   TransactionInput   │        │      TransactionOutput      │
-  ├──────────────────────┤        ├─────────────────────────────┤
-  │ - txId: String       │        │ - recipientAddress: String  │
-  │ - outputIndex: int   │        │ - amount: double            │
-  │ - signature: byte[]  │        └─────────────────────────────┘
+  └───────────────────────────────────┬───────────────────────────────────┘        └──┬─────────────────────────┬───────────────────────────┘
+                                      │                                               │                         │
+                                      │ builds                                        │ chain                   │ maintains
+                                      ▼                                               ▼                         ▼
+  ┌─────────────────────────────────────┐          ┌────────────────────────────────────┐      ┌─────────────────────────┐
+  │             Transaction             │          │               Block                │      │          UTXO           │
+  ├─────────────────────────────────────┤          ├────────────────────────────────────┤      ├─────────────────────────┤
+  │ - id: String  «SHA-256 hash»        │  holds   │ - hash, previousHash: String       │      │ - txId: String          │
+  │ - inputs: List<TransactionInput>    │◀─────────│ - transactions: List<Transaction>  │      │ - outputIndex: int      │
+  │ - outputs: List<TransactionOutput>  │          │ - timestamp: long                  │      │ - amount: double        │
+  │ - fee: double                       │          └────────────────────────────────────┘      │ - ownerAddress: String  │
+  ├─────────────────────────────────────┤                                                      └─────────────────────────┘
+  │ + sign(privKey)                     │
+  │ + verify(keys, pool): boolean       │
+  └───────────┬───────────────────┬─────┘
+              │                   │
+              │ consumes          │ creates
+              ▼                   ▼
+  ┌──────────────────────┐    ┌─────────────────────────────┐
+  │   TransactionInput   │    │      TransactionOutput      │
+  ├──────────────────────┤    ├─────────────────────────────┤
+  │ - txId: String       │    │ - recipientAddress: String  │
+  │ - outputIndex: int   │    │ - amount: double            │
+  │ - signature: byte[]  │    └─────────────────────────────┘
   └──────────────────────┘
 
   AHA: submitTransaction verifies signatures, checks every input is STILL in the UTXO pool,

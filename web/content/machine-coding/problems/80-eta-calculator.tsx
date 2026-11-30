@@ -780,29 +780,24 @@ ETA Calculator  ·  UML Class Diagram
   ├───────────────────────────────────────────────┤     │ - allowedModes: Set<TransportMode>         │     │ - maxAllowedDeviationMeters: double                │
   │ + addNode(n)  addEdge(e)                      │     │ - liveMultiplier: double                   │     │ - deviationThresholdMs: long                       │
   │ + getOutgoingEdges(id)                        │     ├────────────────────────────────────────────┤     ├────────────────────────────────────────────────────┤
-  └───────────────────────────────────────────────┘     │ + getWeight(mode)  «AHA base*live*factor»  │     │ + processGPSUpdate(gps)  «AHA debounced re-route»  │
-                                                        └──────────────────────┬─────────────────────┘     └────────────────────────────────────────────────────┘
-                          nodes located by GeoPoint                            │
-              ┌───────────┴──────────────────────┐                             │
-              │                                  │                             │
-              ▼                                  ▼                             │
-  ┌───────────────────────┐      ┌───────────────────────────────┐             │
-  │       RoadNode        │      │           GeoPoint            │             │
-  ├───────────────────────┤      ├───────────────────────────────┤             │
-  │ - nodeId: String      │      │ - lat, lng: double            │             │
-  │ - location: GeoPoint  │      ├───────────────────────────────┤             │
-  └───────────────────────┘      │ + distanceTo(o)  «Haversine»  │             │
-                                 └───────────────────────────────┘             │
-                                                                               │ mode speed factor
-                                                                               │
-                                                                               ▼
-                                                                   ┌──────────────────────┐
-                                                                   │        «enum»        │
-                                                                   │    TransportMode     │
-                                                                   ├──────────────────────┤
-                                                                   │ CAR(1.0), BIKE(2.0)  │
-                                                                   │ WALKING(6.0)         │
-                                                                   └──────────────────────┘
+  └───────────┬───────────────────────────────────┘     │ + getWeight(mode)  «AHA base*live*factor»  │     │ + processGPSUpdate(gps)  «AHA debounced re-route»  │
+              │ nodes                                   └──────────────────────┬─────────────────────┘     └────────────────────────────────────────────────────┘
+              ▼                                                                │
+  ┌───────────────────────┐                                                    │ mode speed factor
+  │       RoadNode        │                                                    ▼
+  ├───────────────────────┤                                        ┌──────────────────────┐
+  │ - nodeId: String      │                                        │        «enum»        │
+  │ - location: GeoPoint  │                                        │    TransportMode     │
+  └───────────┬───────────┘                                        ├──────────────────────┤
+              │ located at                                         │ CAR(1.0), BIKE(2.0)  │
+              ▼                                                    │ WALKING(6.0)         │
+  ┌───────────────────────────────┐                                └──────────────────────┘
+  │           GeoPoint            │
+  ├───────────────────────────────┤
+  │ - lat, lng: double            │
+  ├───────────────────────────────┤
+  │ + distanceTo(o)  «Haversine»  │
+  └───────────────────────────────┘
 
   Edge weight = baseTime x liveMultiplier x mode.factor  (disallowed mode -> ∞, Dijkstra skips it)
 

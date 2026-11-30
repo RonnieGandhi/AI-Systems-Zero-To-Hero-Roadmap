@@ -772,30 +772,31 @@ export const content: ProblemContent = {
 In-Memory SQL Database  ·  UML Class Diagram
 ========================================================================================================
 
-                                         ┌─────────────────────────────────┐
-                                         │            Database             │
-                                         ├─────────────────────────────────┤
-                                         │ - tables: Map<String, Table>    │
-                                         ├─────────────────────────────────┤
-                                         │ + createTable(name): void       │
-                                         │ + getTable(name): Table         │
-                                         │ + getTableNames(): Set<String>  │
-                                         └────────────────┬────────────────┘
-                                                          │
-                              ┌───────────────────────────┴────────────────────────────┐
-                              │ owns tables                                            │ guarded-by
-                              ▼                                                        ▼
-  ┌──────────────────────────────────────────────────────┐          ┌─────────────────────────────────────┐
-  │                        Table                         │          │             Transaction             │
-  ├──────────────────────────────────────────────────────┤          ├─────────────────────────────────────┤
-  │ - name: String                                       │          │ - db: Database                      │
-  │ - schema: Map<String, Column>                        │          │ - snapshots: Map<String, List<..>>  │
-  │ - rows: List<Map<String, Object>>                    │          │ - active: boolean                   │
-  │ - indexes: Map<String, Map<Object, List<..>>>        │          ├─────────────────────────────────────┤
-  │ - rwLock: ReentrantReadWriteLock                     │          │ + begin(): void  «snapshot all»     │
-  │ - primaryKeyColumn: String                           │          │ + commit(): void                    │
-  ├──────────────────────────────────────────────────────┤          │ + rollback(): void  «restore»       │
-  │ + insert(row): void  «PK uniqueness»                 │          └─────────────────────────────────────┘
+  ┌─────────────────────────────────┐           ┌─────────────────────────────────────┐
+  │            Database             │           │             Transaction             │
+  ├─────────────────────────────────┤ guards    ├─────────────────────────────────────┤
+  │ - tables: Map<String, Table>    │◀──────────│ - db: Database                      │
+  ├─────────────────────────────────┤           │ - snapshots: Map<String, List<..>>  │
+  │ + createTable(name): void       │           │ - active: boolean                   │
+  │ + getTable(name): Table         │           ├─────────────────────────────────────┤
+  │ + getTableNames(): Set<String>  │           │ + begin(): void  «snapshot all»     │
+  └─────────┬───────────────────────┘           │ + commit(): void                    │
+            │                                   │ + rollback(): void  «restore»       │
+            │                                   └───┬─────────────────────────────────┘
+            │ owns tables                           │
+            │                                       │ snapshots
+            ▼                                       ▼
+  ┌──────────────────────────────────────────────────────┐
+  │                        Table                         │
+  ├──────────────────────────────────────────────────────┤
+  │ - name: String                                       │
+  │ - schema: Map<String, Column>                        │
+  │ - rows: List<Map<String, Object>>                    │
+  │ - indexes: Map<String, Map<Object, List<..>>>        │
+  │ - rwLock: ReentrantReadWriteLock                     │
+  │ - primaryKeyColumn: String                           │
+  ├──────────────────────────────────────────────────────┤
+  │ + insert(row): void  «PK uniqueness»                 │
   │ + select(proj, where, order, limit)  «AHA pipeline»  │
   │ + delete(predicate): void                            │
   │ + getRawRows()/restoreRows(backup)                   │

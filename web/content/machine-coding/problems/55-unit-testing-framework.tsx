@@ -658,12 +658,12 @@ Unit Testing Framework  ·  UML Class Diagram
   ├─────────────────────────┤      │ - name: String              │      ├────────────┤
   │ @BeforeAll / @Before    │      │ - status: TestStatus        │      │ PASS       │
   │ @Test methods           │      │ - failureReason: Throwable  │      │ FAIL       │
-  │ @After / @AfterAll      │      └─────────────────────────────┘      │ ERROR      │
-  └─────────────────────────┘                                           └────────────┘
-
-                                                  △
-                                                  throws -> FAIL/ERROR
-                                    ┌───────────────────────────┐
+  │ @After / @AfterAll      │      └────────────────▲────────────┘      │ ERROR      │
+  └─────────────────────────┘                       ┊                   └────────────┘
+                                                    ┊
+                              throws -> FAIL/ERROR  ┊
+                                                    ┊
+                                    ┌───────────────┴───────────┐
                                     │          Assert           │
                                     ├───────────────────────────┤
                                     │ + assertEquals(exp, act)  │
@@ -675,7 +675,7 @@ Unit Testing Framework  ·  UML Class Diagram
   BeforeAll -> (new instance -> Before -> Test -> After in finally) per test -> AfterAll. An escaped
   AssertionError => FAIL (wrong answer); any other throwable => ERROR (could not reach a verdict).
 
-  Legend:   ──▶ scans/produces    △── throws into classification    «reflected» discovered at runtime
+  Legend:   ──▶ scans/produces    ▲┊ throws into classification    «reflected» discovered at runtime
 `} />
           <ul>
             <li><strong>TestResult</strong>: Contains test method name, completion status (PASS, FAIL for assertion mismatches, or ERROR for unhandled exceptions), and failure traces.</li>

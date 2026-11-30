@@ -726,28 +726,20 @@ On-Call Pager / Escalation System  ·  UML Class Diagram
   ├─────────────────────────────────────────────────┤    ├──────────────────────────────────┤    ├──────────────────────────────────┤    │  NotificationDispatcher   │
   │ - alertId, serviceId, signature: String         │    │ - serviceId: String              │    │ - engineers: List<String>        │    ├───────────────────────────┤
   │ - status: AtomicReference<AlertStatus>          │    │ - levels: List<EscalationLevel>  │    │ - shiftDurationMs: long          │    │ + dispatch(eng, id, msg)  │
-  │ - currentLevelIndex: int                        │    └──────────────────────────────────┘    │ - epochStartMs: long             │    └───────────────────────────┘
-  │ - acknowledgedBy: String  acknowledgedAt: long  │                                            ├──────────────────────────────────┤
-  └─────────────────────────────────────────────────┘                                            │ + resolveOnCall(ts)  «mod math»  │
-                                                                                                 └──────────────────────────────────┘
-                                                                           ◆ levels[]
-                                                                           │
-                                                                           ▼
-                                                            ┌─────────────────────────────┐
-                                                            │       EscalationLevel       │
-                                                            ├─────────────────────────────┤
+  │ - currentLevelIndex: int                        │    └─────────────────┬────────────────┘    │ - epochStartMs: long             │    └─────────────△─────────────┘
+  │ - acknowledgedBy: String  acknowledgedAt: long  │                      │                     ├──────────────────────────────────┤                  ┊
+  └─────────────────────────────────────────────────┘                      │                     │ + resolveOnCall(ts)  «mod math»  │                  ┊
+                                                                           │                     └──────────────────────────────────┘       implements ┊
+                                                                           │ composition ◆ levels[]                                                    ┊
+                                                                           │                                                           ┌───────────────┴───────────────┐
+                                                                           ▼                                                           │ ConsoleNotificationDispatcher │
+                                                            ┌─────────────────────────────┐                                            ├───────────────────────────────┤
+                                                            │       EscalationLevel       │                                            │ + dispatch(...)               │
+                                                            ├─────────────────────────────┤                                            └───────────────────────────────┘
                                                             │ - level: int                │
                                                             │ - targetRoleOrTeam: String  │
                                                             │ - timeoutSeconds: int       │
                                                             └─────────────────────────────┘
-                                                                                                                                                       △ implements
-                                                                                                                                                       │
-                                                                                                                                                       ▼
-                                                                                                                                       ┌───────────────────────────────┐
-                                                                                                                                       │ ConsoleNotificationDispatcher │
-                                                                                                                                       ├───────────────────────────────┤
-                                                                                                                                       │ + dispatch(...)               │
-                                                                                                                                       └───────────────────────────────┘
 
   Escalation chain: tier pages target ─timeout─▶ advance index ─re-enter─▶ next tier (self-rescheduling)
 

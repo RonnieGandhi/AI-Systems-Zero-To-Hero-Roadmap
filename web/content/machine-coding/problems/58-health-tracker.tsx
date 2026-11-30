@@ -656,33 +656,33 @@ Health Tracker  ·  UML Class Diagram
              │ + getStats(type, s, e)                                   │
              └─────────────────────────────┬────────────────────────────┘
                                            │
-             ┌─────────────────────────────┼────────────────────────────┐
-             │ stores sorted               │ evaluates                  │ produces
-             ▼                             ▼                            ▼
-  ┌─────────────────────┐      ┌──────────────────────┐      ┌────────────────────┐
-  │     Measurement     │      │      AlertRule       │      │  AggregatedStats   │
-  ├─────────────────────┤      ├──────────────────────┤      ├────────────────────┤
-  │ - type: VitalType   │      │ - type: VitalType    │      │ min, max, average  │
-  │ - value: double     │      │ - threshold: double  │      │ sum, count         │
-  │ - timestamp: long   │      │ - operator: String   │      └────────────────────┘
-  │ - deviceId: String  │      ├──────────────────────┤
-  └─────────────────────┘      │ + evaluate(value)    │
-                               └──────────────────────┘
-
-                                           △
-                                           fires
-                          ┌─────────────────────────────────┐
-                          │           «interface»           │
-                          │          AlertCallback          │
-                          ├─────────────────────────────────┤
-                          │ + onThresholdBreached(rule, m)  │
-                          └─────────────────────────────────┘
+             ┌─────────────────────────────┼─────────────┬──────────────┐
+             │ stores sorted               │ evaluates   │ fires        │ produces
+             ▼                             ▼             │              ▼
+  ┌─────────────────────┐      ┌──────────────────────┐  │   ┌────────────────────┐
+  │     Measurement     │      │      AlertRule       │  │   │  AggregatedStats   │
+  ├─────────────────────┤      ├──────────────────────┤  │   ├────────────────────┤
+  │ - type: VitalType   │      │ - type: VitalType    │  │   │ min, max, average  │
+  │ - value: double     │      │ - threshold: double  │  │   │ sum, count         │
+  │ - timestamp: long   │      │ - operator: String   │  │   └────────────────────┘
+  │ - deviceId: String  │      ├──────────────────────┤  │
+  └─────────────────────┘      │ + evaluate(value)    │  │
+                               └──────────────────────┘  │
+                                                         │
+                                                         │
+                                                         ▼
+                                        ┌─────────────────────────────────┐
+                                        │           «interface»           │
+                                        │          AlertCallback          │
+                                        ├─────────────────────────────────┤
+                                        │ + onThresholdBreached(rule, m)  │
+                                        └─────────────────────────────────┘
 
   AHA: late, bursty packets are inserted by BINARY SEARCH to keep the series sorted, so a range query
   is a contiguous slice folded in ONE pass. A (deviceId, timestamp) compound key drops retried packets
   (idempotent ingest). Thresholds fire at the edge via callback, keeping the write path non-blocking.
 
-  Legend:   ──▶ stores/evaluates/produces    △── fires callback    rwLock guards each user's series
+  Legend:   ──▶ stores/evaluates/fires/produces    rwLock guards each user's series
 `} />
           <ul>
             <li><strong>Measurement</strong>: Models the primary vital payload, keeping type, device identifier, timestamp, and raw value.</li>

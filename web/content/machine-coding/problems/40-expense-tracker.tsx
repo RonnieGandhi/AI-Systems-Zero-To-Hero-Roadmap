@@ -542,14 +542,14 @@ Expense Tracker  ·  UML Class Diagram
   ├─────────────────────────┤    ├───────────────────────────────┤    │      CategorizationStrategy       │    │                 BudgetObserver                 │
   │ - id, merchant: String  │    │ - category: Category          │    ├───────────────────────────────────┤    ├────────────────────────────────────────────────┤
   │ - amount: double        │    │ - limit, spent: double        │    │ + categorize(merchant): Category  │    │ + onThresholdBreached(cat, spent, limit, pct)  │
-  │ - date: Date            │    │ - lock: ReentrantLock         │    └───────────────────────────────────┘    └────────────────────────────────────────────────┘
-  │ - category: Category    │    ├───────────────────────────────┤
-  └─────────────────────────┘    │ + addExpense(amount): double  │
-                                 └───────────────────────────────┘
-
-                                                                                        △                                               △
-                                                                                          implements                                      implements
-                                                                     ┌────────────────────────────────────┐             ┌──────────────────────────────┐
+  │ - date: Date            │    │ - lock: ReentrantLock         │    └─────────────────△─────────────────┘    └────────────────────────△───────────────────────┘
+  │ - category: Category    │    ├───────────────────────────────┤                      ┊                                               ┊
+  └─────────────────────────┘    │ + addExpense(amount): double  │                      ┊                                               ┊
+                                 └───────────────────────────────┘                      ┊                                               ┊
+                                                                             implements ┊                                    implements ┊
+                                                                                        ┊                                               ┊
+                                                                                        ┊                                               ┊
+                                                                     ┌──────────────────┴─────────────────┐             ┌───────────────┴──────────────┐
                                                                      │      MerchantKeywordStrategy       │             │ UserAlertNotificationService │
                                                                      ├────────────────────────────────────┤             ├──────────────────────────────┤
                                                                      │ - keywords: Map<String, Category>  │             │ + onThresholdBreached(..)    │

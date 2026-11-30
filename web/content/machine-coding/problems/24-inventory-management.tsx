@@ -518,36 +518,36 @@ export const content: ProblemContent = {
 Inventory Management  ·  UML Class Diagram
 ========================================================================================================
 
-                                              ┌───────────────────────────────────────────────────┐
-                                              │                 InventoryService                  │
-                                              ├───────────────────────────────────────────────────┤
-                                              │ - products: Map<String, Product>                  │
-                                              │ - reservations: Map<String, Reservation>          │
-                                              │ - scheduler: ScheduledExecutorService             │
-                                              ├───────────────────────────────────────────────────┤
-                                              │ + reserveStock(resId, prodId, qty, ttl): boolean  │
-                                              │ + confirmPurchase(resId): boolean                 │
-                                              │ - cleanExpiredReservations(): void  «sweeper»     │
-                                              └─────────────────────────┬─────────────────────────┘
-                                                                        │
-                          ┌─────────────────────────────────────────────┼────────────────────────────────────────┐
-                          ▼                                             ▼                  controls tracks (TTL) │
-                                                                                                                 ▼
-  ┌──────────────────────────────────────────────┐        ┌──────────────────────────┐        ┌─────────────────────────────────────┐
-  │                   Product                    │        │       Reservation        │        │             «interface»             │
-  ├──────────────────────────────────────────────┤        ├──────────────────────────┤        │          InventoryObserver          │
-  │ - id, name: String                           │        │ - id, productId: String  │        ├─────────────────────────────────────┤
-  │ - availableQty: int                          │        │ - quantity: int          │        │ + onLowStock(productId, qty): void  │
-  │ - reservedQty: int                           │        │ - expiryTime: long       │        └─────────────────────────────────────┘
-  │ - lowStockThreshold: int                     │        ├──────────────────────────┤                          △
-  │ - observers: List<InventoryObserver>         │        │ + isExpired(): boolean   │                          ┊  implements
-  │ - lock: ReentrantLock                        │        └──────────────────────────┘              ┌─────────────────────────┐
-  ├──────────────────────────────────────────────┤                                                  │   RestockAlertSystem    │
-  │ + reserve(qty): boolean  «AHA atomic split»  │                                                  ├─────────────────────────┤
-  │ + confirm(qty): void                         │                                                  │ + onLowStock(..): void  │
-  │ + release(qty): void                         │                                                  └─────────────────────────┘
-  │ - checkThreshold(): void                     │
-  └──────────────────────────────────────────────┘
+          ┌───────────────────────────────────────────────────┐
+          │                 InventoryService                  │
+          ├───────────────────────────────────────────────────┤
+          │ - products: Map<String, Product>                  │
+          │ - reservations: Map<String, Reservation>          │
+          │ - scheduler: ScheduledExecutorService             │
+          ├───────────────────────────────────────────────────┤
+          │ + reserveStock(resId, prodId, qty, ttl): boolean  │
+          │ + confirmPurchase(resId): boolean                 │
+          │ - cleanExpiredReservations(): void  «sweeper»     │
+          └─────────────────────────┬─────────────────────────┘
+                                    │
+               ┌────────────────────┴─────────────────────┐
+               │ tracks (TTL)                             │ controls
+               ▼                                          ▼
+  ┌──────────────────────────┐     ┌──────────────────────────────────────────────┐             ┌─────────────────────────────────────┐
+  │       Reservation        │     │                   Product                    │             │             «interface»             │
+  ├──────────────────────────┤     ├──────────────────────────────────────────────┤             │          InventoryObserver          │
+  │ - id, productId: String  │     │ - id, name: String                           │  notifies   ├─────────────────────────────────────┤
+  │ - quantity: int          │     │ - availableQty: int                          │────────────▶│ + onLowStock(productId, qty): void  │
+  │ - expiryTime: long       │     │ - reservedQty: int                           │             └──────────────────△──────────────────┘
+  ├──────────────────────────┤     │ - lowStockThreshold: int                     │                                ┊
+  │ + isExpired(): boolean   │     │ - observers: List<InventoryObserver>         │                     implements ┊
+  └──────────────────────────┘     │ - lock: ReentrantLock                        │                   ┌────────────┴────────────┐
+                                   ├──────────────────────────────────────────────┤                   │   RestockAlertSystem    │
+                                   │ + reserve(qty): boolean  «AHA atomic split»  │                   ├─────────────────────────┤
+                                   │ + confirm(qty): void                         │                   │ + onLowStock(..): void  │
+                                   │ + release(qty): void                         │                   └─────────────────────────┘
+                                   │ - checkThreshold(): void                     │
+                                   └──────────────────────────────────────────────┘
 
                           ·· Product fires onLowStock to its InventoryObserver list
 

@@ -811,46 +811,45 @@ Coupon Management System  ·  UML Class Diagram
   ├───────────────────────────────────────────────────────────────────────┤
   │ + addCoupon(c): void                                                  │
   │ + redeemCoupons(codes, ctx, strategy): boolean  «AHA all-or-nothing»  │
-  └───────────────────────────────────┬───────────────────────────────────┘
-                                      │ registers
-                                      ▼
-  ┌───────────────────────────────────────┐
-  │                Coupon                 │
-  ├───────────────────────────────────────┤
-  │ - code: String                        │
-  │ - discountType: DiscountType          │
-  │ - discountValue: double               │
-  │ - specification: CouponSpecification  │
-  │ - remainingUsage: AtomicInteger       │
-  ├───────────────────────────────────────┤
-  │ + isApplicable(ctx): boolean          │
-  │ + tryRedeem(): boolean  «CAS»         │
-  │ + release(): void                     │
-  │ + calculateDiscount(amt): double      │
-  └───────────────────┬───────────────────┘
-                      │
-                    ┌─┴────────────────────────────────────────┬─────────────────────────────────────────────────┐
-                    │ tests                                    │ gated-by                                        │ stacked-by
-                    ▼                                          ▼                                                 ▼
-  ┌──────────────────────────────────┐        ┌────────────────────────────────┐        ┌─────────────────────────────────────────────────┐
-  │           OrderContext           │        │          «interface»           │        │                   «interface»                   │
-  ├──────────────────────────────────┤        │      CouponSpecification       │        │                StackingStrategy                 │
-  │ - orderId, userId: String        │        ├────────────────────────────────┤        ├─────────────────────────────────────────────────┤
-  │ - totalAmount: double            │        │ + isSatisfiedBy(ctx): boolean  │        │ + calculateFinalDiscount(coupons, ctx): double  │
-  │ - category, userSegment: String  │        └────────────────────────────────┘        └─────────────────────────────────────────────────┘
-  └──────────────────────────────────┘
-
-                     △                                        △                                    △
-                       impl CouponSpec                          impl CouponSpec                      impl StackingStrategy
-  ┌─────────────────────────────────────┐      ┌────────────────────────────┐      ┌───────────────────────────────┐
-  │             «composite»             │      │        «leaf specs»        │      │         «strategies»          │
-  │          AndSpecification           │      │   MinAmount / Category /   │      │          Exclusive /          │
-  ├─────────────────────────────────────┤      ├────────────────────────────┤      ├───────────────────────────────┤
-  │ - specs: List<CouponSpecification>  │      │ UserSegment Specification  │      │ Additive / BestOnly           │
-  ├─────────────────────────────────────┤      ├────────────────────────────┤      │ StackingStrategy              │
-  │ + isSatisfiedBy(ctx)                │      │ + isSatisfiedBy(ctx)       │      ├───────────────────────────────┤
-  └─────────────────────────────────────┘      └────────────────────────────┘      │ + calculateFinalDiscount(..)  │
-                                                                                   └───────────────────────────────┘
+  └───────────────────────────────────┬─────────────────────────────────┬─┘
+                                      │ registers                       │ stacked-by
+                                      ▼                                 ▼
+  ┌───────────────────────────────────────┐                           ┌─────────────────────────────────────────────────┐
+  │                Coupon                 │                           │                   «interface»                   │
+  ├───────────────────────────────────────┤                           │                StackingStrategy                 │
+  │ - code: String                        │                           ├─────────────────────────────────────────────────┤
+  │ - discountType: DiscountType          │                           │ + calculateFinalDiscount(coupons, ctx): double  │
+  │ - discountValue: double               │                           └────────────────────────△────────────────────────┘
+  │ - specification: CouponSpecification  │                                                    ┊
+  │ - remainingUsage: AtomicInteger       │                                         implements ┊
+  ├───────────────────────────────────────┤                                                    ┊
+  │ + isApplicable(ctx): boolean          │                                    ┌───────────────┴───────────────┐
+  │ + tryRedeem(): boolean  «CAS»         │                                    │         «strategies»          │
+  │ + release(): void                     │                                    │          Exclusive /          │
+  │ + calculateDiscount(amt): double      │                                    ├───────────────────────────────┤
+  └───────────────────────────────────┬───┘                                    │ Additive / BestOnly           │
+                                      │                                        │ StackingStrategy              │
+                   ┌──────────────────┴─────────────────┐                      ├───────────────────────────────┤
+                   │ tests                              │ gated-by             │ + calculateFinalDiscount(..)  │
+                   ▼                                    ▼                      └───────────────────────────────┘
+  ┌──────────────────────────────────┐  ┌────────────────────────────────┐
+  │           OrderContext           │  │          «interface»           │
+  ├──────────────────────────────────┤  │      CouponSpecification       │
+  │ - orderId, userId: String        │  ├────────────────────────────────┤
+  │ - totalAmount: double            │  │ + isSatisfiedBy(ctx): boolean  │
+  │ - category, userSegment: String  │  └───────────────△────────────────┘
+  └──────────────────────────────────┘                  ┊
+                                             implements ┊
+                                   ┌────────────────────┴────────────────────┐
+                                   ┊                                         ┊
+                ┌──────────────────┴──────────────────┐        ┌─────────────┴──────────────┐
+                │             «composite»             │        │        «leaf specs»        │
+                │          AndSpecification           │        │   MinAmount / Category /   │
+                ├─────────────────────────────────────┤        ├────────────────────────────┤
+                │ - specs: List<CouponSpecification>  │        │ UserSegment Specification  │
+                ├─────────────────────────────────────┤        ├────────────────────────────┤
+                │ + isSatisfiedBy(ctx)                │        │ + isSatisfiedBy(ctx)       │
+                └─────────────────────────────────────┘        └────────────────────────────┘
 
   AHA: redeemCoupons() is a mini transaction: tryRedeem() each via CAS; if ANY fails,
   release() all already-taken coupons so no flash-sale coupon is ever double-spent.

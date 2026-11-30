@@ -664,12 +664,12 @@ Fraud Detection Rules Engine  ·  UML Class Diagram
   │ - rule: Rule      │      ├───────────────────────────────┤      │ - transactionId: String                     │
   │ - weight: double  │      │ + getName(): String           │      │ - finalRiskScore: double                    │
   └───────────────────┘      │ + evaluate(txn, ctx): double  │      │ - action: FraudAction                       │
-                             └───────────────────────────────┘      │ - explanations: List<RuleEvaluationResult>  │
-                                                                    └─────────────────────────────────────────────┘
-
-                                             △
-                                               implements
-                         ┌───────────────────────────────────────┐
+                             └───────────────△───────────────┘      │ - explanations: List<RuleEvaluationResult>  │
+                                             ┊                      └─────────────────────────────────────────────┘
+                                             ┊
+                                  implements ┊
+                                             ┊
+                         ┌───────────────────┴───────────────────┐
                          │                «rules»                │
                          │ HighAmount / Location / Velocity Rule │
                          ├───────────────────────────────────────┤

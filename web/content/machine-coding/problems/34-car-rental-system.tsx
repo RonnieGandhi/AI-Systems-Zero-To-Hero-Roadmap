@@ -649,11 +649,12 @@ Car Rental System  ·  UML Class Diagram
        │ + calculateBase(days): double       │
        │ + calculateLateFees(hrs): double    │
        │ + calculateMileageFees(mi): double  │
-       └─────────────────────────────────────┘
-
-              △                              △
-                implements                     implements
-  ┌──────────────────────┐        ┌────────────────────┐
+       └──────△──────────────────────────────┘
+              ┊
+   implements ┊
+              ├─────────────────────────────┐
+              ┊                             ┊
+  ┌───────────┴──────────┐        ┌─────────┴──────────┐
   │ SedanPricingStrategy │        │ SUVPricingStrategy │
   ├──────────────────────┤        ├────────────────────┤
   │ + calculate*(..)     │        │ + calculate*(..)   │

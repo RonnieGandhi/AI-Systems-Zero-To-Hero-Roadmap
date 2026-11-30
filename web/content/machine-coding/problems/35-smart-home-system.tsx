@@ -710,65 +710,70 @@ export const content: ProblemContent = {
 Smart Home System  ·  UML Class Diagram
 ========================================================================================================
 
-  ┌────────────────────┐
-  │    «interface»     │
-  │      Command       │
-  ├────────────────────┤
-  │ + execute(): void  │
-  │ + undo(): void     │
-  └────────────────────┘
-
-  ┌──────────────────────────────────────────────┐
-  │                RemoteControl                 │
-  ├──────────────────────────────────────────────┤
-  │ - history: Deque<Command>                    │
-  │ - maxHistorySize: int                        │
-  │ - historyLock: ReentrantLock                 │
-  ├──────────────────────────────────────────────┤
-  │ + executeCommand(cmd): void                  │
-  │ + undoLastCommand(): void  «reverse replay»  │
-  └───────────────────────┬──────────────────────┘
-                          │
-                          ▼
-                          queues & replays
-
-                      △                                     △                              △
-                        impl                                  impl                           impl
-  ┌──────────────────────────────────────┐     ┌────────────────────────┐     ┌─────────────────────────┐
-  │             «composite»              │     │     LightOnCommand     │     │       LockCommand       │
-  │             MacroCommand             │     ├────────────────────────┤     ├─────────────────────────┤
-  ├──────────────────────────────────────┤     │ - light: SmartLight    │     │ - smartLock: SmartLock  │
-  │ - commands: List<Command>            │     │ - prevBrightness: int  │     │ - wasLocked: boolean    │
-  ├──────────────────────────────────────┤     ├────────────────────────┤     ├─────────────────────────┤
-  │ + execute(): void  «forward»         │     │ + execute()/undo()     │     │ + execute()/undo()      │
-  │ + undo(): void  «AHA reverse order»  │     └────────────────────────┘     └─────────────────────────┘
+                             ┌──────────────────────────────────────────────┐
+                             │                RemoteControl                 │
+                             ├──────────────────────────────────────────────┤
+                             │ - history: Deque<Command>                    │
+                             │ - maxHistorySize: int                        │
+                             │ - historyLock: ReentrantLock                 │
+                             ├──────────────────────────────────────────────┤
+                             │ + executeCommand(cmd): void                  │
+                             │ + undoLastCommand(): void  «reverse replay»  │
+                             └───────────────────────┬──────────────────────┘
+                                                     │ queues & replays
+                                                     ▼
+                                          ┌────────────────────┐
+                                          │    «interface»     │
+                                          │      Command       │
+                                          ├────────────────────┤
+                                          │ + execute(): void  │
+                                          │ + undo(): void     │
+                                          └──────────△─────────┘
+                                          implements ┊
+                     ┌───────────────────────────────┼───────────────────────────────────┐
+                     ┊                               ┊                                   ┊
+  ┌──────────────────┴───────────────────┐    ┌──────┴─────────────────┐    ┌────────────┴────────────┐
+  │             «composite»              │    │     LightOnCommand     │    │       LockCommand       │
+  │             MacroCommand             │    ├────────────────────────┤    ├─────────────────────────┤
+  ├──────────────────────────────────────┤    │ - light: SmartLight    │    │ - smartLock: SmartLock  │
+  │ - commands: List<Command>            │    │ - prevBrightness: int  │    │ - wasLocked: boolean    │
+  ├──────────────────────────────────────┤    ├────────────────────────┤    ├─────────────────────────┤
+  │ + execute(): void  «forward»         │    │ + execute()/undo()     │    │ + execute()/undo()      │
+  │ + undo(): void  «AHA reverse order»  │    └────────────────────────┘    └─────────────────────────┘
   └──────────────────────────────────────┘
 
   ·· MacroCommand composes child Commands (Composite); children act on SmartDevices
 
-                              ┌────────────────────────┐
-                              │      «interface»       │
-                              │      SmartDevice       │
-                              ├────────────────────────┤
-                              │ + getName(): String    │
-                              │ + getStatus(): String  │
-                              └────────────┬───────────┘
-                                           │
-                     ┌─────────────────────┴─────────────────────┐
-                     △                                           △
-                     implements                                  implements                                   ◀ notifies
-
-  ┌────────────────────────────────────┐      ┌────────────────────────────────────┐      ┌──────────────────────────────────────┐
-  │             SmartLight             │      │             SmartLock              │      │             «interface»              │
-  ├────────────────────────────────────┤      ├────────────────────────────────────┤      │            DeviceObserver            │
-  │ - name: String                     │      │ - name: String                     │      ├──────────────────────────────────────┤
-  │ - isOn: boolean                    │      │ - isLocked: boolean                │      │ + onDeviceStateChanged(name, state)  │
-  │ - brightness: int                  │      │ - observers: List<DeviceObserver>  │      └──────────────────────────────────────┘
-  │ - observers: List<DeviceObserver>  │      ├────────────────────────────────────┤
-  ├────────────────────────────────────┤      │ + lock()/unlock()                  │
-  │ + turnOn/turnOff()                 │      └────────────────────────────────────┘
-  │ + setBrightness(level)             │
-  └────────────────────────────────────┘
+                                        ┌────────────────────────┐
+                                        │      «interface»       │
+                                        │      SmartDevice       │
+                                        ├────────────────────────┤
+                                        │ + getName(): String    │
+                                        │ + getStatus(): String  │
+                                        └───────────△────────────┘
+                                         implements ┊
+                               ┌────────────────────┴────────────────────┐
+                               ┊                                         ┊
+              ┌────────────────┴───────────────────┐    ┌────────────────┴───────────────────┐
+              │             SmartLight             │    │             SmartLock              │
+              ├────────────────────────────────────┤    ├────────────────────────────────────┤
+              │ - name: String                     │    │ - name: String                     │
+              │ - isOn: boolean                    │    │ - isLocked: boolean                │
+              │ - brightness: int                  │    │ - observers: List<DeviceObserver>  │
+              │ - observers: List<DeviceObserver>  │    ├────────────────────────────────────┤
+              ├────────────────────────────────────┤    │ + lock()/unlock()                  │
+              │ + turnOn/turnOff()                 │    └────────────────┬───────────────────┘
+              │ + setBrightness(level)             │                     │ notifies
+              └────────────────┬───────────────────┘                     │
+                               │ notifies                                │
+                               └────────────────────┬────────────────────┘
+                                                    ▼
+                                 ┌──────────────────────────────────────┐
+                                 │             «interface»              │
+                                 │            DeviceObserver            │
+                                 ├──────────────────────────────────────┤
+                                 │ + onDeviceStateChanged(name, state)  │
+                                 └──────────────────────────────────────┘
 
   AHA: each command snapshots prior device state on execute(), so undo() restores the exact
   'before' (e.g. previous brightness). A macro undoes its children in REVERSE order.

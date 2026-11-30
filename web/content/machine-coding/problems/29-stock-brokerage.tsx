@@ -545,18 +545,18 @@ Stock Brokerage  ·  UML Class Diagram
   ├───────────────────────────────┤          │               TradeObserver               │
   │ - id, userId, symbol: String  │          ├───────────────────────────────────────────┤
   │ - type: OrderType             │          │ + onTradeExecuted(buy, sell, qty, price)  │
-  │ - side: OrderSide             │          └───────────────────────────────────────────┘
-  │ - quantity: int               │
-  │ - limitPrice: double          │
-  │ - timestamp: long             │
-  ├───────────────────────────────┤
-  │ + deductQuantity(qty): void   │
-  │ + isFilled(): boolean         │
-  └───────────────────────────────┘
-
-                                                                   △
-                                                                     implements
-                                                   ┌──────────────────────────────┐
+  │ - side: OrderSide             │          └─────────────────────△─────────────────────┘
+  │ - quantity: int               │                                ┊
+  │ - limitPrice: double          │                                ┊
+  │ - timestamp: long             │                                ┊
+  ├───────────────────────────────┤                                ┊
+  │ + deductQuantity(qty): void   │                                ┊
+  │ + isFilled(): boolean         │                     implements ┊
+  └───────────────────────────────┘                                ┊
+                                                                   ┊
+                                                                   ┊
+                                                                   ┊
+                                                   ┌───────────────┴──────────────┐
                                                    │      TransactionLogger       │
                                                    ├──────────────────────────────┤
                                                    │ + onTradeExecuted(..): void  │
@@ -568,9 +568,10 @@ Stock Brokerage  ·  UML Class Diagram
   ├───────────────────────┤
   │ + execute(): boolean  │
   │ + undo(): void        │
-  └───────────────────────┘
-              △  implements
-  ┌────────────────────────────┐
+  └───────────△───────────┘
+              ┊
+   implements ┊
+  ┌───────────┴────────────────┐
   │     PlaceOrderCommand      │
   ├────────────────────────────┤
   │ - system: BrokerageSystem  │

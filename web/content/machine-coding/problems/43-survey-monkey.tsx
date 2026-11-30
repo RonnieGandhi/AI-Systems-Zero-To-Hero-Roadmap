@@ -858,11 +858,11 @@ Survey Monkey  ·  UML Class Diagram
   ├───────────────────────────────────┤                                           │ + putAnswer(qId, ans)           │
   │ + validateResponse(ans): boolean  │                                           │ + getAnswer(qId)                │
   │ + accept(visitor): void           │                                           └─────────────────────────────────┘
-  └───────────────────────────────────┘
-
-                    △
-                      extends
-   ┌────────────────────────────────┐
+  └─────────────────△─────────────────┘
+                    ┊
+            extends ┊
+                    ┊
+   ┌────────────────┴───────────────┐
    │          «subclasses»          │
    │ Choice / Scale / Text Question │
    ├────────────────────────────────┤
@@ -875,11 +875,11 @@ Survey Monkey  ·  UML Class Diagram
   ├────────────────────────────────────────────────────┤        │       QuestionVisitor       │
   │ + validate(survey, resp): boolean  «replays path»  │        ├─────────────────────────────┤
   └────────────────────────────────────────────────────┘        │ + visit(Choice/Scale/Text)  │
-                                                                └─────────────────────────────┘
-
-                                                                               △
-                                                                                 implements
-                                                            ┌────────────────────────────────────┐
+                                                                └──────────────△──────────────┘
+                                                                               ┊
+                                                                    implements ┊
+                                                                               ┊
+                                                            ┌──────────────────┴─────────────────┐
                                                             │        AnalyticsAggregator         │
                                                             ├────────────────────────────────────┤
                                                             │ - responses: List<SurveyResponse>  │

@@ -772,25 +772,25 @@ Ride Pooling Logic  ·  UML Class Diagram
   ├───────────────────────┤        ├────────────────────────────────┤        │        FareSplittingStrategy        │
   │ - type: StopType      │        │ - riderId: String              │        ├─────────────────────────────────────┤
   │ - riderId: String     │        │ - pickup, dropoff: Location    │        │ + calculateFareSplits(route, rate)  │
-  │ - location: Location  │        │ - maxDetourFactor: double      │        └─────────────────────────────────────┘
-  └───────────────────────┘        ├────────────────────────────────┤
-                                   │ + getDirectDistance(): double  │
-                                   └────────────────────────────────┘
-
-                 ┌──────────────────────────────┐
-                 │           «value»            │
-                 │           Location           │
-                 ├──────────────────────────────┤
-                 │ - x, y: double               │
-                 ├──────────────────────────────┤
-                 │ + distanceTo(other): double  │
-                 └──────────────────────────────┘
-
-  ·· Stop and RideRequest both reference Location (2D Cartesian distanceTo)
-
-                                                                                                △
-                                                                                                  implements
-                                                                         ┌─────────────────────────────────────────────┐
+  │ - location: Location  │        │ - maxDetourFactor: double      │        └──────────────────△──────────────────┘
+  └───────────────────────┘        ├────────────────────────────────┤                           ┊
+                                   │ + getDirectDistance(): double  │                           ┊
+                                   └────────────────────────────────┘                           ┊
+                                                                                                ┊
+                 ┌──────────────────────────────┐                                               ┊
+                 │           «value»            │                                               ┊
+                 │           Location           │                                               ┊
+                 ├──────────────────────────────┤                                               ┊
+                 │ - x, y: double               │                                    implements ┊
+                 ├──────────────────────────────┤                                               ┊
+                 │ + distanceTo(other): double  │                                               ┊
+                 └──────────────────────────────┘                                               ┊
+                                                                                                ┊
+  ·· Stop and RideRequest both reference Location (2D Cartesian distanceTo)                     ┊
+                                                                                                ┊
+                                                                                                ┊
+                                                                                                ┊
+                                                                         ┌──────────────────────┴──────────────────────┐
                                                                          │        SegmentBasedFareSplitStrategy        │
                                                                          ├─────────────────────────────────────────────┤
                                                                          │ + calculateFareSplits(..)  «per-leg split»  │

@@ -1021,28 +1021,25 @@ Auth Service (OAuth / SSO)  ·  UML Class Diagram
                                           │ + checkAccess(accessToken, dept, clearance)  «RBAC/ABAC»          │
                                           └─────────────────────────────────┬─────────────────────────────────┘
                                                                             │
-                          ┌─────────────────────────────────────────────────┴──┬──────────────────────────────────────────────┐
-                          │ issues code                                        │ validates client                             │ issues tokens
-                          ▼                                                    ▼                                              ▼
-  ┌───────────────────────────────────────────────┐     ┌─────────────────────────────────────────────┐     ┌──────────────────────────────────┐
-  │               AuthorizationCode               │     │                 OAuthClient                 │     │            TokenPair             │
-  ├───────────────────────────────────────────────┤     ├─────────────────────────────────────────────┤     ├──────────────────────────────────┤
-  │ - code, clientId, userId: String              │     │ - clientId, clientSecretHash: String        │     │ - accessToken: String (JWT)      │
-  │ - scopes: Set<String>  expiresAt: long        │     │ - allowedScopes, redirectUris: Set<String>  │     │ - refreshToken: String (opaque)  │
-  │ - codeChallenge, codeChallengeMethod: String  │     └─────────────────────────────────────────────┘     │ - expiresAt: long                │
-  ├───────────────────────────────────────────────┤                                                         └─────────────────┬────────────────┘
-  │ + isExpired()                                 │                                                                           │
-  └───────────────────────────────────────────────┘                                                                           │
-                                                                                                                              │
-                                                                                                                              │ rotation family (parentToken)
-                                                                                                                              ▼
-                                                                                                       ┌────────────────────────────────────────────┐
-                                                                                                       │            RefreshTokenMetadata            │
-                                                                                                       ├────────────────────────────────────────────┤
-                                                                                                       │ - token, parentToken: String               │
-                                                                                                       │ - userId, clientId: String                 │
-                                                                                                       │ - scopes: Set<String>  isRevoked: boolean  │
-                                                                                                       └────────────────────────────────────────────┘
+                          ┌─────────────────────────────────────────────────┼────────────────────────────┬────────────────────┐
+                          │ issues code                                     │ validates client           │ tracks family      │ issues tokens
+                          ▼                                                 ▼                            │                    ▼
+  ┌───────────────────────────────────────────────┐     ┌─────────────────────────────────────────────┐  │  ┌──────────────────────────────────┐
+  │               AuthorizationCode               │     │                 OAuthClient                 │  │  │            TokenPair             │
+  ├───────────────────────────────────────────────┤     ├─────────────────────────────────────────────┤  │  ├──────────────────────────────────┤
+  │ - code, clientId, userId: String              │     │ - clientId, clientSecretHash: String        │  │  │ - accessToken: String (JWT)      │
+  │ - scopes: Set<String>  expiresAt: long        │     │ - allowedScopes, redirectUris: Set<String>  │  │  │ - refreshToken: String (opaque)  │
+  │ - codeChallenge, codeChallengeMethod: String  │     └─────────────────────────────────────────────┘  │  │ - expiresAt: long                │
+  ├───────────────────────────────────────────────┤                                                      │  └──────────────────────────────────┘
+  │ + isExpired()                                 │                                                      │
+  └───────────────────────────────────────────────┘                                                      ▼
+                                                                                  ┌────────────────────────────────────────────┐
+                                                                                  │            RefreshTokenMetadata            │
+                                                                                  ├────────────────────────────────────────────┤
+                                                                                  │ - token, parentToken: String               │
+                                                                                  │ - userId, clientId: String                 │
+                                                                                  │ - scopes: Set<String>  isRevoked: boolean  │
+                                                                                  └────────────────────────────────────────────┘
 
   AHA: the authorization code is useless to an interceptor - exchange REQUIRES the PKCE verifier that never left the real client; code is deleted on first use.
   Access checks are stateless: verify JWT HMAC signature + read roles/claims locally at the edge (no central DB lookup) for RBAC then ABAC.

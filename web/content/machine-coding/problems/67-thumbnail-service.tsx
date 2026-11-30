@@ -708,13 +708,13 @@ Thumbnail Service  ·  UML Class Diagram
   ├───────────────────────────────────────┤     │      ImageProcessor      │     ├────────────────┤     │      JobStatus       │
   │ - id, originalImageId: String         │     ├──────────────────────────┤     │ - width: int   │     ├──────────────────────┤
   │ - resolutions: List<Resolution>       │     │ + process(imageId, res)  │     │ - height: int  │     │ PENDING, PROCESSING  │
-  │ - status: JobStatus  retries: int     │     └──────────────────────────┘     └────────────────┘     │ DONE, FAILED         │
-  │ - generatedPaths: Map<String,String>  │                                                             └──────────────────────┘
-  └───────────────────────────────────────┘
-                                                              △  implements
+  │ - status: JobStatus  retries: int     │     └─────────────△────────────┘     └────────────────┘     │ DONE, FAILED         │
+  │ - generatedPaths: Map<String,String>  │                   ┊                                         └──────────────────────┘
+  └───────────────────────────────────────┘       implements  ┊
+                                                              ┊
                                            ┌──────────────────┴───────────────────┐
-                                           │                                      │
-                            ┌────────────────────────────┐        ┌───────────────────────────────┐
+                                           ┊                                      ┊
+                            ┌──────────────┴─────────────┐        ┌───────────────┴───────────────┐
                             │ HighQualityImageProcessor  │        │      FastImageProcessor       │
                             ├────────────────────────────┤        ├───────────────────────────────┤
                             │ + process(...)  «Lanczos»  │        │ + process(...)  «fast scale»  │

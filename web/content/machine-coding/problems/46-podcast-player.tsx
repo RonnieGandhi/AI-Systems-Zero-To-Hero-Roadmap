@@ -793,13 +793,13 @@ Podcast Player  ·  UML Class Diagram
   ├─────────────────────────────────┤      │ - id, title, audioUrl: String     │      │ - episodeId: String                       │
   │ + play(ctx, ep, pos)            │      │ - durationSec: int                │      │ - lastPositionSec: int                    │
   │ + pause(ctx)  + seek(ctx, sec)  │      │ - downloadStatus: DownloadStatus  │      │ - completed: boolean                      │
-  └─────────────────────────────────┘      └───────────────────────────────────┘      ├───────────────────────────────────────────┤
-                                                                                      │ + updatePosition(pos, dur)  «>=90% done»  │
-                                                                                      └───────────────────────────────────────────┘
-
-                   △
-                     implements
-  ┌─────────────────────────────────┐
+  └────────────────△────────────────┘      └───────────────────────────────────┘      ├───────────────────────────────────────────┤
+                   ┊                                                                  │ + updatePosition(pos, dur)  «>=90% done»  │
+                   ┊                                                                  └───────────────────────────────────────────┘
+        implements ┊
+                   ┊
+                   ┊
+  ┌────────────────┴────────────────┐
   │            «states»             │
   │  Idle / Playing / Paused State  │
   ├─────────────────────────────────┤

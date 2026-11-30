@@ -931,68 +931,50 @@ export const content: ProblemContent = {
 Splitwise  ·  UML Class Diagram
 ============================================================================================
 
-                                  ┌───────────────────────────────────────────────────┐
-                                  │                 SplitwiseService                  │
-                                  ├───────────────────────────────────────────────────┤
-                                  │ - users: Map<String, User>                        │
-                                  │ - balanceSheet: Map<String, Map<String, Double>>  │
-                                  │ - expenses: List<Expense>                         │
-                                  │ - lock: ReentrantLock                             │
-                                  ├───────────────────────────────────────────────────┤
-                                  │ + addExpense(desc, amt, by, splits, type)         │
-                                  │ + settleUp(): List<String>                        │
-                                  │ - updateBalance(a, b, amt): void                  │
-                                  └─────────────────────────┬─────────────────────────┘
-                                                            │
-               ┌────────────────────────────────────────────┼────────────────────────────────────────┐
-               │                                            │                                        │
-               ▼                                            ▼                                        ▼
-  ┌─────────────────────────┐          ┌────────────────────────────────────────┐          ┌───────────────────┐
-  │         Expense         │          │              «interface»               │          │    «abstract»     │
-  ├─────────────────────────┤          │          ExpenseSplitStrategy          │          │       Split       │
-  │ - id: String            │          ├────────────────────────────────────────┤          ├───────────────────┤
-  │ - description: String   │          │ + calculateAndValidate(splits, total)  │          │ - user: User      │
-  │ - amount: double        │          └────────────────────────────────────────┘          │ # amount: double  │
-  │ - paidBy: User          │                           △                                  └───────────────────┘
-  │ - splits: List<Split>   │                           ┊
-  │ - splitType: SplitType  │                           ┊
-  └─────────────────────────┘                           ┊
-                                                        ┊ implements
-                                                        ┊
-                                                        ┊
-                         ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈
-                        ┊                                   ┊                                 ┊
-         ┌─────────────────────────────┐     ┌─────────────────────────────┐     ┌─────────────────────────────┐
-         │     EqualSplitStrategy      │     │     ExactSplitStrategy      │     │    PercentSplitStrategy     │
-         ├─────────────────────────────┤     ├─────────────────────────────┤     ├─────────────────────────────┤
-         │ + calculateAndValidate(..)  │     │ + calculateAndValidate(..)  │     │ + calculateAndValidate(..)  │
-         └─────────────────────────────┘     └─────────────────────────────┘     └─────────────────────────────┘
-                                                                                                 △
-                                                                                                 │
-                                                                                                 │ extends
-                                                                        ┌────────────────────────┼───────────────────────┐
-                                                                        │                        │                       │
-                                                                ┌────────────┐     ┌──────────────────────────┐     ┌────────────────────┐
-                                                                │ EqualSplit │     │        ExactSplit        │     │    PercentSplit    │
-                                                                ├────────────┤     ├──────────────────────────┤     ├────────────────────┤
-                                                                └────────────┘     │ + ExactSplit(user, amt)  │     │ - percent: double  │
-                                                                                   └──────────────────────────┘     └────────────────────┘
-
-     ┌──────────────────┐
-     │       User       │
-     ├──────────────────┤
-     │ - id: String     │
-     │ - name: String   │
-     │ - email: String  │
-     └──────────────────┘
-
-  ┌─────────────────────────────────────────┐
-  │       ExpenseSplitStrategyFactory       │
-  ├─────────────────────────────────────────┤
-  │ - strategies: Map<SplitType, Strategy>  │
-  ├─────────────────────────────────────────┤
-  │ + getStrategy(type): Strategy           │
-  └─────────────────────────────────────────┘
+                           ┌───────────────────────────────────────────────────┐
+                           │                 SplitwiseService                  │
+                           ├───────────────────────────────────────────────────┤
+                           │ - users: Map<String, User>                        │
+                           │ - balanceSheet: Map<String, Map<String, Double>>  │
+                           │ - expenses: List<Expense>                         │
+                           │ - lock: ReentrantLock                             │
+                           ├───────────────────────────────────────────────────┤
+                           │ + addExpense(desc, amt, by, splits, type)         │
+                           │ + settleUp(): List<String>                        │
+                           │ - updateBalance(a, b, amt): void                  │
+                           └─────────────────────────┬─────────────────────────┘
+                                                     │
+               ┌─────────────────────────────────────┼────────────────────────────────────────────────────┐
+               │                                     │                                                    │
+               ▼                                     ▼                                                    ▼
+  ┌─────────────────────────┐   ┌────────────────────────────────────────┐                      ┌───────────────────┐
+  │         Expense         │   │              «interface»               │                      │    «abstract»     │
+  ├─────────────────────────┤   │          ExpenseSplitStrategy          │                      │       Split       │
+  │ - id: String            │   ├────────────────────────────────────────┤                      ├───────────────────┤
+  │ - description: String   │   │ + calculateAndValidate(splits, total)  │                      │ - user: User      │
+  │ - amount: double        │   └────────────────────△───────────────────┘                      │ # amount: double  │
+  │ - paidBy: User          │                        ┊                                          └─────────△─────────┘
+  │ - splits: List<Split>   │                        ┊                                                    │
+  │ - splitType: SplitType  │             implements ┊                                                    │
+  └─────────────────────────┘                        ┊                                                    │
+                                                     ┊                                            extends │
+                   ┌─────────────────────────────────┼─────────────────────────────────┐                  │
+                   ┊                                 ┊                                 ┊                  │
+    ┌──────────────┴──────────────┐   ┌──────────────┴──────────────┐   ┌──────────────┴──────────────┐   │
+    │     EqualSplitStrategy      │   │     ExactSplitStrategy      │   │    PercentSplitStrategy     │   │
+    ├─────────────────────────────┤   ├─────────────────────────────┤   ├─────────────────────────────┤   │
+    │ + calculateAndValidate(..)  │   │ + calculateAndValidate(..)  │   │ + calculateAndValidate(..)  │   │
+    └─────────────────────────────┘   └─────────────────────────────┘   └─────────────────────────────┘   │
+                                                                                                          │
+                                                                                 ┌────────────────────────┼──────────────────────────┐
+                                                                                 │                        │                          │
+  ┌─────────────────────────────────────────┐    ┌──────────────────┐      ┌─────┴──────┐   ┌─────────────┴────────────┐   ┌─────────┴──────────┐
+  │       ExpenseSplitStrategyFactory       │    │       User       │      │ EqualSplit │   │        ExactSplit        │   │    PercentSplit    │
+  ├─────────────────────────────────────────┤    ├──────────────────┤      ├────────────┤   ├──────────────────────────┤   ├────────────────────┤
+  │ - strategies: Map<SplitType, Strategy>  │    │ - id: String     │      └────────────┘   │ + ExactSplit(user, amt)  │   │ - percent: double  │
+  ├─────────────────────────────────────────┤    │ - name: String   │                       └──────────────────────────┘   └────────────────────┘
+  │ + getStrategy(type): Strategy           │    │ - email: String  │
+  └─────────────────────────────────────────┘    └──────────────────┘
 
   AHA: settleUp() nets every pairwise debt into one balance per person,
   then greedily pays the largest debtor to the largest creditor (heaps),

@@ -573,30 +573,22 @@ A/B Testing Library  ·  UML Class Diagram
   ├───────────────────────────────────┤      │       HashStrategy        │      ├──────────────────────────────────┤
   │ - id, name: String                │      ├───────────────────────────┤      │ - exposureLogs: Set<String>      │
   │ - variants: List<Variant>         │      │ + getHashValue(key): int  │      ├──────────────────────────────────┤
-  │ - overrides: Map<String, String>  │      └───────────────────────────┘      │ + logExposure(..)  «dedup once»  │
-  │ - status: ExperimentStatus        │                                         └──────────────────────────────────┘
-  ├───────────────────────────────────┤
-  │ + addVariant(v)                   │
-  │ + start()  «weights sum = 100»    │
-  └─────────────────┬─────────────────┘
-                    │
-                    │ holds
-                    ▼
-  ┌───────────────────────────────────┐
-  │              Variant              │
-  ├───────────────────────────────────┤
-  │ - name: String                    │
-  │ - weight: int                     │
+  │ - overrides: Map<String, String>  │      └─────────────△─────────────┘      │ + logExposure(..)  «dedup once»  │
+  │ - status: ExperimentStatus        │                    ┊                    └──────────────────────────────────┘
+  ├───────────────────────────────────┤                    ┊
+  │ + addVariant(v)                   │                    ┊
+  │ + start()  «weights sum = 100»    │                    ┊
+  └─────────────────┬─────────────────┘         implements ┊
+                    │                                      ┊
+                    │ holds                                ┊
+                    ▼                                      ┊
+  ┌───────────────────────────────────┐     ┌──────────────┴──────────────┐
+  │              Variant              │     │       MD5HashStrategy       │
+  ├───────────────────────────────────┤     ├─────────────────────────────┤
+  │ - name: String                    │     │ + getHashValue(key)  «MD5»  │
+  │ - weight: int                     │     └─────────────────────────────┘
   │ - variables: Map<String, Object>  │
   └───────────────────────────────────┘
-
-                                                           △
-                                                             implements
-                                            ┌─────────────────────────────┐
-                                            │       MD5HashStrategy       │
-                                            ├─────────────────────────────┤
-                                            │ + getHashValue(key)  «MD5»  │
-                                            └─────────────────────────────┘
 
   AHA: bucket = hash('userId:experimentId') % 100 -> deterministic, zero storage, same variant every time.
   Variant weights (summing to 100) carve 0..99 into ranges; first variant whose cumulative weight > bucket wins.

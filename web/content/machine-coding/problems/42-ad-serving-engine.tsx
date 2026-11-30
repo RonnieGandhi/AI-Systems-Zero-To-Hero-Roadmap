@@ -801,25 +801,25 @@ Ad-Serving Engine  ·  UML Class Diagram
   ├──────────────────────────────────────────────┤      ├───────────────────────────────────────────────────────┤      │             AuctionStrategy             │
   │ - id, creativeUrl: String                    │      │ - userImpressions: Map<String, Map<String, Integer>>  │      ├─────────────────────────────────────────┤
   │ - bidAmount: double                          │      ├───────────────────────────────────────────────────────┤      │ + runAuction(campaigns): AuctionResult  │
-  │ - budgetMicroCents: AtomicLong               │      │ + isCapReached(..)                                    │      └─────────────────────────────────────────┘
-  │ - targetSpecs: List<TargetingSpecification>  │      │ + recordImpression(..)                                │
-  ├──────────────────────────────────────────────┤      └───────────────────────────────────────────────────────┘
-  │ + matchesTarget(ctx): boolean                │
-  │ + tryDeductBudget(cost): boolean  «CAS»      │
-  └───────────────────────┬──────────────────────┘
-                          │
-                          │ targeted-by
-                          ▼
+  │ - budgetMicroCents: AtomicLong               │      │ + isCapReached(..)                                    │      └────────────────────△────────────────────┘
+  │ - targetSpecs: List<TargetingSpecification>  │      │ + recordImpression(..)                                │                           ┊
+  ├──────────────────────────────────────────────┤      └───────────────────────────────────────────────────────┘             implements    ┊
+  │ + matchesTarget(ctx): boolean                │                                                                                          ┊
+  │ + tryDeductBudget(cost): boolean  «CAS»      │                                                                     ┌────────────────────┴───────────────────┐
+  └───────────────────────┬──────────────────────┘                                                                     │       SecondPriceVickreyAuction        │
+                          │                                                                                            ├────────────────────────────────────────┤
+                          │ targeted-by                                                                                │ + runAuction(..)  «2nd price + $0.01»  │
+                          ▼                                                                                            └────────────────────────────────────────┘
          ┌────────────────────────────────┐
          │          «interface»           │
          │     TargetingSpecification     │
          ├────────────────────────────────┤
          │ + isSatisfiedBy(ctx): boolean  │
-         └────────────────────────────────┘
-
-                          △
-                            implements
-             ┌─────────────────────────┐
+         └────────────────△───────────────┘
+                          ┊
+               implements ┊
+                          ┊
+             ┌────────────┴────────────┐
              │         «specs»         │
              │      Geo / Device       │
              ├─────────────────────────┤
@@ -827,14 +827,6 @@ Ad-Serving Engine  ·  UML Class Diagram
              ├─────────────────────────┤
              │ + isSatisfiedBy(ctx)    │
              └─────────────────────────┘
-
-                                                                                                                                            △
-                                                                                                                                              implements
-                                                                                                                       ┌────────────────────────────────────────┐
-                                                                                                                       │       SecondPriceVickreyAuction        │
-                                                                                                                       ├────────────────────────────────────────┤
-                                                                                                                       │ + runAuction(..)  «2nd price + $0.01»  │
-                                                                                                                       └────────────────────────────────────────┘
 
   ·· serveAd builds a UserContext (geo/device/interests) that TargetingSpecifications test
 

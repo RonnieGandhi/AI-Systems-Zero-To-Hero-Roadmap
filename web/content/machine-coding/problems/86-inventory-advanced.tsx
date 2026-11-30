@@ -730,29 +730,20 @@ Inventory Management (Advanced)  ·  UML Class Diagram
   │ - inventory: Map<String, SKUStock>  │     │ - message: String                    │     └──────────────────────────────────────┘
   ├─────────────────────────────────────┤     └───────────────────┬──────────────────┘
   │ + getOrCreateStock(sku, qty)        │                         │
-  └──────────────────┬──────────────────┘                         │
-                     │ stores per-SKU atomics                     │
-                     │                                            │
-                     ▼                                            │
-  ┌────────────────────────────────────────────────┐              │
-  │                    SKUStock                    │              │
-  ├────────────────────────────────────────────────┤              │
-  │ - sku: String                                  │              │
-  │ - physicalQty: AtomicInteger                   │              │
-  │ - reservedQty, damagedQty: AtomicInteger       │              │
-  ├────────────────────────────────────────────────┤              │
-  │ + reserve(qty, buffer)  «AHA CAS + overbook»   │              │
-  │ + getEffectiveAvailable(buffer)  release/ship  │              │
-  └────────────────────────────────────────────────┘              │
-                                                                  │ split into segments
-                                                                  │
-                                                                  ▼
-                                                     ┌────────────────────────┐
-                                                     │   AllocationSegment    │
-                                                     ├────────────────────────┤
-                                                     │ - warehouseId: String  │
-                                                     │ - allocatedQty: int    │
-                                                     └────────────────────────┘
+  └──────────────────┬──────────────────┘                         │ split into segments
+                     │ stores per-SKU atomics                     ▼
+                     │                                    ┌────────────────────────┐
+                     ▼                                    │   AllocationSegment    │
+  ┌────────────────────────────────────────────────┐      ├────────────────────────┤
+  │                    SKUStock                    │      │ - warehouseId: String  │
+  ├────────────────────────────────────────────────┤      │ - allocatedQty: int    │
+  │ - sku: String                                  │      └────────────────────────┘
+  │ - physicalQty: AtomicInteger                   │
+  │ - reservedQty, damagedQty: AtomicInteger       │
+  ├────────────────────────────────────────────────┤
+  │ + reserve(qty, buffer)  «AHA CAS + overbook»   │
+  │ + getEffectiveAvailable(buffer)  release/ship  │
+  └────────────────────────────────────────────────┘
 
   AHA: allocate() = distributed 2-PHASE COMMIT. Sort operational hubs by distance, greedily reserve nearest-first, RECORD each
   locked segment. If any remainder is left after all hubs -> RELEASE every reservation and fail (all-or-nothing). Effective

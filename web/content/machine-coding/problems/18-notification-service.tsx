@@ -713,7 +713,7 @@ Notification Service  ·  UML Class Diagram
   └───────────────────────────────────────┘                      ┊ implements                                         │
                                                       ┌──────────┴────────────────┐                                   │
                                                       ┊                           ┊                                   │
-                                    ┌───────────────────────────┐    ┌───────────────────────────┐                    │
+                                    ┌─────────────────┴─────────┐    ┌────────────┴──────────────┐                    │
                                     │   CostEffectiveRouting    │    │   PushPreferredRouting    │                    │
                                     ├───────────────────────────┤    ├───────────────────────────┤                    │
                                     │ + route(..): ChannelType  │    │ + route(..): ChannelType  │                    │
@@ -725,9 +725,9 @@ Notification Service  ·  UML Class Diagram
                                                                                                            │ NotificationChannel │
                                                                                                            ├─────────────────────┤
                                                                                                            │ + send(n): boolean  │
-                                                                                                           └─────────────────────┘
-                                                                                                                      △
-                                                                                                                      ┊ implements
+                                                                                                           └──────────△──────────┘
+                                                                                                                      ┊
+                                                                                                           implements ┊
                                                                                                                       ┊
                                                                                                                       ┼───────────────────────┬────────────────┐
                                                                                                                       ┊                       ┊                ┊
@@ -745,21 +745,22 @@ Notification Service  ·  UML Class Diagram
               │ + getId / getRecipient / getContent(): ...  │
               │ + getChannel(): ChannelType                 │
               │ + getPriority(): Priority                   │
-              └─────────────────────────────────────────────┘
-                      △                                △
-                      ┊ implements                     │  extends (wraps) -> stackable
-  ┌───────────────────────────┐          ┌────────────────────────────────────┐
+              └──────────────────────△──────────────────────┘
+                          implements ┊
+                ┌────────────────────┴─────────────────────┐
+                ┊                                          ┊
+  ┌─────────────┴─────────────┐          ┌─────────────────┴──────────────────┐
   │    SimpleNotification     │          │             «abstract»             │
   ├───────────────────────────┤          │       NotificationDecorator        │
   │ - id, recipient, content  │          ├────────────────────────────────────┤
   │ - channel, priority       │          │ # decorated: SendableNotification  │
   └───────────────────────────┘          ├────────────────────────────────────┤
                                          │ + getContent(): String             │
-                                         └────────────────────────────────────┘
-                                                            △
-                                                            │ extends
-                                        ┌────────────────────────────────────────────┐
-                        ┌────────────────────────────────┐     ┌───────────────────────────────┐
+                                         └─────────────────△──────────────────┘
+                                                           │ extends (wraps) -> stackable
+                                        ┌──────────────────┴───────────────────┐
+                                        │                                      │
+                        ┌───────────────┴────────────────┐     ┌───────────────┴───────────────┐
                         │ EncryptedNotificationDecorator │     │ TrackingNotificationDecorator │
                         ├────────────────────────────────┤     ├───────────────────────────────┤
                         │ + getContent(): String         │     │ - trackerId: String           │

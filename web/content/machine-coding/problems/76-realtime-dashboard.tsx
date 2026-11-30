@@ -607,16 +607,25 @@ Real-time Dashboard  ·  UML Class Diagram
   │ - lastPushTimeMap: Map<String, Long>        │     └────────────────────────────────────┘     └───────────────────────┘
   │ - pendingUpdates: Map<String, MetricValue>  │
   └──────────────┬──────────────────────────────┘
-                 │       holds ClientConnection;  Mock △ implements interface
+                 │ holds
                  │
                  ▼
-  ┌────────────────────────────┐      ┌──────────────────────┐
-  │        «interface»         │      │ MockClientConnection │
-  │      ClientConnection      │      ├──────────────────────┤
-  ├────────────────────────────┤      │ - clientId: String   │
-  │ + sendUpdate(MetricValue)  │      ├──────────────────────┤
-  └────────────────────────────┘      │ + sendUpdate(v)      │
-                                      └──────────────────────┘
+  ┌────────────────────────────┐
+  │        «interface»         │
+  │      ClientConnection      │
+  ├────────────────────────────┤
+  │ + sendUpdate(MetricValue)  │
+  └──────────────△─────────────┘
+                 ┊
+      implements ┊
+                 ┊
+  ┌──────────────┴───────┐
+  │ MockClientConnection │
+  ├──────────────────────┤
+  │ - clientId: String   │
+  ├──────────────────────┤
+  │ + sendUpdate(v)      │
+  └──────────────────────┘
 
   metricSubscriptions: metric ──▶ Set<DashboardSession> (fan-out)   ·   session coalesces to ONE pendingUpdate/metric
 

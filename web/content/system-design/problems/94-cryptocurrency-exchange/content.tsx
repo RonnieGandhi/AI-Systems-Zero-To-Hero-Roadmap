@@ -232,7 +232,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Hot wallet insurance / security audits", "Blockchain node infrastructure", "WebSocket server fleet (2M connections)", "Cold wallet HSM hardware"],
       "multiRegion": "Matching engine single-region (latency-critical). WebSocket edge servers per region for 2M connections. Cold wallet in geographically secure location. Blockchain nodes in multiple regions for redundancy."
     }
-  } as any,
+  },
   title: "Design a Cryptocurrency Exchange",
   order: 94,
   sections: [
@@ -459,7 +459,7 @@ SET orderbook:BTC_USDT '{bids:[...],asks:[...]}' EX 1`} />
           <section>
             <h3>Comparison with a Traditional Stock Exchange</h3>
             <p>
-              Compared to a traditional <Link prefetch={false} href="/system-design/problems/76-stock-exchange" className="content-internal-link">Stock Exchange</Link>, a cryptocurrency exchange operates under fundamentally different settlement and custody models. Stock exchanges operate in heavily regulated environments with T+1 or T+2 settlement and central clearing houses (such as the DTCC) holding underlying assets, eliminating direct brokerage custody risk. In contrast, cryptocurrency exchanges manage direct self-custody or user keys, execute instant internal settlement, and support 24/7/365 multi-currency operations alongside on-chain deposits and withdrawals. Because the exchange holds private keys, hack prevention requires a strict hot and cold wallet architecture.
+              Compared to a traditional <Link prefetch={false} href="/system-design/problems/77-stock-exchange-matching-engine" className="content-internal-link">Stock Exchange</Link>, a cryptocurrency exchange operates under fundamentally different settlement and custody models. Stock exchanges operate in heavily regulated environments with T+1 or T+2 settlement and central clearing houses (such as the DTCC) holding underlying assets, eliminating direct brokerage custody risk. In contrast, cryptocurrency exchanges manage direct self-custody or user keys, execute instant internal settlement, and support 24/7/365 multi-currency operations alongside on-chain deposits and withdrawals. Because the exchange holds private keys, hack prevention requires a strict hot and cold wallet architecture.
             </p>
           </section>
 

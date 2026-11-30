@@ -297,7 +297,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Adopt an active-passive setup initially where the primary datacenter processes writes with quorum consistency and secondary datacenters serve reads with local consistency. Transition to an active-active setup only when write latency to a single datacenter violates SLOs, using lightweight transactions to handle custom alias conflicts.",
     },
-  } as any,
+  },
   title: "Design a URL Shortener (TinyURL / Bit.ly)",
   order: 1,
   sections: [

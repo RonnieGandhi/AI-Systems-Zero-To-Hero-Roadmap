@@ -200,7 +200,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Locks should normally be scoped to a single region because cross region WAN latency increases lease and quorum latency. If global mutual exclusion is required, use a globally consistent coordination authority or redesign the workflow around idempotent or partitioned ownership semantics."
     }
-  } as any,
+  },
   title: "Design a Distributed Lock Manager",
   order: 29,
   sections: [

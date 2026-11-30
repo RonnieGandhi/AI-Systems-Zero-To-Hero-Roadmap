@@ -483,7 +483,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Begin with a single primary region using multi AZ deployments for MySQL and S3, then deploy global CDN PoPs before adding multi region compute. Transition to an active passive multi region topology when time to first byte SLOs fail for international users, while keeping write operations pinned to the primary region. Asynchronous MySQL metadata replication and S3 cross region replication provide recoverable data in the secondary region, while controlled promotion handles regional failover. Redis data is treated as rebuildable cache state after a regional failover. Keeping writes pinned to one region also avoids key pool coordination conflicts.",
     },
-  } as any,
+  },
   title: "Design Pastebin",
   order: 26,
   sections: [

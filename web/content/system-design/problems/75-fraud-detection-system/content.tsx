@@ -211,7 +211,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Score locally in payment region for latency. Feature store replicated per region; graph batch centralized with daily export. Model versions are pinned globally and deployed via canary per region."
     }
-  } as any,
+  },
   title: "Design a Fraud Detection System",
   order: 75,
   sections: [

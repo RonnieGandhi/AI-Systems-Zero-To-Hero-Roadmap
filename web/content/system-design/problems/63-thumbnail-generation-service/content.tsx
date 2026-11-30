@@ -140,7 +140,7 @@ export const content: ProblemContent = {
       "costDrivers": ["500 workers/sec peak CPU", "864 GB/day S3", "100 Gbps CDN"],
       "multiRegion": "Process in upload region; CDN global."
     }
-  } as any,
+  },
   title: "Design a Thumbnail Generation Service",
   order: 63,
   sections: [

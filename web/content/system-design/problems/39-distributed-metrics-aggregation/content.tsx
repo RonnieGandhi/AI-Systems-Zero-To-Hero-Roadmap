@@ -353,7 +353,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Regional aggregators collect telemetry locally and write to regional Kafka clusters and storage ingesters. Global query gateways federate queries across regional backends, while cardinality limits and label policies synchronize from a centralized configuration store."
     }
-  } as any,
+  },
   title: "Design a Distributed Metrics Aggregation System",
   order: 39,
   sections: [

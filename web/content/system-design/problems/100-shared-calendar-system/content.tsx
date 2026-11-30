@@ -317,7 +317,7 @@ export const content: ProblemContent = {
       costDrivers: ["PostgreSQL storage (50B events sharded)", "Redis free/busy cache", "Notification delivery infrastructure", "Recurrence expansion compute"],
       multiRegion: "User calendars are sharded by user_id with home regions. Cross-region free/busy queries route to each attendee's home region, and notifications dispatch from the nearest regional gateway.",
     },
-  } as any,
+  },
   title: "Design a Shared Calendar System (like Google Calendar)",
   order: 100,
   sections: [

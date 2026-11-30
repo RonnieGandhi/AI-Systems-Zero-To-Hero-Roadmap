@@ -283,7 +283,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Tiles and static road data replicate globally via CDN as immutable content. Live traffic is region-local: GPS telemetry from Tokyo updates Tokyo segment speeds only. Cross-region routing stitches regional graphs at border boundary nodes."
     }
-  } as any,
+  },
   title: "Design a Map Rendering and Navigation System like Google Maps",
   order: 54,
   sections: [

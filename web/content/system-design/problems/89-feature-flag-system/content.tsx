@@ -109,7 +109,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Relay server connections (100K SSE long-polls)", "Kafka change event throughput (~50/day, low volume)", "PostgreSQL for flag definitions (small, 2K active flags)", "SDK bandwidth (50 KB config x 100K instances on change)"],
       "multiRegion": "Regional relay servers push config to local SDK instances. Flag definitions authoritative in primary region; replicated to regional PostgreSQL read replicas. Kill switch propagates to all regions within 30s via Kafka → regional relays."
     }
-  } as any,
+  },
   title: "Design a Feature Flag System",
   order: 89,
   sections: [

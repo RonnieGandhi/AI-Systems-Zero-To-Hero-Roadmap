@@ -551,7 +551,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Live streams are deployed in the region closest to the event CDN edge to minimize latency. Cross-region replication is reserved strictly for analytical aggregation into ClickHouse."
     }
-  } as any,
+  },
   title: "Design Live Likes & Reactions",
   order: 35,
   sections: [

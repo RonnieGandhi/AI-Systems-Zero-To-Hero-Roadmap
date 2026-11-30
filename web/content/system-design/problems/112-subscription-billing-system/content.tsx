@@ -410,7 +410,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Active-passive: subscription writes in the primary region. A fenced scheduler leader is elected so only one region can issue billing work at a time. Read replicas serve merchant dashboards. During failover, promote the standby, acquire a new scheduler lease and fencing epoch before issuing billing jobs, and reject work from a stale scheduler epoch. Billing workers validate that epoch on each job. Then replay unprocessed billing-jobs from the last durable checkpoint. Invoice idempotency plus payment-attempt idempotency prevents duplicate effective charges during replay.",
     },
-  } as any,
+  },
   title: "Design a Subscription Billing System (Stripe-style Recurring Billing)",
   order: 112,
   sections: [

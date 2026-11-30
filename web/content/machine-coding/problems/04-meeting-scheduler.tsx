@@ -227,18 +227,16 @@ public class Main {
 
 const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
 class Mutex {
-  private mutex = Promise.resolve();
+  private tail: Promise<void> = Promise.resolve();
 
   public lock(): Promise<() => void> {
-    let begin: (unlock: () => void) => void = () => {};
-    this.mutex = this.mutex.then(() => {
-      return new Promise<void>((resolve) => {
-        begin = resolve;
-      });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
     });
-    return new Promise((resolve) => {
-      begin(() => resolve());
-    });
+    const previous = this.tail;
+    this.tail = previous.then(() => released);
+    return previous.then(() => release);
   }
 }
 

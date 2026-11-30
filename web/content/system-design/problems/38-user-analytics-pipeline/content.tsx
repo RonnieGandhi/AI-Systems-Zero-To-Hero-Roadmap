@@ -586,7 +586,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Regional collectors ingest events into local Kafka clusters. Approved aggregate metrics can reach global ClickHouse instances through cross region replication or federated queries, while raw European event data and restricted identifiers remain within European storage boundaries under applicable GDPR requirements."
     }
-  } as any,
+  },
   title: "Design a User Analytics Pipeline (like Google Analytics)",
   order: 38,
   sections: [

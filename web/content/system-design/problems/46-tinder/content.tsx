@@ -677,7 +677,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Match users within same region only (geo fenced). Separate Redis geo index per region. Cross-region travel updates GEOADD on the regional index where user currently is."
     }
-  } as any,
+  },
   title: "Design Tinder (Matching System)",
   order: 46,
   sections: [

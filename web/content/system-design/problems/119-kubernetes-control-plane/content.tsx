@@ -353,7 +353,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Per region fleet: clusters are pinned to a region for data residency. etcd members remain in region without cross region Raft. The Fleet Hub aggregates read only metadata across regions. Disaster recovery restores an etcd snapshot into a separately provisioned quorum in the target region, validates the recovered cluster state, then flips the API endpoint through DNS or load balancer configuration while the CI/CD platform retargets the new cluster endpoint. The restore workflow is tested against the stated RPO rather than assuming snapshot restore alone guarantees it.",
     },
-  } as any,
+  },
   title: "Design the Kubernetes Control Plane",
   order: 119,
   sections: [

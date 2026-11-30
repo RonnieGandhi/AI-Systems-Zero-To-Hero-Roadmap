@@ -546,7 +546,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Ingest share events in regional Kafka clusters and merge the global leaderboard in the primary region every 60 seconds. Serve regional top-K queries from local Redis leaderboard copies. The regional views can be slightly fresher than the merged global view, which intentionally uses eventual consistency across regions.",
     },
-  } as any,
+  },
   title: "Design Top K Most Shared Articles",
   order: 44,
   sections: [

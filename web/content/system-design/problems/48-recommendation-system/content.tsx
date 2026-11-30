@@ -692,7 +692,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Recommendation models operate regionally because catalog inventory, user behavior, and regional licensing differ by market. Each region deploys dedicated approximate nearest neighbor indexes and Redis feature stores. Global deep neural networks can train across permitted fleet-wide interaction data, supplemented by optional regional fine-tuning. Cross-region routing boundaries prevent serving catalog recommendations that violate local inventory, currency, pricing, licensing, privacy, or regulatory rules.",
     },
-  } as any,
+  },
   title: "Design an Ecommerce Recommendation System",
   order: 48,
   sections: [

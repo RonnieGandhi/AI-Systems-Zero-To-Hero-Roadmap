@@ -220,7 +220,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Backup storage (~5 PB with dedup and retention)", "Cross-region replication bandwidth", "Restore infrastructure (556 GB/sec for 15-min RTO)", "DR drill compute (quarterly full restore tests)"],
       "multiRegion": "Backups replicated to secondary region by default (3-2-1 rule). Primary region failure: promote secondary. Backup storage in 3 regions for Tier 1. Restore always from nearest region copy."
     }
-  } as any,
+  },
   title: "Design a Backup and Disaster Recovery System",
   order: 97,
   sections: [

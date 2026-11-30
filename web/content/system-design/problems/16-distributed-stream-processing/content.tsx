@@ -884,7 +884,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Run Flink jobs in a single primary region close to Kafka brokers to avoid cross-region shuffle latency. Asynchronously replicate durable checkpoint state artifacts and metadata (or an explicitly designed recovery snapshot) to a secondary region for disaster recovery. Failover restores from an appropriate replicated recovery checkpoint and replays from corresponding Kafka source offsets (accepting an illustrative reprocessing gap of several minutes as an operational trade-off). Savepoints remain reserved primarily for planned lifecycle operations, schema migrations, and controlled upgrades."
     }
-  } as any,
+  },
   title: "Design a Distributed Stream Processing System (Apache Flink)",
   order: 16,
   sections: [

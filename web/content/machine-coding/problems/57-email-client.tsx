@@ -511,7 +511,7 @@ export function runDemoSimulation() {
   const client = new EmailClient();
   client.addFilterRule(new FilterRule(FilterStrategyFactory.createSenderFilter("boss"), "WORK"));
 
-  const workEmail = new Email("work-1", "boss@corp.com", ["me@me.com"], "Review code", "Please verify client updates", "mId-101");
+  const workEmail = new Email("work-1", "boss@corp.com", ["me@me.com"], "Review code", "Please verify client updates", [], "mId-101");
   client.receiveEmail(workEmail);
 
   const matched = client.getFolderEmailsPaginated("WORK", 0, 10);

@@ -208,7 +208,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Single-region quorum first. Multi-region: either (1) witness nodes in secondary region (non-voting, reduce cross-region writes) or (2) accept higher write latency for cross-region quorum. CockroachDB uses per-region leases for geo-partitioning."
     }
-  } as any,
+  },
   title: "Design a Distributed Consensus System (Raft / Paxos)",
   order: 84,
   sections: [

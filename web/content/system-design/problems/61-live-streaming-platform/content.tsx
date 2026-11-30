@@ -92,7 +92,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Ingest is regional where each streamer connects to the nearest POP. The CDN is global by nature. Chat channel state resides in regional Kafka, and cross-region raids route viewers via geo-DNS. VOD archives replicate to multi-region S3 for playback."
     }
-  } as any,
+  },
   title: "Design a Live Streaming Platform like Twitch",
   order: 61,
   sections: [

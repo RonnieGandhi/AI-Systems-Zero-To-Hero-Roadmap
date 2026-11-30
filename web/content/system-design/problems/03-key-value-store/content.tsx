@@ -96,7 +96,7 @@ export const content: ProblemContent = {
   relatedConcepts: [
     "05-consistent-hashing",
     "06-sql-vs-nosql",
-    "07-cap-theorem-and-pacelc",
+    "07-cap-theorem-and-consistency-models",
     "08-replication-failover-and-leader-election",
     "09-sharding-and-partitioning",
     "23-wal-and-data-durability",
@@ -263,7 +263,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Deploy a leaderless cluster per region with asynchronous cross-region replication where metadata includes the originating region timestamp. Serve reads using LOCAL_QUORUM within the local region, reserving global consensus protocols for critical metadata catalogs rather than applying heavy consensus algorithms to standard key-value operations.",
     },
-  } as any,
+  },
   title: "Design a Key-Value Store",
   order: 3,
   sections: [
@@ -708,7 +708,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Related Problems and Concepts</h3>
             <p>
-              Storage engine internals and partition management connect directly to patterns in <Link prefetch={false} href="/system-design/problems/26-pastebin" className="content-internal-link">Pastebin</Link> and <Link prefetch={false} href="/system-design/problems/01-url-shortener" className="content-internal-link">Design a URL Shortener</Link>. Review foundational concepts in <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>, <Link prefetch={false} href="/system-design/core-concepts/06-sql-vs-nosql" className="content-internal-link">SQL vs NoSQL</Link>, <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-pacelc" className="content-internal-link">CAP Theorem and PACELC</Link>, <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>, <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link>, and <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">WAL and Data Durability</Link>.
+              Storage engine internals and partition management connect directly to patterns in <Link prefetch={false} href="/system-design/problems/26-pastebin" className="content-internal-link">Pastebin</Link> and <Link prefetch={false} href="/system-design/problems/01-url-shortener" className="content-internal-link">Design a URL Shortener</Link>. Review foundational concepts in <Link prefetch={false} href="/system-design/core-concepts/05-consistent-hashing" className="content-internal-link">Consistent Hashing</Link>, <Link prefetch={false} href="/system-design/core-concepts/06-sql-vs-nosql" className="content-internal-link">SQL vs NoSQL</Link>, <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and PACELC</Link>, <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>, <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link>, and <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">WAL and Data Durability</Link>.
             </p>
           </section>
 

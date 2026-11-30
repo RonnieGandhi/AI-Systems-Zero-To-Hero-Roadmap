@@ -435,7 +435,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Users are assigned to their home region to satisfy data residency requirements, with notification events processed locally. Cross-region routing is reserved exclusively for global P0 security alerts. Provider credentials and sender IDs are managed on a per-region basis. Preferences replicate asynchronously across regions, with a fail-closed policy that honors marketing opt-outs during replication lag windows.",
     },
-  } as any,
+  },
   title: "Design a Notification System (Push, Email, SMS)",
   order: 5,
   sections: [
@@ -884,7 +884,7 @@ Value: SET of serialized {device_token, platform, app_version, last_active}`} />
           <section>
             <h3>Related Problems and Concepts</h3>
             <p>
-              Multi-channel fan-out patterns connect directly to offline push notifications in <Link prefetch={false} href="/system-design/problems/07-real-time-chat" className="content-internal-link">Design a Real-Time Chat System</Link> and scheduled reminders in <Link prefetch={false} href="/system-design/problems/100-shared-calendar" className="content-internal-link">Design a Shared Calendar</Link>. Distributed idempotency and deduplication mechanisms mirror patterns in <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Design a Payment Gateway</Link>. Review foundational architectural concepts in <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues Fundamentals</Link>, <Link prefetch={false} href="/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads" className="content-internal-link">Circuit Breaker, Retries, and Bulkheads</Link>, <Link prefetch={false} href="/system-design/core-concepts/04-scaling-0-to-1m-users" className="content-internal-link">Scaling 0 to 1M Users</Link>, and <Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">System Design Interview Patterns</Link>.
+              Multi-channel fan-out patterns connect directly to offline push notifications in <Link prefetch={false} href="/system-design/problems/07-real-time-chat" className="content-internal-link">Design a Real-Time Chat System</Link> and scheduled reminders in <Link prefetch={false} href="/system-design/problems/100-shared-calendar-system" className="content-internal-link">Design a Shared Calendar</Link>. Distributed idempotency and deduplication mechanisms mirror patterns in <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Design a Payment Gateway</Link>. Review foundational architectural concepts in <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues Fundamentals</Link>, <Link prefetch={false} href="/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads" className="content-internal-link">Circuit Breaker, Retries, and Bulkheads</Link>, <Link prefetch={false} href="/system-design/core-concepts/04-scaling-0-to-1m-users" className="content-internal-link">Scaling 0 to 1M Users</Link>, and <Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">System Design Interview Patterns</Link>.
             </p>
           </section>
 

@@ -453,7 +453,7 @@ export const content: ProblemContent = {
       multiRegion:
         "PoPs are distributed globally across multiple regions by default. Origins can also run multi-region deployments with geo-aware shield routing that directs European edges to European origin clusters. Cross-region cache fills traverse a dedicated private backbone to avoid public internet transit for inter-PoP synchronization. The control plane operates active-active across multiple core regions using CRDT-based configuration merging to ensure partition tolerance.",
     },
-  } as any,
+  },
   title: "Design a Content Delivery Network (CDN)",
   order: 17,
   sections: [

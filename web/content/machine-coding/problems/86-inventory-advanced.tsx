@@ -456,6 +456,7 @@ export class InventoryManager {
       for (const listener of this.alertListeners) {
         listener(sku, total, threshold);
       }
+    }
   }
 }
 
@@ -481,7 +482,7 @@ async function runDemo() {
 
   console.log("Global available stock before allocation: " + manager.getGlobalStock("IPHONE-15"));
 
-  console.log("\nAllocating 12 units of IPHONE-15 near LAX...");
+  console.log("\\nAllocating 12 units of IPHONE-15 near LAX...");
   const result = manager.allocate("IPHONE-15", 12, "34.0522,-118.2437");
 
   console.log("Allocation result: " + result.message + " (Success: " + result.success + ")");
@@ -489,7 +490,7 @@ async function runDemo() {
     console.log(" - Allocated " + segment.allocatedQty + " from warehouse: " + segment.warehouseId);
   });
 
-  console.log("\nGlobal available stock after allocation: " + manager.getGlobalStock("IPHONE-15"));
+  console.log("\\nGlobal available stock after allocation: " + manager.getGlobalStock("IPHONE-15"));
   console.log("=== END OF TS DEMO ===");
 }
 runDemo();

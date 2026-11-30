@@ -228,7 +228,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Prefer 3 or 5 voting servers spread across availability zones within one low latency region. Stretching the quorum across distant regions adds WAN round trip time to commits because a synchronous majority must acknowledge each write. Observers can extend read capacity without enlarging the voting quorum."
     }
-  } as any,
+  },
   title: "Design a Distributed Coordination Service (ZooKeeper)",
   order: 106,
   sections: [

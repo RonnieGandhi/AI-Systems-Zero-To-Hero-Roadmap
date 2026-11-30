@@ -85,7 +85,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Prometheus metric storage (50K data points/sec)", "Dashboard infrastructure for 5,000 breakers", "Chaos testing compute", "Engineering time maintaining per-language libraries"],
       "multiRegion": "Circuit breaker state is per-instance (in-memory) with no cross-region coordination needed. Each region's instances independently detect and isolate failures. Global dashboards aggregate state across regions for correlated failure detection."
     }
-  } as any,
+  },
   title: "Design a Circuit Breaker",
   order: 85,
   sections: [

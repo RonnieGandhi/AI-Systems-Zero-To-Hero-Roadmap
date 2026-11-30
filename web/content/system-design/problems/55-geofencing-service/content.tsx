@@ -270,7 +270,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Fence definitions replicate to regional PostGIS replicas so applications configure fences in their home region. Location evaluation executes in the region where the device is active using Geo-DNS routing on the ingest endpoint. Cross-region triggers occur only when a fence spans an administrative boundary, which is rare. The system evaluates those border cells using the parent-region R-tree index."
     }
-  } as any,
+  },
   title: "Design a Geofencing Service",
   order: 55,
   sections: [

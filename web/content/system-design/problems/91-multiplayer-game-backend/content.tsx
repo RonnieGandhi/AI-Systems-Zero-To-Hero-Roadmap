@@ -110,7 +110,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Game server compute (50K servers x CPU for physics)", "Bandwidth (1.5 TB/sec egress)", "Matchmaking service compute", "Anti-cheat infrastructure"],
       "multiRegion": "Game servers allocated in region closest to players (matchmaking considers ping). Cross-region play only when player pool insufficient. State is session-local, so cross-region replication is not needed."
     }
-  } as any,
+  },
   title: "Design a Multiplayer Game Backend",
   order: 91,
   sections: [
@@ -181,7 +181,7 @@ export const content: ProblemContent = {
           </div>
 
           <p>The architecture bifurcates into two distinct networking planes: HTTP and WebSocket services manage matchmaking, party lobbies, and player profiles, while high-frequency UDP transports the authoritative 30-tick/sec game simulation loop. Once the matchmaker groups compatible players, it provisions a dedicated game server container through Agones, allowing clients to exchange input and state packets with sub-50ms latency using client-side prediction.</p>
-          <p>At 300M state updates per second across 500K concurrent sessions, Agones manages pre-warmed pod pools, while a decoupled <Link prefetch={false} href="/system-design/problems/70-distributed-message-queue-kafka" className="content-internal-link">Kafka message pipeline</Link> processes post-match side effects, including leaderboard updates, player XP, and anti-cheat telemetry, safely off the tick hot path.</p>
+          <p>At 300M state updates per second across 500K concurrent sessions, Agones manages pre-warmed pod pools, while a decoupled <Link prefetch={false} href="/system-design/problems/32-distributed-message-broker" className="content-internal-link">Kafka message pipeline</Link> processes post-match side effects, including leaderboard updates, player XP, and anti-cheat telemetry, safely off the tick hot path.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),

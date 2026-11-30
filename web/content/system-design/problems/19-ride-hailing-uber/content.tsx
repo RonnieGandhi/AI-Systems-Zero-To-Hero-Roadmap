@@ -250,7 +250,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Each metropolitan area operates as an independent shard with natural geographic isolation. Trip records remain within the local region to comply with data residency regulations. Ride requests route to the region serving the pickup location, while cross-region reads are limited to workloads that are permitted by data residency rules. Read-heavy ETA caches use multi region replication, whereas trip matching executes within a single region per request to prevent distributed locking overhead."
     }
-  } as any,
+  },
   title: "Design a Ride-Hailing Service (Uber)",
   order: 19,
   sections: [

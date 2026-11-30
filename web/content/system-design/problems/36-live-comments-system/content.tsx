@@ -427,7 +427,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Live delivery is region-local for latency. For a globally distributed stream, the sampled 50 to 100 comments/sec are replicated to regional Redis fan-out hubs so gateways serve viewers locally. The full 100K comments/sec raw stream remains on the durable Kafka path, and cross-region historical replay comes from Cassandra."
     }
-  } as any,
+  },
   title: "Design a Live Comments System (like Facebook Live / YouTube Live)",
   order: 36,
   sections: [

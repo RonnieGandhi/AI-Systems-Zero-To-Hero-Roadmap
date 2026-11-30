@@ -253,7 +253,7 @@ export const content: ProblemContent = {
       "costDrivers": ["CDN download 25 PB/day", "Stream 640 Gbps", "S3 5 PB + 5 TB/day new"],
       "multiRegion": "CDN global; origin regional. RSS and metadata replicated."
     }
-  } as any,
+  },
   title: "Design a Podcast Delivery Platform",
   order: 64,
   sections: [

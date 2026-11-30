@@ -341,7 +341,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "The architecture deploys a single active scheduler region with a standby region configured for warm failover. Recurring jobs execute exclusively within the active region to eliminate split brain dual firing. For globally submitted jobs, a primary home region is assigned based on tenant locality. Because cross-region worker dispatch introduces network latency, worker pools run in the same cloud region as their respective database and message broker.",
     },
-  } as any,
+  },
   title: "Design a Distributed Job Scheduler (Quartz / Airflow)",
   order: 28,
   sections: [

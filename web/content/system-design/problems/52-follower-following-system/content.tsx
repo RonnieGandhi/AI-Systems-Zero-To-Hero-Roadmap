@@ -236,7 +236,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Follow edges stored in home region of followee. Cross-region follow adds ~50ms. Celebrity reads use local read replica. Counts are eventually consistent across regions (CRDT or periodic sync)."
     }
-  } as any,
+  },
   title: "Design a Follower/Following System",
   order: 52,
   sections: [

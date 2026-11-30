@@ -231,7 +231,7 @@ export const content: ProblemContent = {
       costDrivers: ["Redis 100 GB RAM allocation", "PostgreSQL snapshot IOPS", "High-volume abandonment email delivery"],
       multiRegion: "Cart storage is regional because users shop primarily in their home region. To handle cross-region travel, login requests route to the user home region Redis cluster to maintain consistency."
     }
-  } as any,
+  },
   title: "Design a Shopping Cart System",
   order: 67,
   sections: [

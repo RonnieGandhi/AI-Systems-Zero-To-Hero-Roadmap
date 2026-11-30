@@ -239,7 +239,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Redis cluster memory (2 TB online store)", "S3 storage (100 TB offline)", "Flink streaming compute (100K events/sec)", "Daily Spark materialization jobs (2 TB/day)"],
       "multiRegion": "Online store replicated per region for low-latency serving. Offline store centralized (S3 cross-region replication). Feature registry global. Materialization runs per region for regional features."
     }
-  } as any,
+  },
   title: "Design an ML Feature Store",
   order: 99,
   sections: [

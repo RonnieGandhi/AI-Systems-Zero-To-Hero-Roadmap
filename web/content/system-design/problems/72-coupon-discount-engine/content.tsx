@@ -242,7 +242,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Coupon definitions replicated read-only to all regions. Redemption writes go to primary region (or shard by campaign_id) to preserve limit atomicity. Validate path reads local Redis replica; apply path routes to primary."
     }
-  } as any,
+  },
   title: "Design a Coupon and Discount Engine",
   order: 72,
   sections: [

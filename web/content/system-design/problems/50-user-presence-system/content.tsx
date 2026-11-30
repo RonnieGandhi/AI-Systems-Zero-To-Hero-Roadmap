@@ -405,7 +405,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Presence is primarily regional because users predominantly communicate with contacts within similar timezones. Deploying per region Redis clusters and gateway fleets maintains low latency and keeps the regional propagation target below 5 seconds. Cross region contacts may accept 5 to 10 seconds of additional propagation delay or retrieve status through pull on chat open. Connection registries remain strictly local to each region, eliminating the operational complexity of maintaining a global connection registry.",
     },
-  } as any,
+  },
   title: "Design a User Presence System",
   order: 50,
   sections: [

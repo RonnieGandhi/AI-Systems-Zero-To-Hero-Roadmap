@@ -801,7 +801,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Start in a single region (such as us-east-1) with cross-AZ redundancy. Add CloudFront edge POPs globally for media delivery because the latency SLO is CDN-driven rather than API-driven. Move Cassandra and Vitess to multi-region active-active configurations only when data residency regulations require it, accepting conflict resolution for follower counts and like totals.",
     },
-  } as any,
+  },
   title: "Design Instagram (Photo Sharing + Social Features)",
   order: 9,
   sections: [

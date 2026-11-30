@@ -192,7 +192,7 @@ export const content: ProblemContent = {
       "costDrivers": ["FAISS RAM 500 GB video embeddings", "Redis 400 GB pre-compute", "GPU ranker pool", "Flink streaming"],
       "multiRegion": "Embeddings replicated; ranker regional; trending per country."
     }
-  } as any,
+  },
   title: "Design a Video Recommendation Engine",
   order: 65,
   sections: [

@@ -354,7 +354,7 @@ export const content: ProblemContent = {
       multiRegion:
         "User timelines reside in the user's primary registration home region, while celebrity post caches replicate asynchronously across global edge regions. When a user follows international creators, the local Feed Service fetches the regional timeline and merges remote celebrity posts via edge caches, balancing cross-region latency against replication bandwidth.",
     },
-  } as any,
+  },
   title: "Design a News Feed System (Facebook / Instagram)",
   order: 6,
   sections: [

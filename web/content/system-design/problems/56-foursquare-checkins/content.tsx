@@ -248,7 +248,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Venues are global; check-ins stored in user's home region. Search uses geo-routed ES cluster per continent. Trending is per-city (no cross-region consistency needed)."
     }
-  } as any,
+  },
   title: "Design Foursquare (Check-ins and Recommendations)",
   order: 56,
   sections: [

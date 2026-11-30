@@ -349,7 +349,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "FX rates authoritative in one region near primary provider; replicate read-only to edge for quote API. PSP routing respects data residency; for example, EU payments route through Adyen EU endpoint. Treasury netting runs in settlement timezone (T+1 London/NY)."
     }
-  } as any,
+  },
   title: "Design a Multi-Currency Payment System",
   order: 79,
   sections: [

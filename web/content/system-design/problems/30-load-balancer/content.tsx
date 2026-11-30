@@ -671,7 +671,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Global Server Load Balancing routes traffic to a healthy region selected by routing policy, health, and network conditions. Each region maintains an independent load balancing tier and autoscaled backend pool. During catastrophic regional failure, Anycast BGP withdraws routing announcements or GeoDNS removes the unhealthy endpoint within TTL limits. Active-active multi-region deployment is strongly preferred over active-passive architectures to eliminate cold-standby latency and maximize infrastructure efficiency."
     }
-  } as any,
+  },
   title: "Design a Load Balancer",
   order: 30,
   sections: [

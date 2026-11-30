@@ -477,11 +477,11 @@ export class GalleryService {
         if (!matches || matches.size === 0) {
           return []; // AND condition fails immediately
         }
-        if (intersectedIds === null) {
-          intersectedIds = new Set(matches);
-        } else {
-          intersectedIds = new Set([...intersectedIds].filter(id => matches.has(id)));
-        }
+        const narrowed: Set<string> =
+          intersectedIds === null
+            ? new Set(matches)
+            : new Set([...intersectedIds].filter(id => matches.has(id)));
+        intersectedIds = narrowed;
       }
 
       if (!intersectedIds || intersectedIds.size === 0) {

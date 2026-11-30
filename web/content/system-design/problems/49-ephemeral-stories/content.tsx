@@ -527,7 +527,7 @@ export const content: ProblemContent = {
       multiRegion:
         "The CDN layer operates globally with Anycast edge routing. Cassandra and S3 run in regional deployments where story uploads route to the user's home region. Redis tray caches and close friends membership caches are maintained locally in each region, while MySQL remains the durable source of truth for close friends authorization and cache versions are invalidated on membership changes. Story metadata and critical event streams use a tested regional replication path so a secondary region can rebuild derived state after failover. Regional failover requires replicated story metadata and media to a secondary region, or the availability SLO must explicitly exclude a complete regional outage.",
     },
-  } as any,
+  },
   title: "Design Ephemeral Stories (Instagram Stories)",
   order: 49,
   sections: [

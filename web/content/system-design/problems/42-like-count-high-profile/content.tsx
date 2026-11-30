@@ -744,7 +744,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "Start single-region with cross AZ Redis Cluster and Cassandra RF=3. Replicate Kafka and Cassandra recovery data to a secondary region for disaster recovery. Deploy active-active only when the latency SLO requires it, using a deterministic regional ownership rule for a user or post to avoid conflicting concurrent transitions. Reconcile cross region count projections from the durable like state rather than merging independent counters blindly."
     }
-  } as any,
+  },
   title: "Design Like Count for High Profile Users",
   order: 42,
   sections: [

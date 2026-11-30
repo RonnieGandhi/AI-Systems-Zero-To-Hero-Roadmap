@@ -239,7 +239,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "The document index is replicated across regions for localized read latency. User features follow the user globally, whereas document features remain local to index shards. Model serving runs identical versioned weights globally with synchronized rollouts to avoid ranking divergence. A region should retain the previous model and a deterministic BM25 fallback so a control plane or model serving failure does not turn into a search outage.",
     },
-  } as any,
+  },
   title: "Design a Search Ranking System (Learning to Rank)",
   order: 101,
   sections: [

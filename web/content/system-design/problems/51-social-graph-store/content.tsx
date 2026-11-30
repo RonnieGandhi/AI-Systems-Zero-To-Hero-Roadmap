@@ -210,7 +210,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Edges stored in followee's home region. Cross-region follow adds ~50ms. Reads use local cache replica. 2-hop Spark jobs run per-region with periodic cross-region merge for global suggestions."
     }
-  } as any,
+  },
   title: "Design a Social Graph Store",
   order: 51,
   sections: [

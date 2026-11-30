@@ -466,7 +466,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Namespace level region pinning for data residency. The primary region handles writes, with asynchronous replication to read replicas in other regions. Query routing prefers the nearest replica for eventual consistency and can route to a replica at or above a requested index version for version bound read your writes guarantees. Ingest goes to the primary region for ordered writes.",
     },
-  } as any,
+  },
   title: "Design a Vector Database (Semantic Search Infrastructure)",
   order: 113,
   sections: [

@@ -506,7 +506,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "An active passive topology where the primary region handles all write transactions while the secondary region serves read only merchant dashboard queries. Payment state must never split across regions to prevent dual-writes to external PSPs. Failover relies on DNS routing updates and replaying unacknowledged PSP webhooks, with merchant payout batch jobs running strictly in the primary region.",
     },
-  } as any,
+  },
   title: "Design a Payment Gateway (Handling ACID Transactions)",
   order: 24,
   sections: [

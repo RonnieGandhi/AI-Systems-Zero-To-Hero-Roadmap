@@ -651,7 +651,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "MirrorMaker 2 facilitates active-passive cross-region replication. The primary region serves all producer and consumer workloads, while the disaster recovery region maintains asynchronous replica topics. During failover, producers and consumers are redirected to the recovery cluster. Active-active topologies are possible but require application-level conflict resolution for compacted topics. Offset mapping is not natively synchronized across regions, so consumers must translate checkpointed offsets or rely on timestamp-based seeking upon failover."
     }
-  } as any,
+  },
   title: "Design a Distributed Message Broker (Kafka-style)",
   order: 32,
   sections: [

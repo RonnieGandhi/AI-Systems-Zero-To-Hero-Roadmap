@@ -519,7 +519,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Active-active playback delivery via geo-routed Anycast and DNS to the nearest CDN edge PoPs. Master video metadata uses single-primary MySQL (or primary per creator geo) with read replicas across regional datacenters. Uploads land in the geographically nearest S3 bucket, followed by asynchronous cross-region replication (CRR) with eventual consistency. Transcoding executes in the ingest region, while remote regional origin shields pull packaged segments on first cache miss with local caching."
     }
-  } as any,
+  },
   title: "Design a Video Streaming Platform (YouTube / Netflix)",
   order: 15,
   sections: [

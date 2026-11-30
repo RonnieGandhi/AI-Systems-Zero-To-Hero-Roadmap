@@ -406,7 +406,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "The full index is replicated across three or more geographic regions as read-only replicas so queries are served locally without cross-region index lookups. Incremental updates originate from the primary crawl region and replicate across regions via Kafka mirroring. User-specific ranking features such as click history stay stored regionally, while global authority signals like PageRank synchronize on a daily schedule.",
     },
-  } as any,
+  },
   title: "Design a Search Engine (Google)",
   order: 12,
   sections: [

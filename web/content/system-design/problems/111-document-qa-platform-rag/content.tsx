@@ -276,7 +276,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "The Vector DB can be replicated across regions for low latency retrieval, but replication lag and regional data residency requirements must be explicit. Route each tenant to an approved home region for source documents, metadata, embeddings, and LLM requests, and perform asynchronous replication only where policy permits. The ingestion pipeline can be regional or centrally orchestrated with work routed to the tenant's home region rather than assuming one global central region."
     }
-  } as any,
+  },
   title: "Design a Document Q&A Platform (RAG System)",
   order: 111,
   sections: [

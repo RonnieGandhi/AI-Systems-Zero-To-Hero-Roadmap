@@ -378,7 +378,7 @@ export const content: ProblemContent = {
       multiRegion:
         "The control plane can operate active-active across regions, but each run is pinned to one home region so its Temporal workflow and authoritative state have a single execution authority. Checkpoint storage uses regional PostgreSQL with asynchronous cross-region replicas for disaster recovery. The LLM gateway can route inference to an approved nearby region subject to tenant data-residency policy, while the human-in-the-loop interface reads and approves against the same regional run state.",
     },
-  } as any,
+  },
   title: "Design a Multi-Agent Orchestration Platform (LangGraph / Supervisor-Worker)",
   order: 115,
   sections: [

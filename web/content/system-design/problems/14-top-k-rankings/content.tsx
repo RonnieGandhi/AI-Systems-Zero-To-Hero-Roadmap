@@ -607,7 +607,7 @@ export const content: ProblemContent = {
       ],
       multiRegion: "Rankings are eventually consistent globally. Computations execute in the primary region and replicate Redis boards to read replicas, while historical snapshots reside in Cassandra with regional partitioning for data residency."
     }
-  } as any,
+  },
   title: "Design Top K Rankings System (App Store / Amazon Bestsellers)",
   order: 14,
   sections: [

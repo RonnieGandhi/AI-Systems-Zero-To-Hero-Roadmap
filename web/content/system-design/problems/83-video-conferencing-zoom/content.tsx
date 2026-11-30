@@ -157,7 +157,7 @@ export const content: ProblemContent = {
       "costDrivers": ["Edge bandwidth (175 Tbps at peak)", "TURN relay infrastructure", "Recording storage (1.25 PB/day)", "SFU compute (media forwarding CPU)"],
       "multiRegion": "SFU and TURN at edge PoPs near users (latency < 50ms to nearest SFU). Signaling servers regional. Recording uploaded to nearest object store region."
     }
-  } as any,
+  },
   title: "Design a Video Conferencing System (like Zoom)",
   order: 83,
   sections: [

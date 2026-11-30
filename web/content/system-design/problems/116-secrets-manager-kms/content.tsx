@@ -332,7 +332,7 @@ export const content: ProblemContent = {
       multiRegion:
         "Active-active reads in 3 regions. Metadata and blobs are replicated asynchronously. Multi-region keys (MRK) for customer master keys enable local decryption in each region. The rotation scheduler runs with leader election per secret so only the primary region mutates. Upon failover, promote a secondary region, verify replication lag is within RPO, and resume rotations from the WAL checkpoint.",
     },
-  } as any,
+  },
   title: "Design a Secrets Manager & KMS (Vault / AWS Secrets Manager style)",
   order: 116,
   sections: [

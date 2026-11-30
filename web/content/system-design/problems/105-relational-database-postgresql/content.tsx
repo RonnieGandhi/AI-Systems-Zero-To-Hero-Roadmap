@@ -239,7 +239,7 @@ export const content: ProblemContent = {
       ],
       "multiRegion": "A single node does not provide multi region writes. Logical replication can move selected changes between regions, but it does not provide distributed consensus or strong multi primary semantics. If the requirement is cross region strong consistency, use a distributed database or an explicit single writer and failover design."
     }
-  } as any,
+  },
   title: "Design a Relational Database (PostgreSQL)",
   order: 105,
   sections: [

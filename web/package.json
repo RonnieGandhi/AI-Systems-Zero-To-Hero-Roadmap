@@ -18,6 +18,7 @@
     "validate:links": "tsx scripts/validate-content-quality.ts --links-only",
     "validate:quick-cards": "tsx scripts/validate-quick-cards.ts",
     "apply:quick-cards": "tsx scripts/apply-quick-cards.ts",
+    "report:coverage": "tsx scripts/coverage-matrix.ts",
     "generate:readme": "tsx scripts/generate-seo-readme.ts",
     "fix:encoding": "tsx scripts/fix-encoding.ts",
     "seed:supabase": "tsx scripts/seed-supabase.ts",

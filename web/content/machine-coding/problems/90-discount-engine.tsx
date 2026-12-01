@@ -883,6 +883,7 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "90-discount-engine",
+  variantOf: { slug: "36-coupon-management", baseTitle: "Coupon Management System", relation: "variant", same: "Both cap how often a promotion can be redeemed with a counter that is claimed atomically and released on failure, and both pick a stacking policy at checkout.", changes: ["Java and TypeScript give each promotion type its own `DiscountStrategy`, with free shipping and item-level BOGO, instead of a switch in `Coupon`.", "`UsageGuard` adds a per-user redemption limit on top of the global usage cap, which the base design does not track.", "Checkout also rolls claims back when payment fails, and a promotion can be flagged exclusive so the stacking policy treats it specially.", "Eligibility is just a minimum spend and an optional target category, with no composable `CouponSpecification` rule tree."] },
   quickCard: {
     kind: "lld",
     entities: [
@@ -900,7 +901,7 @@ export const content: ProblemContent = {
       { pattern: "Saga rollback", where: "`DiscountEngine.checkout()` tracks each claim and releases all of them on any failure." },
     ],
     keyIdea: "Score and select in separate stages. Each eligible promotion is priced by its own strategy first, then the stacking policy keeps winners. BEST_DEAL compares the best EXCLUSIVE promo with the sum of the non-exclusives and keeps the larger.",
-    hazard: "Two checkouts racing for the last use of a coupon. `tryAcquireUsage()` never drops `globalUsageLimit` below zero, `UsageGuard` blocks a repeat by the same user, and a failed acquire or payment releases every claim.",
+    hazard: "Two checkouts racing for the last use of a coupon. In Java the CAS loop in `tryAcquireUsage()` never goes below zero and `UsageGuard` blocks repeat users. The Python blueprint has no lock, so threaded use needs one.",
     extensions: [
       "Add a category-capped percentage promo as one more `DiscountStrategy` registered in the engine map.",
       "Use `StackingGroup` so promos in one group never combine while other groups still stack.",
@@ -1007,7 +1008,7 @@ Discount Engine  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Pattern</strong>: Encapsulates discount logic per promotion type (BOGO, Percentage, Flat) dynamically, avoiding complex nested conditional switches.</li>
-            <li><strong>Optimistic Atomic Operations</strong>: Leverages Compare-And-Swap (CAS) state primitives inside <code>UsageGuard</code> to bypass expensive system-level locks.</li>
+            <li><strong>Optimistic Atomic Operations</strong>: Leverages Compare-And-Swap (CAS) state primitives inside <code>Promotion</code> to bypass expensive system-level locks.</li>
             <li><strong>Saga/Transactional Recovery Pattern</strong>: Ensures promotional claims are queued sequentially and rolled back completely if downstream checkout steps fail.</li>
           </ul>
         </div>
@@ -1049,6 +1050,36 @@ Discount Engine  ·  UML Class Diagram
             <li><strong>Payment Gateway Callback</strong>: Process credit/crypto card payment transaction.</li>
             <li><strong>Commit or Rollback</strong>: On failure, trigger Saga rollbacks to increment all acquired counts immediately.</li>
           </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <h3>Shared State And The Races It Invites</h3>
+          <p>Two pieces of state are shared across checkouts and mutated by them. The first is the global usage counter on each <code>Promotion</code>, which <code>tryAcquireUsage()</code> decrements, <code>releaseUsage()</code> restores and <code>calculateBestDiscounts()</code> reads. The second is the per-user redemption map inside <code>UsageGuard</code>, which <code>checkAndTrackUserLimit()</code> and <code>releaseUserRedemption()</code> update. The strategy map in <code>DiscountEngine</code> is filled once in the constructor and only read afterward, and the engine never mutates <code>OrderContext</code>, so neither needs a guard.</p>
+          <ul>
+            <li>Two checkouts see one use left on a promotion. Both read the counter as 1 and both decrement it, so a one-use promotion is redeemed twice or the counter drops to minus one.</li>
+            <li>The same shopper submits a checkout from two tabs at once. Both ask whether this user already redeemed the promotion, both hear no, and the per-user limit is bypassed.</li>
+            <li>One checkout claims the last use of P1, then fails on P2 and releases P1. A second checkout that arrived in that window saw zero remaining and was rejected, even though the use was handed back a moment later.</li>
+          </ul>
+          <h3>The Guard In Each Language</h3>
+          <p>Java uses no locks. <code>Promotion.tryAcquireUsage()</code> reads the <code>AtomicInteger</code> in a loop, gives up when it is zero or less, and otherwise calls <code>compareAndSet(current, current - 1)</code>, retrying when another thread won the race. That makes the check and the decrement one indivisible step, so the counter can never go below zero. <code>UsageGuard</code> gets the same property for users from <code>ConcurrentHashMap.computeIfAbsent</code> and a concurrent key set whose <code>add</code> returns false on a repeat, so exactly one of two simultaneous requests wins. Each step is atomic on its own, but <code>checkout()</code> as a whole is not. It relies on compensation through <code>rollback()</code> instead of holding a lock across the sequence, which costs the brief spurious rejection described in the third race and buys the fact that no thread ever blocks another.</p>
+          <p>TypeScript relies on the single-threaded event loop. <code>checkout()</code> and <code>tryAcquireUsage()</code> are fully synchronous, so no other callback can run between the zero check and the decrement, and the plain number and <code>Set</code> are safe as written. That guarantee lasts only while there is no <code>await</code> inside the claim loop. It also does not extend across Worker threads or multiple Node processes, because each one would own a separate copy of every counter.</p>
+          <p>The Python blueprint has no lock at all, and it is the one version that is not safe for threads. <code>try_acquire_usage()</code> tests <code>remaining_limit</code> and then runs <code>remaining_limit -= 1</code> as separate steps. The method body is so short that CPython rarely switches threads in the middle of it, but that is an implementation detail rather than a promise, and a free-threaded build removes even that. <code>check_and_track_user_limit()</code> is more exposed, because it calls <code>set()</code> between the membership test and the store, which gives the interpreter a point to switch. Two threads can then each create a fresh set for a new user and lose one of the redemptions, so a duplicate redemption by the same user is easy to reproduce. The demo runs on a single thread, so its output is correct. A threaded server would need a <code>threading.Lock</code> per <code>Promotion</code> around acquire and release, plus one lock in <code>UsageGuard</code> around its check and add. Under <code>asyncio</code> the same code is safe for the reason given for TypeScript.</p>
+          <h3>What The Blueprint Does Not Guard</h3>
+          <p>The usage counters protect the cap, but they do not turn a checkout into a transaction. Several gaps remain, and each has a standard production fix.</p>
+          <ul>
+            <li>The <code>getRemainingLimit()</code> filter inside <code>calculateBestDiscounts()</code> is advisory. Another order can take the last use between pricing and checkout, in which case <code>checkout()</code> returns false for the whole basket and the caller must price it again.</li>
+            <li>There is no idempotency key. A successful checkout leaves the user redemption recorded for good, so a client retry of the same order after a lost response is rejected as a repeat use. Production keys each claim by <code>orderId</code> so a retry returns the original outcome.</li>
+            <li>All state is in memory and per process, so the cap is not shared across servers, and once the counters are persisted a crash between acquire and payment would strand claims. Production moves the cap into the database as one conditional update that decrements only while the remaining value is above zero, enforces the per-user limit with a unique key on user and promotion, and holds claims as reservations with an expiry that a successful payment confirms.</li>
+            <li><code>releaseUsage()</code> increments without an upper bound, so a double rollback would push a counter above its original limit. The blueprint calls it once per claim, but a retry-safe version would cap the value.</li>
+          </ul>
+          <h3>A Test That Exposes A Broken Guard</h3>
+          <p>Create one promotion with a limit of one and start 200 threads that each check out the same basket for a different user, all released together by a latch. Assert that exactly one checkout returns true and that the remaining limit is zero. Then repeat with a single user across 50 threads and a large limit, and assert exactly one success. Swapping the atomic counter or the concurrent key set for plain unsynchronized ones will typically fail both assertions, and in Python the same-user test is the one most likely to fail first.</p>
         </div>
       ),
     },

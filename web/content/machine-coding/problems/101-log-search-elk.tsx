@@ -466,7 +466,7 @@ export const content: ProblemContent = {
       { pattern: "Observer", where: "Log watchers receive ingestion errors and trigger console trackers to start an immediate sweep." },
     ],
     keyIdea: "Seal the hot segment when a log's timestamp crosses its end boundary, so an unbounded stream becomes immutable time-bounded shards. A query prunes by time overlap first, then runs the inverted index on survivors only.",
-    hazard: "Two threads crossing the boundary could both rotate. `ingest()` checks the boundary and calls `rotate()` inside one `synchronized` method, and segments use `CopyOnWriteArrayList` and `ConcurrentHashMap` so `query()` reads stay safe.",
+    hazard: "Two threads crossing the boundary could both rotate. In Java, `ingest()` checks the boundary and calls `rotate()` inside one `synchronized` method and `query()` reads copy-on-write snapshots. Python has no lock.",
     extensions: [
       "Rotate on segment size as well as time, whichever limit is hit first.",
       "Support multi-keyword AND and OR queries by intersecting or merging each segment's posting lists.",
@@ -595,6 +595,51 @@ Log Search (ELK-style)  ·  UML Class Diagram
             <li><strong>Trigger Rotation</strong>: If expired, seal the active segment, spin up a new hot segment block, and execute tier migrations on older indices.</li>
             <li><strong>Tokenize &amp; Index</strong>: Split logs into lowercase word strings and map references in inverted indexes.</li>
           </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            A log search engine is a write-heavy stream with queries running beside it, and index rotation is the one operation that must happen exactly once per time boundary. Only the Java blueprint carries guards for this, so the section separates what each language actually does.
+          </p>
+          <h3>Shared Mutable State</h3>
+          <p>
+            <code>LogSearchEngine</code> owns the <code>segments</code> list, which grows on rotation and is scanned by <code>query()</code> and <code>manageTiers()</code>, and <code>currentHotSegment</code>, which is replaced on rotation and read on every ingest. Each <code>IndexSegment</code> owns a <code>logs</code> list, an <code>invertedIndex</code> of posting lists, and a <code>tier</code> field that <code>manageTiers()</code> rewrites as the segment ages. A <code>LogEvent</code> is never changed after construction, and in Java all of its fields are <code>final</code>.
+          </p>
+          <h3>The Races</h3>
+          <p>
+            The first race is a double rotation. Two ingest threads each receive a log whose timestamp is past the hot segment's end, both pass the boundary check before either rotates, and both rotate. The engine gains an extra empty segment, and because the id comes from <code>segments.size() + 1</code>, the two segments can even get the same id. The second race is a write into a retiring segment. One thread reads <code>currentHotSegment</code>, another rotates and demotes it, and the first then indexes into a segment that should already be sealed. The third race is a torn posting list. Two writers adding the first occurrence of the same token both create its list, the second list replaces the first, and an event disappears from search while still sitting in <code>logs</code>. The fourth race is a query iterating <code>segments</code> while a rotation appends to it.
+          </p>
+          <h3>The Guard in Each Language</h3>
+          <p>
+            In Java, <code>ingest()</code>, <code>rotate()</code> and <code>manageTiers()</code> are all <code>synchronized</code> on the engine. The boundary check, the rotation and the index write therefore run as one step with a single writer inside, which closes the first and second races. The three methods call each other, and that works because intrinsic locks are reentrant. Readers take no lock. <code>query()</code> is not synchronized, and it is safe to run beside a writer because <code>segments</code>, each <code>logs</code> list and every posting list are <code>CopyOnWriteArrayList</code> instances whose iterators walk an immutable snapshot, so a rotation never throws <code>ConcurrentModificationException</code> into a running query. The inverted index is a <code>ConcurrentHashMap</code>, so even a direct call to <code>IndexSegment.index()</code> creates each posting list only once.
+          </p>
+          <p>
+            The price is paid on the write path. Every ingest queues on one lock, including tokenizing and indexing, and a copy-on-write list copies its whole array on each add, so a posting list for a frequent token costs more with every event. Copy-on-write suits read-mostly data, and here the writes are the hot path. Production engines instead give one writer an in-memory buffer, periodically publish it as an immutable searchable segment, and let queries run against that point-in-time view.
+          </p>
+          <p>
+            The TypeScript blueprint relies on the event loop. <code>ingest()</code>, <code>rotate()</code> and <code>manageTiers()</code> are synchronous, so the boundary check and the rotation finish in one turn and no other call can slip between them. That holds only while they stay synchronous, and adding an <code>await</code>, for example to persist the event before indexing it, would reopen the double rotation. The Python blueprint has no guard at all. With threads, the first three races can occur, including the duplicate id from <code>len(self.segments) + 1</code> and the missing posting list entry from the <code>if token not in self.inverted_index</code> check followed by an assignment. A <code>threading.RLock</code> around <code>ingest()</code>, <code>rotate()</code> and <code>manage_tiers()</code> would fix it, and it must be reentrant for the same reason the Java locks are.
+          </p>
+          <h3>What the Blueprint Does Not Guard</h3>
+          <p>
+            The Java <code>tier</code> field is a plain field, not <code>volatile</code>. It is written under the engine lock in <code>manageTiers()</code> but read without the lock in <code>query()</code>, so a reader can briefly act on a stale tier. Here that is harmless, because the stale value can only be an older tier and a segment marked <code>PURGED</code> still holds its data, since purging only flips the flag. Making the field <code>volatile</code> is cheap, and a purge that really deletes segment files must first wait for in-flight queries to finish, usually with a reference count per segment.
+          </p>
+          <p>
+            A query is not a point-in-time view of an ingest. It can run after <code>logs.add()</code> but before the posting lists are updated and miss an event that is still being indexed, which matches the near-real-time visibility that real engines expose through a refresh interval. The accessors <code>getSegments()</code>, <code>getLogs()</code> and <code>getInvertedIndex()</code> hand out the live collections, so a caller can mutate them outside the lock, and production code returns read-only views.
+          </p>
+          <p>
+            Ingest is not idempotent. The event id is generated inside the constructor or the engine, a random UUID in Java and Python and a random string in TypeScript, so a retried ingest indexes a duplicate. Production pipelines let the producer assign the id and make the write an upsert. Everything here is also per process. Several ingest nodes would each rotate on their own clock, so a cluster evaluates one shared rollover policy in a single place instead of trusting every node's clock.
+          </p>
+          <h3>A Test That Exposes a Broken Guard</h3>
+          <p>
+            Let the hot segment expire, then release eight threads from a start barrier, each ingesting an event stamped with the same time just past the boundary, while a ninth thread calls <code>query()</code> in a loop. Exactly one new segment must appear, every segment id must be unique, the sizes of all <code>logs</code> lists must add up to eight, and the posting list for a token shared by all eight events must hold eight entries across the segments, with no exception thrown in the reader. Removing <code>synchronized</code> from <code>ingest()</code> in Java can produce extra segments, removing it from <code>rotate()</code> as well can produce duplicate ids, and the Python blueprint can additionally drop posting list entries.
+          </p>
+
         </div>
       ),
     },

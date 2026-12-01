@@ -610,6 +610,48 @@ Search Ranking (Learning to Rank)  ·  UML Class Diagram
       ),
     },
     {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            This blueprint shares almost no mutable state between threads, and that is a deliberate property of a ranking pipeline. The useful question is which state is immutable or confined to one thread, why that is enough, and where a production ranker adds real concurrency.
+          </p>
+          <h3>Shared Mutable State</h3>
+          <p>
+            In Java, <code>SearchDocument</code>, <code>FeatureVector</code> and <code>LinearRankingModel</code> have only <code>final</code> fields assigned in their constructors. <code>BM25Extractor</code> keeps its three tuning constants as <code>static final</code> values, and both it and <code>NDCGEvaluator</code> work only on their arguments and local variables. The mutable objects are the candidate list, the ground truth map, the scored list and the relevance list. Each is created inside the driver (<code>main</code>, <code>runDemo()</code> or the <code>__main__</code> block) and used only by that one thread. In TypeScript and Python the same objects are immutable by convention only, because the interfaces are not marked <code>readonly</code>, the model weights are ordinary fields, and no method ever assigns to them after construction.
+          </p>
+          <h3>Why That Is Enough</h3>
+          <p>
+            Picture two request threads ranking the same query against the same model. Each call to <code>BM25Extractor.compute()</code> derives its score from its own arguments, each builds its own <code>FeatureVector</code>, and <code>score()</code> only reads weights that nothing writes, so there is no write for the other thread to interleave with. In Java the <code>final</code> fields also guarantee that a thread sees fully constructed values even when the object is handed over without any synchronization, so one model instance can serve any number of threads without a lock.
+          </p>
+          <p>
+            Two details keep the pure functions pure. <code>NDCGEvaluator</code> copies the relevance list before sorting it for the ideal order, with <code>new ArrayList</code> in Java, a spread copy in TypeScript and <code>sorted()</code> in Python, so it never reorders the caller's list. The driver also stores each score once before sorting, in <code>ScoredDoc.score</code> in Java, a <code>{"{ doc, score }"}</code> object in TypeScript and a tuple in Python, so the comparator reads a stable value and cannot see a score change halfway through the sort.
+          </p>
+          <h3>What the Blueprint Does Not Guard</h3>
+          <p>
+            There is no lock, atomic or concurrent collection anywhere, and every driver is single-threaded, so thread safety here means only that no shared argument is modified during a call. The candidate list is the first gap. The blueprint holds documents in a plain <code>ArrayList</code> in Java, an array in TypeScript and a list in Python, so a thread adding documents while another iterates risks a <code>ConcurrentModificationException</code> in Java and an inconsistent view in Python, while TypeScript cannot interleave there at all because the loop is synchronous. Production rankers search an immutable index snapshot and publish a new one by swapping a single reference.
+          </p>
+          <p>
+            Feature freshness is the second gap. PageRank and click-through rate are fixed fields on an immutable <code>SearchDocument</code>, which is why one ranking pass sees consistent features. In a live system CTR changes with every click, and reading it mid-pass would score candidates against mixed moments. The usual answer is a periodic job that publishes a versioned immutable feature snapshot, with a request reading one version for all of its candidates, and counters such as <code>LongAdder</code> only on the click-logging side.
+          </p>
+          <p>
+            The model is the third gap. It is built once and never replaced. Hot-swapping a retrained model needs one reference assignment, a <code>volatile</code> field or <code>AtomicReference</code> in Java, with each request reading the reference once into a local variable so a single ranking never mixes two models. The NDCG number has a similar time-of-check issue, because it compares a ranking to labels, and if the index changes between ranking and labelling it measures a blend. Offline evaluation pins one snapshot of documents and labels for the whole run.
+          </p>
+          <h3>Where Real Systems Add Concurrency</h3>
+          <p>
+            Feature extraction and scoring for each query and document pair are independent pure functions, so a ranker fans them out over a thread pool or <code>parallelStream()</code>, lets each task fill its own result slot, and sorts after the join. Retrieval is usually sharded, with each shard ranking its own top candidates in parallel and a coordinator merging the lists. Offline evaluation likewise computes NDCG for many queries in parallel and averages them.
+          </p>
+          <h3>A Test That Exposes a Broken Guard</h3>
+          <p>
+            Rank the same query from sixteen threads, a thousand times each, against one shared model and one shared document list that nobody modifies. Every run must produce the same ordered document ids and the same NDCG as a single-threaded run. The test should pass against the blueprint as written and start failing the moment someone adds shared mutable state, such as a static scratch buffer or a cached last query inside <code>BM25Extractor</code>, or an in-place sort of the caller's relevance list inside <code>NDCGEvaluator</code>.
+          </p>
+
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Clean Code Blueprint",
       icon: "›",

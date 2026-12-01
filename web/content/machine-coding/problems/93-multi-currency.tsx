@@ -673,6 +673,43 @@ Multi-Currency Wallet  ·  UML Class Diagram
       ),
     },
     {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>A wallet is a set of balances that many requests read and change at once, so the real question is which steps must happen as one unit. The blueprint guards the transfer path in Java, relies on the event loop in TypeScript, and has no guard in Python. This section names the races, the guard in each language, and the gaps that remain.</p>
+          <h3>Shared Mutable State</h3>
+          <p>The balances are the state that matters. Each <code>CurrencyBalance</code> holds a map from currency code to amount, <code>credit</code> and <code>debit</code> change it, and <code>getBalance</code> and <code>getAllBalances</code> read it. The rate table inside <code>FXRateService</code> is a concurrent map in Java, but the blueprint only fills it in the constructor, so it is read only today. <code>ConversionService</code> and <code>CrossCurrencyTransfer</code> hold no data of their own. In Java an <code>FXQuote</code> has only final fields, so a minted quote can never change. The TypeScript and Python versions never reassign a quote field but do not enforce that.</p>
+          <h3>The Races</h3>
+          <ul>
+            <li><strong>Overdraw</strong>: Alice holds 100 USD and two transfers of 100 USD run together. Both read a balance of 100, both pass the funds check, and both write 0, so two receivers are credited for money that existed once.</li>
+            <li><strong>Lost deposit</strong>: <code>debit</code> reads the balance and then writes it back, while a deposit through <code>credit</code> is one atomic merge in Java. If the deposit lands between the read and the write, the write replaces it. Alice holds 500, a debit of 100 reads 500, a deposit of 50 makes it 550, and the debit then stores 400 instead of 450.</li>
+            <li><strong>Visible half transfer</strong>: a transfer debits the sender before it credits the receiver, and the read methods take no lock. A reader that sums both wallets in that gap sees money missing.</li>
+            <li><strong>Stale rate</strong>: rates move while a user thinks. A quote held past its expiry must not settle, because the platform would honor a price it no longer offers.</li>
+          </ul>
+          <h3>The Guard in Each Language</h3>
+          <ul>
+            <li><strong>Java</strong>: <code>executeTransfer</code> is <code>synchronized</code> on the <code>CrossCurrencyTransfer</code> instance, so the quote, conversion, debit and credit of one transfer finish before the next transfer through that instance starts. That lock is what makes <code>debit</code> safe, because its read then write is not atomic on its own. The balance map is a <code>ConcurrentHashMap</code> and <code>credit</code> uses <code>merge</code>, so concurrent deposits never lose an increment. The cost is a single lock for every wallet, so unrelated transfers wait on each other. Because <code>generateQuote</code> runs inside the locked method, time spent waiting for the lock does not use up the quote's 10 second life.</li>
+            <li><strong>TypeScript</strong>: there is no lock. <code>executeTransfer</code>, <code>debit</code> and <code>credit</code> contain no <code>await</code>, so the event loop runs each call to completion before another task starts. That is enough inside one process. It stops being enough once the code awaits between steps: an <code>await</code> between <code>debit</code> and <code>credit</code> would expose the half transfer, and one between <code>convert</code> and <code>debit</code> would let the quote age past its expiry unnoticed. A second Node process would also hold its own separate copy of every balance.</li>
+            <li><strong>Python</strong>: there is no lock and no threading import. <code>credit</code> reads the balance and assigns the sum, and <code>debit</code> checks the balance and then assigns the difference. The GIL keeps each single dictionary operation intact but does not make those sequences atomic, so both the overdraw and the lost deposit are reachable with threads. The blueprint is safe only when one thread drives it, as its demo does. A <code>threading.Lock</code> per wallet, taken in a fixed order when two wallets are involved, is the smallest fix.</li>
+          </ul>
+          <h3>What the Blueprint Does Not Guard</h3>
+          <ul>
+            <li><strong>Calls that skip the transfer service</strong>: the Java lock lives in <code>executeTransfer</code>, so a direct <code>debit</code> or <code>credit</code> from another thread is unprotected. A second <code>CrossCurrencyTransfer</code> instance is unprotected too, because it has its own lock.</li>
+            <li><strong>Debit then credit is not atomic</strong>: if the credit step failed after the debit, the sender's money would be gone and the catch block would only return false, with no compensating reversal. Nothing in the blueprint makes <code>credit</code> fail today, but the gap is real.</li>
+            <li><strong>Expiry is one time check</strong>: <code>convert</code> tests <code>isExpired()</code> once, before the debit. Inside <code>executeTransfer</code> the quote is minted just before that call, so the check almost never fires there. It matters for a caller who keeps a quote and converts after a user confirms. An expired quote also fails differently from a short balance, because <code>convert</code> runs outside the <code>try</code> and throws to the caller while insufficient funds returns false. The clock is the wall clock, which can step, so a monotonic clock is safer for a TTL inside one process.</li>
+            <li><strong>Quotes are reusable</strong>: <code>quoteId</code> is generated but never stored or checked, so one live quote can be converted repeatedly until it expires.</li>
+            <li><strong>Cross rates read two keys</strong>: a derived rate looks up the source leg and the target leg separately. If a feed later updates the table, a refresh between the two reads could pair rates from different moments. A quote that was already minted is unaffected because it copied the rate.</li>
+          </ul>
+          <h3>Hardening for Production</h3>
+          <p>A production wallet moves this logic into the database. The transfer becomes one transaction that debits with a conditional update such as <code>UPDATE balance SET amount = amount - :x WHERE amount &gt;= :x</code>, checks that exactly one row changed, and credits in the same commit, so a failure rolls back both sides. Rows are locked in a fixed order, for example by wallet id, so two opposite transfers cannot deadlock. A unique idempotency key on each transfer makes a client retry safe, as explained in <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>. Quotes are stored with a status and marked consumed inside that same transaction, and their expiry is compared against the database clock so one trusted clock decides. When the two wallets live in different services, a saga with a compensating reversal replaces the single transaction, as framed in <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions</Link>.</p>
+          <h3>A Test That Exposes a Broken Guard</h3>
+          <p>Fund Alice with 100 USD and release 50 threads together with a <code>CountDownLatch</code>, each calling <code>executeTransfer</code> for 10 USD on one shared service. Assert that exactly 10 calls return true, that Alice ends at 0 USD, and that Bob's EUR rose by 10 times the converted amount. Remove <code>synchronized</code> and the read then write inside <code>debit</code> lets more than 10 transfers pass. The same test with Python threads can fail intermittently because that version has no lock, and the TypeScript version passes only while it stays free of <code>await</code> between steps.</p>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Clean Code Blueprint",
       icon: "›",

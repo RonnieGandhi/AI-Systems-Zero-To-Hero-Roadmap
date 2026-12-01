@@ -634,7 +634,7 @@ export const content: ProblemContent = {
       { pattern: "Builder", where: "`SearchQuery` is assembled with mixed filters such as sender, dates, attachments and phrases." },
     ],
     keyIdea: "Invert the scan. Ask each term which emails contain it, not each email whether it matches. Score is TF times IDF with a 3x subject boost. Sender and attachment filters run after scoring, and thread folding keeps the top email per `threadId`.",
-    hazard: "Two emails ingested at once could interleave the find, remove and re-add of a `Posting`. `recordToken()` is `synchronized` and the term map is a `ConcurrentHashMap`, so each update lands whole.",
+    hazard: "Two emails ingested at once could interleave the find, remove and re-add of a `Posting`. In Java `recordToken()` is `synchronized`, so each write lands whole, but searches take no lock and can still race a write.",
     extensions: [
       "Support quoted phrase queries by checking that stored `Posting.positions` are adjacent across terms.",
       "Shard the index per mailbox so a search never touches other users' postings.",
@@ -769,6 +769,43 @@ Email Search Engine  ·  UML Class Diagram
             <li><strong>Score Aggregation</strong>: Apply <code>TF-IDF = TF(t, d) * log(1 + N / DF(t))</code>. Multiply by 3.0 if term matches inside the email subject field.</li>
             <li><strong>Filter Operations</strong>: Intersect results with active metadata constraints (sender email, has attachment).</li>
           </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>A mail index has one shape of concurrency that matters: many searches reading while new mail is being written. The blueprint serializes the writers in Java and trusts the event loop in TypeScript. Python has no guard, and Java leaves the readers unguarded. This section says what is protected, what is not, and how a real engine closes the gap.</p>
+          <h3>Shared Mutable State</h3>
+          <p>The shared state is the term map inside <code>InvertedIndex</code>, the posting list stored for each term, and the <code>positions</code> list inside each <code>Posting</code>. The document store in <code>QueryPlanner</code> is shared too. Writers reach it through <code>registerDocument</code>, <code>addDocument</code> and <code>recordToken</code>. Readers reach it through <code>search</code>, which calls <code>getPostings</code> and reads the store. In Java the email, query and result objects have only final fields, so they are safe to share. A <code>Posting</code> also has final fields, but it wraps a positions list that the update path changes in place, so it is not truly immutable.</p>
+          <h3>The Races</h3>
+          <ul>
+            <li><strong>Torn posting list</strong>: two emails that both contain <code>index</code> are ingested together. Each finds, removes and adds entries on the same list, so one addition is lost or the list is corrupted. This is the race the Java lock exists to stop.</li>
+            <li><strong>Lost posting at term creation</strong>: two emails introduce the term <code>roadmap</code> at once. Both see no entry, and the second assignment replaces the list the first just filled, so the first email never appears for that term. A check then create sequence is the cause.</li>
+            <li><strong>Reader against writer</strong>: a search loops over a posting list while an ingest removes and re-adds an entry in it. The search can throw, skip an entry, or briefly miss the email whose posting sits between the remove and the add.</li>
+            <li><strong>Half indexed email</strong>: the subject tokens of a new email are in the index but the body tokens are not yet. A search in that window ranks the email on partial data.</li>
+            <li><strong>Duplicate delivery</strong>: the same email is ingested twice after a retry. Its term frequency doubles and its positions repeat, so it ranks higher than it should.</li>
+          </ul>
+          <h3>The Guard in Each Language</h3>
+          <ul>
+            <li><strong>Java</strong>: <code>recordToken</code> is <code>synchronized</code> on the <code>InvertedIndex</code>, and it is the only method that changes a posting list, so the find, the position update, the remove and the add happen as one step per token. The term map is a <code>ConcurrentHashMap</code> and the list is created with <code>computeIfAbsent</code>, which removes the lost posting at creation. <code>registerDocument</code> puts the email in the concurrent document store before it indexes it, so a posting can never point at a missing email. The cost is that every token of every email passes through one monitor, so writers run strictly one at a time. Searches take no lock, which is the gap described below.</li>
+            <li><strong>TypeScript</strong>: there is no lock. <code>registerDocument</code> and <code>search</code> are synchronous, so the event loop never runs a search in the middle of an ingest. That also gives whole email visibility for free, because a search sees an email fully indexed or not at all. It holds only while no <code>await</code> sits inside those methods, and only inside one process.</li>
+            <li><strong>Python</strong>: there is no lock and no threading import. <code>_record_token</code> checks whether the term exists, then creates the list, then searches it and updates it, and threads can interleave at every step, so the lost posting and torn update races are reachable. Python list appends do not raise during iteration, so a search does not crash, but it can miss a fresh posting. The blueprint is safe only with one thread, as its demo uses. A single <code>threading.Lock</code> around <code>_record_token</code> is the smallest fix.</li>
+          </ul>
+          <h3>What the Blueprint Does Not Guard</h3>
+          <ul>
+            <li><strong>Readers in Java</strong>: <code>getPostings</code> returns the live <code>ArrayList</code>, and <code>search</code> walks it without taking the lock. A concurrent write can make that loop throw <code>ConcurrentModificationException</code>, which is only a best effort check, or show a stale or half updated list. The concurrent map makes the term lookup safe, but it does not protect the list stored inside it. The Java lock covers two writers, and this gap is about a writer and a reader.</li>
+            <li><strong>Whole email atomicity</strong>: the lock is taken once per token, not once per email, so a search can see an email with only some of its tokens indexed. The idf term also reads <code>docStore.size()</code> while documents are arriving, so scores inside one query can use slightly different totals.</li>
+            <li><strong>Idempotent ingest, update and delete</strong>: <code>registerDocument</code> never checks whether the email id is already indexed, in any language, so a retried ingest inflates term frequency. There is also no way to remove or replace an email.</li>
+            <li><strong>Durability and scale</strong>: the index lives in one process, so a restart loses it and a second process would hold a different copy.</li>
+          </ul>
+          <h3>Hardening for Production</h3>
+          <p>Inside one process the smallest fix is to stop sharing mutable lists. A writer copies the posting list for a term, changes the copy and swaps it in with <code>compute</code> on the concurrent map, so a reader always sees the old list or the new one and never a list in the middle of an update. A <code>CopyOnWriteArrayList</code> gives the same effect at the cost of a full copy on every add, which suits a read heavy index. A <code>ReentrantReadWriteLock</code> is the lock based alternative. To make an email appear all at once, build its postings in a private map first and merge them in one critical section. Real search engines go further and write immutable segments that readers open as a point in time snapshot, with deletes recorded as tombstones and merged away later. Ingest then runs through a durable queue with the message id as an idempotency key, as explained in <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>, and each mailbox gets its own shard with a single writer, which removes most lock contention.</p>
+          <h3>A Test That Exposes a Broken Guard</h3>
+          <p>Start 8 writer threads released together by a <code>CountDownLatch</code>, each registering 200 emails with distinct ids that all contain <code>index</code>, while 2 reader threads loop on <code>search</code> for <code>index</code> until the writers finish. Afterwards assert that the posting list for <code>index</code> has exactly 1600 entries with no repeated id, and that no reader threw. Removing <code>synchronized</code> from <code>recordToken</code> lets the count assertion fail by losing entries or throwing. With the blueprint as written the count passes, but the readers can still hit <code>ConcurrentModificationException</code>, which exposes the unguarded read path.</p>
         </div>
       ),
     },

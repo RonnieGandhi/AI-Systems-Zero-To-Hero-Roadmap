@@ -609,7 +609,7 @@ export const content: ProblemContent = {
       { pattern: "Chain of Responsibility", where: "Withdrawals pass limit, AML/KYC and multi-sig checks in sequence before any payout." },
     ],
     keyIdea: "A deposit is not final on arrival because a reorg can orphan it, so hold it pending and credit only at 6 confirmations. Keep a small hot float online and sweep anything over the 10 BTC cap to the cold vault.",
-    hazard: "Spending the same funds twice. `requestWithdrawal()` debits the user balance before any payout is queued, and hot wallet moves are `synchronized` so `debitHotWallet()` can never overdraw the float.",
+    hazard: "Spending the same funds twice. `requestWithdrawal()` debits the user balance before any payout is queued, but its read, check and write is not atomic. In Java `debitHotWallet()` is `synchronized`, so the float cannot be overdrawn.",
     extensions: [
       "Per-asset confirmation depth, so each chain gets its own target instead of one `TARGET_CONFIRMATIONS`.",
       "Replace the manual cold pull with a low-water mark that tops up the hot wallet from cold automatically.",
@@ -711,7 +711,7 @@ Crypto Exchange  ·  UML Class Diagram
           <h3>Hot And Cold With Auto-Sweep</h3>
           <p>Keeping all funds in an online hot wallet is convenient and dangerous. The system keeps only a small working float hot and sweeps the rest to an offline cold vault. On every credit it checks the hot balance against a cap, and any excess above a base float is moved to cold automatically. This bounds the amount an attacker could ever drain from the online surface.</p>
           <h3>Withdrawal Gating And Replenishment</h3>
-          <p>Withdrawals debit the user balance immediately so the same funds cannot be spent twice. Small amounts pay straight from the hot wallet. Amounts over a threshold are flagged for manual audit, and if the hot float is too thin to cover an approved payout the system pulls liquidity back from cold before dispatching. Deducting first and settling after is what keeps the books consistent even when a payout stalls in review.</p>
+          <p>Withdrawals debit the user balance immediately so the funds are reserved before any payout is attempted. Small amounts pay straight from the hot wallet. Amounts over a threshold are flagged for manual audit, and if the hot float is too thin to cover an approved payout the system pulls liquidity back from cold before dispatching. Deducting first and settling after is what keeps the books consistent even when a payout stalls in review.</p>
           <ol>
             <li>Hold deposits as pending and count confirmations per mined block.</li>
             <li>At the target depth credit the user and the hot wallet.</li>
@@ -747,6 +747,44 @@ Crypto Exchange  ·  UML Class Diagram
             <li><strong>Settle Balance</strong>: At 6 confirmations, update matching customer balances, and credit Hot Wallet pool.</li>
             <li><strong>Excess Pool Sweep</strong>: If <code>Hot Wallet balance &gt; 10.0 BTC</code>, sweep variance to Offline Custody vaults.</li>
           </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>An exchange mixes slow external events, such as block notifications, with fast user actions, such as withdrawal requests, and both change the same balances. The blueprint is careful with the hot and cold wallet pool but leaves the per user balances and the deposit state machine mostly unguarded. This section separates the two so the guarantees are stated honestly.</p>
+          <h3>Shared Mutable State</h3>
+          <p>There are four pieces of shared state. The hot and cold balances inside <code>ExchangeWalletSystem</code> are one pair for the whole exchange. The <code>userBalances</code> map is shared by reference between <code>DepositMonitor</code>, which adds to it, and <code>WithdrawalService</code>, which subtracts from it. Each <code>DepositTransaction</code> carries a <code>confirmations</code> counter and a <code>status</code>, and each <code>WithdrawalRequest</code> carries a <code>status</code>. Finally the lists of deposits and requests grow while other code reads them.</p>
+          <h3>The Races</h3>
+          <ul>
+            <li><strong>Double spend of one balance</strong>: Alice holds 9 BTC and two withdrawal requests of 6 BTC arrive together. Both read 9, both pass the check, and both store 3. Together they promise 12 BTC against a 9 BTC balance, and approving both would pay out 12.</li>
+            <li><strong>Lost deposit</strong>: <code>requestWithdrawal</code> reads Alice's balance and a deposit confirms before it writes back. The write replaces the credit, so confirmed funds vanish from her balance while the hot wallet keeps them.</li>
+            <li><strong>Double credit</strong>: two threads handle the same block event, or a notification is delivered twice. Both pass the pending check, then both read the status as confirmed, and both credit the user and the hot wallet.</li>
+            <li><strong>Overdrawn float</strong>: the hot wallet holds 2 BTC and two automatic payouts of 1.5 BTC run together. Without an atomic check and subtract, both pass and the float goes negative.</li>
+            <li><strong>Double approval</strong>: two reviewers approve the same flagged request, both see it pending, and each draws on the hot wallet, so it is paid twice.</li>
+          </ul>
+          <h3>The Guard in Each Language</h3>
+          <ul>
+            <li><strong>Java</strong>: <code>creditHotWallet</code>, <code>debitHotWallet</code> and <code>withdrawFromCold</code> are <code>synchronized</code> on the one <code>ExchangeWalletSystem</code>, so the float check and the subtraction are a single step and two 1.5 BTC payouts against 2 BTC let exactly one through. The sweep is a private method called only from inside <code>creditHotWallet</code>, so a credit and its sweep happen under one lock hold. No path holds two locks at once, so there is no lock ordering problem and no deadlock. The pool is one shared resource, so one lock is the right grain and each hold lasts a few arithmetic steps. On the deposit side, <code>activeDeposits</code> is a <code>CopyOnWriteArrayList</code>, so a block scan walks a snapshot and a deposit registered meanwhile cannot cause a <code>ConcurrentModificationException</code> and is simply seen on the next block. The deposit credit uses <code>merge</code> on a <code>ConcurrentHashMap</code>, so concurrent credits never lose an increment.</li>
+            <li><strong>TypeScript</strong>: there are no locks. Every method is synchronous, so the event loop finishes one before it starts the next, which makes <code>debitHot</code>, <code>requestWithdrawal</code> and <code>onNewBlockMined</code> each atomic inside one process. That ends the moment any method awaits something, such as a chain call or a database call, because every race above comes back. A second process would also hold its own copy of every balance.</li>
+            <li><strong>Python</strong>: there is no lock. <code>debit_hot</code>, <code>credit_hot</code>, <code>request_withdrawal</code> and <code>on_new_block_mined</code> are each a read, a check and a write that threads can interleave, so every race above is reachable. The blueprint is safe only when one thread drives it, as its demo does. A <code>threading.Lock</code> around the wallet system and another per user balance is the smallest fix.</li>
+          </ul>
+          <h3>What the Blueprint Does Not Guard</h3>
+          <ul>
+            <li><strong>The debit first rule is an ordering rule, not a lock</strong>: <code>requestWithdrawal</code> reduces the user balance before any payout is queued, so a later sequential request sees less money. But the debit is a read, a check and a write on <code>userBalances</code>, and the method is not synchronized in any language, so the double spend and lost deposit races stay open. Closing them needs an atomic reserve, such as <code>compute</code> on the Java <code>ConcurrentHashMap</code> or a lock per user.</li>
+            <li><strong>The deposit transition is unguarded</strong>: <code>confirmations</code> and <code>status</code> are plain fields and <code>onNewBlockMined</code> is not synchronized. In Java the check after <code>incrementConfirmations</code> asks whether the deposit is confirmed now, not whether this thread confirmed it, so a second thread arriving just after the flip also credits. <code>registerDeposit</code> never looks at <code>txHash</code>, so a scanner that reports the same chain transaction twice creates two deposits and both are credited, in all three languages.</li>
+            <li><strong>Approval is three separate steps</strong>: <code>approveManualWithdrawal</code> checks the request is pending, debits the hot wallet, and if the float is short pulls from cold and debits again. Each wallet call is atomic but the sequence is not, so another thread can take the pulled liquidity first. The result of the second debit is ignored, so the request is still marked completed without being paid from the float. Two approvals of one request can also both pass the status check.</li>
+            <li><strong>Updates that must agree are separate calls</strong>: on confirmation the user balance is credited and then the hot wallet is credited, and in <code>requestWithdrawal</code> the balance debit and the request insert are two steps. A crash between them leaves the books inconsistent. In the gap a user can hold funds the hot wallet does not yet have, so an instant withdrawal falls back to manual audit.</li>
+            <li><strong>Plain reads</strong>: <code>getHotWalletBalance()</code> and <code>getColdWalletBalance()</code> are not synchronized and the fields are not volatile, so a reader can see a stale number. That is fine for display and wrong for a decision.</li>
+          </ul>
+          <h3>Hardening for Production</h3>
+          <p>A production exchange keeps these rules in a database ledger. Each balance change is an append-only ledger row written in the same transaction as the state change that caused it, so the debit and the withdrawal request commit together, as in the <Link prefetch={false} href="/machine-coding/problems/103-banking-ledger" className="content-internal-link">Banking Ledger</Link> problem. The reserve is a conditional update such as <code>UPDATE balance SET available = available - :x WHERE user_id = :u AND available &gt;= :x</code> that must change exactly one row. Deposits carry a unique key on transaction hash and output index, so a duplicate report is a no-op, and the move from pending to confirmed is a compare and set update guarded by <code>WHERE status = 'PENDING_CONFIRMATION'</code> that credits only when one row changed. Approval uses the same compare and set from audit to approved, and the payout worker carries an idempotency key so the chain broadcast happens once, as explained in <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>. The hot wallet is usually owned by one signing service, so every payout queues through a single writer.</p>
+          <h3>A Test That Exposes a Broken Guard</h3>
+          <p>Give the hot wallet 2.0 BTC, then start 10 threads released together by a <code>CountDownLatch</code>, each calling <code>debitHotWallet(0.5)</code>. Assert that exactly 4 calls return true and that the hot balance ends at 0.0. Remove <code>synchronized</code> and the check and subtraction interleave, so more than 4 calls succeed or the balance drifts. Run the same shape against <code>requestWithdrawal</code>, with Alice at 9 BTC and two 6 BTC requests repeated many times, and it fails some of the time, which is the unguarded gap described above.</p>
         </div>
       ),
     },

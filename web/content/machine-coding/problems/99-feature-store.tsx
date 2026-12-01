@@ -522,6 +522,60 @@ Feature Store (ML)  ·  UML Class Diagram
       ),
     },
     {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            A feature store is written by several pipelines at once while model servers read from it. Every ingest touches two stores, so the questions are what happens when two ingests for the same entity and feature overlap, and what a read sees while a write is in flight.
+          </p>
+          <h3>Shared Mutable State</h3>
+          <p>
+            Three structures are shared. The <code>registry</code> is written by <code>registerFeature()</code> and read by every ingest. The <code>onlineStore</code> keeps one <code>FeatureValue</code> per entity and feature and is touched by <code>ingestFeature()</code> and <code>getOnlineFeatures()</code>. The <code>offlineStore</code> keeps one timestamp-ordered history per entity and feature and is touched by <code>ingestFeature()</code> and <code>getHistoricalFeatures()</code>. The stored values are never edited in place, because each ingest builds a fresh <code>FeatureValue</code> or history entry, so only the containers need protection.
+          </p>
+          <h3>The Races</h3>
+          <p>
+            The first race is an out-of-order online write. A streaming job delivers fraud_risk 0.82 at timestamp 3000 while a slow backfill delivers 0.02 at timestamp 1000 for the same user. If the backfill checks that its value is newer before the stream write lands and then stores after it, the online store serves the stale 0.02 even though 0.82 was already ingested. The second race is a lost or corrupted history entry. Two ingests for the same entity and feature insert into the same sorted history at the same time, and one entry disappears or the structure breaks, so a later as-of lookup returns the wrong value. The third race is a lost first write. Two ingests for a brand new entity both create its inner map, the second map replaces the first, and the first write is dropped.
+          </p>
+          <p>
+            Label leakage is not a concurrency race here. It is prevented by the data, not by a lock, because <code>floorEntry(asOf)</code> ignores every timestamp above the cutoff. A write that lands during a training read with a later event time can never be returned for an earlier as-of time.
+          </p>
+          <h3>The Guard in Each Language</h3>
+          <p>
+            In Java the registry, the entity level and the feature level are all <code>ConcurrentHashMap</code> instances, so <code>computeIfAbsent()</code> creates each inner map exactly once. The online write goes through <code>compute(featureName, ...)</code>, and the remapping function runs atomically for that key. Comparing the timestamp and replacing the value is therefore one step, so the larger timestamp wins whatever the arrival order, and a tie goes to the later arrival because the check is at-least-as-new. That closes the out-of-order race on the online path.
+          </p>
+          <p>
+            The Java offline path is the real hole. The history is a plain <code>TreeMap</code>, which is not thread safe, and <code>put()</code> and <code>floorEntry()</code> run on it with no lock. <code>computeIfAbsent()</code> only protects the creation of the <code>TreeMap</code>, not what happens to it afterwards. Concurrent ingests for one entity and feature can lose an entry or corrupt the tree, and a concurrent lookup can see an inconsistent tree. A <code>ConcurrentSkipListMap&lt;Long, Object&gt;</code> is the near drop-in fix because it stays sorted and has <code>floorEntry()</code>, or each history can sit behind a <code>ReentrantReadWriteLock</code>.
+          </p>
+          <p>
+            The TypeScript blueprint relies on the single-threaded event loop. <code>ingestFeature()</code> contains no <code>await</code>, so the online check and write, the map creation, and the append plus sort all finish before any other call starts, and a reader never sees a half-sorted array. That guarantee lasts only while those methods stay synchronous. Adding an <code>await</code> inside, for example to call a remote store between the two writes, would let other calls interleave at that point, and worker threads would each get their own copy of the store rather than sharing one.
+          </p>
+          <p>
+            The Python blueprint has no lock. The GIL makes a single dict or list operation atomic, but <code>ingest_feature()</code> is a sequence of them. A thread can pass the newer-than check, lose the CPU to a thread storing a later timestamp, and then overwrite it with the older value. Two threads can both see a missing entity and each install a fresh dict, losing one write. The <code>append()</code> followed by <code>sort()</code> is also unsafe, because CPython makes a list appear empty while it is being sorted, so a concurrent lookup that tests <code>if history:</code> can skip a feature that exists. One <code>threading.Lock</code> held for the whole of <code>ingest_feature()</code> and the two read methods fixes all three, and a lock per entity reduces contention.
+          </p>
+          <h3>What the Blueprint Does Not Guard</h3>
+          <p>
+            The two writes of one ingest are not atomic together. The online write finishes before the offline write starts, so a reader in between sees a new online value that is not yet in the history, and a crash in between leaves serving ahead of training data. Production systems append every event to a durable log first and let one consumer per store apply it, so both stores are derived from the same ordered record and a replay repairs any gap.
+          </p>
+          <p>
+            A multi-feature online read is not a snapshot. <code>getOnlineFeatures()</code> reads each feature name separately, so under concurrent ingests in Java or Python the returned vector can mix an old <code>session_count</code> with a new <code>fraud_risk</code>. Production stores keep the whole feature row for an entity as one immutable object and replace it atomically, or attach a row version to the read.
+          </p>
+          <p>
+            Two different values with the same timestamp are also unresolved. A retried ingest with an equal timestamp replaces the entry in the Java history and appends a duplicate entry in the TypeScript and Python histories, and in every language the lookup still returns the last one written. Under concurrency, though, the online and offline orders can differ, so the two stores can disagree on which same-timestamp value is the latest. A sequence number or a source priority used as a tiebreaker removes the ambiguity.
+          </p>
+          <p>
+            The as-of join is only repeatable once every event up to the cutoff has arrived. History is keyed by event time alone, so a late event with a timestamp at or below an earlier cutoff changes what the same query returns the next time it runs. Production systems record an ingestion time next to the event time, serve as-of reads only below a watermark, and snapshot each training set so it can be reproduced. Finally, all of this holds for one process. Several service instances would each hold their own maps, so the online store becomes a shared system such as Redis, and the keep-the-newer-timestamp check moves into a server-side script or conditional write.
+          </p>
+          <h3>A Test That Exposes a Broken Guard</h3>
+          <p>
+            Start two threads from a barrier, one ingesting timestamp 2 and one ingesting timestamp 1 for the same entity and feature, and repeat thousands of times in random order. Every round must end with timestamp 2 online and with as-of lookups at 1 and 2 returning their own values. Then run eight threads that each ingest ten thousand distinct timestamps for one entity and feature, and assert that every timestamp is retrievable. The plain <code>TreeMap</code> in the Java blueprint can fail this second test by losing entries or throwing, and the Python blueprint can fail both tests, especially once the thread switch interval is lowered with <code>sys.setswitchinterval()</code>.
+          </p>
+
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Clean Code Blueprint",
       icon: "›",

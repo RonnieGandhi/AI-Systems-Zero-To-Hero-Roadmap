@@ -544,6 +544,36 @@ Surge Pricing Engine  ·  UML Class Diagram
       ),
     },
     {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <h3>Shared State And The Races It Invites</h3>
+          <p>All of the mutable state lives in <code>SurgeCache</code>, in two per-zone maps. <code>zoneMultipliers</code> holds the latest multiplier and <code>snapshots</code> holds the latest <code>SupplyDemandSnapshot</code>. The writer is <code>updateSnapshot()</code>, fed by a supply and demand stream for many zones at once. The readers are <code>getMultiplier()</code> calls from every fare estimate, which vastly outnumber the writes. <code>SurgeCalculator</code> keeps no state between calls, and the snapshot is never modified after it is built, so the whole exposure is the read, compute, write sequence inside <code>updateSnapshot()</code>. That sequence matters more here than in a plain cache because the ramp-down rule makes each new multiplier depend on the previous one.</p>
+          <ul>
+            <li>A lost update. A calm zone sits at 1.0x. One thread applies a surge snapshot while another applies a zero-demand snapshot, and both read the previous multiplier as 1.0 before either writes. The surge thread computes 4.5 and the zero-demand thread computes 1.0, and if the second one writes last the zone ends at 1.0x. Applying the two updates one after the other would have produced 4.3x or 4.5x, so the result matches no sequential order and a real surge is erased.</li>
+            <li>A lost ramp-down step. Two zero-demand snapshots arrive together while the zone is at 4.5x. Both read 4.5 and both write 4.3, where two sequential updates would have reached 4.1. The price falls more slowly than the policy intends.</li>
+            <li>A torn pair. The snapshot and the multiplier are written by two separate puts, so a reader that consults both maps for the same zone can see the newer snapshot together with the older multiplier.</li>
+          </ul>
+          <h3>The Guard In Each Language</h3>
+          <p>Java stores both maps as <code>ConcurrentHashMap</code>. Every individual <code>put</code>, <code>get</code> and <code>getOrDefault</code> is thread safe, readers never block, and a reader never sees a half-built value because <code>SupplyDemandSnapshot</code> has only final fields. Updates to different zones touch different entries, so zones proceed in parallel. That protects the structure of the maps and nothing more. <code>updateSnapshot()</code> calls <code>getOrDefault</code>, then <code>calculateMultiplier</code>, then <code>put</code> as three separate operations, so all three races above are possible in the Java blueprint. The smallest fix is <code>zoneMultipliers.compute(zoneId, ...)</code>, which runs the whole recomputation atomically for one key, and keeping the snapshot and multiplier together in one immutable object under a single map entry removes the torn pair.</p>
+          <p>TypeScript relies on the single-threaded event loop. <code>updateSnapshot()</code> is synchronous, so each update runs from its first line to its last before any other callback starts, and the lost update, the lost step and the torn pair cannot occur as written. That holds only while no <code>await</code> sits between reading the previous multiplier and writing the new one. If the calculator ever fetched its rules from a remote service, two interleaved updates would lose a write exactly as the Java version does. It also does not extend across Worker threads or several Node processes, which would each own a separate cache.</p>
+          <p>Python uses two plain dictionaries and no lock. A single dictionary read or assignment is atomic under the global interpreter lock, so the maps never become corrupt, but the get, compute and assign sequence in <code>update_snapshot()</code> can be interrupted, because the compute step in the middle is itself a Python function call. All three races are therefore possible when several threads feed updates, and the lost ramp-down step shows up readily in a multithreaded test. Wrapping the method body in a <code>threading.Lock</code>, or holding one lock per zone, fixes the writers, and <code>get_multiplier()</code> can stay lock free because reading one key is atomic. Under <code>asyncio</code> the same code is safe for the reason given for TypeScript.</p>
+          <h3>What The Blueprint Does Not Guard</h3>
+          <p>Even a perfectly atomic update would leave several gaps, and each one has a standard production answer.</p>
+          <ul>
+            <li>Ordering. The snapshot timestamp is stamped when the cache builds the object and is never compared, so a delayed older measurement applied after a newer one overwrites it. Production carries the event time or a sequence number from the source and drops anything older than what was applied, or partitions the stream by zone so one consumer applies each zone in order.</li>
+            <li>Quote versus charge. <code>estimateFare()</code> is a pure read of a moving value, so a rider can be shown one multiplier and be charged under another if it changes in between. Production returns a quote id that records the multiplier with a short expiry and charges what was quoted.</li>
+            <li>Update cadence. The ramp-down limit is applied once per call to <code>updateSnapshot()</code> and not once per unit of time, so a burst of snapshots descends several steps at once. Production enforces the interval with the event timestamp or a scheduled recompute.</li>
+            <li>Several servers. Each process holds its own cache, so two nodes can quote different prices for one zone. Production keeps the multiplier in a shared store with a version number updated by compare-and-set, or gives each zone a single writer.</li>
+          </ul>
+          <h3>A Test That Exposes A Broken Guard</h3>
+          <p>Drive a zone to 4.5x with one spike snapshot, then release eight threads together that each call <code>updateSnapshot(zone, 20, 0)</code>. Each application lowers the multiplier by exactly 0.2, so a correct guard ends at 2.9 within a floating point tolerance, while any lost update leaves it higher. Repeat the run many times, or put a short sleep inside a test calculator between the read and the write, to widen the window enough that an unguarded cache fails reliably.</p>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Clean Code Blueprint",
       icon: "›",

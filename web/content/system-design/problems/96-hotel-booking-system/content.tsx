@@ -7,30 +7,38 @@ import { buildApiErrors } from "@/content/system-design/common-api-errors";
 
 const capacityRows = [
   { metric: "Hotels", calculation: "Given", value: "1M" },
-  { metric: "Rooms (total)", calculation: "Given", value: "50M" },
-  { metric: "Bookable room-nights (next 365 days)", calculation: "Given", value: "18.25B" },
-  { metric: "Searches / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
-  { metric: "Bookings / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "5K" },
+  { metric: "Rooms (total)", calculation: "Given, about 50 rooms per hotel (50M / 1M)", value: "50M" },
+  { metric: "Bookable room-nights (next 365 days)", calculation: "50M rooms x 365 nights", value: "18.25B" },
+  { metric: "Searches / sec", calculation: "Given design target at normal load", value: "50K" },
+  { metric: "Bookings / sec", calculation: "Given design target at normal load", value: "5K" },
   { metric: "Peak (holiday season)", calculation: "Given", value: "5x normal" },
+  { metric: "Peak searches / sec", calculation: "50K x 5", value: "250K" },
+  { metric: "Peak bookings / sec", calculation: "5K x 5", value: "25K" },
+  { metric: "Live availability queries / sec if search checked the database", calculation: "50K searches x 50 hotels per result page", value: "2.5M" },
 ];
 
 const searchFlow = `1. User searches "NYC, Dec 20-25, 2 guests"
 2. Search Service queries Elasticsearch (geo + filters)
-3. For top 50 results: check room_inventory in Redis cache
+3. For top 50 results: check the availability bitmap in Redis
    (fallback to PostgreSQL for cache miss)
 4. Pricing Service computes dynamic price per hotel per night
 5. Return sorted results (by price, rating, or relevance)`;
 
 const bookingFlow = `1. User selects hotel + room type + dates
-2. Booking Service: BEGIN PostgreSQL transaction
-3. SELECT ... FOR UPDATE on room-night inventory rows
-4. Check availability for ALL dates in range
-5. Decrement booked_rooms for each room-night
-6. Create reservation (status=PENDING)
-7. COMMIT
-8. Payment Service charges card
-9. Update reservation status=CONFIRMED
-10. Notification Service sends confirmation email`;
+2. Booking Service places a Redis hold on every night of the stay (TTL 15 minutes)
+   and creates the reservation (status=PENDING)
+3. Payment Service charges card (authorization hold or immediate charge, by rate plan)
+4. Booking Service: BEGIN PostgreSQL transaction
+5. SELECT ... FOR UPDATE on room-night inventory rows, in date order
+6. Check availability for ALL dates in range
+7. Decrement booked_rooms for each room-night
+8. Update reservation status=CONFIRMED
+9. COMMIT
+10. Release the Redis hold and publish booking-events and inventory-updates to Kafka
+11. Notification Service sends confirmation email
+
+If step 6 fails (hold expired and the last room went to another guest):
+  Payment Service refunds the charge through the saga, and the client retry is idempotent`;
 
 const inventoryModel = `Unlike ticketing where each seat is unique:
   Hotels have POOLED inventory: "5 Deluxe King rooms available on Dec 20"
@@ -44,8 +52,9 @@ Room-Night Inventory:
   Dec 22: 0 available (SOLD OUT)
   Dec 23: 7 available
 
-Booking "Dec 20-23" requires ALL 4 nights to have availability
-  → Atomic decrement across all 4 dates in one transaction`;
+A stay with first night Dec 20 and last night Dec 23 (checkout Dec 24) requires ALL 4 nights to have availability
+  → Atomic decrement across all 4 dates in one transaction
+  → Here the attempt fails because Dec 22 is sold out`;
 
 const overbookingStrategy = `Airlines/Hotels intentionally overbook by 5-10% (data-driven):
   10 rooms, sell 11 reservations
@@ -55,20 +64,32 @@ const overbookingStrategy = `Airlines/Hotels intentionally overbook by 5-10% (da
 Implementation:
   available_count can go negative (to overbooking limit)
   overbooking_limit = total_rooms x overbooking_factor (e.g., 1.1)
-  
+
   Decision: ML model predicts no-show probability per booking
   - Business traveler, booked recently: low no-show risk
   - Leisure, booked 6 months ago, no prepayment: high no-show risk`;
 
+const availabilityBitmap = `# Availability bitmap: one key per hotel, room type and month, one bit per day
+# Bit index is the day of month minus 1, and 1 means available, 0 means booked
+SETBIT avail:h_8f3a:deluxe-king:2026-12 19 1
+GETBIT avail:h_8f3a:deluxe-king:2026-12 21
+
+# Checkout hold: one key per night of the stay, expiring on its own after 900 seconds
+SET hold:h_8f3a:deluxe-king:2026-12-20:b_41d2 1 EX 900`;
+
 const pgSchema = `CREATE TABLE room_inventory (
-    hotel_id     UUID, room_type TEXT, date DATE,
-    total_rooms  INT, booked_rooms INT, overbooking_limit INT,
-    price_cents  INT,
+    hotel_id          UUID,
+    room_type         TEXT,
+    date              DATE,
+    total_rooms       INT,
+    booked_rooms      INT,
+    overbooking_limit INT,  -- absolute cap, for example total_rooms x 1.1
+    price_cents       INT,
     PRIMARY KEY (hotel_id, room_type, date)
-);
+) PARTITION BY RANGE (date);  -- 1 month per partition
 
 CREATE TABLE reservations (
-    reservation_id UUID PRIMARY KEY,
+    reservation_id UUID PRIMARY KEY,  -- the client's Idempotency-Key, so a retry hits the same row
     hotel_id UUID, room_type TEXT,
     guest_id UUID, checkin DATE, checkout DATE,
     status TEXT,  -- PENDING|CONFIRMED|CANCELLED|CHECKED_IN|COMPLETED
@@ -78,32 +99,36 @@ CREATE TABLE reservations (
 );`;
 
 const bookingTransaction = `BEGIN;
--- Lock all room-night rows for the date range
+-- Lock all room-night rows for the date range, in ascending date order
+-- $3 = first night, $4 = last night (checkout minus one day)
 SELECT booked_rooms, total_rooms, overbooking_limit
 FROM room_inventory
 WHERE hotel_id = $1 AND room_type = $2 AND date BETWEEN $3 AND $4
+ORDER BY date
 FOR UPDATE;
 
 -- Check ALL dates have availability
--- If any date has booked_rooms >= overbooking_limit → ROLLBACK
+-- ROLLBACK if any date has booked_rooms >= overbooking_limit
 
 UPDATE room_inventory SET booked_rooms = booked_rooms + 1
 WHERE hotel_id = $1 AND room_type = $2 AND date BETWEEN $3 AND $4;
 
-INSERT INTO reservations (...) VALUES (...);
+-- Confirm the PENDING reservation created at hold time (a duplicate retry matches no row)
+UPDATE reservations SET status = 'CONFIRMED'
+WHERE reservation_id = $5 AND status = 'PENDING';
 COMMIT;`;
 
 const shardingStrategy = `Shard by hotel_id:
   room_inventory: Shard key = hotel_id
   Booking transaction: hits ONE shard (single-shard ACID transaction)
   1M hotels / 16 shards = ~62,500 hotels per shard
-  
+
   Within each shard: partition room_inventory by date range
     PARTITION BY RANGE (date), 1 month per partition
 
 Search (cross-shard):
   Step 1: Elasticsearch returns matching hotels (not sharded by hotel)
-  Step 2: Group hotels by shard → fan-out availability queries
+  Step 2: Read each hotel's Redis availability bitmap, then group the cache misses by shard → fan-out availability queries
   Step 3: Merge results → return to client with prices
 
 Optimization: Redis cache per hotel with availability bitmap
@@ -124,25 +149,156 @@ Option 1: Real-time availability on every search result
 
 Option 2: Cached availability with staleness (Recommended)
   Redis bitmap per hotel, refreshed every 30 seconds
+  and invalidated on every booking or cancellation (Kafka inventory-updates)
   Final check at booking time (authoritative DB with FOR UPDATE)
   Acceptable UX: < 1% of booking attempts fail due to staleness
 
 Option 3: Pessimistic display (show fewer rooms than available)
   Cache shows "available" only if real availability > 2`;
 
-
-
 const commonApiErrors = buildApiErrors(["payment"], []);
+
+const searchExample = `GET /api/hotels/search?location=NYC&checkin=2026-12-20&checkout=2026-12-25&guests=2&sort=price
+
+Response: 200 OK
+{
+  "results": [
+    {
+      "hotel_id": "h_8f3a",
+      "name": "Midtown Grand",
+      "room_type": "Deluxe King",
+      "star_rating": 4,
+      "price_per_night_cents": 21500,
+      "available": true
+    }
+  ]
+}`;
+
+const holdExample = `POST /api/holds
+Authorization: Bearer <token>
+Idempotency-Key: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+Content-Type: application/json
+
+{
+  "hotel_id": "h_8f3a",
+  "room_type": "Deluxe King",
+  "checkin": "2026-12-20",
+  "checkout": "2026-12-25"
+}
+
+Response: 201 Created
+{
+  "reservation_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "status": "PENDING",
+  "expires_at": "2026-12-01T10:15:00Z",
+  "total_price_cents": 107500
+}`;
+
+const createBookingExample = `POST /api/bookings
+Authorization: Bearer <token>
+Idempotency-Key: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+Content-Type: application/json
+
+{
+  "hotel_id": "h_8f3a",
+  "room_type": "Deluxe King",
+  "checkin": "2026-12-20",
+  "checkout": "2026-12-25",
+  "guest_info": { "name": "Ada Lovelace", "email": "ada@example.com" },
+  "payment": { "token": "pm_tok_123" }
+}
+
+Response: 201 Created
+{
+  "booking_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "status": "CONFIRMED",
+  "total_price_cents": 107500
+}
+
+Response: 409 Conflict
+{
+  "error": "sold_out",
+  "sold_out_dates": ["2026-12-22"]
+}`;
+
+const getBookingExample = `GET /api/bookings/{id}
+Authorization: Bearer <token>
+
+Response: 200 OK
+{
+  "booking_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "hotel_id": "h_8f3a",
+  "room_type": "Deluxe King",
+  "checkin": "2026-12-20",
+  "checkout": "2026-12-25",
+  "status": "CONFIRMED",
+  "cancellation_policy": "FREE_UNTIL_24H_BEFORE_CHECKIN"
+}`;
+
+const cancelBookingExample = `DELETE /api/bookings/{id}
+Authorization: Bearer <token>
+
+Response: 200 OK
+{
+  "booking_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "status": "CANCELLED",
+  "refund_cents": 107500
+}`;
+
+const availabilityExample = `GET /api/hotels/{id}/availability?room_type=Deluxe%20King&start=2026-12-20&end=2026-12-23
+
+Response: 200 OK
+{
+  "room_type": "Deluxe King",
+  "nights": [
+    { "date": "2026-12-20", "available": true },
+    { "date": "2026-12-21", "available": true },
+    { "date": "2026-12-22", "available": false },
+    { "date": "2026-12-23", "available": true }
+  ]
+}`;
+
+const pooledVsNamedRows = [
+  {
+    approach: "Pooled inventory (industry practice for booking)",
+    howItWorks: "A count per hotel, room type and date, such as 5 Deluxe King rooms available, where any of the 5 rooms can serve the guest",
+    pros: "Simpler booking logic, flexible room assignment, and one row per room type per night to lock",
+    cons: "The guest cannot choose a specific room until the hotel assigns one at check-in",
+  },
+  {
+    approach: "Named-room assignment",
+    howItWorks: "Each room, such as Room 401, is tracked individually per night",
+    pros: "Supports guests who pick a specific room, which luxury hotels sell",
+    cons: "Many more rows to lock per stay, and a range overlap check for every individual room",
+  },
+];
+
+const holdVsReserveRows = [
+  {
+    approach: "Redis hold, then pay, then confirm (chosen)",
+    howItWorks: "A 15-minute Redis hold protects the stay while the guest pays, and a short PostgreSQL transaction confirms it afterward",
+    pros: "Abandoned checkouts release inventory by TTL with no database writes, and row locks are never held across the payment call",
+    cons: "A rare race after payment (hold expired and the last room gone) forces a refund through the saga",
+  },
+  {
+    approach: "Decrement in PostgreSQL, then pay",
+    howItWorks: "The transaction decrements booked_rooms and writes a PENDING reservation first, and payment runs afterward",
+    pros: "No refund race, because inventory is already taken when the card is charged",
+    cons: "Every abandoned checkout writes to the hottest rows and needs a sweeper to release them, which adds lock pressure at the holiday peak",
+  },
+];
+
 export const content: ProblemContent = {
   slug: "96-hotel-booking-system",
   quickCard: {
     kind: "hld",
-    archetype: "A ticketing variant where inventory is a pooled count per room-night and a stay spans many nights, so the booking must lock a whole date range atomically.",
+    archetype: "A ticketing variant with pooled room-night inventory, where a multi-night stay must lock a whole date range atomically.",
     decisions: [
-      { choice: "Pooled inventory keyed by hotel, room type and date", why: "Guests book a type such as Deluxe King, so locking is count-based and the room is assigned at check-in." },
-      { choice: "`SELECT FOR UPDATE` on every room-night row in the stay", why: "One PostgreSQL transaction either decrements all nights or rolls back, so no partial stay is ever booked." },
+      { choice: "Pooled inventory keyed by hotel, room type and date", why: "Guests book a type, so locking is count-based and the room is assigned at check-in." },
+      { choice: "Redis hold for 15 minutes, then pay, then confirm", why: "Abandoned checkouts expire by TTL, and row locks are never held across the payment call." },
+      { choice: "`SELECT FOR UPDATE` on every room-night row in the stay", why: "One transaction decrements all nights or rolls back, so no partial stay is booked." },
       { choice: "READ COMMITTED with row locks, not SERIALIZABLE", why: "Inventory rows are pre-created, so booking only issues UPDATEs and phantom inserts cannot occur." },
-      { choice: "Shard inventory by `hotel_id`", why: "A booking touches one shard and stays a single-shard ACID transaction, with monthly date partitions inside each shard." },
+      { choice: "Shard inventory by `hotel_id`", why: "A booking touches one shard, so it stays a single-shard ACID transaction." },
       { choice: "Search from Elasticsearch plus a Redis availability bitmap", why: "Live checks would mean 2.5M database queries per second. A 30-second stale bitmap is fixed by a final locked check." },
     ],
     numbers: [
@@ -152,8 +308,8 @@ export const content: ProblemContent = {
       { label: "holiday season peak", value: "5x normal" },
     ],
     failures: [
-      { what: "Search shows rooms available but the booking fails", fix: "Refresh the bitmap every 30 seconds, invalidate on booking or cancel, and always run the authoritative locked check at booking time." },
-      { what: "Payment is captured but the inventory decrement fails", fix: "Saga pattern refunds on inventory failure, booking retries are idempotent, and a reconciliation job sweeps the leftovers." },
+      { what: "Search shows rooms available but the booking fails", fix: "Refresh the bitmap every 30 seconds, invalidate on booking or cancel, and always run the locked check at booking time." },
+      { what: "Payment is captured but the inventory decrement fails", fix: "A saga refunds the charge, retries are idempotent, and a reconciliation job sweeps the leftovers." },
       { what: "Row locks pile up on a popular hotel at holiday peak", fix: "Partition inventory by hotel and date, retry with optimistic locking, queue requests per hotel, and alert above 5% retries." },
     ],
     followUps: [
@@ -168,68 +324,207 @@ export const content: ProblemContent = {
   apiErrorDomains: ["payment"],
   relatedConcepts: ["11-distributed-transactions-2pc-vs-saga", "07-cap-theorem-and-consistency-models", "31-system-design-interview-patterns", "06-sql-vs-nosql"],
   seniorDepth: {
-    "slug": "96-hotel-booking-system",
-    "targetLevel": "staff",
-    "sheetGuidance": {
-      "arch25": "Room-night inventory. Hold with 15-min TTL at checkout. Row lock on confirm.",
-      "arch50": "1M hotels, 50K searches/sec, 5K bookings/sec. 18.25B bookable room-nights.",
-      "arch75": "Controlled overbooking, cancellation policies, dynamic pricing, peak 5x holiday surge."
+    slug: "96-hotel-booking-system",
+    targetLevel: "staff",
+    sheetGuidance: {
+      arch25:
+        "Show pooled room-night inventory keyed by hotel, room type and date. Hold the stay in Redis for 15 minutes at checkout, then confirm with SELECT FOR UPDATE on every night in one PostgreSQL transaction. Be ready to explain why a multi-night stay must lock all nights or roll back entirely.",
+      arch50:
+        "Cover the capacity math (50M rooms x 365 nights = 18.25B room-nights), sharding by hotel_id across 16 shards, the Redis availability bitmap refreshed every 30 seconds, and why READ COMMITTED with row locks is enough because inventory rows are pre-created.",
+      arch75:
+        "For staff level, discuss the overbooking limit and walk policy, cancellation and refund tiers, the saga that refunds a charge when the locked confirm fails, per-hotel lock contention at the 5x holiday peak, and the search staleness trade-off.",
     },
-    "preamble": {
-      "prompt": "Design a hotel booking system for 1M hotels with 50K searches/sec, 5K bookings/sec (25K peak during holidays), and 18.25B bookable room-nights with inventory holds and overbooking policies.",
-      "clarifyingQuestions": [
-        { "question": "Inventory model: room-night units or physical room assignment at check-in?", "why": "Room-night is simpler (18.25B units); physical assignment deferred to hotel PMS." },
-        { "question": "Hold duration during checkout: 10 min or 30 min?", "why": "Longer hold reduces double-booking risk but locks inventory from other searchers." },
-        { "question": "Overbooking allowed? What's the walk policy?", "why": "Airlines overbook 5-15%; hotels walk guests to comparable property + compensation." },
-        { "question": "Cancellation policy: free cancellation until when?", "why": "Flexible vs non-refundable affects inventory release timing and revenue." }
+    preamble: {
+      prompt:
+        "Design a hotel booking system like Booking.com or Expedia. Guests search hotels by location, dates and party size, hold and book a multi-night stay, and pay. The platform has 1M hotels with 50M rooms (18.25B bookable room-nights over the next 365 days), 50K searches per second and 5K bookings per second, a 5x holiday peak, controlled overbooking and cancellation policies.",
+      clarifyingQuestions: [
+        {
+          question: "Do guests book a room type or a specific room?",
+          why: "Booking a type such as Deluxe King makes inventory a pooled count per hotel, room type and date, so locking is count-based and the room is assigned at check-in. Named rooms would need one row per room and an overlap check, and only luxury hotels that sell specific rooms need that path.",
+        },
+        {
+          question: "How fresh must availability in search results be?",
+          why: "Checking live availability for the top 50 results of 50K searches per second would cost 2.5M database queries per second. Accepting a 30-second stale Redis bitmap with a final locked check at booking time removes that load, at the price of under 1% of booking attempts failing from staleness.",
+        },
+        {
+          question: "Is overbooking allowed, and what happens to a walked guest?",
+          why: "Allowing 5 to 10% overbooking changes the availability check from total_rooms to overbooking_limit, and it needs a no-show model and a walk policy with a partner hotel. If overbooking is not allowed, the limit equals the room count and the walk machinery disappears.",
+        },
+        {
+          question: "What are the cancellation rules, and when is the card charged?",
+          why: "A free cancellation window returns nights to inventory and refunds the guest, while a non-refundable rate charges immediately and returns nothing. Charging before the confirm transaction, with a 15-minute hold protecting the stay, decides whether a failed confirm needs a refund saga.",
+        },
       ],
-      "inScope": [
-        "Variant of ticketing",
-        "Room availability calendar",
-        "Overbooking policy",
-        "Cancellation",
-        "Price optimization",
-        "Capacity estimation with shown math"
+      inScope: [
+        "Hotel search by location, dates, guests and filters",
+        "Pooled room-night inventory with an availability calendar",
+        "Holding, paying and confirming a multi-night stay atomically",
+        "Controlled overbooking with a walk policy",
+        "Cancellation with free and non-refundable policies",
+        "Dynamic pricing and rate parity across channels",
       ],
-      "outOfScope": [
+      outOfScope: [
         "Flight and travel package bundling",
-        "Property management / housekeeping systems",
-        "Revenue-management ML model internals"
+        "Property management and housekeeping systems, including physical room assignment at check-in",
+        "Revenue management model internals",
+        "Card network and PCI compliance details inside the payment provider",
       ],
-      "assumptions": [
-        "Clarify scale (DAU, QPS, data volume) for hotel booking system in the first 5 minutes",
-        "Standard reliability target 99.9% to 99.99% unless problem implies higher (payments, booking)",
-        "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
-      ]
+      assumptions: [
+        "1M hotels with 50M rooms in total, which gives 18.25B bookable room-nights over the next 365 days (50M x 365)",
+        "50K searches per second and 5K bookings per second at normal load, with a 5x holiday peak of 250K searches and 25K bookings per second",
+        "Each search validates availability for its top 50 hotels, and stale availability may lag by up to 30 seconds",
+        "A checkout hold lasts 15 minutes, and hotels may overbook by 5 to 10% based on historical no-show rates",
+        "99.99% booking availability, search p99 under 200ms, and booking confirmation p99 under 2 seconds including the card charge",
+      ],
     },
-    "probes": [
-      { "question": "How does hotel inventory differ from ticketing, and when is overbooking acceptable?", "answer": "Invariant: a confirmed booking guarantees a room. Inventory consists of room-night units (hotel_id, room_type, date). Unlike ticketing where each seat is unique with zero overbooking, hotels allow 5-10% overbooking based on historical no-show data. Booking decrements an availability counter. Holds during checkout use Redis SET hold:{hotel}:{type}:{date} EX 900 (15 minutes). Confirmation requires an atomic decrement in PostgreSQL with row locking. The system supports 5K bookings/sec (25K peak) and enforces idempotency via client_request_id.", "level": "senior" },
-      { "question": "How would you design room availability calendar?", "answer": "Invariant: search results reflect real-time availability. Bitmap or counter per (hotel, room_type, date) for 365 days. 18.25B bookable room-nights across 1M hotels. Search: Elasticsearch geo + filter by date range + availability > 0. Hot hotels cached in Redis. 50K searches/sec.", "level": "senior" },
-      { "question": "How would you design overbooking policy?", "answer": "Invariant: hotel revenue maximized without excessive walks. Allow 5-10% overbooking based on historical no-show rate per hotel. Track: confirmed - checked_in = expected_no_shows. Walk policy: relocate to comparable hotel + 1 night free + transport. Alert when overbooking exceeds historical no-show rate.", "level": "senior" },
-      { "question": "How would you design cancellation?", "answer": "Invariant: cancelled rooms return to inventory immediately (or per policy). Free cancel until 24h before check-in → increment availability. Non-refundable → no inventory return. Partial refund tiers in policy table. Async: release hold on payment timeout. At 5K bookings/sec, ~10% cancel rate = 500 releases/sec.", "level": "staff" },
-      { "question": "How would you design price optimization?", "answer": "Invariant: prices reflect demand without manual intervention. Dynamic pricing: base_rate x demand_multiplier (occupancy > 80% → 1.5x). Last-minute discount: < 24h and occupancy < 50% → 0.8x. Competitor price monitoring. ML model predicts optimal price per room-night. Revenue management separate from booking path (async update).", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Inventory row lock contention on popular hotels during holiday peak: 25K bookings/sec on NYC hotels causes serializable transaction retries. Mitigation: partition inventory by (hotel_id, date), implement optimistic locking with retries, and queue booking requests per hotel. Alert on booking retry rates > 5%.", "level": "senior" }
+    probes: [
+      {
+        question: "Why does a multi-night booking lock every night, and how do two overlapping stays avoid deadlock?",
+        answer:
+          "Pooled inventory keeps one count per hotel, room type and night, so a stay is only valid if every night has a free unit and all decrements land together. The transaction runs SELECT FOR UPDATE with ORDER BY date over every night, checks each against overbooking_limit, decrements them and rolls back on any shortfall. Stays from Dec 20 to 23 and Dec 22 to 25 share the night of Dec 22, so the second transaction waits on that row until the first commits and then reads the decremented count. Both lock in ascending date order, so they can never wait on each other in a cycle, and the lock window stays short because payment runs before the transaction.",
+        level: "senior",
+      },
+      {
+        question: "Why READ COMMITTED with row locks instead of SERIALIZABLE?",
+        answer:
+          "The room_inventory rows are pre-created for the booking window, so a booking only issues UPDATEs and no new row can appear inside the locked range. That rules out phantom reads, and FOR UPDATE row locks already serialize concurrent bookings on the same room-night. SERIALIZABLE would add predicate tracking and serialization failures that force client retries, which would hit exactly the popular hotels at the holiday peak. The trade-off is that correctness depends on every writer taking the lock, so a CHECK constraint on booked_rooms is a cheap backstop.",
+        level: "senior",
+      },
+      {
+        question: "Search showed 5 rooms but the booking failed. How do you keep staleness acceptable without 2.5M database queries per second?",
+        answer:
+          "Elasticsearch returns candidate hotels, and the Search Service checks only the top 50 of them against a Redis availability bitmap instead of the database. Live checks would cost 50K searches x 50 hotels = 2.5M database queries per second at normal load and 12.5M at the 5x peak. The bitmap refreshes every 30 seconds and is invalidated by booking and cancellation events on Kafka, while the locked transaction at booking time stays authoritative. The trade-off is that under 1% of booking attempts fail from staleness, which a pessimistic display can reduce by showing a hotel as available only when real availability exceeds 2.",
+        level: "staff",
+      },
+      {
+        question: "How does the Redis hold interact with the PostgreSQL confirm, and what if payment succeeds after the hold expired?",
+        answer:
+          "The Booking Service writes a Redis key per night with a 900 second TTL and a PENDING reservation, so abandoned checkouts release inventory on their own and cost no database writes. The hold is advisory and the confirm transaction decides. If the hold expired and another guest took the last room, the locked check fails after the card was charged, so the Payment Service refunds through the saga. The retry is safe because reservation_id is the client's Idempotency-Key, and the trade-off is a rare refund path in exchange for never holding row locks across a call to the payment provider.",
+        level: "senior",
+      },
+      {
+        question: "How do you set the overbooking limit, and what happens when every guest shows up?",
+        answer:
+          "overbooking_limit is total_rooms x overbooking_factor, so 10 rooms with a factor of 1.1 sell 11 reservations, and the transaction rejects any night where booked_rooms has reached the limit. With a 15% historical no-show rate, 11 reservations expect 1 to 2 no-shows, so all 11 arriving is the tail event. A model predicts no-show risk per booking, for example low for a business traveler who booked recently and high for a leisure guest who booked 6 months ago without prepayment, and the factor stays within 5 to 10% per hotel. When everyone does arrive, the lowest-priority guest is walked to a partner hotel with compensation, and an alert fires when overbooking exceeds the historical no-show rate.",
+        level: "staff",
+      },
+      {
+        question: "How does a cancellation release inventory under free and non-refundable policies?",
+        answer:
+          "A cancellation takes the same ordered row locks as a booking, decrements booked_rooms on every night of the stay, marks the reservation CANCELLED and publishes inventory-updates so the bitmap refreshes. The cancellation_policy on the reservation decides the refund, so free cancellation until 24 hours before check-in returns the full amount while a non-refundable rate returns nothing, and partial refund tiers live in the policy table. The policy also decides whether the nights return to sale. If 10% of bookings cancelled, 5K bookings per second would mean about 500 releases per second, or 2,500 at the 25K peak, so the release path must stay a shard-local transaction.",
+        level: "senior",
+      },
+      {
+        question: "What breaks first at 10x traffic?",
+        answer:
+          "Lock contention on the hottest hotels breaks first. At 10x, 5K bookings per second becomes 50K, which is about 3,100 per shard across 16 shards on average, but demand concentrates on a few hotels and every booking for the same room type and night queues on one row lock, especially at the 5x holiday peak. Searches scale more gracefully because bitmap reads spread across Redis. The fix is to partition inventory by hotel and date, queue booking requests per hotel so they stop fighting over locks, retry with optimistic locking, and alert when the retry rate exceeds 5%. The trade-off is a queue wait that must still fit inside the 2 second booking budget.",
+        level: "senior",
+      },
+      {
+        question: "Why shard by hotel_id, and how does search work across shards?",
+        answer:
+          "A booking touches exactly one hotel, so sharding room_inventory by hotel_id keeps it a single-shard ACID transaction and avoids two-phase commit. With 1M hotels across 16 shards each shard owns about 62,500 hotels, and monthly range partitions inside a shard keep the active dates compact. Search is the cross-shard operation, because Elasticsearch is not sharded by hotel, the Search Service reads bitmaps from Redis, and only cache misses fan out to the owning shards before the results merge. The trade-off is that one very popular hotel cannot spread across shards, so its contention is handled with per-hotel queues rather than more shards.",
+        level: "staff",
+      },
+      {
+        question: "How does dynamic pricing stay off the booking path while keeping rate parity?",
+        answer:
+          "Prices are computed as base price x demand_multiplier x season_factor x day_of_week_factor, and the Pricing Service updates them asynchronously from booking velocity, search volume, competitor rates and remaining inventory percentage. A rule might apply 1.5x when occupancy exceeds 80% and 0.8x within 24 hours of check-in when occupancy is below 50%. The booking transaction never waits on the pricing engine, because prices are served from Redis and total_price_cents is fixed on the reservation when the hold is placed. One centralized pricing service feeds every channel, which is how rate parity holds across OTAs, and the trade-off is that a guest may see a price one update old.",
+        level: "staff",
+      },
     ],
-    "evolution": [
-      { "phase": "Phase 1: Basic booking", "description": "PostgreSQL inventory, simple search, manual holds. Single region.", "components": ["PostgreSQL room-nights", "Basic search API", "15-min hold in Redis"], "trigger": "50K searches/sec or holiday peak double-bookings" },
-      { "phase": "Phase 2: Scale search and book", "description": "Elasticsearch geo search, atomic inventory, overbooking policy. 5K bookings/sec.", "components": ["Elasticsearch", "Atomic inventory decrement", "Overbooking engine", "Cancellation service"], "trigger": "Peak 5x surge during holidays causes lock contention" },
-      { "phase": "Phase 3: Revenue optimization", "description": "Dynamic pricing, demand forecasting, walk policy automation. 1M hotels.", "components": ["ML pricing engine", "Demand forecasting", "Walk policy automation", "Multi-region inventory"], "trigger": "Revenue per room-night below competitor benchmarks" }
+    evolution: [
+      {
+        phase: "Phase 1: Single PostgreSQL with live availability",
+        description:
+          "One PostgreSQL primary holds hotels, room_inventory and reservations. Search runs SQL filters with live availability joins, the checkout hold is a Redis key with a 900 second TTL, and booking is one transaction with SELECT FOR UPDATE across the stay.",
+        components: ["PostgreSQL primary", "SQL search with live availability", "Redis hold with 15-minute TTL", "Booking Service with FOR UPDATE"],
+        trigger: "Search p99 exceeds 200ms because live availability joins compete with booking writes as searches approach 50K per second",
+      },
+      {
+        phase: "Phase 2: Split search and shard inventory",
+        description:
+          "Elasticsearch takes geo and filter queries, a Redis bitmap answers availability for the top 50 results, and room_inventory is sharded by hotel_id across 16 shards with monthly partitions. Kafka carries booking-events and inventory-updates, the saga refunds failed confirms, and a static overbooking limit and a cancellation service go live.",
+        components: ["Elasticsearch", "Redis availability bitmap", "16 PostgreSQL shards by hotel_id", "Kafka booking-events and inventory-updates", "Payment saga", "Cancellation service"],
+        trigger: "The 5x holiday peak (25K bookings per second) pushes the retry rate on hot hotels above 5% because bookings queue on the same row locks",
+      },
+      {
+        phase: "Phase 3: Revenue optimization and regional scale",
+        description:
+          "Per-hotel booking queues absorb hot hotel contention, a pricing engine fed by search-analytics runs dynamic rates, a no-show model sets overbooking factors, and walk policy is automated. Search is served from regional Elasticsearch replicas while each hotel keeps one authoritative inventory region.",
+        components: ["Per-hotel booking queues", "ML pricing engine", "No-show model and overbooking engine", "Walk policy automation", "Regional Elasticsearch replicas"],
+        trigger: "Revenue per room-night trails competitor benchmarks, or search p99 exceeds 200ms for guests far from the primary region",
+      },
     ],
-    "operational": {
-      "slos": [
-        { "metric": "Search latency p99", "target": "< 200ms", "rationale": "50K searches/sec; users compare multiple hotels" },
-        { "metric": "Booking confirmation latency p99", "target": "< 2 seconds", "rationale": "5K bookings/sec; includes payment authorization" },
-        { "metric": "Double-booking rate", "target": "0%", "rationale": "Inventory invariant: atomic decrement prevents oversell" },
-        { "metric": "Hold-to-confirm conversion", "target": "> 60%", "rationale": "15-min hold; low conversion means inventory locked unnecessarily" }
+    operational: {
+      slos: [
+        {
+          metric: "Search latency p99",
+          target: "< 200ms",
+          rationale: "Guests compare many hotels per session, and the availability check on the top 50 results must fit inside this budget",
+        },
+        {
+          metric: "Booking confirmation latency p99",
+          target: "< 2 seconds",
+          rationale: "It includes the card charge and the confirm transaction, so the row lock window must stay short",
+        },
+        {
+          metric: "Double-booking rate (booked_rooms above overbooking_limit)",
+          target: "0%",
+          rationale: "This is the one invariant that cannot be traded for latency, and it is enforced by FOR UPDATE with a CHECK constraint as backstop",
+        },
+        {
+          metric: "Hold-to-confirm conversion",
+          target: "> 60%",
+          rationale: "A 15-minute hold that rarely converts hides inventory from other guests without producing revenue",
+        },
+        {
+          metric: "Booking availability",
+          target: "99.99%",
+          rationale: "A failed booking is lost revenue, so the confirm path needs more headroom than search",
+        },
+        {
+          metric: "Booking failures caused by stale search results",
+          target: "< 1%",
+          rationale: "It is the price paid for serving a bitmap that lags by up to 30 seconds instead of 2.5M live queries per second",
+        },
       ],
-      "incidents": [
-        { "scenario": "Double-booking on popular hotel during peak", "detection": "Two confirmed bookings for same room-night; customer complaint", "mitigation": "Immediate walk policy activation; upgrade or relocate; root cause: lock timeout → switch to serializable isolation" },
-        { "scenario": "Stale availability in search results", "detection": "Booking fails after search showed available; conversion drops", "mitigation": "Invalidate search cache on booking/cancel; reduce cache TTL to 30s for hot hotels" },
-        { "scenario": "Payment succeeds but booking fails", "detection": "Payment captured but inventory decrement failed", "mitigation": "Saga pattern: refund on inventory failure; idempotent booking retry; reconciliation job" }
+      incidents: [
+        {
+          scenario: "Double-booking on a popular hotel during peak",
+          detection: "A reconciliation query finds booked_rooms above overbooking_limit on a room-night, or a guest complains at check-in",
+          mitigation:
+            "Activate the walk policy for the affected guests with an upgrade or relocation. A common root cause is a lock timeout handler that retried without the lock, so make the confirm path fail closed with a retryable error, keep READ COMMITTED with FOR UPDATE since inventory rows are pre-created, and add a CHECK constraint so the database rejects any count above the limit.",
+        },
+        {
+          scenario: "Stale availability in search results",
+          detection: "Booking failures after a search showed availability cross 1% and conversion drops, usually alongside growing lag on the inventory-updates consumer",
+          mitigation:
+            "Force a bitmap refresh for the affected hotels, fix the consumer lag so invalidation on booking and cancellation works again, keep the 30-second refresh as the safety net, and show hot hotels as available only when real availability exceeds 2 until the lag clears.",
+        },
+        {
+          scenario: "Payment succeeds but the booking fails",
+          detection: "The payment webhook shows a captured charge while the reservation stays PENDING past the 15-minute hold, found by the reconciliation job",
+          mitigation:
+            "The saga refunds the charge or voids the authorization, the idempotent booking retry is offered to the guest, and the reconciliation job sweeps any remaining PENDING reservations that hold a payment_id.",
+        },
+        {
+          scenario: "Row lock pile-up on one hotel at holiday peak",
+          detection: "Lock wait time and the booking retry rate on one shard rise above 5%, with confirmation p99 approaching the 2 second SLO",
+          mitigation:
+            "Queue booking requests per hotel so they stop contending, shorten the confirm transaction by keeping payment outside it, retry with optimistic locking, and move the hottest hotels to dedicated partitions.",
+        },
       ],
-      "costDrivers": ["Elasticsearch cluster (1M hotels indexed)", "Redis hold storage (peak concurrent holds)", "PostgreSQL inventory (18.25B room-night rows)", "Payment processing fees"],
-      "multiRegion": "Search served from regional Elasticsearch replicas. Inventory authoritative in primary region per hotel geography. Cross-region booking rare; route to hotel's region."
-    }
+      costDrivers: [
+        "Elasticsearch cluster sized for 1M indexed hotels and 50K searches per second, with 250K at the holiday peak",
+        "Redis memory for availability bitmaps and the peak number of concurrent 15-minute holds",
+        "PostgreSQL storage for room_inventory, which holds one row per hotel, room type and date (1M hotels x 365 days = 365M rows per room type per hotel) across 16 shards",
+        "Payment processing fees on every booking, plus refunds when the confirm fails after the charge",
+        "Walk compensation paid when overbooked hotels relocate guests",
+      ],
+      multiRegion:
+        "Search is served from regional Elasticsearch replicas and regional Redis bitmaps. Inventory for each hotel is authoritative in one region near the hotel, so every booking stays a single-shard transaction in that region. A guest in another region sends the booking to the hotel's region, which adds one cross-region round trip inside the 2 second budget, and active-active writes for the same hotel are avoided because they would need distributed locks on the same rows.",
+    },
   },
   title: "Design a Hotel Booking System",
   order: 96,
@@ -244,7 +539,7 @@ export const content: ProblemContent = {
           <ul>
             <li><strong>Search hotels</strong> by location, dates, guests, price range, amenities, star rating</li>
             <li><strong>View room types</strong>, photos, reviews, availability calendar</li>
-            <li><strong>Book room(s)</strong>: select dates → reserve → pay → confirm</li>
+            <li><strong>Book room(s)</strong> by selecting dates, reserving the stay, paying, and receiving a confirmation</li>
             <li><strong>Overbooking management</strong>: controlled overbooking with walking policy</li>
             <li><strong>Cancellation</strong> with policy enforcement (free cancel before X days)</li>
             <li><strong>Price management</strong>: dynamic pricing based on demand, season, events</li>
@@ -260,12 +555,12 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will stress-test consistency above all else, because zero double-booking is the invariant they will prioritize before search latency. They will also probe holiday peak surge (5x normal) and how you handle stale search results vs authoritative inventory at booking time.</p>
+          <p>Your interviewer will stress-test consistency above all else, because zero uncontrolled overselling is the invariant they will prioritize before search latency. They will also probe the holiday peak surge (5x normal) and how you handle stale search results versus authoritative inventory at booking time.</p>
           <ul>
-            <li><strong>Consistency</strong>: No double-booking of the same room-night</li>
-            <li><strong>High Availability</strong>: 99.99%: booking failures = lost revenue</li>
+            <li><strong>Consistency</strong>: No double-booking of the same room-night, meaning booked_rooms never exceeds the controlled overbooking limit</li>
+            <li><strong>High Availability</strong>: 99.99%, because booking failures mean lost revenue</li>
             <li><strong>Low Latency</strong>: Search &lt; 200ms, booking &lt; 2s</li>
-            <li><strong>Scalability</strong>: 1M+ hotels, 100M+ room-nights of inventory</li>
+            <li><strong>Scalability</strong>: 1M+ hotels and 18.25B bookable room-nights of inventory over the next 365 days</li>
           </ul>
         </>
       ),
@@ -276,8 +571,12 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Room-night inventory is your primary storage driver, as 100M hotels x 365 days x room types scales rapidly. Search QPS and booking peak (holiday weekends) determine how much you can cache vs validate live.</p>
+          <p>Room-night inventory is your primary storage driver. The 18.25B figure comes from 50M rooms across 1M hotels, which is about 50 rooms per hotel, multiplied by 365 bookable nights. Search QPS and the booking peak on holiday weekends determine how much you can cache versus validate live.</p>
           <CapacityTable rows={capacityRows} />
+          <h4>Storage Rows Versus Room-Night Units</h4>
+          <p>Inventory is pooled by room type, so the database does not store one row per physical room-night. The table keeps one row per hotel, room type and date, which is 1M hotels x 365 days = 365M rows multiplied by the average number of room types per hotel. That is far fewer than the 18.25B room-night units those rows represent, because each row holds a count.</p>
+          <h4>Why Search Reads a Cache</h4>
+          <p>If every result page validated its top 50 hotels against the database, 50K searches per second would produce 2.5M availability queries per second at normal load. At the 5x holiday peak, 250K searches per second would produce 12.5M queries per second, which is why search reads a Redis bitmap instead and only the booking transaction touches the authoritative rows.</p>
         </>
       ),
     },
@@ -287,9 +586,10 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <p>In the interview, split search from booking because they operate under different consistency models. Elasticsearch finds candidate hotels by geo and filters, while the inventory service maintains authoritative truth on whether dates from Dec 20 to Dec 25 remain available.</p>
-          <p>The booking path is transactional: hold with a 15-minute TTL in Redis, charge payment, then atomically confirm with SELECT FOR UPDATE on every room-night row in the date range. Multi-night stays must lock all nights or roll back entirely.</p>
-          <p>Pricing and overbooking sit off the critical path: dynamic rates update asynchronously, and controlled overbooking is a revenue optimization layered on top of the inventory invariant, rather than a substitute for it.</p>
+          <p>In the interview, split search from booking because they operate under different consistency models. Elasticsearch finds candidate hotels by geo and filters, a Redis availability bitmap lets the Search Service drop sold-out hotels cheaply, and PostgreSQL maintains the authoritative truth on whether the nights from Dec 20 to Dec 25 remain available.</p>
+          <p>The booking path is transactional. The Booking Service first places a Redis hold with a 15-minute TTL on every night of the stay, then the Payment Service charges the card, and only then does a single PostgreSQL transaction confirm the stay with SELECT FOR UPDATE on every room-night row in the date range. Multi-night stays must lock all nights or roll back entirely.</p>
+          <p>Pricing and overbooking sit off the critical path. Dynamic rates update asynchronously, and controlled overbooking is a revenue optimization layered on top of the inventory invariant rather than a substitute for it.</p>
+          <p>After each commit the Booking Service publishes to Kafka. The booking-events topic drives confirmation emails from the Notification Service, the inventory-updates topic refreshes the Redis bitmap, and search-analytics carries the search volume that the Pricing Service reads as a demand signal.</p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
             <p className="text-xs font-bold">In the room</p>
@@ -307,14 +607,24 @@ export const content: ProblemContent = {
           <p>Walk through the hold-and-confirm pattern: reserve with a 15-minute TTL, charge payment, and atomically confirm. Multi-night bookings must lock every room-night row in the date range, rolling back the entire reservation on any partial failure.</p>
           <section>
             <h3>Search Service and Elasticsearch</h3>
-            <p>Search is read-heavy and cacheable; begin here because it is the user entry point, while making clear that Elasticsearch is not the source of truth for availability.</p>
-            <p>The Search Service evaluates bounding-box geo queries, full-text hotel name queries, and faceted filters (star rating, amenities, price range). Elasticsearch returns candidate hotels, the Availability Service validates inventory against Redis, the Pricing Service computes dynamic rates, and the service returns sorted results.</p>
+            <p>Search is read-heavy and cacheable, so begin here because it is the user entry point, while making clear that Elasticsearch is not the source of truth for availability.</p>
+            <p>The Search Service evaluates bounding-box geo queries, full-text hotel name queries, and faceted filters (star rating, amenities, price range). Elasticsearch returns candidate hotels, the Search Service validates the top 50 against the Redis availability bitmap, the Pricing Service computes dynamic rates, and the service returns sorted results.</p>
+            <CodeBlock language="text" code={searchFlow} />
+          </section>
+
+          <section>
+            <h3>Availability Cache: Redis Bitmap</h3>
+            <p>Each key covers one hotel, one room type and one month, with one bit per day where 1 means available and 0 means booked. A 31-night month is therefore 31 bits, and a result page of 50 hotels costs 50 small reads instead of 50 database queries.</p>
+            <p>The bitmap is refreshed every 30 seconds and is also invalidated on every booking or cancellation through the inventory-updates topic on Kafka. If an event is lost, a bit stays stale for at most 30 seconds until the next refresh, and the authoritative check at booking time catches whatever slips through.</p>
           </section>
 
           <section>
             <h3>Booking Service: Critical Path</h3>
-            <p>The booking service requires careful scrutiny: pessimistic row locks and multi-night atomicity separate a passing design from a staff-level solution.</p>
-            <p>PostgreSQL ACID transactions with <code>SELECT FOR UPDATE</code> prevent double-booking. Under the hold-and-confirm pattern, the system reserves inventory in a <code>PENDING</code> state with a 15-minute TTL, processes card payment, and transitions to <code>CONFIRMED</code>. Multi-night atomicity guarantees that all room-night rows across the entire date range lock together.</p>
+            <p>The booking service requires careful scrutiny, because pessimistic row locks and multi-night atomicity separate a passing design from a staff-level solution.</p>
+            <p>PostgreSQL ACID transactions with <code>SELECT FOR UPDATE</code> prevent double-booking. Under the hold-and-confirm pattern, the system holds the stay in Redis with a 15-minute TTL and records the reservation as <code>PENDING</code>, processes card payment, and then transitions the reservation to <code>CONFIRMED</code> inside the locking transaction. Multi-night atomicity guarantees that all room-night rows across the entire date range lock together.</p>
+            <CodeBlock language="text" code={bookingFlow} />
+            <p>Concurrent stays that overlap, such as Dec 20 to 23 and Dec 22 to 25, share the night of Dec 22. Every transaction locks its rows in ascending date order, so the second transaction waits on the Dec 22 row until the first commits and then reads the decremented count. Because both lock in the same order, they can never wait on each other in a cycle.</p>
+            <p>Payment runs before the transaction so that row locks are never held across a call to an external provider. The cost is a rare race. If the hold has expired and another guest took the last room, the locked check fails after the card was charged, so the Payment Service refunds the charge as a compensating step, the same saga idea covered in <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>. The client retry is idempotent because the reservation_id is the client-generated Idempotency-Key.</p>
           </section>
 
           <section>
@@ -333,6 +643,13 @@ export const content: ProblemContent = {
             <h3>Overbooking Strategy</h3>
             <p>Controlled overbooking is industry-standard practice: evaluate historical no-show probabilities and define explicit walk policies to protect guest experience during sold-out nights.</p>
             <CodeBlock language="text" code={overbookingStrategy} />
+            <p>The cap lives in the data, not in application code. Each room_inventory row carries its own overbooking_limit, so the same locked check that enforces availability also enforces the overbooking ceiling, and a hotel with a lower no-show rate simply gets a lower limit.</p>
+          </section>
+
+          <section>
+            <h3>Cancellation and Inventory Release</h3>
+            <p>Cancellation reverses a booking using the same lock discipline. The Booking Service locks the stay&apos;s room-night rows in ascending date order, decrements booked_rooms on every night, and marks the reservation CANCELLED in one transaction. It then publishes to the inventory-updates topic so the Redis bitmap reflects the freed nights.</p>
+            <p>The cancellation_policy stored on the reservation decides the refund. A free cancellation window returns the full amount, a non-refundable rate returns nothing, and partial refund tiers are read from the policy table. The same policy decides whether the released nights go back on sale.</p>
           </section>
         </div>
       ),
@@ -343,13 +660,32 @@ export const content: ProblemContent = {
       icon: "{ }",
       content: (
         <div className="stack-md">
-          <p>Present search as a cacheable GET and booking as an idempotent POST. Emphasize client-generated reservation tokens and explicit 409 Conflict responses when inventory is exhausted, preventing silent partial bookings.</p>
+          <p>Present search as a cacheable GET and booking as an idempotent POST. The client generates a reservation token and sends it in the Idempotency-Key header, so a retry never creates a second booking. The service answers with an explicit 409 Conflict listing the sold-out nights when inventory is exhausted, which prevents silent partial bookings.</p>
           <section>
-            <CodeBlock language="http" code={`GET  /api/hotels/search?location=NYC&checkin=2026-12-20&checkout=2026-12-25&guests=2
-POST /api/bookings          → {hotel_id, room_type, checkin, checkout, guest_info, payment}
-GET  /api/bookings/{id}     → Booking details
-DELETE /api/bookings/{id}   → Cancel
-GET  /api/hotels/{id}/availability → start=...&end=...`} />
+            <h3>Search Hotels</h3>
+            <CodeBlock language="http" code={searchExample} />
+          </section>
+          <section>
+            <h3>Hold a Stay</h3>
+            <p>The checkout page calls this endpoint when the guest starts to pay. It places the Redis hold for 15 minutes and creates the PENDING reservation, and the Idempotency-Key becomes the reservation_id.</p>
+            <CodeBlock language="http" code={holdExample} />
+          </section>
+          <section>
+            <h3>Create Booking</h3>
+            <p>The booking call carries the same Idempotency-Key together with the payment, so the service reuses the existing hold. A client that skips the hold call gets the hold placed inside this request instead.</p>
+            <CodeBlock language="http" code={createBookingExample} />
+          </section>
+          <section>
+            <h3>Get Booking</h3>
+            <CodeBlock language="http" code={getBookingExample} />
+          </section>
+          <section>
+            <h3>Cancel Booking</h3>
+            <CodeBlock language="http" code={cancelBookingExample} />
+          </section>
+          <section>
+            <h3>Check Availability</h3>
+            <CodeBlock language="http" code={availabilityExample} />
           </section>
           <section>
             <h3>Common Error Responses</h3>
@@ -366,10 +702,17 @@ GET  /api/hotels/{id}/availability → start=...&end=...`} />
         <div className="stack-md">
           <section>
             <h3>PostgreSQL</h3>
+            <p>The room_inventory table holds one row per hotel, room type and date and is pre-created for the booking window, which is what makes row locks sufficient for correctness. The reservations table holds one row per booking and uses the client token as its primary key.</p>
             <CodeBlock language="sql" code={pgSchema} />
           </section>
           <section>
+            <h3>Redis: Availability Bitmap and Holds</h3>
+            <p>The bitmap answers search availability without touching PostgreSQL, and each hold key carries a 900 second TTL so abandoned checkouts clean themselves up.</p>
+            <CodeBlock language="redis" code={availabilityBitmap} />
+          </section>
+          <section>
             <h3>Booking Transaction: Race Condition Prevention</h3>
+            <p>The confirm transaction locks every night in date order, checks each against its limit, decrements them together, and flips the reservation from PENDING to CONFIRMED in the same commit.</p>
             <CodeBlock language="sql" code={bookingTransaction} />
           </section>
         </div>
@@ -381,9 +724,13 @@ GET  /api/hotels/{id}/availability → start=...&end=...`} />
       icon: "⛨",
       content: (
         <ul>
-          <li><strong>Payment failure after inventory reserved</strong>: Hold for 15 minutes with automatic inventory release if payment is not completed.</li>
-          <li><strong>Double-booking prevention</strong>: Use SELECT FOR UPDATE within transaction isolation to serialize concurrent bookings on the same room-night.</li>
+          <li><strong>Payment failure after inventory reserved</strong>: The Redis hold lasts 15 minutes with automatic inventory release if payment is not completed, and the reconciliation job cancels reservations that stay PENDING.</li>
+          <li><strong>Payment captured but confirm fails</strong>: The Payment Service refunds the charge or voids the authorization as a compensating step in a saga (see <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>), and the booking retry is safe because the Idempotency-Key maps to one reservation (see <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>).</li>
+          <li><strong>Double-booking prevention</strong>: Use SELECT FOR UPDATE within transaction isolation to serialize concurrent bookings on the same room-night, locking rows in ascending date order so overlapping stays cannot deadlock.</li>
           <li><strong>Search-to-book staleness</strong>: Availability shown in search results may lag by seconds, so the system executes an authoritative check at booking time.</li>
+          <li><strong>Hot hotel lock contention</strong>: Booking requests queue per hotel, the confirm transaction stays short because payment runs outside it, and an alert fires when the retry rate passes 5%.</li>
+          <li><strong>Redis outage</strong>: Holds cannot be placed and bitmaps go cold, but the PostgreSQL confirm is authoritative, so bookings continue without a hold and accept more post-payment refunds. Search returns Elasticsearch results without live availability filtering instead of falling back to millions of database queries per second.</li>
+          <li><strong>Shard failure</strong>: Sharding by hotel_id confines an outage to the roughly 62,500 hotels on that shard, while the other 15 shards keep serving searches and bookings.</li>
           <li><strong>Rate parity</strong>: Room prices must remain consistent across distribution channels, enforced by a centralized pricing service.</li>
         </ul>
       ),
@@ -402,12 +749,20 @@ GET  /api/hotels/{id}/availability → start=...&end=...`} />
             <CodeBlock language="text" code={vsTicketing} />
           </section>
           <section>
+            <h3>Related Problems and Concepts</h3>
+            <p>
+              The count-based inventory and hold-then-confirm flow share ideas with the <Link prefetch={false} href="/system-design/problems/66-inventory-management-system" className="content-internal-link">Inventory Management System</Link>, and hot hotels at holiday peak resemble the contention in a <Link prefetch={false} href="/system-design/problems/68-flash-sale-system" className="content-internal-link">Flash Sale System</Link>. The charge and refund side is covered in <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link>, the search tier in <Link prefetch={false} href="/system-design/problems/117-elasticsearch-search-cluster" className="content-internal-link">Elasticsearch Search Cluster</Link>, and demand-driven rates in <Link prefetch={false} href="/system-design/problems/73-surge-pricing-system" className="content-internal-link">Surge Pricing System</Link>.
+            </p>
+            <p>
+              For the underlying concepts, review <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link> for the hotel_id shards, <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link> for the bitmap refresh, and <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and Consistency Models</Link> for the split between stale search and authoritative booking. <Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">System Design Interview Patterns</Link> covers how to structure the conversation.
+            </p>
+          </section>
+          <section>
             <h3>Interview Walkthrough</h3>
             <ul>
-
               <li>
                 <strong>25-minute cut</strong>
-                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip the scale and revenue depth unless the interviewer pushes toward staff level.</p>
                 <ul className="minute-cut-list">
                   <li>Room-night inventory (8 min)</li>
                   <li>Hold with 15-min TTL at checkout (9 min)</li>
@@ -416,9 +771,10 @@ GET  /api/hotels/{id}/availability → start=...&end=...`} />
               </li>
               <li>Pooled inventory model: guests book a room type (such as Deluxe King for 3 nights) rather than a specific room, deferring physical room assignment to check-in.</li>
               <li>Controlled overbooking with no-show prediction: cap the overbooking ratio and reconcile with walk-in and no-show statistics daily.</li>
-              <li>Atomic booking via <code>SELECT FOR UPDATE</code> on <code>room_inventory</code> rows across the date range to prevent double-booking under concurrent requests.</li>
+              <li>Atomic booking via <code>SELECT FOR UPDATE</code> on <code>room_inventory</code> rows across the date range to prevent double-booking under concurrent requests, locking in date order so overlapping stays cannot deadlock.</li>
+              <li>Name the isolation level: READ COMMITTED with row locks is enough because inventory rows are pre-created, and SERIALIZABLE would only add retries on the hottest hotels.</li>
               <li>Search displays eventually consistent availability, while final atomic inventory verification occurs at booking time.</li>
-              <li>Payment authorization holds use a 15-minute TTL to automatically release inventory if checkout is abandoned.</li>
+              <li>Inventory holds use a 15-minute TTL to automatically release inventory if checkout is abandoned, and payment runs before the locking transaction so row locks never span the card call.</li>
               <li>Rate parity across OTAs requires a centralized pricing service to ensure the same room displays identical pricing across channels.</li>
               <li>Common pitfall: decrementing inventory in the search index at query time, where race conditions between search and book cause double-bookings.</li>
             </ul>
@@ -434,27 +790,46 @@ GET  /api/hotels/{id}/availability → start=...&end=...`} />
         <div className="stack-md">
           <section>
             <h3>Scalability: Sharding Strategy</h3>
+            <p>Sharding by hotel_id keeps every booking on one shard, which is what lets the confirm stay an ordinary ACID transaction instead of a distributed one. Search is the only cross-shard operation.</p>
             <CodeBlock language="text" code={shardingStrategy} />
           </section>
 
           <section>
             <h3>Race Condition: Isolation Levels</h3>
-            <p>READ COMMITTED + FOR UPDATE is sufficient since room_inventory rows are pre-created. No INSERTs during booking: only UPDATEs. SERIALIZABLE not needed.</p>
+            <p>READ COMMITTED with FOR UPDATE is sufficient because the room_inventory rows are pre-created. A booking issues no INSERTs against inventory, only UPDATEs, so no new row can appear inside the locked date range and phantom reads cannot occur. FOR UPDATE makes a second transaction wait on the first, and once the first commits, READ COMMITTED lets the waiter re-read the latest committed count before it decides.</p>
+            <p>SERIALIZABLE is not needed. It would only add serialization failures and client retries on exactly the hottest hotels, so a lock timeout incident is fixed by failing closed and adding a CHECK constraint rather than by raising the isolation level.</p>
           </section>
 
           <section>
             <h3>Pooled Inventory vs Named-Room Assignment</h3>
-            <p>Pooled: "5 Deluxe King rooms available": any of the 5 rooms. Simpler booking logic, flexible. Named: Room 401 tracked individually. Industry practice: Pooled inventory for booking, named assignment at check-in. Exception: luxury hotels sell specific rooms.</p>
+            <p>The choice decides how many rows a stay must lock and whether the guest can pick a specific room.</p>
+            <ContentTable
+              headers={["Approach", "How it works", "Pros", "Cons"]}
+              rows={pooledVsNamedRows}
+            />
+            <p>Industry practice is pooled inventory for booking with named assignment at check-in. The exception is luxury hotels, which sell specific rooms.</p>
+          </section>
+
+          <section>
+            <h3>Hold First vs Database First</h3>
+            <p>The order of the hold, the payment and the inventory decrement decides where abandoned checkouts land and which failure the system must repair.</p>
+            <ContentTable
+              headers={["Approach", "How it works", "Pros", "Cons"]}
+              rows={holdVsReserveRows}
+            />
+            <p>The Redis hold wins because abandoned checkouts are a normal part of traffic, since the hold-to-confirm target is only above 60%, and they should not write to the hottest PostgreSQL rows. The occasional refund after an expired hold is a small price for that.</p>
           </section>
 
           <section>
             <h3>Eager Payment vs Lazy Payment</h3>
-            <p>Hybrid (industry standard): An authorization hold at booking validates the card. A no-show fee charges 1 night if the guest does not cancel within the policy window. Non-refundable rates charge immediately in exchange for a discounted price.</p>
+            <p>Hybrid (industry standard): An authorization hold at booking validates the card, a no-show fee charges 1 night if the guest does not cancel within the policy window, and non-refundable rates charge immediately in exchange for a discounted price.</p>
           </section>
 
           <section>
             <h3>Search Staleness vs Real-Time Availability</h3>
+            <p>Showing live availability on every result would crush the database, while a cached bitmap trades a small booking failure rate for a much cheaper search path.</p>
             <CodeBlock language="text" code={searchStaleness} />
+            <p>At the 5x holiday peak, Option 1 would grow from 2.5M to 12.5M database queries per second, so Option 1 cannot survive the peak. Option 2 is the recommended design, with Option 3 as an optional tweak that hides nearly sold-out hotels, and the locked check at booking time keeps correctness independent of how stale the bitmap is.</p>
           </section>
         </div>
       ),

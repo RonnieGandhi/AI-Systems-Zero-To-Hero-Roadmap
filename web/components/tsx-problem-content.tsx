@@ -16,6 +16,7 @@ import { normalizeProblemSections, type NormalizedSection } from "@/lib/normaliz
 import { RichText } from "@/components/rich-text";
 import { ProblemCtas } from "./problem-ctas";
 import { QuickCardView } from "./quick-card";
+import { VariantBanner } from "./variant-banner";
 import { PageFeedback } from "./page-feedback";
 import { CommentsSection } from "./comments-section";
 
@@ -95,6 +96,9 @@ function ProblemContentInner({
           {isHldProblem && <DepthToggle />}
           <ProblemCtas />
           {content.quickCard && <QuickCardView card={content.quickCard} />}
+          {content.variantOf && (
+            <VariantBanner variant={content.variantOf} area={section === "machine-coding" ? "machine-coding" : "system-design"} />
+          )}
           {sections.map((sec, i) => (
             <ContentSection
               key={`${sec.type}-${i}`}

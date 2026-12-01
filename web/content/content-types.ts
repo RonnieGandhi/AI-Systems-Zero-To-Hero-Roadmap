@@ -71,9 +71,27 @@ export interface LldQuickCard {
 
 export type QuickCard = HldQuickCard | LldQuickCard;
 
+/**
+ * Marks a problem as a variant of, or a harder extension level of, another problem in the same area,
+ * so the page can open with what stays the same and what changes. Validated by scripts/validate-quick-cards.ts.
+ */
+export interface VariantOf {
+  /** Slug of the base problem in the same area (system design or machine coding). */
+  slug: string;
+  /** Exact title of the base problem, shown as the link text. */
+  baseTitle: string;
+  /** "variant" is a sibling design with a different focus. "extension" is the harder follow-up level. */
+  relation: "variant" | "extension";
+  /** One sentence on what carries over from the base design unchanged. */
+  same: string;
+  /** 2 to 4 things that differ from the base design. */
+  changes: string[];
+}
+
 export interface ProblemContent {
   slug: string;
   quickCard?: QuickCard;
+  variantOf?: VariantOf;
   category?: string;
   difficulty?: "easy" | "medium" | "hard";
   stars?: number;

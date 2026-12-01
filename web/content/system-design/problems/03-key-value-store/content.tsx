@@ -127,6 +127,7 @@ export const content: ProblemContent = {
     "08-replication-failover-and-leader-election",
     "09-sharding-and-partitioning",
     "23-wal-and-data-durability",
+    "38-multi-region-and-disaster-recovery",
   ],
   seniorDepth: {
     slug: "03-key-value-store",

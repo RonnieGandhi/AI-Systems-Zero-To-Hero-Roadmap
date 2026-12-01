@@ -157,7 +157,7 @@ export const content: ProblemContent = {
   difficulty: "medium",
   companies: ["Uber", "Lyft", "Lime"],
   apiErrorDomains: ["realtime"],
-  relatedConcepts: ["31-system-design-interview-patterns", "06-sql-vs-nosql", "11-distributed-transactions-2pc-vs-saga", "04-scaling-0-to-1m-users"],
+  relatedConcepts: ["31-system-design-interview-patterns", "06-sql-vs-nosql", "11-distributed-transactions-2pc-vs-saga", "04-scaling-0-to-1m-users", "41-geospatial-indexing-geohash-quadtree-and-s2"],
   seniorDepth: {
     "slug": "59-bike-sharing-system",
     "targetLevel": "senior",

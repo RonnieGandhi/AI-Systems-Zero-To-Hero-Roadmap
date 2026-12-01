@@ -269,6 +269,7 @@ export const content: ProblemContent = {
     "03-network-protocols-http-grpc-websocket-dns",
     "13-redis-patterns-for-interview-systems",
     "28-gossip-protocol",
+    "39-real-time-delivery-websocket-sse-and-polling",
   ],
   seniorDepth: {
     slug: "50-user-presence-system",

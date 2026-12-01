@@ -307,7 +307,7 @@ export const content: ProblemContent = {
   category: "realtime-systems",
   difficulty: "hard",
   companies: ["Meta", "Google", "Twitch", "ByteDance"],
-  relatedConcepts: ["31-system-design-interview-patterns", "03-network-protocols-http-grpc-websocket-dns", "17-message-queues-fundamentals", "12-caching-patterns-and-invalidation"],
+  relatedConcepts: ["31-system-design-interview-patterns", "03-network-protocols-http-grpc-websocket-dns", "17-message-queues-fundamentals", "12-caching-patterns-and-invalidation", "39-real-time-delivery-websocket-sse-and-polling"],
   seniorDepth: {
     "slug": "36-live-comments-system",
     "targetLevel": "senior",

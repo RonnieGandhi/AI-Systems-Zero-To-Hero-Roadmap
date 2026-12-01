@@ -135,7 +135,7 @@ export const content: ProblemContent = {
   difficulty: "medium",
   companies: ["Uber", "Lyft", "DoorDash", "Google"],
   apiErrorDomains: ["realtime"],
-  relatedConcepts: ["06-sql-vs-nosql", "05-consistent-hashing", "20-stream-processing-basics", "31-system-design-interview-patterns"],
+  relatedConcepts: ["06-sql-vs-nosql", "05-consistent-hashing", "20-stream-processing-basics", "31-system-design-interview-patterns", "41-geospatial-indexing-geohash-quadtree-and-s2"],
   seniorDepth: {
     "slug": "55-geofencing-service",
     "targetLevel": "senior",

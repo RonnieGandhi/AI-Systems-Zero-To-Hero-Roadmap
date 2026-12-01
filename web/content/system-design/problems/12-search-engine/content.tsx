@@ -267,6 +267,7 @@ export const content: ProblemContent = {
     "24-distributed-file-systems-gfs-hdfs",
     "20-stream-processing-basics",
     "31-system-design-interview-patterns",
+    "40-search-and-inverted-index-fundamentals",
   ],
   seniorDepth: {
     slug: "12-search-engine",

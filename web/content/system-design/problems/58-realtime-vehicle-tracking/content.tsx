@@ -85,7 +85,7 @@ export const content: ProblemContent = {
   difficulty: "medium",
   companies: ["Uber", "Lyft", "Grab", "DoorDash"],
   apiErrorDomains: ["realtime"],
-  relatedConcepts: ["31-system-design-interview-patterns", "03-network-protocols-http-grpc-websocket-dns", "20-stream-processing-basics", "12-caching-patterns-and-invalidation", "18-kafka-architecture-and-guarantees", "13-redis-patterns-for-interview-systems", "33-time-series-and-metrics-storage"],
+  relatedConcepts: ["31-system-design-interview-patterns", "03-network-protocols-http-grpc-websocket-dns", "20-stream-processing-basics", "12-caching-patterns-and-invalidation", "18-kafka-architecture-and-guarantees", "13-redis-patterns-for-interview-systems", "33-time-series-and-metrics-storage", "39-real-time-delivery-websocket-sse-and-polling", "41-geospatial-indexing-geohash-quadtree-and-s2"],
   seniorDepth: {
     slug: "58-realtime-vehicle-tracking",
     targetLevel: "senior",

@@ -2894,6 +2894,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "Geospatial Indexing: Geohash, Quadtree, S2 and H3",
+    "href": "/system-design/core-concepts/41-geospatial-indexing-geohash-quadtree-and-s2",
+    "slug": "41-geospatial-indexing-geohash-quadtree-and-s2",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "Design a Unique ID Generator (Twitter Snowflake)",
     "href": "/system-design/problems/04-unique-id-generator",
     "slug": "04-unique-id-generator",
@@ -3335,6 +3342,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Multi-Region Architecture and Disaster Recovery",
+    "href": "/system-design/core-concepts/38-multi-region-and-disaster-recovery",
+    "slug": "38-multi-region-and-disaster-recovery",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Multi Region Architecture and Disaster Recovery",
+    "href": "/system-design/core-concepts/38-multi-region-and-disaster-recovery",
+    "slug": "38-multi-region-and-disaster-recovery",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "URL Shortener (TinyURL / Bit.ly) System Design",
     "href": "/system-design/problems/01-url-shortener",
     "slug": "01-url-shortener",
@@ -3543,6 +3564,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "slug": "106-distributed-coordination-zookeeper",
     "wordBoundary": true,
     "priority": 45
+  },
+  {
+    "text": "Real-Time Delivery: WebSocket, SSE and Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Real Time Delivery: WebSocket, SSE and Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
   },
   {
     "text": "URL Shortener (TinyURL / Bit.ly) Architecture",
@@ -4049,6 +4084,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "Real Time Delivery Websocket Sse And Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Real-Time Delivery Websocket Sse And Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "Design Timeline and Tweet Service (Twitter)",
     "href": "/system-design/problems/08-twitter-timeline",
     "slug": "08-twitter-timeline",
@@ -4299,6 +4348,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "slug": "118-cicd-platform-gitlab-github-actions",
     "wordBoundary": true,
     "priority": 45
+  },
+  {
+    "text": "Geospatial Indexing Geohash Quadtree And S2",
+    "href": "/system-design/core-concepts/41-geospatial-indexing-geohash-quadtree-and-s2",
+    "slug": "41-geospatial-indexing-geohash-quadtree-and-s2",
+    "wordBoundary": true,
+    "priority": 44
   },
   {
     "text": "Distributed Stream Processing Architecture",
@@ -5771,6 +5827,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 42
   },
   {
+    "text": "Search and Inverted Index Fundamentals",
+    "href": "/system-design/core-concepts/40-search-and-inverted-index-fundamentals",
+    "slug": "40-search-and-inverted-index-fundamentals",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Search And Inverted Index Fundamentals",
+    "href": "/system-design/core-concepts/40-search-and-inverted-index-fundamentals",
+    "slug": "40-search-and-inverted-index-fundamentals",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
     "text": "Design a Key-Value Store Architecture",
     "href": "/system-design/problems/03-key-value-store",
     "slug": "03-key-value-store",
@@ -7132,6 +7202,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Idempotency & Exactly Once Effects",
     "href": "/system-design/core-concepts/34-idempotency-and-exactly-once-effects",
     "slug": "34-idempotency-and-exactly-once-effects",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Multi Region And Disaster Recovery",
+    "href": "/system-design/core-concepts/38-multi-region-and-disaster-recovery",
+    "slug": "38-multi-region-and-disaster-recovery",
     "wordBoundary": true,
     "priority": 38
   },
@@ -8735,6 +8812,34 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Vector Embeddings & ANN Search",
     "href": "/system-design/core-concepts/35-vector-embeddings-and-ann-search",
     "slug": "35-vector-embeddings-and-ann-search",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Backpressure and Load Shedding",
+    "href": "/system-design/core-concepts/37-backpressure-and-load-shedding",
+    "slug": "37-backpressure-and-load-shedding",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Backpressure And Load Shedding",
+    "href": "/system-design/core-concepts/37-backpressure-and-load-shedding",
+    "slug": "37-backpressure-and-load-shedding",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Transaction Isolation and MVCC",
+    "href": "/system-design/core-concepts/42-transaction-isolation-and-mvcc",
+    "slug": "42-transaction-isolation-and-mvcc",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Transaction Isolation And Mvcc",
+    "href": "/system-design/core-concepts/42-transaction-isolation-and-mvcc",
+    "slug": "42-transaction-isolation-and-mvcc",
     "wordBoundary": true,
     "priority": 34
   },
@@ -15887,6 +15992,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "Geospatial Indexing: Geohash, Quadtree, S2 and H3",
+    "href": "/system-design/core-concepts/41-geospatial-indexing-geohash-quadtree-and-s2",
+    "slug": "41-geospatial-indexing-geohash-quadtree-and-s2",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "Search Ranking (Learning to Rank) Machine Coding",
     "href": "/machine-coding/problems/100-search-ranking",
     "slug": "100-search-ranking",
@@ -15915,6 +16027,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Multi-Region Architecture and Disaster Recovery",
+    "href": "/system-design/core-concepts/38-multi-region-and-disaster-recovery",
+    "slug": "38-multi-region-and-disaster-recovery",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Multi Region Architecture and Disaster Recovery",
+    "href": "/system-design/core-concepts/38-multi-region-and-disaster-recovery",
+    "slug": "38-multi-region-and-disaster-recovery",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "Survey Monkey (Survey System) Low Level Design",
     "href": "/machine-coding/problems/43-survey-monkey",
     "slug": "43-survey-monkey",
@@ -15927,6 +16053,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "slug": "86-inventory-advanced",
     "wordBoundary": true,
     "priority": 45
+  },
+  {
+    "text": "Real-Time Delivery: WebSocket, SSE and Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Real Time Delivery: WebSocket, SSE and Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
   },
   {
     "text": "Online Judge (LeetCode-lite) Low Level Design",
@@ -16055,6 +16195,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "Real Time Delivery Websocket Sse And Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Real-Time Delivery Websocket Sse And Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "Movie Booking (BookMyShow) Low Level Design",
     "href": "/machine-coding/problems/06-movie-booking-bms",
     "slug": "06-movie-booking-bms",
@@ -16130,6 +16284,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "slug": "82-tinder-advanced",
     "wordBoundary": true,
     "priority": 45
+  },
+  {
+    "text": "Geospatial Indexing Geohash Quadtree And S2",
+    "href": "/system-design/core-concepts/41-geospatial-indexing-geohash-quadtree-and-s2",
+    "slug": "41-geospatial-indexing-geohash-quadtree-and-s2",
+    "wordBoundary": true,
+    "priority": 44
   },
   {
     "text": "In-Memory Key-Value Store Low Level Design",
@@ -16772,6 +16933,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Circuit Breakers, Retries, & Bulkheads",
     "href": "/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads",
     "slug": "25-circuit-breaker-retries-and-bulkheads",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Search and Inverted Index Fundamentals",
+    "href": "/system-design/core-concepts/40-search-and-inverted-index-fundamentals",
+    "slug": "40-search-and-inverted-index-fundamentals",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Search And Inverted Index Fundamentals",
+    "href": "/system-design/core-concepts/40-search-and-inverted-index-fundamentals",
+    "slug": "40-search-and-inverted-index-fundamentals",
     "wordBoundary": true,
     "priority": 42
   },
@@ -17598,6 +17773,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Idempotency & Exactly Once Effects",
     "href": "/system-design/core-concepts/34-idempotency-and-exactly-once-effects",
     "slug": "34-idempotency-and-exactly-once-effects",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Multi Region And Disaster Recovery",
+    "href": "/system-design/core-concepts/38-multi-region-and-disaster-recovery",
+    "slug": "38-multi-region-and-disaster-recovery",
     "wordBoundary": true,
     "priority": 38
   },
@@ -19103,6 +19285,34 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Vector Embeddings & ANN Search",
     "href": "/system-design/core-concepts/35-vector-embeddings-and-ann-search",
     "slug": "35-vector-embeddings-and-ann-search",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Backpressure and Load Shedding",
+    "href": "/system-design/core-concepts/37-backpressure-and-load-shedding",
+    "slug": "37-backpressure-and-load-shedding",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Backpressure And Load Shedding",
+    "href": "/system-design/core-concepts/37-backpressure-and-load-shedding",
+    "slug": "37-backpressure-and-load-shedding",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Transaction Isolation and MVCC",
+    "href": "/system-design/core-concepts/42-transaction-isolation-and-mvcc",
+    "slug": "42-transaction-isolation-and-mvcc",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Transaction Isolation And Mvcc",
+    "href": "/system-design/core-concepts/42-transaction-isolation-and-mvcc",
+    "slug": "42-transaction-isolation-and-mvcc",
     "wordBoundary": true,
     "priority": 34
   },

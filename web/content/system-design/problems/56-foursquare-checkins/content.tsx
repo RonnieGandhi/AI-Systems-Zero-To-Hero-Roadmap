@@ -132,7 +132,7 @@ export const content: ProblemContent = {
   category: "geo-location",
   difficulty: "medium",
   companies: ["Airbnb", "Uber", "Foursquare", "Google"],
-  relatedConcepts: ["09-sharding-and-partitioning", "06-sql-vs-nosql", "12-caching-patterns-and-invalidation", "31-system-design-interview-patterns"],
+  relatedConcepts: ["09-sharding-and-partitioning", "06-sql-vs-nosql", "12-caching-patterns-and-invalidation", "31-system-design-interview-patterns", "41-geospatial-indexing-geohash-quadtree-and-s2"],
   seniorDepth: {
     "slug": "56-foursquare-checkins",
     "targetLevel": "senior",

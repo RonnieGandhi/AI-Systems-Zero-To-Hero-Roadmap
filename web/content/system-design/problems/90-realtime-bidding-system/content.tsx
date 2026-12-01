@@ -82,7 +82,7 @@ export const content: ProblemContent = {
   category: "data-analytics",
   difficulty: "hard",
   companies: ["Google", "TradeDesk", "Meta", "Yahoo"],
-  relatedConcepts: ["31-system-design-interview-patterns", "13-redis-patterns-for-interview-systems", "01-back-of-the-envelope-estimation", "03-network-protocols-http-grpc-websocket-dns"],
+  relatedConcepts: ["31-system-design-interview-patterns", "13-redis-patterns-for-interview-systems", "01-back-of-the-envelope-estimation", "03-network-protocols-http-grpc-websocket-dns", "37-backpressure-and-load-shedding"],
   seniorDepth: {
     slug: "90-realtime-bidding-system",
     targetLevel: "staff",

@@ -93,6 +93,7 @@ export const content: ProblemContent = {
     "13-redis-patterns-for-interview-systems",
     "31-system-design-interview-patterns",
     "11-distributed-transactions-2pc-vs-saga",
+    "42-transaction-isolation-and-mvcc",
   ],
   seniorDepth: {
     slug: "23-ticketing-system",

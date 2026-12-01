@@ -508,7 +508,7 @@ export const content: ProblemContent = {
   category: "infrastructure",
   difficulty: "medium",
   companies: ["LinkedIn", "Confluent", "Uber", "Netflix"],
-  relatedConcepts: ["17-message-queues-fundamentals", "18-kafka-architecture-and-guarantees", "07-cap-theorem-and-consistency-models", "08-replication-failover-and-leader-election"],
+  relatedConcepts: ["17-message-queues-fundamentals", "18-kafka-architecture-and-guarantees", "07-cap-theorem-and-consistency-models", "08-replication-failover-and-leader-election", "37-backpressure-and-load-shedding"],
   seniorDepth: {
     "slug": "32-distributed-message-broker",
     "targetLevel": "staff",

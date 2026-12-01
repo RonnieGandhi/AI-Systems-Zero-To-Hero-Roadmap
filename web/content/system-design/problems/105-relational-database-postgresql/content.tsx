@@ -87,6 +87,7 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "105-relational-database-postgresql",
+  relatedConcepts: ["42-transaction-isolation-and-mvcc"],
   quickCard: {
     kind: "hld",
     archetype: "A single node OLTP engine where WAL before data gives durability, MVCC tuple versions give non-blocking reads, and VACUUM pays the bill.",

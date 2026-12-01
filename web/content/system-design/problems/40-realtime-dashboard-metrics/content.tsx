@@ -489,7 +489,7 @@ export const content: ProblemContent = {
   difficulty: "medium",
   companies: ["Datadog", "Uber", "Grafana", "AWS"],
   apiErrorDomains: ["search"],
-  relatedConcepts: ["20-stream-processing-basics", "33-time-series-and-metrics-storage", "03-network-protocols-http-grpc-websocket-dns", "12-caching-patterns-and-invalidation"],
+  relatedConcepts: ["20-stream-processing-basics", "33-time-series-and-metrics-storage", "03-network-protocols-http-grpc-websocket-dns", "12-caching-patterns-and-invalidation", "39-real-time-delivery-websocket-sse-and-polling"],
   seniorDepth: {
     slug: "40-realtime-dashboard-metrics",
     targetLevel: "senior",

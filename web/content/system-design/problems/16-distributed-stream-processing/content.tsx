@@ -745,7 +745,7 @@ export const content: ProblemContent = {
   category: "data-analytics",
   difficulty: "medium",
   companies: ["Netflix", "Uber", "LinkedIn", "Stripe"],
-  relatedConcepts: ["18-kafka-architecture-and-guarantees", "20-stream-processing-basics", "17-message-queues-fundamentals", "07-cap-theorem-and-consistency-models"],
+  relatedConcepts: ["18-kafka-architecture-and-guarantees", "20-stream-processing-basics", "17-message-queues-fundamentals", "07-cap-theorem-and-consistency-models", "37-backpressure-and-load-shedding"],
   seniorDepth: {
     "slug": "16-distributed-stream-processing",
     "targetLevel": "senior",

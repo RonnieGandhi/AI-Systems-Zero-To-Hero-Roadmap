@@ -110,7 +110,7 @@ export const content: ProblemContent = {
   difficulty: "medium",
   companies: ["Uber", "Lyft", "Grab", "Didi", "Google"],
   apiErrorDomains: ["realtime"],
-  relatedConcepts: ["31-system-design-interview-patterns", "09-sharding-and-partitioning", "03-network-protocols-http-grpc-websocket-dns", "12-caching-patterns-and-invalidation"],
+  relatedConcepts: ["31-system-design-interview-patterns", "09-sharding-and-partitioning", "03-network-protocols-http-grpc-websocket-dns", "12-caching-patterns-and-invalidation", "41-geospatial-indexing-geohash-quadtree-and-s2"],
   seniorDepth: {
     "slug": "19-ride-hailing-uber",
     "targetLevel": "senior",

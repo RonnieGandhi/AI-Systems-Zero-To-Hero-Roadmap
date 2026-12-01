@@ -184,7 +184,7 @@ export const content: ProblemContent = {
   category: "infrastructure",
   difficulty: "medium",
   companies: ["AWS", "Google", "Microsoft", "Dropbox"],
-  relatedConcepts: ["08-replication-failover-and-leader-election", "22-raid-and-durability-basics", "23-wal-and-data-durability", "24-distributed-file-systems-gfs-hdfs"],
+  relatedConcepts: ["08-replication-failover-and-leader-election", "22-raid-and-durability-basics", "23-wal-and-data-durability", "24-distributed-file-systems-gfs-hdfs", "38-multi-region-and-disaster-recovery"],
   seniorDepth: {
     "slug": "97-backup-disaster-recovery",
     "targetLevel": "staff",

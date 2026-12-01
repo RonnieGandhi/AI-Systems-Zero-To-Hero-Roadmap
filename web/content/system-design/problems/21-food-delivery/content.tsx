@@ -409,7 +409,7 @@ export const content: ProblemContent = {
   difficulty: "medium",
   companies: ["DoorDash", "Uber", "Instacart", "Grubhub"],
   apiErrorDomains: ["realtime"],
-  relatedConcepts: ["31-system-design-interview-patterns", "11-distributed-transactions-2pc-vs-saga", "17-message-queues-fundamentals", "04-scaling-0-to-1m-users"],
+  relatedConcepts: ["31-system-design-interview-patterns", "11-distributed-transactions-2pc-vs-saga", "17-message-queues-fundamentals", "04-scaling-0-to-1m-users", "41-geospatial-indexing-geohash-quadtree-and-s2"],
   seniorDepth: {
     slug: "21-food-delivery",
     targetLevel: "senior",

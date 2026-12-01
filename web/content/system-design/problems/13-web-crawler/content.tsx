@@ -112,7 +112,7 @@ export const content: ProblemContent = {
   difficulty: "medium",
   companies: ["Google", "Microsoft", "Yahoo"],
   apiErrorDomains: ["queue"],
-  relatedConcepts: ["17-message-queues-fundamentals", "05-consistent-hashing", "24-distributed-file-systems-gfs-hdfs", "31-system-design-interview-patterns"],
+  relatedConcepts: ["17-message-queues-fundamentals", "05-consistent-hashing", "24-distributed-file-systems-gfs-hdfs", "31-system-design-interview-patterns", "40-search-and-inverted-index-fundamentals"],
   seniorDepth: {
     slug: "13-web-crawler",
     targetLevel: "senior",

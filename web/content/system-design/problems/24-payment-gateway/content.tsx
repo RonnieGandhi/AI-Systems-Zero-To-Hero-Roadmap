@@ -359,7 +359,7 @@ export const content: ProblemContent = {
   difficulty: "medium",
   companies: ["Stripe", "PayPal", "Square", "Adyen", "Apple"],
   apiErrorDomains: ["payment"],
-  relatedConcepts: ["11-distributed-transactions-2pc-vs-saga", "07-cap-theorem-and-consistency-models", "25-circuit-breaker-retries-and-bulkheads", "32-api-contract-and-integration-design"],
+  relatedConcepts: ["11-distributed-transactions-2pc-vs-saga", "07-cap-theorem-and-consistency-models", "25-circuit-breaker-retries-and-bulkheads", "32-api-contract-and-integration-design", "38-multi-region-and-disaster-recovery", "42-transaction-isolation-and-mvcc"],
   seniorDepth: {
     slug: "24-payment-gateway",
     targetLevel: "senior",

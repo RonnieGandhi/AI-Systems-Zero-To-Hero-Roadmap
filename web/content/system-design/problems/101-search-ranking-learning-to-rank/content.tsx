@@ -136,6 +136,7 @@ export const content: ProblemContent = {
     "20-stream-processing-basics",
     "26-bloom-filter",
     "31-system-design-interview-patterns",
+    "40-search-and-inverted-index-fundamentals",
   ],
   seniorDepth: {
     slug: "101-search-ranking-learning-to-rank",

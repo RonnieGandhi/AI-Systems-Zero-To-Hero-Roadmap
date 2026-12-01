@@ -13,7 +13,7 @@ export default function SoftwareEngineeringRoadmapPage() {
       title: "Master Core Computer Science Concepts",
       description: "Before diving into complex designs, you must have a solid grasp of how computers and networks communicate. Understand load balancers, caching strategies, database indexing, and API paradigms.",
       links: [
-        { label: "Study all 36 Core Concepts for Interviews", href: "/system-design/core-concepts" },
+        { label: "Study all 42 Core Concepts for Interviews", href: "/system-design/core-concepts" },
         { label: "Prep Plan (curated paths)", href: "/prep-plan" },
       ]
     },

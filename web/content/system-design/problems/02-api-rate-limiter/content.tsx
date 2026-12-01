@@ -299,6 +299,7 @@ export const content: ProblemContent = {
     "13-redis-patterns-for-interview-systems",
     "05-consistent-hashing",
     "32-api-contract-and-integration-design",
+    "37-backpressure-and-load-shedding",
   ],
   seniorDepth: {
     slug: "02-api-rate-limiter",

@@ -216,6 +216,7 @@ export const content: ProblemContent = {
     "09-sharding-and-partitioning",
     "08-replication-failover-and-leader-election",
     "12-caching-patterns-and-invalidation",
+    "40-search-and-inverted-index-fundamentals",
   ],
   seniorDepth: {
     slug: "117-elasticsearch-search-cluster",

@@ -299,6 +299,7 @@ export const content: ProblemContent = {
     "25-circuit-breaker-retries-and-bulkheads",
     "04-scaling-0-to-1m-users",
     "31-system-design-interview-patterns",
+    "39-real-time-delivery-websocket-sse-and-polling",
   ],
   seniorDepth: {
     slug: "05-notification-system",

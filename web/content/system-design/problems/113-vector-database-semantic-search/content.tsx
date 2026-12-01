@@ -300,6 +300,7 @@ export const content: ProblemContent = {
     "09-sharding-and-partitioning",
     "05-consistent-hashing",
     "12-caching-patterns-and-invalidation",
+    "40-search-and-inverted-index-fundamentals",
   ],
   seniorDepth: {
     slug: "113-vector-database-semantic-search",

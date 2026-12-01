@@ -322,7 +322,7 @@ export const content: ProblemContent = {
   difficulty: "medium",
   companies: ["Booking.com", "Expedia", "Airbnb", "TripAdvisor"],
   apiErrorDomains: ["payment"],
-  relatedConcepts: ["11-distributed-transactions-2pc-vs-saga", "07-cap-theorem-and-consistency-models", "31-system-design-interview-patterns", "06-sql-vs-nosql"],
+  relatedConcepts: ["11-distributed-transactions-2pc-vs-saga", "07-cap-theorem-and-consistency-models", "31-system-design-interview-patterns", "06-sql-vs-nosql", "38-multi-region-and-disaster-recovery", "42-transaction-isolation-and-mvcc"],
   seniorDepth: {
     slug: "96-hotel-booking-system",
     targetLevel: "staff",

@@ -129,7 +129,7 @@ export const content: ProblemContent = {
   difficulty: "hard",
   companies: ["Uber", "Lyft", "Google", "Grab"],
   apiErrorDomains: ["realtime"],
-  relatedConcepts: ["12-caching-patterns-and-invalidation", "06-sql-vs-nosql", "01-back-of-the-envelope-estimation", "31-system-design-interview-patterns"],
+  relatedConcepts: ["12-caching-patterns-and-invalidation", "06-sql-vs-nosql", "01-back-of-the-envelope-estimation", "31-system-design-interview-patterns", "41-geospatial-indexing-geohash-quadtree-and-s2"],
   seniorDepth: {
     "slug": "57-eta-calculation-service",
     "targetLevel": "senior",

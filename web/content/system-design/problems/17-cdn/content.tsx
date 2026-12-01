@@ -292,7 +292,7 @@ export const content: ProblemContent = {
   category: "infrastructure",
   difficulty: "medium",
   companies: ["Netflix", "Cloudflare", "Amazon", "Google"],
-  relatedConcepts: ["16-cdn-and-edge-delivery", "15-proxy-and-reverse-proxy-patterns", "04-scaling-0-to-1m-users", "14-load-balancing-algorithms"],
+  relatedConcepts: ["16-cdn-and-edge-delivery", "15-proxy-and-reverse-proxy-patterns", "04-scaling-0-to-1m-users", "14-load-balancing-algorithms", "38-multi-region-and-disaster-recovery"],
   seniorDepth: {
     slug: "17-cdn",
     targetLevel: "senior",

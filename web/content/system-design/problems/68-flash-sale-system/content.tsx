@@ -355,7 +355,7 @@ export const content: ProblemContent = {
   difficulty: "hard",
   companies: ["Alibaba", "Amazon", "Flipkart", "Shopify"],
   apiErrorDomains: ["payment"],
-  relatedConcepts: ["13-redis-patterns-for-interview-systems", "07-cap-theorem-and-consistency-models", "31-system-design-interview-patterns", "09-sharding-and-partitioning"],
+  relatedConcepts: ["13-redis-patterns-for-interview-systems", "07-cap-theorem-and-consistency-models", "31-system-design-interview-patterns", "09-sharding-and-partitioning", "37-backpressure-and-load-shedding", "42-transaction-isolation-and-mvcc"],
   seniorDepth: {
     slug: "68-flash-sale-system",
     targetLevel: "senior",

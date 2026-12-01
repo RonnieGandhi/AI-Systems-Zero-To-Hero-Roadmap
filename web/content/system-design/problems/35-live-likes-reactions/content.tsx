@@ -415,7 +415,7 @@ export const content: ProblemContent = {
   category: "realtime-systems",
   difficulty: "medium",
   companies: ["Meta", "ByteDance", "Twitter", "LinkedIn"],
-  relatedConcepts: ["31-system-design-interview-patterns", "13-redis-patterns-for-interview-systems", "03-network-protocols-http-grpc-websocket-dns", "09-sharding-and-partitioning"],
+  relatedConcepts: ["31-system-design-interview-patterns", "13-redis-patterns-for-interview-systems", "03-network-protocols-http-grpc-websocket-dns", "09-sharding-and-partitioning", "39-real-time-delivery-websocket-sse-and-polling"],
   seniorDepth: {
     "slug": "35-live-likes-reactions",
     "targetLevel": "senior",

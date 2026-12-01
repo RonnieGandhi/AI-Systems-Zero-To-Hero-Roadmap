@@ -147,7 +147,7 @@ export const content: ProblemContent = {
   category: "geo-location",
   difficulty: "hard",
   companies: ["Google", "Apple", "Uber", "Mapbox"],
-  relatedConcepts: ["12-caching-patterns-and-invalidation", "16-cdn-and-edge-delivery", "09-sharding-and-partitioning", "31-system-design-interview-patterns"],
+  relatedConcepts: ["12-caching-patterns-and-invalidation", "16-cdn-and-edge-delivery", "09-sharding-and-partitioning", "31-system-design-interview-patterns", "41-geospatial-indexing-geohash-quadtree-and-s2"],
   seniorDepth: {
     slug: "54-map-rendering-navigation",
     targetLevel: "senior",

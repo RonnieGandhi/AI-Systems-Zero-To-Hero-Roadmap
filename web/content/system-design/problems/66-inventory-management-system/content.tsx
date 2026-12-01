@@ -192,7 +192,7 @@ export const content: ProblemContent = {
   category: "commerce-marketplace",
   difficulty: "hard",
   companies: ["Amazon", "Walmart", "Shopify", "Target"],
-  relatedConcepts: ["07-cap-theorem-and-consistency-models", "11-distributed-transactions-2pc-vs-saga", "06-sql-vs-nosql", "31-system-design-interview-patterns"],
+  relatedConcepts: ["07-cap-theorem-and-consistency-models", "11-distributed-transactions-2pc-vs-saga", "06-sql-vs-nosql", "31-system-design-interview-patterns", "42-transaction-isolation-and-mvcc"],
   seniorDepth: {
     "slug": "66-inventory-management-system",
     "targetLevel": "senior",

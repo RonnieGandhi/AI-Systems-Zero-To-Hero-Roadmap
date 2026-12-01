@@ -76,7 +76,7 @@ export const content: ProblemContent = {
   difficulty: "hard",
   companies: ["Stripe", "Block", "PayPal", "Revolut", "JPMorgan Chase"],
   apiErrorDomains: ["payment"],
-  relatedConcepts: ["11-distributed-transactions-2pc-vs-saga", "07-cap-theorem-and-consistency-models", "23-wal-and-data-durability", "06-sql-vs-nosql"],
+  relatedConcepts: ["11-distributed-transactions-2pc-vs-saga", "07-cap-theorem-and-consistency-models", "23-wal-and-data-durability", "06-sql-vs-nosql", "38-multi-region-and-disaster-recovery", "42-transaction-isolation-and-mvcc"],
   seniorDepth: {
     slug: "78-banking-ledger-system",
     targetLevel: "staff",

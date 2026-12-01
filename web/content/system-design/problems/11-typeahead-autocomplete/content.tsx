@@ -98,7 +98,7 @@ export const content: ProblemContent = {
   difficulty: "easy",
   companies: ["Google", "Microsoft", "Amazon", "Meta"],
   apiErrorDomains: ["search"],
-  relatedConcepts: ["10-indexing-and-query-optimization", "26-bloom-filter", "12-caching-patterns-and-invalidation", "31-system-design-interview-patterns"],
+  relatedConcepts: ["10-indexing-and-query-optimization", "26-bloom-filter", "12-caching-patterns-and-invalidation", "31-system-design-interview-patterns", "40-search-and-inverted-index-fundamentals"],
   seniorDepth: {
     "slug": "11-typeahead-autocomplete",
     "targetLevel": "senior",

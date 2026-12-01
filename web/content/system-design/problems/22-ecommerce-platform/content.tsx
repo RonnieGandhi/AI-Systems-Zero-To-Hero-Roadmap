@@ -478,6 +478,7 @@ export const content: ProblemContent = {
     "11-distributed-transactions-2pc-vs-saga",
     "12-caching-patterns-and-invalidation",
     "30-microservices-patterns-strangler-saga-outbox",
+    "42-transaction-isolation-and-mvcc",
   ],
   seniorDepth: {
     slug: "22-ecommerce-platform",

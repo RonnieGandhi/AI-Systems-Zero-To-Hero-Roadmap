@@ -29,6 +29,11 @@ import * as pattern_state from "./state";
 import * as pattern_strategy from "./strategy";
 import * as pattern_templatemethod from "./templatemethod";
 import * as pattern_visitor from "./visitor";
+import * as pattern_threadpool from "./threadpool";
+import * as pattern_blockingqueue from "./blockingqueue";
+import * as pattern_readwritelock from "./readwritelock";
+import * as pattern_deadlockavoidance from "./deadlockavoidance";
+import * as pattern_lldinterviewframework from "./lldinterviewframework";
 import type { ProblemContent } from "@/content/content-types";
 
 const registry = new Map<string, { title: string, summary: string, content: ProblemContent }>();
@@ -64,6 +69,11 @@ registry.set("state", pattern_state);
 registry.set("strategy", pattern_strategy);
 registry.set("templatemethod", pattern_templatemethod);
 registry.set("visitor", pattern_visitor);
+registry.set("threadpool", pattern_threadpool);
+registry.set("blockingqueue", pattern_blockingqueue);
+registry.set("readwritelock", pattern_readwritelock);
+registry.set("deadlockavoidance", pattern_deadlockavoidance);
+registry.set("lldinterviewframework", pattern_lldinterviewframework);
 
 export function getPattern(slug: string) {
   return registry.get(slug);

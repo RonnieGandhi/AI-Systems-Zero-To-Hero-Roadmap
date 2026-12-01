@@ -1,0 +1,104 @@
+import type { ReactNode } from "react";
+import type { HldQuickCard, LldQuickCard, QuickCard } from "@/content/content-types";
+
+/** Renders `code` spans so identifiers in card text keep their monospace look. */
+function inline(text: string): ReactNode[] {
+  return text.split("`").map((part, i) => (i % 2 === 1 ? <code key={i}>{part}</code> : part));
+}
+
+function Label({ children }: { children: ReactNode }) {
+  return <p className="quick-card-label">{children}</p>;
+}
+
+function HldCard({ card }: { card: HldQuickCard }) {
+  return (
+    <>
+      <p className="quick-card-lead">{inline(card.archetype)}</p>
+      <div className="quick-card-grid">
+        <div>
+          <Label>Key decisions</Label>
+          <ul className="quick-card-list">
+            {card.decisions.map((d) => (
+              <li key={d.choice}>
+                <strong>{inline(d.choice)}</strong> {inline(d.why)}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <Label>Say these numbers</Label>
+          <dl className="quick-card-numbers">
+            {card.numbers.map((n) => (
+              <div key={n.label}>
+                <dd>{n.value}</dd>
+                <dt>{n.label}</dt>
+              </div>
+            ))}
+          </dl>
+          <Label>Name these failures</Label>
+          <ul className="quick-card-list">
+            {card.failures.map((f) => (
+              <li key={f.what}>
+                <strong>{inline(f.what)}</strong> {inline(f.fix)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <Label>Likely follow-ups</Label>
+      <ul className="quick-card-list quick-card-followups">
+        {card.followUps.map((q) => (
+          <li key={q}>{inline(q)}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function LldCard({ card }: { card: LldQuickCard }) {
+  return (
+    <>
+      <p className="quick-card-lead">{inline(card.keyIdea)}</p>
+      <div className="quick-card-grid">
+        <div>
+          <Label>Core classes</Label>
+          <ul className="quick-card-chips">
+            {card.entities.map((e) => (
+              <li key={e}>
+                <code>{e}</code>
+              </li>
+            ))}
+          </ul>
+          <Label>Patterns</Label>
+          <ul className="quick-card-list">
+            {card.patterns.map((p) => (
+              <li key={p.pattern}>
+                <strong>{inline(p.pattern)}</strong> {inline(p.where)}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <Label>Hazard to guard</Label>
+          <p className="quick-card-text">{inline(card.hazard)}</p>
+          <Label>Likely extensions</Label>
+          <ul className="quick-card-list">
+            {card.extensions.map((x) => (
+              <li key={x}>{inline(x)}</li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function QuickCardView({ card }: { card: QuickCard }) {
+  const badge = card.kind === "hld" ? "60-second recall" : "30-second recall";
+  return (
+    <aside className={`quick-card quick-card-${card.kind}`} aria-label={badge}>
+      <span className="quick-card-badge">{badge}</span>
+      {card.kind === "hld" ? <HldCard card={card} /> : <LldCard card={card} />}
+    </aside>
+  );
+}

@@ -16,6 +16,8 @@
     "validate:code-blueprints": "tsx scripts/validate-code-blueprints.ts",
     "validate:content-quality": "tsx scripts/validate-content-quality.ts",
     "validate:links": "tsx scripts/validate-content-quality.ts --links-only",
+    "validate:quick-cards": "tsx scripts/validate-quick-cards.ts",
+    "apply:quick-cards": "tsx scripts/apply-quick-cards.ts",
     "generate:readme": "tsx scripts/generate-seo-readme.ts",
     "fix:encoding": "tsx scripts/fix-encoding.ts",
     "seed:supabase": "tsx scripts/seed-supabase.ts",

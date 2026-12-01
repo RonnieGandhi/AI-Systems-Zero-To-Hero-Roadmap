@@ -37,8 +37,43 @@ export interface Section {
   content: React.ReactNode;
 }
 
+/**
+ * Always-visible recall card rendered above the sections. Limits are enforced by
+ * scripts/validate-quick-cards.ts, so keep entries terse and grounded in the article below.
+ */
+export interface HldQuickCard {
+  kind: "hld";
+  /** What shape of problem this is and the one idea that unlocks it. */
+  archetype: string;
+  /** 4 to 6 design choices, each with its reason. */
+  decisions: { choice: string; why: string }[];
+  /** 3 to 4 figures worth saying out loud. Each value must appear in the article. */
+  numbers: { label: string; value: string }[];
+  /** The 3 failure modes most worth naming, each with its fix. */
+  failures: { what: string; fix: string }[];
+  /** 3 follow-ups an interviewer is likely to ask next. */
+  followUps: string[];
+}
+
+export interface LldQuickCard {
+  kind: "lld";
+  /** 4 to 8 core classes or interfaces. */
+  entities: string[];
+  /** 2 to 4 patterns and where each one applies. */
+  patterns: { pattern: string; where: string }[];
+  /** The single insight that makes the design work, in one or two sentences. */
+  keyIdea: string;
+  /** The correctness or concurrency hazard and the guard against it. */
+  hazard: string;
+  /** 3 extension requests an interviewer is likely to add. */
+  extensions: string[];
+}
+
+export type QuickCard = HldQuickCard | LldQuickCard;
+
 export interface ProblemContent {
   slug: string;
+  quickCard?: QuickCard;
   category?: string;
   difficulty?: "easy" | "medium" | "hard";
   stars?: number;

@@ -327,6 +327,33 @@ const kafkaTopicsYaml = `topics:
 const commonApiErrors = buildApiErrors(["payment"], []);
 export const content: ProblemContent = {
   slug: "24-payment-gateway",
+  quickCard: {
+    kind: "hld",
+    archetype: "A correctness-first money path where nothing may double charge. Idempotency keys at every layer and an ACID PostgreSQL ledger as the source of truth.",
+    decisions: [
+      { choice: "Idempotency keys enforced at API, PSP and database layers", why: "`SELECT FOR UPDATE` serializes retries, a stable provider key guards the PSP call, and a unique constraint is the last barrier." },
+      { choice: "Authorize then capture instead of a direct charge", why: "A cancelled order needs only a void, not a refund. It also allows partial capture and fraud checks first." },
+      { choice: "Pending state on PSP timeouts, never an automatic decline", why: "An ambiguous outcome waits for reconciliation to query the PSP, so no uncertain charge is blindly replayed on another provider." },
+      { choice: "Append-only double entry ledger in PostgreSQL", why: "Debits equal credits per payment and corrections are offsetting reversals. Cassandra lacks the relational constraints and transactions." },
+      { choice: "PSP adapters behind a router with circuit breakers", why: "One `PaymentProvider` interface hides Stripe and Adyen. A breaker diverts to a backup for 60 seconds after 5 consecutive 5xx errors." },
+    ],
+    numbers: [
+      { label: "transactions per day", value: "500M" },
+      { label: "peak transactions per second", value: "20K" },
+      { label: "authorization p99 latency target", value: "< 500ms" },
+      { label: "ledger storage per year", value: "~180 TB" },
+    ],
+    failures: [
+      { what: "The service crashes after the PSP approves", fix: "The PSP webhook creates the missing record, and reconciliation matches PSP authorizations to the ledger to void or backfill orphans." },
+      { what: "Capture fails after authorization succeeded", fix: "Hold the payment in `pending_capture` while the authorization is valid, retry with the provider idempotency key, and alert on stuck captures." },
+      { what: "Redis failover lets duplicate charges through", fix: "Halt payouts, refund the duplicates, and treat the durable PostgreSQL idempotency table as the source of truth over Redis." },
+    ],
+    followUps: [
+      "How do you keep raw card numbers out of gateway servers and limit PCI scope?",
+      "How does daily reconciliation against PSP settlement files work?",
+      "How do you stop a duplicate chargeback webhook debiting the merchant twice?",
+    ],
+  },
   stars: 4,
   category: "fintech-payments",
   difficulty: "medium",
@@ -589,7 +616,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Payment Orchestrator: Core State Machine</h3>
-            <p>Next we walk through each box on the diagram. Idempotency, the payment state machine, and reconciliation are the three pillars interviewers probe.</p>
+            <p>Idempotency, the payment state machine, and reconciliation are the three pillars interviewers probe.</p>
             <p>The orchestrator coordinates the entire payment lifecycle, ensuring that every state transition remains durable, auditable, and strictly transactional.</p>
             <AsciiDiagram diagram={stateMachineAscii} />
             <p>

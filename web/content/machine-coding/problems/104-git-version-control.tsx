@@ -476,6 +476,29 @@ const problemDesc = `
 
 export const content: ProblemContent = {
   slug: "104-git-version-control",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "Repository",
+      "ObjectDatabase",
+      "GitObject",
+      "Blob",
+      "Tree",
+      "Commit",
+    ],
+    patterns: [
+      { pattern: "Composite", where: "`Tree` holds `Blob`s and other `Tree`s, giving a recursive directory snapshot." },
+      { pattern: "Content-addressable storage", where: "Every object is keyed by the SHA-1 of its serialized form, so identical content collapses to one object." },
+      { pattern: "Directed acyclic graph", where: "`Commit` objects link through `parentHash`, and a branch is a mutable pointer to one commit hash." },
+    ],
+    keyIdea: "Identity equals content. Each `GitObject` is keyed by the SHA-1 of its serialized bytes, so duplicates dedupe and corruption changes the hash. A commit is a tree hash plus a parent hash, and only branch pointers mutate.",
+    hazard: "Concurrent commits to one branch losing a pointer update. `add()` and `commit()` are `synchronized` over `ConcurrentHashMap` stores. Objects are immutable so reads need no lock. A server would use atomic ref updates or `.lock` files.",
+    extensions: [
+      "Add branch and checkout by creating a `branches` entry at the current commit hash and moving `head`.",
+      "Add merge commits with two parent hashes, finding the common ancestor by walking the DAG.",
+      "Diff two commits by comparing tree entries and skipping any subtree whose hash is unchanged.",
+    ],
+  },
   title,
   order: 104,
   sections: [

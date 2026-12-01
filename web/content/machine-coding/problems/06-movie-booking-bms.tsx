@@ -726,6 +726,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "06-movie-booking-bms",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "BookingService",
+      "Show",
+      "Seat",
+      "Booking",
+      "BookingState",
+      "PricingStrategy",
+      "DynamicPricingStrategy",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`PricingStrategy` with `DynamicPricingStrategy` prices by seat category and weekend flag without touching core models." },
+      { pattern: "State", where: "`BookingState` moves PENDING to CONFIRMED, CANCELLED or EXPIRED, and each transition drives the matching seat operation." },
+      { pattern: "Ordered locking", where: "Seat ids are sorted before locking, so every thread acquires locks in the same global order." },
+    ],
+    keyIdea: "A two-phase hold. `createBooking()` locks and reserves seats one by one and rolls back every seat already held on the first failure, so group holds are all or nothing. `confirm()` then flips RESERVED seats to BOOKED after payment.",
+    hazard: "Two groups both wanting S5 and S6 can each lock one seat and wait forever. `createBooking()` sorts seat ids first so lock order is global, and the first failed reserve releases every seat already acquired.",
+    extensions: [
+      "Surge or festival pricing as one more `PricingStrategy` implementation.",
+      "An idempotency key on `confirmBooking()` so a retried payment cannot book the same seats twice.",
+      "Run `cleanupExpiredBookings()` on a schedule so expired holds are released eagerly, not only lazily on read.",
+    ],
+  },
   title: "Movie Booking (BookMyShow)",
   order: 6,
   sections: [

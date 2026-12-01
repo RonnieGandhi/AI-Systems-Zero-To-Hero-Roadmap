@@ -192,7 +192,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Double-Entry Transaction Posting</h3>
-            <p>Next we walk through each box on the diagram. Starting with the posting service, every financial event must produce balanced entries in one ACID transaction.</p>
+            <p>Starting with the posting service, every financial event must produce balanced entries in one ACID transaction.</p>
             <p>
               The posting service is the choke point: each request must produce a self-balanced set of entries, update materialized balances atomically, and emit an audit event, all within a single transaction. Reads scale via nightly snapshots; writes scale via sharding and monthly partitions.
             </p>

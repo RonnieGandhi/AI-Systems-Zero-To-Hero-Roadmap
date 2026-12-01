@@ -324,6 +324,33 @@ const commonApiErrors = buildApiErrors(["queue"], [
 ]);
 export const content: ProblemContent = {
   slug: "15-video-streaming-platform",
+  quickCard: {
+    kind: "hld",
+    archetype: "A write-once, read-massively pipeline. Direct-to-S3 upload and parallel chunk transcoding feed a CDN with an origin shield, because egress is the main cost.",
+    decisions: [
+      { choice: "Pre-signed S3 multipart upload from the client", why: "Video bytes never cross API servers, and a failed 5 MB to 10 MB part retries without restarting the upload." },
+      { choice: "MySQL transactional outbox plus Debezium CDC", why: "The `videos` row and outbox event commit atomically, then CDC publishes `video-uploaded`, closing the dual-write gap." },
+      { choice: "Split at GOP and IDR keyframes into 4-second chunks", why: "Chunks transcode in parallel across the 5 renditions. Cutting at arbitrary byte offsets would corrupt temporal references." },
+      { choice: "CMAF segments shared by HLS and DASH manifests", why: "One set of fMP4 segments serves both protocols, halving origin storage versus separate MPEG-TS and fMP4 copies." },
+      { choice: "Origin shield with request coalescing behind the CDN", why: "Concurrent edge misses for one segment collapse into a few origin fetches, so a viral video cannot flood S3." },
+    ],
+    numbers: [
+      { label: "peak concurrent viewers", value: "25M viewers" },
+      { label: "peak CDN edge egress", value: "125 Tbps" },
+      { label: "new uploads per day", value: "500K uploads/day" },
+      { label: "playback start latency p95", value: "< 1.5s" },
+    ],
+    failures: [
+      { what: "Cache miss storm on a new viral video", fix: "Enable origin shield, pre-warm the top 50 segments, extend segment TTL and rate-limit manifest requests per IP." },
+      { what: "Transcode pool exhausted during an upload spike", fix: "Autoscale GPU workers, deprioritize re-transcodes and serve 720p-only for new uploads until the Kafka backlog clears." },
+      { what: "One rendition fails while the others succeed", fix: "Retry only that task up to 3 times via a dead-letter queue, idempotent per video, rendition and chunk. Optionally publish the ready tiers." },
+    ],
+    followUps: [
+      "How do you count views at 2.5M heartbeats per second without a hot row, and recover lost Redis counters?",
+      "A creator deletes a video. What must happen so it stops playing everywhere?",
+      "What changes if you add live streaming with LL-HLS and under 5 seconds of glass-to-glass latency?",
+    ],
+  },
   stars: 4,
   category: "media-streaming",
   difficulty: "medium",

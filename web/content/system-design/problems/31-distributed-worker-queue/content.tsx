@@ -6,6 +6,33 @@ import Link from "@/components/link";
 
 export const content: ProblemContent = {
   slug: "31-distributed-worker-queue",
+  quickCard: {
+    kind: "hld",
+    archetype: "A task queue where the broker tracks per-message delivery state. Leases give at-least-once delivery, idempotent consumers absorb duplicates, a DLQ isolates poison.",
+    decisions: [
+      { choice: "At-least-once delivery with idempotent consumers", why: "Ack or delete only after success, so a crash redelivers. A unique message id insert absorbs the duplicates." },
+      { choice: "Visibility timeout at two to three times task duration", why: "Too short causes duplicate runs, too long delays crash recovery. A heartbeat extends the lease mid-task." },
+      { choice: "RabbitMQ quorum queues with publisher confirms", why: "Each queue is a Raft group and the confirm arrives after quorum replication. Classic mirroring is gone in 4.x." },
+      { choice: "Fine-grained `MessageGroupId` on FIFO queues", why: "A broad id like `all-orders` serializes everything through one consumer. Per-customer ids keep order and run concurrently." },
+      { choice: "Layered backpressure from prefetch to alarms", why: "Prefetch caps in-flight work, then socket throttling, a memory alarm near 40% of RAM, and a 50 MB disk floor block publishers." },
+    ],
+    numbers: [
+      { label: "peak messages per second (stress case)", value: "200,000 / sec" },
+      { label: "messages per day (stress case)", value: "5 Billion" },
+      { label: "in-flight messages at a 30s lease", value: "~1.74 Million" },
+      { label: "produce to consume latency", value: "< 5s p99" },
+    ],
+    failures: [
+      { what: "A task outlives its visibility lease", fix: "A second worker runs it too. Renew the lease every 20 seconds and guard side effects with a `processed_tasks` insert." },
+      { what: "A poison message blocks the queue", fix: "Retry with backoff for three to five attempts, then route to the DLQ with failure metadata and replay after the fix." },
+      { what: "A slow consumer hoards a large prefetch", fix: "Fast consumers starve while it holds 195 unprocessed tasks. Cap `prefetch_count` at a small value such as 10." },
+    ],
+    followUps: [
+      "How do you stop long video jobs from starving latency-sensitive tasks?",
+      "When would you move from SQS or RabbitMQ to a Kafka-style log?",
+      "How would you add delayed and priority tasks?",
+    ],
+  },
   category: "infrastructure",
   difficulty: "medium",
   companies: ["Amazon", "Microsoft", "Uber", "Stripe"],

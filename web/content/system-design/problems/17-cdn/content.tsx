@@ -261,6 +261,33 @@ const warmEventJson = `{
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "17-cdn",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-heavy edge cache where hit ratio is everything. Tier the caches, shield the origin with consistent hashing and coalescing, and purge by async fan-out.",
+    decisions: [
+      { choice: "Origin shield tier with consistent hashing", why: "The same URL always lands on one shield node, so many edge misses collapse into one origin fetch." },
+      { choice: "Singleflight request coalescing on a miss", why: "The first miss fetches from origin and concurrent misses for that key wait on the in-flight response." },
+      { choice: "Anycast for ingress with a GeoDNS overlay", why: "Anycast avoids DNS TTL failover delay but depends on BGP convergence. GeoDNS adds weighted capacity steering." },
+      { choice: "Kafka purge fan-out, versioned URLs for static assets", why: "Purge dynamic content actively and publish new paths like `/app.v2.js` for static. Surrogate keys invalidate thousands of URLs at once." },
+      { choice: "Normalized cache keys and `private, no-store` for personalized pages", why: "Stripping tracking query strings lifts hit ratio. Session tokens in keys destroy hits and risk cross-user leaks." },
+    ],
+    numbers: [
+      { label: "peak requests per second globally", value: "50M" },
+      { label: "edge misses at 95% hit ratio", value: "2.5M/sec" },
+      { label: "origin load behind a 90% hit shield", value: "250K/sec" },
+      { label: "global purge propagation p99", value: "< 30 sec" },
+    ],
+    failures: [
+      { what: "Coordinated TTL expiry floods the origin", fix: "Add plus or minus 10% TTL jitter, serve `stale-while-revalidate`, and let shield coalescing absorb the rest." },
+      { what: "A bad config push empties every edge cache", fix: "Roll back to the previous versioned config and canary on one PoP first. Shield coalescing blunts the 100x origin spike." },
+      { what: "Cache poisoning through Host header manipulation", fix: "Prefix every cache key with the tenant ID, validate Host against tenant config, and purge the affected partitions." },
+    ],
+    followUps: [
+      "Hit ratio is 85% but the target is 95%. How do you diagnose it?",
+      "When is a hard purge required instead of a soft purge, and how fast does it propagate?",
+      "How do you cache authenticated responses without leaking one user's data to another?",
+    ],
+  },
   stars: 4,
   category: "infrastructure",
   difficulty: "medium",

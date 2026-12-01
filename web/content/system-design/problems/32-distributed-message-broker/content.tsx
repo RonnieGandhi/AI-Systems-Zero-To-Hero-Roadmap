@@ -477,6 +477,33 @@ Important:
 
 export const content: ProblemContent = {
   slug: "32-distributed-message-broker",
+  quickCard: {
+    kind: "hld",
+    archetype: "A Kafka-style partitioned append-only log where consumers pull at their own offsets, and ISR replication with `acks=all` sets the durability trade.",
+    decisions: [
+      { choice: "Append-only log instead of delete-on-ack", why: "Sequential writes and page cache reads are fast, and per-group offsets allow independent consumption and replay." },
+      { choice: "Key-hashed partitions, one consumer per partition per group", why: "Order holds only within a partition, so partitions cap parallelism. Adding partitions can remap keys." },
+      { choice: "`acks=all`, `min.insync.replicas=2`, replication factor 3", why: "A write needs every ISR replica and two copies minimum, trading write availability for durability." },
+      { choice: "Pull-based fetch with long polling", why: "Consumers set their own pace for natural backpressure and large batches, at the cost of `fetch.max.wait.ms`." },
+      { choice: "Cooperative incremental rebalancing with static membership", why: "Only affected partitions pause, unlike an eager stop of about 11 seconds. `group.instance.id` survives restarts." },
+    ],
+    numbers: [
+      { label: "peak messages per second", value: "1 Million" },
+      { label: "write throughput at 2 KB messages", value: "2 GB/sec" },
+      { label: "raw storage for 7 days", value: "~1.21 PB" },
+      { label: "brokers at the storage minimum", value: "~303 brokers" },
+    ],
+    failures: [
+      { what: "ISR shrinks while `min.insync.replicas=1`", fix: "`acks=all` behaves like `acks=1` and a leader crash loses data. Use `min.insync.replicas=2` with factor 3." },
+      { what: "A stale leader keeps accepting writes after a partition", fix: "Leader epochs fence it. On rejoin it learns the new epoch, truncates its uncommitted tail, and follows." },
+      { what: "A consumer crashes between processing and commit", fix: "The record is reprocessed. Use idempotent sinks, or a Kafka transaction that commits offsets with the output." },
+    ],
+    followUps: [
+      "How do you get global ordering, and what does it cost?",
+      "When would you use log compaction instead of time retention?",
+      "How do you cut storage cost when retaining 7 days at petabyte scale?",
+    ],
+  },
   category: "infrastructure",
   difficulty: "medium",
   companies: ["LinkedIn", "Confluent", "Uber", "Netflix"],

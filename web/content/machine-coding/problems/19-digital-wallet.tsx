@@ -492,6 +492,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "19-digital-wallet",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "WalletService",
+      "Wallet",
+      "TransactionCommand",
+      "P2PTransferCommand",
+      "TransactionStatus",
+    ],
+    patterns: [
+      { pattern: "Command", where: "`P2PTransferCommand` has `execute()` and `undo()`, so each ledger entry can be applied and rolled back." },
+      { pattern: "Lock ordering", where: "Both wallets are locked in sorted id order, so opposite transfers never wait on each other in a cycle." },
+      { pattern: "Idempotency key cache", where: "`idempotencyStore` maps a key to its `TransactionCommand`, so a retry returns the original result." },
+    ],
+    keyIdea: "Every transfer is a self-contained command on an append-only ledger. Money is `BigDecimal`, the debit is checked before the credit, and a failed balance check leaves both accounts untouched.",
+    hazard: "X pays Y while Y pays X, and each thread holds one lock and waits for the other. `execute()` and `undo()` sort the two wallets by id and always lock the lower id first.",
+    extensions: [
+      "Add deposit and withdraw as new `TransactionCommand` implementations beside `P2PTransferCommand`.",
+      "Make the key check atomic with `putIfAbsent` before `execute()`, so two concurrent retries cannot both run.",
+      "Multi-currency wallets: store a currency on `Wallet` and convert the amount before `credit`.",
+    ],
+  },
   title: "Digital Wallet",
   order: 19,
   sections: [

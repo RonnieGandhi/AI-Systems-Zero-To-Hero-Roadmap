@@ -967,7 +967,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Next we walk through each box on the diagram. Start with cluster coordination, then processing semantics, then fault tolerance.
+            Start with cluster coordination, then processing semantics, then fault tolerance.
           </p>
           <section>
             <h3>JobManager: The Brain</h3>

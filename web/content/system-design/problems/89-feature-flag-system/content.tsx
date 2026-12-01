@@ -185,7 +185,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box on the diagram. I start with the flag relay because 100K SDKs polling the database directly would kill it — relay multiplexes one Kafka consumer into SSE pushes.</p>
+          <p>I start with the flag relay because 100K SDKs polling the database directly would kill it — relay multiplexes one Kafka consumer into SSE pushes.</p>
           <section>
             <p>The relay is the scaling bottleneck for config propagation — explain regional deployment and ~10K SSE connections per relay instance.</p>
             <h3>Flag Relay Service</h3>

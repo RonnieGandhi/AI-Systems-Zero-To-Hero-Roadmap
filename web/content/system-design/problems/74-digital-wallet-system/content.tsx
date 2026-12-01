@@ -483,7 +483,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Double-Entry Ledger: The Foundation</h3>
-            <p>Next we walk through each box on the diagram. I start with double-entry ledger invariants because every flow (top-up, P2P, and withdrawal) must balance debits and credits.</p>
+            <p>I start with double-entry ledger invariants because every flow (top-up, P2P, and withdrawal) must balance debits and credits.</p>
             <p>Double-entry is non-negotiable for money systems; explain why SUM(entries) = 0 is your self-check before your interviewer asks about reconciliation.</p>
             <p>
               Every money movement creates balanced debit and credit entries. This is the same invariant explored in <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link>, but scoped to user wallets rather than a full chart of accounts. The wallet service owns user-facing balances; platform fee and external-bank accounts are internal ledger accounts.

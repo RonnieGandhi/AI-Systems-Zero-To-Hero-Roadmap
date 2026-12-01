@@ -514,6 +514,27 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "10-in-memory-kv-store",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "InMemoryKVStore",
+      "Transaction",
+      "DatabaseCommand",
+      "PutCommand",
+      "DeleteCommand",
+    ],
+    patterns: [
+      { pattern: "Command", where: "`PutCommand` and `DeleteCommand` wrap each mutation, so commit replays a child's changes onto its parent uniformly." },
+      { pattern: "Memento", where: "Each `Transaction` is an isolated savepoint, so rollback is a single pop off the stack." },
+    ],
+    keyIdea: "Each open `Transaction` holds only its own buffer and delete set plus a `parent` pointer. A read checks deletes, then buffer, then walks up to the global map, giving read-your-writes without copying the store. Commit folds into the parent, rollback is a pop.",
+    hazard: "One thread's uncommitted writes leaking to others, or commits colliding. The transaction stack is a `ThreadLocal`, and the global map sits behind a `ReentrantReadWriteLock` where commits take the write lock.",
+    extensions: [
+      "Add key TTLs by storing an expiry per entry and checking it lazily inside `get`.",
+      "Detect write conflicts at the outermost commit by recording versions, so concurrent transactions do not overwrite each other silently.",
+      "Add durability by appending each committed command to a write-ahead log and replaying it on startup.",
+    ],
+  },
   title: "In-Memory Key-Value Store",
   order: 10,
   sections: [

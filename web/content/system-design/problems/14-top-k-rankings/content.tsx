@@ -684,7 +684,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Next we walk through each component on the diagram. The aggregation layer forms the central pivot of the architecture, requiring a structured discussion of event ingestion, stream processing, and read serving in sequence.
+            The aggregation layer forms the central pivot of the architecture, requiring a structured discussion of event ingestion, stream processing, and read serving in sequence.
           </p>
           <section>
             <h3>Event Ingestion (Purchase and Download Services)</h3>

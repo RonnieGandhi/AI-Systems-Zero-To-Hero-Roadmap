@@ -56,6 +56,33 @@ const commonApiErrors = buildApiErrors(["payment"], []);
 
 export const content: ProblemContent = {
   slug: "23-ticketing-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A contention problem where huge crowds fight for finite seats. A waiting room throttles admission, Redis gates holds and PostgreSQL decides ownership.",
+    decisions: [
+      { choice: "Virtual waiting room issuing signed queue tokens", why: "Admission matches database capacity, and hold endpoints require the 10 minute JWT so bots cannot go direct." },
+      { choice: "Atomic multi-seat hold in a Redis Lua script", why: "All requested seats lock or none do. A show-level hash tag keeps them in one cluster slot, each with a 600 second TTL." },
+      { choice: "PostgreSQL as the authoritative seat state", why: "Rows lock in deterministic order, a conditional update sets held, and key `(show_id, seat_id)` gives one row per seat." },
+      { choice: "Hybrid locking instead of pure pessimistic or optimistic", why: "`SELECT FOR UPDATE` exhausts connection pools and version checks cause retry storms, so Redis absorbs the burst." },
+      { choice: "Book as `pending_capture` and capture payment after commit", why: "No database transaction stays open across a PSP call. A reconciliation worker settles unknown capture outcomes." },
+    ],
+    numbers: [
+      { label: "peak bookings per second on-sale", value: "50K" },
+      { label: "seat availability checks per second", value: "500K" },
+      { label: "hold acquisition p99 target", value: "< 500ms" },
+      { label: "seat hold TTL during checkout", value: "10 minutes" },
+    ],
+    failures: [
+      { what: "Redis claims a hold but PostgreSQL shows the seat free", fix: "PostgreSQL wins. Evict the invalid Redis key and reject the hold with HTTP 409 Conflict." },
+      { what: "Payment capture outcome is unknown after a timeout", fix: "Booking stays `pending_capture` while a worker queries the PSP with the same idempotency key, then confirms or releases seats." },
+      { what: "The hold expiry worker stalls and seats stay held", fix: "Expire only holds past `held_until`, release seats by `hold_id`, restart the worker, and pause admissions if needed." },
+    ],
+    followUps: [
+      "How does general admission work when there is no per-seat row to lock?",
+      "How do you set the waiting room admission rate for a 5,000 seat event?",
+      "What happens when a hold expires while the user is on the payment screen?",
+    ],
+  },
   stars: 4,
   category: "commerce-marketplace",
   difficulty: "medium",

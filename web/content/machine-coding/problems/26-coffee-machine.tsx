@@ -468,6 +468,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "26-coffee-machine",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "CoffeeMachine",
+      "CoffeeMachineState",
+      "IdleState",
+      "PaymentPendingState",
+      "BrewingState",
+      "Beverage",
+      "BeverageDecorator",
+      "Espresso",
+    ],
+    patterns: [
+      { pattern: "Decorator", where: "`MilkDecorator`, `SugarDecorator` and `SyrupDecorator` wrap a `Beverage`, so no `EspressoWithMilkAndSugar` class per combination." },
+      { pattern: "State", where: "`IdleState`, `PaymentPendingState` and `BrewingState` each allow only the actions valid in that phase." },
+    ],
+    keyIdea: "Each condiment is a decorator with a fixed cost delta, so `getCost()` recurses down the wrapper chain and the chain sums itself. The machine delegates every call to its current state, so out-of-order actions are rejected by the state.",
+    hazard: "Two orders both seeing enough ingredients, or a price roll-up mutating shared data. Guard ingredient reserves with a lock before dispatch and keep decorator chains immutable. Short stock refunds the cash and returns to `IdleState`.",
+    extensions: [
+      "Add a new drink or condiment as one more `Beverage` or `BeverageDecorator` class with its own cost delta.",
+      "Add an out-of-service or cleaning phase as one more `CoffeeMachineState` class.",
+      "Track stock per ingredient (milk, sugar, syrup) and let each decorator check its own reserve before brewing.",
+    ],
+  },
   title: "Coffee Machine",
   order: 26,
   sections: [

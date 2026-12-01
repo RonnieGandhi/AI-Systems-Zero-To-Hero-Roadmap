@@ -309,7 +309,7 @@ export const content: ProblemContent = {
       content: (
         <section>
           <h3>Surge Pricing Formula and Smoothing Functions</h3>
-          <p>Next we walk through each component on the diagram. Starting with the piecewise surge formula, map the demand to supply ratio to an explicit multiplier with exponential smoothing.</p>
+          <p>Starting with the piecewise surge formula, map the demand to supply ratio to an explicit multiplier with exponential smoothing.</p>
           <CodeBlock language="text" code={`For each zone (H3 cell, resolution 7 ~ 5.16 km^2), every 60 seconds:
 
   demand = count(ride_requests in zone, last 5 minutes) / 5  (per-minute rate)

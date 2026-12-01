@@ -209,7 +209,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>1. Matching Algorithm: Price-Time Priority</h3>
-            <p>Next we walk through each component on the diagram. Price-time priority is the fundamental ordering mechanism for equitable trading execution.</p>
+            <p>Price-time priority is the fundamental ordering mechanism for equitable trading execution.</p>
             <p>Red-black trees or sorted maps per price level are the standard answer; explain why arrival time breaks ties at the same price.</p>
             <p>Order book is split into Bid and Ask sides. Within the same price level, priority is strictly determined by arrival time.</p>
             <CodeBlock language="text" code={`Order Book for AAPL:

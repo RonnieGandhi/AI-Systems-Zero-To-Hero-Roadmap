@@ -451,6 +451,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "03-elevator-system",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "ElevatorController",
+      "Elevator",
+      "Request",
+      "Direction",
+      "DispatchStrategy",
+      "OptimalDispatchStrategy",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`DispatchStrategy` swaps Nearest-Idle, FCFS or SCAN-optimised cabin selection at runtime without touching `Elevator`." },
+      { pattern: "State", where: "The `Direction` enum (UP, DOWN, IDLE) drives cabin transitions, so for example doors cannot open while the cabin is moving." },
+    ],
+    keyIdea: "Each `Elevator` sweeps one direction fully (SCAN) using two sorted sets, `upRequests` and `downRequests`. The controller picks a cabin by cost score, so an on-the-way cabin beats an idle but far one or one heading the wrong way.",
+    hazard: "Concurrent hall calls inserting into one cabin's sorted sets while it steps. `Elevator.addRequest()` and `step()` are synchronized per cabin, so an insert and a sweep step never interleave.",
+    extensions: [
+      "Load balancing or express zones by changing only the cost rule in a new `DispatchStrategy`.",
+      "Out-of-service cabin: a new state that `selectElevator()` skips when scoring candidates.",
+      "Priority or fire-mode requests as a new `Request` field that the cost function weighs.",
+    ],
+  },
   title: "Elevator System",
   order: 3,
   sections: [

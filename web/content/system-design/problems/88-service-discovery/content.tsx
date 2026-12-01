@@ -175,7 +175,7 @@ export const content: ProblemContent = {
             <p className="text-sm text-muted">In the room: client-side vs server-side discovery is the first fork — Consul/Eureka vs load-balancer fronting changes latency and failover.</p>
           </div>
 
-          <p>Next we walk through each box on the diagram. I start with server-side vs client-side discovery because it determines whether clients talk to a load balancer or pick instances directly.</p>
+          <p>I start with server-side vs client-side discovery because it determines whether clients talk to a load balancer or pick instances directly.</p>
           <section>
             <p>Client-side discovery with Consul or Eureka is the interview default — no extra hop and locality-aware routing.</p>
             <h3>Server-Side vs Client-Side Discovery</h3>

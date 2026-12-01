@@ -306,7 +306,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Next we walk through each component on the diagram. Moderation is not a single monolithic model; it is a cascade of increasingly thorough checks gated by confidence scores.
+            Moderation is not a single monolithic model; it is a cascade of increasingly thorough checks gated by confidence scores.
             Text blocks publish; images and video go live first and get reviewed within SLA. The pipelines below share
             a policy engine and audit trail but route to separate GPU pools and human queues because each modality has a
             different latency budget and failure mode.

@@ -591,6 +591,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "09-tic-tac-toe",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "TicTacToeGame",
+      "Board",
+      "Player",
+      "WinStrategy",
+      "StandardWinStrategy",
+      "FourCornersWinStrategy",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`WinStrategy` hides standard line detection and `FourCornersWinStrategy`, so new win rules never touch the game loop." },
+      { pattern: "O(1) vector tracking", where: "`StandardWinStrategy` keeps per-symbol row, column, diagonal and anti-diagonal counters." },
+    ],
+    keyIdea: "One move can only complete its own row, its own column and at most two diagonals. Bump those per-symbol counters in `onMove` and declare a win when a touched counter reaches N, so each check is O(1) instead of rescanning the board.",
+    hazard: "Two players moving at once and corrupting the grid or the turn order. `makeMove` runs validation, `placeMove`, `onMove`, the win check and turn rotation inside one `gameLock` block, so every move is atomic.",
+    extensions: [
+      "Undo the last move by keeping a move stack and decrementing the counters it touched.",
+      "Add a diagonal-only or custom win rule as one more `WinStrategy` with no change to `TicTacToeGame`.",
+      "Single-player mode with a bot that picks moves using Minimax, kept behind the same `Player` turn loop.",
+    ],
+  },
   title: "Tic-Tac-Toe",
   order: 9,
   sections: [

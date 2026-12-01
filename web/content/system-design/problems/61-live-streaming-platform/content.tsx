@@ -165,7 +165,7 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box on the diagram. Work left to right on the video path first, where ingest and transcode accumulate latency, then cover chat fan-out, which is a separate scaling problem disguised as a feature.</p>
+          <p>Work left to right on the video path first, where ingest and transcode accumulate latency, then cover chat fan-out, which is a separate scaling problem disguised as a feature.</p>
           <section>
             <h3>Ingest: Receiving the Live Stream</h3>
             <p>Every streamer connects with a stream key. Treat ingest as your authentication and quality gate before bytes hit expensive transcode GPUs.</p>

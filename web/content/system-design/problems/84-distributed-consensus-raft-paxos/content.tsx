@@ -50,6 +50,33 @@ This problem designs consensus primitives; Kafka is an example consumer of Raft,
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "84-distributed-consensus-raft-paxos",
+  quickCard: {
+    kind: "hld",
+    archetype: "A replicated state machine over 2f+1 nodes where one leader per term orders a log and a majority quorum makes every commit safe.",
+    decisions: [
+      { choice: "Raft over Multi-Paxos as the default", why: "A strong leader and a gap-free log are easier to implement correctly, and etcd, CockroachDB and TiKV all run it." },
+      { choice: "Randomized election timeout of 150 to 300ms", why: "Too short causes false elections on a network hiccup, and too long stretches write unavailability after a leader failure." },
+      { choice: "Commit once a majority acknowledges AppendEntries", why: "One round trip commits, and any two majorities share a node, so two leaders cannot both win the same term." },
+      { choice: "Consistency check on `prev_log_index` and `prev_log_term`", why: "Followers reject mismatches and the leader backtracks, which overwrites uncommitted entries left on a healed minority." },
+      { choice: "Joint consensus for membership changes", why: "During `C_old,new` a decision needs a majority of both configs, so two independent majorities never exist mid-change." },
+    ],
+    numbers: [
+      { label: "production cluster size", value: "5 (prod)" },
+      { label: "election timeout", value: "150 to 300ms" },
+      { label: "heartbeat interval", value: "50 to 100ms" },
+      { label: "leader failover SLO", value: "< 30s" },
+    ],
+    failures: [
+      { what: "Partition splits 5 nodes into 3 and 2", fix: "The 2-node side cannot reach 3 votes so it accepts no writes. On heal it sees the higher term and resyncs from the new leader." },
+      { what: "Election storm of continuous re-elections", fix: "Check inter-node latency and clock skew, raise the election timeout and enable pre-vote so disrupted followers stop forcing elections." },
+      { what: "Stale reads from a lease-based leader after clock skew", fix: "Use monotonic clocks with conservative lease timing, or use Read Index so the leader confirms leadership before answering." },
+    ],
+    followUps: [
+      "How would you add a sixth node to a running 5-node cluster without risking two leaders?",
+      "How do you serve linearizable reads without appending every read to the log?",
+      "One Raft group caps out at a single node's disk and CPU. How do you scale writes further?",
+    ],
+  },
   category: "infrastructure",
   difficulty: "hard",
   companies: ["Google", "CoreOS", "HashiCorp", "Microsoft"],
@@ -313,7 +340,7 @@ Leader failure:
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>Next we walk through each box on the diagram. I start with the Raft state machine because follower → candidate → leader transitions are what your interviewer will whiteboard first.</p>
+          <p>I start with the Raft state machine because follower → candidate → leader transitions are what your interviewer will whiteboard first.</p>
           <section>
             <h3>Raft State Machine (Follower → Candidate → Leader)</h3>
             <p>Walk through the three states and the safety invariant: committed entries must appear in all future leader logs.</p>

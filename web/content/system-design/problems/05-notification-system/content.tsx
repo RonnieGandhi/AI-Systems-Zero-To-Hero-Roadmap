@@ -262,6 +262,33 @@ const commonApiErrors = buildApiErrors(["queue"], []);
 
 export const content: ProblemContent = {
   slug: "05-notification-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A write-heavy fan-out to external providers where a fast 202 ingress is split from per-channel Kafka pipelines, so one slow provider never blocks the rest.",
+    decisions: [
+      { choice: "Return 202 once the message is validated, deduped and enqueued", why: "Provider latency never blocks the API, and 202 means durable acceptance, not delivery." },
+      { choice: "One Kafka topic and worker pool per channel", why: "A slow SMS or email backlog lags only its own topic, so 50ms push traffic is not stuck behind 2s SMS calls." },
+      { choice: "Redis `SET NX` on `request_id` with a 24-hour TTL", why: "At-least-once Kafka plus idempotency keys simulates exactly-once, since two-phase commit with providers is impractical." },
+      { choice: "Partition topics by `user_id`", why: "Preserves chronological delivery order for each individual recipient." },
+      { choice: "Preferences in PostgreSQL, delivery log in Cassandra", why: "Strong consistency makes opt-outs apply immediately, while the 90-day log needs write-optimized storage." },
+    ],
+    numbers: [
+      { label: "notifications per day", value: "1 billion" },
+      { label: "peak ingress per second", value: "60,000" },
+      { label: "log storage per day", value: "500 GB" },
+      { label: "P0 critical alert delivery latency", value: "p99 < 5 seconds" },
+    ],
+    failures: [
+      { what: "FCM suffers a global outage", fix: "Queue push with an extended TTL, route P0 security alerts to SMS if the user opted in, and delay non-urgent sends until recovery." },
+      { what: "Redis dedup cluster loses a node", fix: "Fail closed on marketing campaigns, fall back to relational dedup lookups for P0 transactional alerts, and restore replicas." },
+      { what: "An upstream bug emits duplicate invoices to 2 million users", fix: "Pause the email consumer group, apply retroactive dedup by campaign identifier, and deploy a corrected idempotency key filter." },
+    ],
+    followUps: [
+      "How do you broadcast a global incident email to 50 million users without hurting sender reputation?",
+      "How do you stop 50 likes on one post from sending 50 separate pushes?",
+      "How do quiet hours work across time zones, and which alerts bypass them?",
+    ],
+  },
   stars: 3,
   category: "infrastructure",
   difficulty: "easy",

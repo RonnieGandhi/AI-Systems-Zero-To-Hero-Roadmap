@@ -161,7 +161,7 @@ export const content: ProblemContent = {
             <p className="text-sm text-muted">In the room: draw the CLOSED → OPEN → HALF-OPEN state machine before any boxes: transitions and thresholds are the whole answer.</p>
           </div>
 
-          <p>Next we walk through each box on the diagram. I start with the state machine because CLOSED → OPEN → HALF-OPEN transitions are the entire interview answer.</p>
+          <p>I start with the state machine because CLOSED → OPEN → HALF-OPEN transitions are the entire interview answer.</p>
           <section>
             <h3>State Machine Deep Dive</h3>
             <p>Walk through each transition trigger (failure rate threshold, wait duration, and probe success criteria) before your interviewer asks about false positives.</p>

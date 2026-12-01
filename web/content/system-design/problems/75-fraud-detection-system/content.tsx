@@ -289,7 +289,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Feature Computation: Real-Time and Historical</h3>
-            <p>Next we walk through each component on the diagram. Starting with feature computation, approximately 200 features must assemble in under 30 ms before any model executes.</p>
+            <p>Starting with feature computation, approximately 200 features must assemble in under 30 ms before any model executes.</p>
             <p>Split real-time velocity features (Redis) from historical behavior (ClickHouse cache), because interviewers will ask where each lives and why.</p>
             <p>200 features per transaction, computed in &lt; 30 ms:</p>
             <ul>

@@ -453,6 +453,26 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "101-log-search-elk",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "LogSearchEngine",
+      "IndexSegment",
+      "LogEvent",
+      "StorageTier",
+    ],
+    patterns: [
+      { pattern: "State", where: "`StorageTier` (HOT, WARM, COLD, PURGED) changes a segment's read and write behavior and latency as it ages." },
+      { pattern: "Observer", where: "Log watchers receive ingestion errors and trigger console trackers to start an immediate sweep." },
+    ],
+    keyIdea: "Seal the hot segment when a log's timestamp crosses its end boundary, so an unbounded stream becomes immutable time-bounded shards. A query prunes by time overlap first, then runs the inverted index on survivors only.",
+    hazard: "Two threads crossing the boundary could both rotate. `ingest()` checks the boundary and calls `rotate()` inside one `synchronized` method, and segments use `CopyOnWriteArrayList` and `ConcurrentHashMap` so `query()` reads stay safe.",
+    extensions: [
+      "Rotate on segment size as well as time, whichever limit is hit first.",
+      "Support multi-keyword AND and OR queries by intersecting or merging each segment's posting lists.",
+      "Run `manageTiers()` on a scheduler with configurable age thresholds instead of only on rotation.",
+    ],
+  },
   title: "Log Search (ELK-style)",
   order: 101,
   sections: [

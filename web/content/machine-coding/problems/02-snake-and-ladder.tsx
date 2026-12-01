@@ -416,6 +416,27 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "02-snake-and-ladder",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "GameManager",
+      "Board",
+      "Player",
+      "DiceStrategy",
+      "StandardDice",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`DiceStrategy` lets `StandardDice` be swapped for a loaded or scripted die so tests are deterministic and the game loop never changes." },
+      { pattern: "Single Responsibility", where: "The dice only generates values, `Board` only resolves cell jumps, and `GameManager` only runs the turn loop." },
+    ],
+    keyIdea: "A snake and a ladder are the same move, a jump to another cell. One `specialCells` map from head or base to destination models both, so `Board.getNextPosition()` is a single lookup and no snake or ladder classes are needed.",
+    hazard: "Overshooting the last cell. `GameManager.takeTurn()` rejects a roll past the final cell, leaves the position unchanged and re-queues the player. A win counts only on exact landing, checked after the jump resolves.",
+    extensions: [
+      "Fewest throws to win: BFS from cell 1 over the six faces, rewriting landings through `specialCells`, in O(N) time.",
+      "Scripted or loaded dice for tests as one more `DiceStrategy` implementation.",
+      "A teleport power-up added as extra edges in the board graph instead of rewriting the traversal.",
+    ],
+  },
   title: "Snake & Ladder",
   order: 2,
   sections: [

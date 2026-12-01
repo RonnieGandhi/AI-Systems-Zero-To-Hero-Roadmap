@@ -484,6 +484,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "28-linkedin-social-graph",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "ConnectionGraph",
+      "User",
+      "DegreeOfSeparationService",
+      "RecommendationStrategy",
+      "GraphObserver",
+      "NetworkNotifier",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`RecommendationStrategy` lets mutual-connection and skill-based rankers swap behind one `recommend()` call." },
+      { pattern: "Observer", where: "`NetworkNotifier` implements `GraphObserver` and fires on `onConnectionEstablished`, apart from connection logic." },
+    ],
+    keyIdea: "Bidirectional BFS grows a frontier from each person and meets in the middle, visiting about 2*b^(d/2) nodes instead of b^d. The first neighbour already in the opposite visited map is a shortest path, so stop at once.",
+    hazard: "A half-made friendship where A lists B but B does not list A. `addUndirectedConnection` appends both directions inside one lock, and each user's id set is `ConcurrentHashMap.newKeySet()` so lookups never block.",
+    extensions: [
+      "Add skill-based people-you-may-know as a second `RecommendationStrategy`.",
+      "Return the actual path, not just the degree, by storing a parent per node in each visited map.",
+      "Add connection invites with pending and accepted states before the edge is created.",
+    ],
+  },
   title: "LinkedIn (Social Graph)",
   order: 28,
   sections: [

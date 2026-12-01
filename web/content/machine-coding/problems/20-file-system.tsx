@@ -545,6 +545,27 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "20-file-system",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "FileSystem",
+      "FileSystemNode",
+      "File",
+      "Directory",
+    ],
+    patterns: [
+      { pattern: "Composite", where: "`File` is the leaf and `Directory` is the composite, both extend `FileSystemNode`, so `getSize()` sums children with no type checks." },
+      { pattern: "Single Responsibility", where: "`File` owns content and its lock, `Directory` owns the children map, `FileSystem` owns path parsing and traversal." },
+      { pattern: "Per-node read-write lock", where: "Each `File` and `Directory` holds a `ReentrantReadWriteLock`, so reads run in parallel and writes are exclusive." },
+    ],
+    keyIdea: "Treat `.` and `..` as ordinary tokens with special transitions in one linear walk from the root, with `..` clamped at the root so paths never escape. Let `getSize()` fold the tree through the shared node contract.",
+    hazard: "Concurrent edits corrupting a directory's child map. `addChild` and `removeChild` hold that directory's write lock, `getChildren()` returns a copy under the read lock, and `mkdir` takes the `globalLock` write lock.",
+    extensions: [
+      "Add symlinks as a new `FileSystemNode` leaf holding a target path, resolved through `resolvePath` with a hop limit to stop loops.",
+      "Cache each directory's size and invalidate it up the `parent` chain on write, so `getSize()` stops walking whole subtrees.",
+      "Implement `mv` by taking both parent directories' write locks in a fixed order, such as sorted by path, so two moves cannot deadlock.",
+    ],
+  },
   title: "File System (Unix-like)",
   order: 20,
   sections: [

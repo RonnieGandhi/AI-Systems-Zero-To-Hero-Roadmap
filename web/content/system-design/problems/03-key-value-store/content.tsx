@@ -89,6 +89,33 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "03-key-value-store",
+  quickCard: {
+    kind: "hld",
+    archetype: "A masterless Dynamo-style AP store. Consistent hashing places keys, tunable N, R, W quorums set consistency, and an LSM engine absorbs the writes.",
+    decisions: [
+      { choice: "Consistent hashing with 128 to 256 vnodes per node", why: "A join or leave moves only about K/N keys, and a dead node's load spreads across all survivors." },
+      { choice: "Quorum overlap with R + W > N", why: "W=2, R=2 at N=3 forces read and write sets to share a replica. W=1, R=1 trades that for speed." },
+      { choice: "LSM tree with WAL, MemTable and SSTables", why: "Writes become sequential appends. The cost is 10x to 50x write amplification from compaction." },
+      { choice: "Sloppy quorum with hinted handoff", why: "A substitute node holds the write for about 3 hours, then Merkle tree repair covers longer outages." },
+      { choice: "Last-Write-Wins with Hybrid Logical Clocks", why: "Metadata stays fixed size and clients never merge, while HLC avoids clock skew. Vector clocks return siblings instead." },
+    ],
+    numbers: [
+      { label: "peak writes per second", value: "1 million" },
+      { label: "peak reads per second", value: "3 million" },
+      { label: "storage nodes at 10 TB each", value: "~300 nodes" },
+      { label: "read p99 latency target at QUORUM", value: "< 10ms" },
+    ],
+    failures: [
+      { what: "Compaction falls behind", fix: "Read p99 spikes and Level 0 backpressure stalls writes. Throttle writes, add compaction threads, or switch to size-tiered." },
+      { what: "Network partition splits the ring", fix: "Both sides accept writes via sloppy quorum. Merkle tree repair and vector clocks reconcile them after healing." },
+      { what: "SSTable block corruption on a replica", fix: "CRC32 checksums catch it on read. Stream the range from healthy peers and verify Merkle subtree hashes." },
+    ],
+    followUps: [
+      "When would you choose W=3, R=1 over W=2, R=2, and what does it cost?",
+      "One key gets hammered. How do you protect its replica set?",
+      "How do you extend this across datacenters without global consensus?",
+    ],
+  },
   stars: 4,
   category: "storage",
   difficulty: "medium",

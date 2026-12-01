@@ -442,6 +442,33 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "22-ecommerce-platform",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-heavy catalog beside a write-critical checkout. The key is never overselling stock while payment spans several services.",
+    decisions: [
+      { choice: "CQRS split between browsing and checkout", why: "Elasticsearch, Redis and MongoDB serve reads while PostgreSQL owns orders and inventory, so sale spikes do not slow browsing." },
+      { choice: "Atomic conditional `UPDATE` for normal stock", why: "`available_quantity >= qty` in the WHERE clause needs no held row lock, and zero rows affected means out of stock." },
+      { choice: "Redis Lua check-and-decrement for flash sales", why: "One script makes check and decrement atomic, then PostgreSQL confirms durably. Redis is never the source of truth." },
+      { choice: "Reserve stock at checkout with a 15 minute TTL", why: "Adding to cart holds nothing, and a reaper job flips expired ACTIVE reservations to RELEASED so stock returns exactly once." },
+      { choice: "Orchestrated Saga instead of 2PC", why: "Order Service runs compensations like void authorization and release inventory, avoiding coordinator blocking and held locks." },
+    ],
+    numbers: [
+      { label: "SKUs in the catalog", value: "500M" },
+      { label: "peak search QPS", value: "200K" },
+      { label: "peak flash sale orders", value: "10K orders/sec" },
+      { label: "oversell rate SLO", value: "< 0.01%" },
+    ],
+    failures: [
+      { what: "Reservation leak drives available stock to zero", fix: "Run the release job manually, fix the TTL reaper, reconcile Redis counters against the database and pause sales on affected SKUs." },
+      { what: "Client retry causes a duplicate charge", fix: "Enforce idempotency at the API gateway, void duplicate authorizations and derive provider keys from the persisted order ID." },
+      { what: "Redis stock drifts from the database in a flash sale", fix: "Fail closed for affected admissions, invalidate the provisional token if the durable reservation fails and reconcile the counter." },
+    ],
+    followUps: [
+      "100K users chase 10K units at once. Why do row locks fail and how does the Redis gate help?",
+      "Payment is authorized but the inventory commit fails. What compensates and in what order?",
+      "Search lags a price change by seconds. How does checkout avoid charging a stale price?",
+    ],
+  },
   stars: 4,
   category: "commerce-marketplace",
   difficulty: "medium",

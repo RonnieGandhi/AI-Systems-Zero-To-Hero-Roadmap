@@ -598,6 +598,31 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "12-library-management",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "LibraryService",
+      "Book",
+      "Member",
+      "Loan",
+      "BookStatus",
+      "PenaltyStrategy",
+      "StandardPenaltyStrategy",
+      "PremiumPenaltyStrategy",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`PenaltyStrategy` swaps flat `StandardPenaltyStrategy` and tiered `PremiumPenaltyStrategy` without touching the return flow." },
+      { pattern: "Lazy penalty calculation", where: "`Loan.calculateFine` runs only on return, so no nightly job bumps fines on untouched books." },
+      { pattern: "FIFO reservation queue", where: "`Book.reservationQueue` holds waiting members, and a return marks the book RESERVED for the head." },
+    ],
+    keyIdea: "Compute fines lazily on return. `Loan.calculateFine` converts the overdue gap to whole days and hands it to the `PenaltyStrategy`. A returned book with waiters becomes RESERVED for the queue head instead of AVAILABLE.",
+    hazard: "Two members checking out the last copy. The status check, the flip to LOANED and the reservation poll all run inside `synchronized (book)`, so locking is per book and other titles proceed in parallel.",
+    extensions: [
+      "Support several copies per ISBN with a copy entity, so status and loans are tracked per copy.",
+      "Notify the reserved head on return and expire the hold after a deadline so the queue keeps moving.",
+      "Add a grace period or per-loan fine cap as a new `PenaltyStrategy`.",
+    ],
+  },
   title: "Library Management System",
   order: 12,
   sections: [

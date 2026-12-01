@@ -647,6 +647,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "14-chess-game",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "ChessGame",
+      "Board",
+      "Piece",
+      "Move",
+      "Rook",
+      "Bishop",
+      "Knight",
+      "King",
+    ],
+    patterns: [
+      { pattern: "Strategy (polymorphic pieces)", where: "Each `Piece` subclass owns its `isValidMove`, so the game loop never switches on piece type." },
+      { pattern: "Command", where: "`Move` stores the captured piece and has `execute(board)` and `undo(board)`, which drives both legality testing and the undo stack." },
+    ],
+    keyIdea: "A move is legal in two layers. The piece geometry must pass with a clear path, and the move must not leave your own king attacked. Check detection reuses the same `isValidMove` against the king's square.",
+    hazard: "A geometrically valid move can still expose your king. `playMove` applies the `Move`, calls `board.isKingInCheck(activeTurn)`, and calls `undo` to roll back. The whole call runs under `gameLock`.",
+    extensions: [
+      "Checkmate: the side to move is in check and every candidate move fails the same simulate-and-undo test.",
+      "Add `Pawn` and `Queen` subclasses, since the blueprint only ships `Rook`, `Bishop`, `Knight` and `King`.",
+      "Redo support: keep a second stack and push each popped `Move` onto it during `undo()`.",
+    ],
+  },
   title: "Chess Game",
   order: 14,
   sections: [

@@ -67,6 +67,32 @@ dead_letter_queue:
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "11-typeahead-autocomplete",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-heavy prefix lookup under 50ms where the unlock is an in-memory trie with precomputed top-10 per node, rebuilt offline as an immutable snapshot.",
+    decisions: [
+      { choice: "Trie with the top-10 cached at every node", why: "Lookup is O(prefix length) with no subtree scan, which a database `LIKE 'prefix%'` cannot match at 50ms." },
+      { choice: "Immutable trie blobs on S3 with double-buffered hot swap", why: "Serving nodes never mutate the trie, so no lock contention. A new blob loads into the idle slot, then one atomic pointer swap." },
+      { choice: "Hourly Spark rebuild plus a 5-minute trending overlay", why: "Hourly rebuilds miss breaking news, so Flink velocity against a 24-hour baseline feeds Redis prefix buckets and a local trending trie." },
+      { choice: "6 shard tiers of about 50 GB, 3 replicas each, routed by prefix", why: "One machine cannot hold the trie. Hot prefixes like 's' and 't' get 3-character sharding or extra read replicas." },
+    ],
+    numbers: [
+      { label: "average autocomplete requests per second", value: "~350K" },
+      { label: "peak autocomplete requests per second", value: "~1.7M" },
+      { label: "backend p99 latency target", value: "< 50ms" },
+      { label: "logical trie size across 6 shard tiers", value: "~300 GB" },
+    ],
+    failures: [
+      { what: "A hot prefix shard is overloaded by a news surge", fix: "Scale that shard to 10x replicas, cache the top-100 `co*` prefixes at the CDN edge, and rate-limit to 50 requests per second per IP." },
+      { what: "A bad batch index serves offensive suggestions", fix: "Roll back by blue-green swap within 30 seconds, add the terms to the post-trie blocklist filter, and isolate poisoned query logs." },
+      { what: "Flink consumer lag leaves trending suggestions stale", fix: "Alert at 30 minutes of lag and escalate at 2 hours. Inject terms through a Redis override API with TTL and scale Flink workers." },
+    ],
+    followUps: [
+      "How do you add typo tolerance without breaking the 50ms budget?",
+      "How would you personalize suggestions without storing search history on the server?",
+      "What changes when the corpus grows from 100M to 1B terms?",
+    ],
+  },
   stars: 3,
   category: "search",
   difficulty: "easy",

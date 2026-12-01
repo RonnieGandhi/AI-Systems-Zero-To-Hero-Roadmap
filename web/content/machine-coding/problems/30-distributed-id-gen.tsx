@@ -334,6 +334,27 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "30-distributed-id-gen",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "IdGenerationStrategy",
+      "SnowflakeIdStrategy",
+      "UUIDGenerationStrategy",
+      "ClockProvider",
+      "SystemClockProvider",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`IdGenerationStrategy` swaps `SnowflakeIdStrategy` and `UUIDGenerationStrategy` behind `nextId()` with no caller change." },
+      { pattern: "Dependency Inversion", where: "`SnowflakeIdStrategy` reads time only via an injected `ClockProvider`, so tests feed a mock clock to force skew." },
+    ],
+    keyIdea: "Pack three counters into one 64-bit number with shifts and OR: 41-bit timestamp from a custom epoch, 10-bit machine id, 12-bit sequence. Ids are unique across nodes with zero coordination and roughly sortable by time.",
+    hazard: "The clock moving backwards repeats a timestamp and duplicates ids. `nextId()` runs under a lock, sleeps a small drift and rechecks, then throws if still behind. A sequence wrap to 0 spin-waits for the next millisecond.",
+    extensions: [
+      "Add a ULID style generator as one more `IdGenerationStrategy`.",
+      "Replace the mutex with a CAS loop on a packed timestamp and sequence state for higher throughput.",
+      "Hand out the 10-bit machine id from a coordination service instead of static config.",
+    ],
+  },
   title: "Distributed ID Generator",
   order: 30,
   sections: [

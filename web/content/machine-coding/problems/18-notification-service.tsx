@@ -644,6 +644,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "18-notification-service",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "NotificationService",
+      "SendableNotification",
+      "NotificationDecorator",
+      "RoutingStrategy",
+      "ChannelFactory",
+      "NotificationChannel",
+      "TokenBucketRateLimiter",
+    ],
+    patterns: [
+      { pattern: "Decorator", where: "`EncryptedNotificationDecorator` and `TrackingNotificationDecorator` wrap a `SendableNotification` and stack in any order." },
+      { pattern: "Strategy", where: "`RoutingStrategy` picks the channel, for example `CostEffectiveRouting` or `PushPreferredRouting`." },
+      { pattern: "Factory", where: "`ChannelFactory` maps a `ChannelType` to `SMSChannel`, `EmailChannel` or `PushChannel`." },
+    ],
+    keyIdea: "The token bucket refills lazily from the clock on each acquire, so there is no timer thread. An empty bucket re-queues the message instead of dropping it, which keeps dispatch rate-safe and lossless.",
+    hazard: "Duplicate sends and over-spent tokens under concurrent workers. `idempotencyStore.add(id)` on a `ConcurrentHashMap.newKeySet()` rejects repeats, and `tryAcquire()` is `synchronized`, so refill and decrement are atomic.",
+    extensions: [
+      "Retry failed sends with backoff and a max attempt count before parking on the dead-letter queue.",
+      "A per-channel `TokenBucketRateLimiter`, so SMS and Email gateways throttle independently.",
+      "Add a Slack or WhatsApp channel as one more `NotificationChannel` plus one `ChannelFactory` map entry.",
+    ],
+  },
   title: "Notification Service",
   order: 18,
   sections: [

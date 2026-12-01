@@ -487,6 +487,33 @@ const catalogEligibilityYaml = `eligibility_pipeline:
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "48-recommendation-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A retrieve then rank funnel that cuts 100M catalog items to a top 20 without scoring the full catalog, with the latency budget split across Redis, ANN and GPU stages.",
+    decisions: [
+      { choice: "Two tower model with HNSW retrieval in Faiss", why: "Item embeddings are precomputed, so one user encoding drives a sublinear ANN lookup instead of 10M model evaluations per request." },
+      { choice: "Three stage funnel of retrieval, ranking and re-ranking", why: "About 3,000 candidates shrink to 500 for GPU ranking, then diversity and eligibility rules pick the final 20." },
+      { choice: "Kafka into Flink into a Redis online feature store", why: "Session features land within 30 seconds, and `event_id` dedup stops replays from double counting." },
+      { choice: "Reserve 10% of slots for Thompson Sampling exploration", why: "New and underexposed items get impressions, which breaks the popularity feedback loop and feeds cold start." },
+      { choice: "Revalidate stock, price, region and policy before responding", why: "Scores and cached candidates go stale, so checkout must revalidate rather than trust the recommendation." },
+    ],
+    numbers: [
+      { label: "planning peak requests per second", value: "100K" },
+      { label: "planning catalog size", value: "100M items" },
+      { label: "candidate scores per second at peak", value: "50 million" },
+      { label: "end to end API latency target", value: "< 100ms p95" },
+    ],
+    failures: [
+      { what: "Feature store outage", fix: "Serve from a replicated or local cache, then degrade to popularity and catalog candidates, with eligibility checks still running." },
+      { what: "Bad model or index deployment corrupts retrieval", fix: "Roll back to the previous validated index snapshot and model pair from S3, and serve popularity fallbacks meanwhile." },
+      { what: "Feedback loop narrows the feed into a filter bubble", fix: "Raise exploration from 10% to 20%, enable diversity re-ranking and cap consecutive same-category items at 3." },
+    ],
+    followUps: [
+      "How do you recommend to a brand new user or a newly listed item?",
+      "A user clicks an item and refreshes five seconds later. How does the feed reflect it?",
+      "How do you prove a new ranking model beats production before full rollout?",
+    ],
+  },
   category: "machine-learning",
   difficulty: "hard",
   companies: ["Amazon", "Google", "Netflix", "ByteDance"],

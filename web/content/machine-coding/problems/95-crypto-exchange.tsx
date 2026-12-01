@@ -116,6 +116,7 @@ class ExchangeWalletSystem {
 
 class DepositMonitor {
     private final List<DepositTransaction> activeDeposits = new CopyOnWriteArrayList<>();
+    private final Set<String> seenTxHashes = ConcurrentHashMap.newKeySet();
     private final Map<String, Double> userBalances = new ConcurrentHashMap<>();
     private static final int TARGET_CONFIRMATIONS = 6;
     private final ExchangeWalletSystem walletSystem;
@@ -124,8 +125,11 @@ class DepositMonitor {
         this.walletSystem = walletSystem;
     }
 
-    public void registerDeposit(String userId, double amount, String txHash) {
+    // Idempotent on txHash: a repeat report of the same chain transaction is ignored
+    public boolean registerDeposit(String userId, double amount, String txHash) {
+        if (!seenTxHashes.add(txHash)) return false;
         activeDeposits.add(new DepositTransaction(userId, amount, txHash));
+        return true;
     }
 
     public void onNewBlockMined() {
@@ -212,6 +216,8 @@ public class Main {
 
         System.out.println("\\n=== DEPOSIT PROCESS ===");
         depositMonitor.registerDeposit("alice", 9.0, "0xdeposit_hash");
+        boolean duplicateAccepted = depositMonitor.registerDeposit("alice", 9.0, "0xdeposit_hash");
+        System.out.println("Same txHash reported again, accepted: " + duplicateAccepted);
 
         for (int block = 1; block <= 6; block++) {
             depositMonitor.onNewBlockMined();
@@ -303,12 +309,16 @@ export class ExchangeWalletSystem {
 
 export class DepositMonitor {
   private activeDeposits: DepositTransaction[] = [];
+  private seenTxHashes = new Set<string>();
   public userBalances = new Map<string, number>();
   private readonly TARGET_CONFIRMATIONS = 6;
 
   constructor(private walletSystem: ExchangeWalletSystem) {}
 
-  public registerDeposit(userId: string, amount: number, txHash: string): void {
+  // Idempotent on txHash: a repeat report of the same chain transaction is ignored
+  public registerDeposit(userId: string, amount: number, txHash: string): boolean {
+    if (this.seenTxHashes.has(txHash)) return false;
+    this.seenTxHashes.add(txHash);
     this.activeDeposits.push({
       id: Math.random().toString(36).substring(7),
       userId,
@@ -317,6 +327,7 @@ export class DepositMonitor {
       confirmations: 0,
       status: TransactionStatus.PENDING_CONFIRMATION
     });
+    return true;
   }
 
   public onNewBlockMined(onSweep: (excess: number) => void): void {
@@ -405,6 +416,8 @@ export function runDemo(): void {
 
   console.log("\\n=== DEPOSIT PROCESS ===");
   depositMonitor.registerDeposit("alice", 9.0, "0xdeposit_hash");
+  const duplicateAccepted = depositMonitor.registerDeposit("alice", 9.0, "0xdeposit_hash");
+  console.log("Same txHash reported again, accepted: " + duplicateAccepted);
 
   for (let block = 1; block <= 6; block++) {
     depositMonitor.onNewBlockMined((excess) => {
@@ -446,7 +459,7 @@ runDemo();
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
 import uuid
 from enum import Enum
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Set
 
 class TransactionStatus(Enum):
     PENDING_CONFIRMATION = "PENDING_CONFIRMATION"
@@ -511,11 +524,17 @@ class DepositMonitor:
     def __init__(self, wallet_system: ExchangeWalletSystem):
         self.wallet_system = wallet_system
         self.active_deposits: List[DepositTransaction] = []
+        self.seen_tx_hashes: Set[str] = set()
         self.user_balances: Dict[str, float] = {}
         self.target_confirmations = 6
 
-    def register_deposit(self, user_id: str, amount: float, tx_hash: str):
+    # Idempotent on tx_hash: a repeat report of the same chain transaction is ignored
+    def register_deposit(self, user_id: str, amount: float, tx_hash: str) -> bool:
+        if tx_hash in self.seen_tx_hashes:
+            return False
+        self.seen_tx_hashes.add(tx_hash)
         self.active_deposits.append(DepositTransaction(user_id, amount, tx_hash))
+        return True
 
     def on_new_block_mined(self) -> List[float]:
         sweeps = []
@@ -571,6 +590,8 @@ if __name__ == '__main__':
 
     print("\\n=== DEPOSIT & BLOCK WATCHING ===")
     deposit_monitor.register_deposit("alice", 9.0, "tx_deposit_xyz")
+    duplicate_accepted = deposit_monitor.register_deposit("alice", 9.0, "tx_deposit_xyz")
+    print("Same txHash reported again, accepted: " + str(duplicate_accepted))
 
     for block in range(1, 7):
         sweeps = deposit_monitor.on_new_block_mined()
@@ -605,15 +626,16 @@ export const content: ProblemContent = {
       "TransactionStatus",
     ],
     patterns: [
-      { pattern: "Observer", where: "`DepositMonitor.onNewBlockMined()` fans each mined block out to every pending `DepositTransaction`." },
-      { pattern: "Chain of Responsibility", where: "Withdrawals pass limit, AML/KYC and multi-sig checks in sequence before any payout." },
+      { pattern: "Status state machine", where: "`TransactionStatus` drives each lifecycle, and a deposit flips from `PENDING_CONFIRMATION` to `CONFIRMED` at 6 blocks." },
+      { pattern: "Idempotent receiver", where: "`registerDeposit()` adds the `txHash` to `seenTxHashes` first and ignores a repeat report." },
+      { pattern: "Threshold gate with fallback", where: "Over 1 BTC a `WithdrawalRequest` starts in `PENDING_MANUAL_AUDIT`, and a dry hot wallet sends small ones there too." },
     ],
-    keyIdea: "A deposit is not final on arrival because a reorg can orphan it, so hold it pending and credit only at 6 confirmations. Keep a small hot float online and sweep anything over the 10 BTC cap to the cold vault.",
-    hazard: "Spending the same funds twice. `requestWithdrawal()` debits the user balance before any payout is queued, and hot wallet moves are `synchronized` so `debitHotWallet()` can never overdraw the float.",
+    keyIdea: "A deposit is not final on arrival because a reorg can orphan it, so hold it pending and credit only at 6 confirmations. Registration is idempotent on `txHash`. Keep a small hot float online and sweep any excess over 10 BTC to cold.",
+    hazard: "Spending the same funds twice. `requestWithdrawal()` debits the user balance before any payout is queued, but its read, check and write is not atomic. In Java `debitHotWallet()` is `synchronized`, so the float cannot be overdrawn.",
     extensions: [
       "Per-asset confirmation depth, so each chain gets its own target instead of one `TARGET_CONFIRMATIONS`.",
       "Replace the manual cold pull with a low-water mark that tops up the hot wallet from cold automatically.",
-      "Add multi-sig approval as one more handler in the withdrawal chain.",
+      "Replace the single 1 BTC check with a chain of approval handlers for limits, AML/KYC and multi-sig, each able to stop a payout.",
     ],
   },
   title: "Crypto Exchange",
@@ -665,11 +687,12 @@ Crypto Exchange  ·  UML Class Diagram
   │               DepositMonitor                │          │                     WithdrawalService                     │
   ├─────────────────────────────────────────────┤          ├───────────────────────────────────────────────────────────┤
   │ - activeDeposits: List<DepositTransaction>  │          │ - userBalances: Map<String, Double>                       │
-  │ - userBalances: Map<String, Double>         │          │ - requests: List<WithdrawalRequest>                       │
-  │ - TARGET_CONFIRMATIONS: final int           │          ├───────────────────────────────────────────────────────────┤
-  ├─────────────────────────────────────────────┤          │ + requestWithdrawal(userId, amount, addr)  «debit first»  │
-  │ + registerDeposit(userId, amount, txHash)   │          │ + approveManualWithdrawal(reqId)  «AHA cold replenish»    │
-  │ + onNewBlockMined()  «AHA count confs»      │          └───────────────────────────────────────────────────────────┘
+  │ - seenTxHashes: Set<String>                 │          │ - requests: List<WithdrawalRequest>                       │
+  │ - userBalances: Map<String, Double>         │          ├───────────────────────────────────────────────────────────┤
+  │ - TARGET_CONFIRMATIONS: final int           │          │ + requestWithdrawal(userId, amount, addr)  «debit first»  │
+  ├─────────────────────────────────────────────┤          │ + approveManualWithdrawal(reqId)  «AHA cold replenish»    │
+  │ + registerDeposit(userId, amount, txHash)   │          └───────────────────────────────────────────────────────────┘
+  │ + onNewBlockMined()  «AHA count confs»      │
   └─────────────────────────────────────────────┘
                                                          deposits & withdrawals move through a shared status lifecycle
                       ┌──────────────────────────────────┴──────────┬──────────────────────────────────────────┐
@@ -711,7 +734,7 @@ Crypto Exchange  ·  UML Class Diagram
           <h3>Hot And Cold With Auto-Sweep</h3>
           <p>Keeping all funds in an online hot wallet is convenient and dangerous. The system keeps only a small working float hot and sweeps the rest to an offline cold vault. On every credit it checks the hot balance against a cap, and any excess above a base float is moved to cold automatically. This bounds the amount an attacker could ever drain from the online surface.</p>
           <h3>Withdrawal Gating And Replenishment</h3>
-          <p>Withdrawals debit the user balance immediately so the same funds cannot be spent twice. Small amounts pay straight from the hot wallet. Amounts over a threshold are flagged for manual audit, and if the hot float is too thin to cover an approved payout the system pulls liquidity back from cold before dispatching. Deducting first and settling after is what keeps the books consistent even when a payout stalls in review.</p>
+          <p>Withdrawals debit the user balance immediately so the funds are reserved before any payout is attempted. Small amounts pay straight from the hot wallet. Amounts over a threshold are flagged for manual audit, and if the hot float is too thin to cover an approved payout the system pulls liquidity back from cold before dispatching. Deducting first and settling after is what keeps the books consistent even when a payout stalls in review.</p>
           <ol>
             <li>Hold deposits as pending and count confirmations per mined block.</li>
             <li>At the target depth credit the user and the hot wallet.</li>
@@ -728,8 +751,11 @@ Crypto Exchange  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Observer Pattern (Block Watchers)</strong>: Distributes block mining events to pending lists, executing checks and version upgrades in parallel.</li>
-            <li><strong>Chain of Responsibility (Approval Filters)</strong>: Channels withdrawals through rules (limit limits, AML/KYC checks, and multi-sig triggers) sequentially.</li>
+            <li><strong>Status State Machine (Transaction Lifecycle)</strong>: <code>TransactionStatus</code> holds the lifecycle of both deposits and withdrawals. <code>DepositTransaction.incrementConfirmations()</code> moves a deposit from <code>PENDING_CONFIRMATION</code> to <code>CONFIRMED</code> once the target depth is reached and ignores any deposit that is no longer pending. A withdrawal begins in <code>PENDING_CONFIRMATION</code> or <code>PENDING_MANUAL_AUDIT</code> and ends in <code>COMPLETED</code>. The states are enum values with plain <code>if</code> checks on the transitions, not a set of State classes.</li>
+            <li><strong>Idempotent Receiver (Deposit Registration)</strong>: <code>registerDeposit()</code> records the <code>txHash</code> in <code>seenTxHashes</code> before it creates a deposit, so a chain scanner that reports the same transaction twice creates only one record and the second call returns false.</li>
+            <li><strong>Threshold Gate with Fallback (Withdrawal Review)</strong>: A <code>WithdrawalRequest</code> for more than 1 BTC starts in <code>PENDING_MANUAL_AUDIT</code>. A smaller one is paid from the hot wallet, and <code>requestWithdrawal()</code> also falls back to manual audit when the hot wallet cannot cover it. This is one threshold check followed by one fallback, not a chain of handlers.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>ExchangeWalletSystem</code> owns the hot and cold balances and the auto-sweep, <code>DepositMonitor</code> owns confirmation counting and user credits, and <code>WithdrawalService</code> owns the payout decision.</li>
+            <li><strong>Not used here</strong>: There are no observers, because <code>onNewBlockMined()</code> is a plain loop over the monitor&rsquo;s own pending list that the caller runs once per block, and nothing subscribes to block events. There is also no chain of responsibility, because the withdrawal path has no limit, AML/KYC, or multi-sig handlers. Both are natural extensions.</li>
           </ul>
         </div>
       ),
@@ -742,11 +768,50 @@ Crypto Exchange  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Deposit &amp; Sweep Logic</h3>
           <ol>
-            <li><strong>Deposit Detection</strong>: Receive blockchain notification. Queue entry with <code>Confirmations = 0</code>.</li>
+            <li><strong>Deposit Detection</strong>: Receive blockchain notification. Ignore it if its <code>txHash</code> was already registered, otherwise queue an entry with <code>Confirmations = 0</code>.</li>
             <li><strong>Block Miner Tick</strong>: Every mined block increments confirmation counter.</li>
             <li><strong>Settle Balance</strong>: At 6 confirmations, update matching customer balances, and credit Hot Wallet pool.</li>
             <li><strong>Excess Pool Sweep</strong>: If <code>Hot Wallet balance &gt; 10.0 BTC</code>, sweep variance to Offline Custody vaults.</li>
           </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>An exchange mixes slow external events, such as block notifications, with fast user actions, such as withdrawal requests, and both change the same balances. The blueprint is careful with the hot and cold wallet pool but leaves the per user balances and the deposit state machine mostly unguarded. This section separates the two so the guarantees are stated honestly.</p>
+          <h3>Shared Mutable State</h3>
+          <p>There are four pieces of shared state. The hot and cold balances inside <code>ExchangeWalletSystem</code> are one pair for the whole exchange. The <code>userBalances</code> map is shared by reference between <code>DepositMonitor</code>, which adds to it, and <code>WithdrawalService</code>, which subtracts from it. Each <code>DepositTransaction</code> carries a <code>confirmations</code> counter and a <code>status</code>, and each <code>WithdrawalRequest</code> carries a <code>status</code>. Finally the lists of deposits and requests grow while other code reads them.</p>
+          <h3>The Races</h3>
+          <ul>
+            <li><strong>Double spend of one balance</strong>: Alice holds 9 BTC and two withdrawal requests of 6 BTC arrive together. Both read 9, both pass the check, and both store 3. Together they promise 12 BTC against a 9 BTC balance, and approving both would pay out 12.</li>
+            <li><strong>Lost deposit</strong>: <code>requestWithdrawal</code> reads Alice's balance and a deposit confirms before it writes back. The write replaces the credit, so confirmed funds vanish from her balance while the hot wallet keeps them.</li>
+            <li><strong>Double credit</strong>: two threads handle the same block event, or a notification is delivered twice. Both pass the pending check, then both read the status as confirmed, and both credit the user and the hot wallet.</li>
+            <li><strong>Duplicate report</strong>: a chain scanner reports the same transaction twice, or two scanner threads report it together. Without a check on <code>txHash</code> two deposit records exist for one transfer, and each one confirms and credits the user and the hot wallet, so a 9 BTC deposit becomes 18 BTC.</li>
+            <li><strong>Overdrawn float</strong>: the hot wallet holds 2 BTC and two automatic payouts of 1.5 BTC run together. Without an atomic check and subtract, both pass and the float goes negative.</li>
+            <li><strong>Double approval</strong>: two reviewers approve the same flagged request, both see it pending, and each draws on the hot wallet, so it is paid twice.</li>
+          </ul>
+          <h3>The Guard in Each Language</h3>
+          <ul>
+            <li><strong>Java</strong>: <code>creditHotWallet</code>, <code>debitHotWallet</code> and <code>withdrawFromCold</code> are <code>synchronized</code> on the one <code>ExchangeWalletSystem</code>, so the float check and the subtraction are a single step and two 1.5 BTC payouts against 2 BTC let exactly one through. The sweep is a private method called only from inside <code>creditHotWallet</code>, so a credit and its sweep happen under one lock hold. No path holds two locks at once, so there is no lock ordering problem and no deadlock. The pool is one shared resource, so one lock is the right grain and each hold lasts a few arithmetic steps. On the deposit side, <code>activeDeposits</code> is a <code>CopyOnWriteArrayList</code>, so a block scan walks a snapshot and a deposit registered meanwhile cannot cause a <code>ConcurrentModificationException</code> and is simply seen on the next block. The deposit credit uses <code>merge</code> on a <code>ConcurrentHashMap</code>, so concurrent credits never lose an increment. <code>registerDeposit</code> is idempotent on <code>txHash</code>. It calls <code>add</code> on a concurrent key set before it creates the record, and <code>add</code> returns false for a hash it has already seen, so when two threads report the same transaction together exactly one registers a deposit and the other gets false back.</li>
+            <li><strong>TypeScript</strong>: there are no locks. Every method is synchronous, so the event loop finishes one before it starts the next, which makes <code>debitHot</code>, <code>requestWithdrawal</code>, <code>registerDeposit</code> and <code>onNewBlockMined</code> each atomic inside one process. The <code>txHash</code> check and the insert into the seen set are one synchronous step, so a duplicate report is always rejected. That ends the moment any method awaits something, such as a chain call or a database call, because every race above comes back. A second process would also hold its own copy of every balance.</li>
+            <li><strong>Python</strong>: there is no lock. <code>debit_hot</code>, <code>credit_hot</code>, <code>request_withdrawal</code>, <code>register_deposit</code> and <code>on_new_block_mined</code> are each a read, a check and a write that threads can interleave, so every race above is reachable. That includes the duplicate report, because <code>register_deposit</code> tests the seen set and adds to it as two separate steps, so two threads can both pass the test. The check catches a repeat that arrives later, but a lock is needed to catch one that arrives at the same moment. The blueprint is safe only when one thread drives it, as its demo does. A <code>threading.Lock</code> around the wallet system and another per user balance is the smallest fix.</li>
+          </ul>
+          <h3>What the Blueprint Does Not Guard</h3>
+          <ul>
+            <li><strong>The debit first rule is an ordering rule, not a lock</strong>: <code>requestWithdrawal</code> reduces the user balance before any payout is queued, so a later sequential request sees less money. But the debit is a read, a check and a write on <code>userBalances</code>, and the method is not synchronized in any language, so the double spend and lost deposit races stay open. Closing them needs an atomic reserve, such as <code>compute</code> on the Java <code>ConcurrentHashMap</code> or a lock per user.</li>
+            <li><strong>The deposit transition is unguarded</strong>: <code>confirmations</code> and <code>status</code> are plain fields and <code>onNewBlockMined</code> is not synchronized. In Java the check after <code>incrementConfirmations</code> asks whether the deposit is confirmed now, not whether this thread confirmed it, so a second thread arriving just after the flip also credits. The <code>txHash</code> check stops a repeated report from creating a second deposit, but it does not guard this transition. It also keys on the hash alone, where a real chain transaction can pay several outputs, and the seen set lives in memory and is never pruned, so a restart forgets every hash and the set grows without bound.</li>
+            <li><strong>Approval is three separate steps</strong>: <code>approveManualWithdrawal</code> checks the request is pending, debits the hot wallet, and if the float is short pulls from cold and debits again. Each wallet call is atomic but the sequence is not, so another thread can take the pulled liquidity first. The result of the second debit is ignored, so the request is still marked completed without being paid from the float. Two approvals of one request can also both pass the status check.</li>
+            <li><strong>Updates that must agree are separate calls</strong>: on confirmation the user balance is credited and then the hot wallet is credited, and in <code>requestWithdrawal</code> the balance debit and the request insert are two steps. A crash between them leaves the books inconsistent. In the gap a user can hold funds the hot wallet does not yet have, so an instant withdrawal falls back to manual audit.</li>
+            <li><strong>Plain reads</strong>: <code>getHotWalletBalance()</code> and <code>getColdWalletBalance()</code> are not synchronized and the fields are not volatile, so a reader can see a stale number. That is fine for display and wrong for a decision.</li>
+          </ul>
+          <h3>Hardening for Production</h3>
+          <p>A production exchange keeps these rules in a database ledger. Each balance change is an append-only ledger row written in the same transaction as the state change that caused it, so the debit and the withdrawal request commit together, as in the <Link prefetch={false} href="/machine-coding/problems/103-banking-ledger" className="content-internal-link">Banking Ledger</Link> problem. The reserve is a conditional update such as <code>UPDATE balance SET available = available - :x WHERE user_id = :u AND available &gt;= :x</code> that must change exactly one row. Deposits carry a unique key on transaction hash and output index, so a duplicate report is a no-op that survives a restart, which is the durable version of the blueprint's seen set, and the move from pending to confirmed is a compare and set update guarded by <code>WHERE status = 'PENDING_CONFIRMATION'</code> that credits only when one row changed. Approval uses the same compare and set from audit to approved, and the payout worker carries an idempotency key so the chain broadcast happens once, as explained in <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>. The hot wallet is usually owned by one signing service, so every payout queues through a single writer.</p>
+          <h3>A Test That Exposes a Broken Guard</h3>
+          <p>Give the hot wallet 2.0 BTC, then start 10 threads released together by a <code>CountDownLatch</code>, each calling <code>debitHotWallet(0.5)</code>. Assert that exactly 4 calls return true and that the hot balance ends at 0.0. Remove <code>synchronized</code> and the check and subtraction interleave, so more than 4 calls succeed or the balance drifts. Run the same shape against <code>requestWithdrawal</code>, with Alice at 9 BTC and two 6 BTC requests repeated many times, and it fails some of the time, which is the unguarded gap described above.</p>
         </div>
       ),
     },
@@ -786,8 +851,8 @@ Crypto Exchange  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns &amp; Concepts</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> fans out each mined block to pending deposit watchers.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> runs withdrawals through limit, audit, and sweep stages.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> is what you would add to push each mined block to pluggable subscribers. The blueprint does not use it, because <code>onNewBlockMined()</code> loops over its own pending deposits.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/chainofresponsibility" className="content-internal-link">Chain of Responsibility</Link> is how the single 1 BTC check could grow into limit, AML/KYC, and multi-sig stages. The blueprint keeps one threshold check instead.</li>
           </ul>
         </div>
       ),

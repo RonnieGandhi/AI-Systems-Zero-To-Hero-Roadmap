@@ -618,6 +618,7 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "82-tinder-advanced",
+  variantOf: { slug: "45-tinder-swipe-engine", baseTitle: "Tinder Swipe Engine", relation: "extension", same: "Each swipe is scored like a match with the Elo expected-outcome formula, where a like counts as 1 and a pass as 0, and ratings drive candidate ordering.", changes: ["Both the swiper and swipee are rated, with Glicko deviation and a K of 64 for new profiles, instead of the swiper alone at a fixed K of 32.", "`ScoreDecay` widens rating deviation after 7 idle days, which the base has no equivalent for.", "Ranking blends Elo compatibility with an exploration boost for uncertain profiles, instead of sorting by Elo gap then distance.", "Matching, geo filtering and the daily swipe cap are dropped so the focus stays on scoring and ranking."] },
   quickCard: {
     kind: "lld",
     entities: [

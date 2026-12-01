@@ -122,8 +122,9 @@ class ThumbnailService {
             callbacks.computeIfAbsent(jobId, k -> new CopyOnWriteArrayList<>()).add(callbackUrl);
         }
 
-        // Idempotency Check
-        ThumbnailJob existing = jobs.get(jobId);
+        // Idempotency Check: putIfAbsent is atomic, so concurrent callers create only one job
+        ThumbnailJob newJob = new ThumbnailJob(jobId, imageId, resolutions, defaultMaxRetries);
+        ThumbnailJob existing = jobs.putIfAbsent(jobId, newJob);
         if (existing != null) {
             if (existing.getStatus() == JobStatus.FAILED) {
                 // Retry/reset failed job
@@ -134,8 +135,6 @@ class ThumbnailService {
             return jobId;
         }
 
-        ThumbnailJob newJob = new ThumbnailJob(jobId, imageId, resolutions, defaultMaxRetries);
-        jobs.put(jobId, newJob);
         jobQueue.offer(jobId);
 
         return jobId;
@@ -657,14 +656,14 @@ export const content: ProblemContent = {
       "Resolution",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`ImageProcessor` swaps Lanczos `HighQualityImageProcessor` and `FastImageProcessor` without touching queue code." },
+      { pattern: "Strategy", where: "`ImageProcessor` swaps `HighQualityImageProcessor` and `FastImageProcessor` without touching queue code." },
       { pattern: "Producer-Consumer", where: "`submitJob()` enqueues job ids on a `BlockingQueue` and a fixed worker pool takes them off." },
       { pattern: "Idempotent Consumer", where: "A job id built from the image and sorted resolutions collapses duplicate requests onto one job." },
     ],
     keyIdea: "Derive the job id from content, not time. Hash the image id plus the sorted resolution list so identical requests share one job, and re-queue transient failures after a growing delay instead of retrying hot.",
     hazard: "A flaky transcoder hammered by tight retries, or a bad image cycling forever. `processJob()` reschedules after `2^retries * baseline` and past the max retry count marks the job `FAILED` and fires callbacks once.",
     extensions: [
-      "Make `submitJob()` atomic with `putIfAbsent` so two concurrent callers can never create two jobs.",
+      "Make the failed job reset in `submitJob()` atomic so two simultaneous resubmits enqueue the job only once.",
       "Swap the `LinkedBlockingQueue` for a `PriorityBlockingQueue` so small requests are not stuck behind large batches.",
       "Replace the console log in `triggerCallbacks()` with signed webhook delivery that has its own retry.",
     ],
@@ -740,7 +739,7 @@ Thumbnail Service  ·  UML Class Diagram
                             ┌──────────────┴─────────────┐        ┌───────────────┴───────────────┐
                             │ HighQualityImageProcessor  │        │      FastImageProcessor       │
                             ├────────────────────────────┤        ├───────────────────────────────┤
-                            │ + process(...)  «Lanczos»  │        │ + process(...)  «fast scale»  │
+                            │ + process(...)  «hq path»  │        │ + process(...)  «fast scale»  │
                             └────────────────────────────┘        └───────────────────────────────┘
 
   AHA: idempotency key = hash(imageId + SORTED resolutions) -> same work collapses onto ONE job, even across
@@ -765,11 +764,11 @@ Thumbnail Service  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Pattern (Image Processing Strategy)</strong>:
-              Decouples the concrete image resizing/transcoding algorithm (e.g. <code>HighQualityImageProcessor</code> with Lanczos interpolation vs <code>FastImageProcessor</code> for high-throughput scaling) from the worker execution pool, facilitating runtime swappability and adhering to OCP.
+              Decouples the image processing step (<code>HighQualityImageProcessor</code>, which can fail at random to exercise retries, vs <code>FastImageProcessor</code>, which never fails) from the worker execution pool, facilitating runtime swappability and adhering to OCP.
             </li>
-            <li><strong>Producer-Consumer Pattern</strong>: Drives task processing using concurrent threads consuming jobs from a shared blocking queue.</li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/blockingqueue" className="content-internal-link">Producer-Consumer Pattern</Link></strong>: Drives task processing using concurrent threads consuming jobs from a shared blocking queue.</li>
             <li><strong>Idempotent Consumer Pattern</strong>: Prevents duplicating resource-intensive image compression tasks for the same requested dimensions.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples file uploads, job queueing, image resizing, and completion webhooks into independent classes.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>ImageProcessor</code> implementations do the resizing, <code>ThumbnailJob</code> holds the job state, and <code>ThumbnailService</code> owns queueing, retries and callbacks. File uploads and webhook delivery are out of scope, so they have no classes.</li>
           </ul>
         </div>
       ),
@@ -830,8 +829,9 @@ Thumbnail Service  ·  UML Class Diagram
             Ensuring reliable processing under heavy load:
           </p>
           <ul>
-            <li><strong>Concurrent Collections</strong>: Stores active job metadata and callbacks in concurrent hash maps to prevent race conditions during updates.</li>
-            <li><strong>Safe Queue Synchronization & Locks</strong>: Utilizes thread-safe blocking queues and Locks in Python to balance load across resizer workers without requiring manual synchronization.</li>
+            <li><strong>Concurrent Collections</strong>: Stores active job metadata and callbacks in concurrent hash maps to prevent race conditions during updates. The Java <code>submitJob</code> registers a job with <code>putIfAbsent</code>, so two callers that send the same request at once still create one job. The Python blueprint holds its lock around the same check, and TypeScript runs it as one synchronous step.</li>
+            <li><strong>Blocking Queue Hand-Off</strong>: The service is a <Link prefetch={false} href="/machine-coding/design-patterns/blockingqueue" className="content-internal-link">Producer-Consumer and Blocking Queue</Link> design. In Java, <code>submitJob</code> offers job ids to a <code>LinkedBlockingQueue</code> and each worker blocks on <code>take()</code>. Python uses an unbounded <code>queue.Queue</code> read with <code>get(timeout=0.2)</code>, and TypeScript re-checks an array every 50 ms. Nothing bounds the queue, so a flood of submissions is never slowed.</li>
+            <li><strong>Fixed Worker Pool</strong>: In the style of the <Link prefetch={false} href="/machine-coding/design-patterns/threadpool" className="content-internal-link">Thread Pool Pattern</Link>, the Java service starts <code>threadCount</code> workers from <code>Executors.newFixedThreadPool</code> and each one loops on the queue. Retries are re-queued by a separate single thread scheduler, and <code>shutdown</code> calls <code>shutdownNow</code> on both so workers blocked in <code>take()</code> are interrupted and exit.</li>
           </ul>
         </div>
       ),
@@ -867,7 +867,7 @@ Thumbnail Service  ·  UML Class Diagram
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps image processors behind one interface.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates queueing, processing, and notification.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates job state, image processing, and orchestration.</li>
           </ul>
         </div>
       ),

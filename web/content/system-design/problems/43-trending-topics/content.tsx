@@ -589,6 +589,7 @@ const commonApiErrors = buildApiErrors(["search"], []);
 
 export const content: ProblemContent = {
   slug: "43-trending-topics",
+  variantOf: { slug: "14-top-k-rankings", baseTitle: "Design Top K Rankings System (App Store / Amazon Bestsellers)", relation: "variant", same: "Both stream events through Kafka and Flink with a Count-Min Sketch, then publish a precomputed top-K per board to Redis sorted sets for reads under 50 ms.", changes: ["Ranking is by velocity over a seasonal baseline, not a raw metric count, so a surprise spike beats a steady high-volume topic.", "A weekly Spark job builds day-of-week and hour baselines from the prior 4 weeks, where the base runs an hourly exact-count reconciliation.", "The sketch counts every topic, and only about 10,000 promoted heavy-hitter candidates get exact counters.", "A surge such as the Super Bowl lands on one partition, so hot topics are salted and partial counts merged in a second Flink stage."] },
   quickCard: {
     kind: "hld",
     archetype: "A streaming top-K problem where ranking by velocity against a seasonal baseline, not raw volume, surfaces real spikes out of 500K events per second.",

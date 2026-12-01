@@ -79,6 +79,12 @@ class P2PTransferCommand implements TransactionCommand {
 
     @Override
     public boolean execute() {
+        // A transfer to the same wallet moves no money, so reject it as a failed transfer up front
+        if (source.getId().equals(destination.getId())) {
+            status = TransactionStatus.FAILED;
+            return false;
+        }
+
         // Sort locks alphabetically by wallet ID to ensure deadlock immunity
         Wallet first = source.getId().compareTo(destination.getId()) < 0 ? source : destination;
         Wallet second = source.getId().compareTo(destination.getId()) < 0 ? destination : source;
@@ -209,6 +215,10 @@ public class Main {
         System.out.println("ACC-01 Balance: " + w1.getBalance());
         System.out.println("ACC-02 Balance: " + w2.getBalance());
 
+        // A transfer from a wallet to itself is rejected and no money moves
+        TransactionCommand selfTxn = service.executeTransfer("KEY-103", "ACC-01", "ACC-01", new BigDecimal("50.00"));
+        System.out.println("Self transfer ACC-01 -> ACC-01: " + selfTxn.getStatus() + " | ACC-01 Balance: " + w1.getBalance());
+
         // Perform a rollback simulation
         TransactionCommand lastTxn = service.getLedger().get(0);
         System.out.println("\\nRolling back transaction: " + lastTxn.getId() + " of amount: " + lastTxn.getAmount());
@@ -261,6 +271,12 @@ export class P2PTransferCommand implements TransactionCommand {
   ) {}
 
   public execute(): boolean {
+    // A transfer to the same wallet moves no money, so reject it as a failed transfer up front
+    if (this.source.id === this.destination.id) {
+      this.status = TransactionStatus.FAILED;
+      return false;
+    }
+
     // In TS single-threaded runtime, sorted locking prevents logical race dependencies
     if (this.source.debit(this.amount)) {
       this.destination.credit(this.amount);
@@ -344,6 +360,10 @@ export function runDriver(): void {
   const t1 = service.executeTransfer("TS-KEY-101", "ACC-01", "ACC-02", 200.00);
   console.log(\`ACC-01: \${w1.balance} | ACC-02: \${w2.balance}\`);
 
+  // A transfer from a wallet to itself is rejected and no money moves
+  const selfTxn = service.executeTransfer("TS-KEY-102", "ACC-01", "ACC-01", 50.00);
+  console.log(\`Self transfer ACC-01 -> ACC-01: \${TransactionStatus[selfTxn.status]} | ACC-01: \${w1.balance}\`);
+
   console.log(\`\\nRolling back transaction: \${t1.id}\`);
   service.rollbackTransaction(t1.id);
   console.log(\`ACC-01 after rollback: \${w1.balance} | ACC-02 after rollback: \${w2.balance}\`);
@@ -397,6 +417,12 @@ class P2PTransferCommand(TransactionCommand):
         self.status = TransactionStatus.PENDING
 
     def execute(self) -> bool:
+        # A transfer to the same wallet would take one non-reentrant lock twice and hang,
+        # so reject it as a failed transfer up front
+        if self.source.id == self.destination.id:
+            self.status = TransactionStatus.FAILED
+            return False
+
         # Sort locks alphabetically by wallet ID to ensure deadlock immunity
         first_id, second_id = sorted([self.source.id, self.destination.id])
         first_w = self.source if self.source.id == first_id else self.destination
@@ -485,6 +511,10 @@ if __name__ == "__main__":
     t1 = service.execute_transfer("PY-KEY-101", "ACC-01", "ACC-02", Decimal("200.00"))
     print(f"ACC-01 Balance: {w1.balance} | ACC-02 Balance: {w2.balance}")
 
+    # A transfer from a wallet to itself is rejected and no money moves
+    self_txn = service.execute_transfer("PY-KEY-102", "ACC-01", "ACC-01", Decimal("50.00"))
+    print(f"Self transfer ACC-01 -> ACC-01: {self_txn.get_status().name} | ACC-01 Balance: {w1.balance}")
+
     print(f"\\nRolling back transaction: {t1.get_id()}")
     service.rollback_transaction(t1.get_id())
     print(f"ACC-01 Balance after rollback: {w1.balance} | ACC-02 Balance after rollback: {w2.balance}")
@@ -506,7 +536,7 @@ export const content: ProblemContent = {
       { pattern: "Lock ordering", where: "Both wallets are locked in sorted id order, so opposite transfers never wait on each other in a cycle." },
       { pattern: "Idempotency key cache", where: "`idempotencyStore` maps a key to its `TransactionCommand`, so a retry returns the original result." },
     ],
-    keyIdea: "Every transfer is a self-contained command on an append-only ledger. Money is `BigDecimal`, the debit is checked before the credit, and a failed balance check leaves both accounts untouched.",
+    keyIdea: "Every transfer is a self-contained command on an append-only ledger. Money is `BigDecimal`, the debit is checked before the credit, and a failed balance check leaves both accounts untouched. A transfer to the same wallet is rejected as FAILED before any lock is taken.",
     hazard: "X pays Y while Y pays X, and each thread holds one lock and waits for the other. `execute()` and `undo()` sort the two wallets by id and always lock the lower id first.",
     extensions: [
       "Add deposit and withdraw as new `TransactionCommand` implementations beside `P2PTransferCommand`.",
@@ -527,6 +557,7 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Atomic Money Transfers</strong>: Perform money transactions securely ensuring complete atomic credit and debit steps.</li>
+              <li><strong>Self Transfers Rejected</strong>: A transfer whose source and destination are the same wallet is recorded as FAILED and moves no money.</li>
               <li><strong>Zero Floating-Point Errors</strong>: Use arbitrary-precision decimals (BigDecimal) to avoid float calculation flaws.</li>
               <li><strong>Strict Idempotency</strong>: Check idempotency keys before transaction processing to block duplicates.</li>
               <li><strong>Command Pattern for Rollbacks</strong>: Encapsulate operations inside Command objects, supporting robust undo/rollback mechanisms.</li>
@@ -622,7 +653,7 @@ Digital Wallet  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Command Pattern (Transaction Orchestration)</strong>:
-              Decoupling execution from transaction requests. The <code>TransactionCommand</code> interface structures actions cleanly, keeping business logic (P2P transfers, deposits, withdrawals) separate from the core service class. It also enables self-contained rollback behaviors.
+              Decoupling execution from transaction requests. The <code>TransactionCommand</code> interface structures actions cleanly, keeping business logic (the P2P transfer here, and deposits or withdrawals as later commands) separate from the core service class. It also enables self-contained rollback behaviors.
             </li>
             <li><strong>Deterministic Lock Sorting Pattern (Deadlock Prevention)</strong>:
               Instead of locking source then destination (which triggers deadlocks if two parties pay each other simultaneously), locks are acquired in sorted string order of their unique wallet IDs.
@@ -643,6 +674,7 @@ Digital Wallet  ·  UML Class Diagram
           <p>The signature hazard in a wallet system is the mutual-transfer deadlock: thread A moves money from wallet X to Y while thread B moves money from Y to X. If each thread locks its own source first, A holds X and waits for Y while B holds Y and waits for X, and both hang forever.</p>
           <h3>Lock Ordering</h3>
           <ol>
+            <li>If the source and destination are the same wallet, mark the command FAILED and stop. There is no second lock to order, and a non-reentrant lock such as the Python <code>threading.Lock</code> would wait on itself forever.</li>
             <li>Before acquiring any lock, sort the two wallets by their stable ids.</li>
             <li>Always lock the lower id first and the higher id second, regardless of transfer direction.</li>
             <li>Perform the debit-then-credit under both locks, then release in reverse order.</li>
@@ -667,6 +699,7 @@ Digital Wallet  ·  UML Class Diagram
                 <li>If key exists, return cached transaction record immediately.</li>
               </ol>
             </li>
+            <li>If the source and destination wallet ids match, set status to FAILED and skip the locks and balance changes, so the rejected attempt is still recorded in the ledger.</li>
             <li>Sort wallet IDs alphabetically to avoid deadlock.</li>
             <li>Acquire first lock, then acquire second lock:
               <ol type="a">
@@ -691,9 +724,10 @@ Digital Wallet  ·  UML Class Diagram
             The critical concurrency vulnerability occurs when multiple transfer threads attempt to read and write to the same account:
           </p>
           <ul>
-            <li><strong>Deterministic Sorted Locks</strong>: Standardizing the lock order by wallet ID prevents cyclical dependency deadlocks.</li>
+            <li><strong>Deterministic Sorted Locks</strong>: Standardizing the lock order by wallet ID prevents cyclical dependency deadlocks, which is the technique on the <Link prefetch={false} href="/machine-coding/design-patterns/deadlockavoidance" className="content-internal-link">Deadlock Prevention and Lock Ordering</Link> page. The Java and Python blueprints take both wallet locks, lower id first. The TypeScript blueprint takes no lock because its transfer is one synchronous step.</li>
+            <li><strong>Self Transfer Guard</strong>: Ordering cannot help when both ends are the same wallet, so <code>execute()</code> rejects that case before taking any lock. Without the guard the Python <code>threading.Lock</code> would be acquired twice by one thread and hang, and the Java <code>ReentrantLock</code> would allow it only to record a meaningless SUCCESS.</li>
             <li><strong>Concurrent HashMaps</strong>: Store active wallets and idempotency logs in concurrent structures to prevent data corruption.</li>
-            <li><strong>Fine-Grained Reentrant Locks</strong>: Account-level locks maximize transaction throughput rather than throttling at service-wide levels.</li>
+            <li><strong>Fine-Grained Account Locks</strong>: Each <code>Wallet</code> has its own lock, a <code>ReentrantLock</code> in Java and a plain <code>threading.Lock</code> in Python, so account-level locking maximizes transaction throughput rather than throttling at service-wide levels.</li>
           </ul>
         </div>
       ),

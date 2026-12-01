@@ -6,19 +6,21 @@ export const architectureAscii = `
 │  Client ──> API Gateway ──> JWT Validation (stateless, < 1ms)          │
 │                │               │                                       │
 │                │    ┌──────────▼───────────┐                           │
-│                │    │ JWKS Cache           │                           │
-│                │    │ (public keys for     │                           │
-│                │    │  signature verify)   │                           │
-│                │    │ Refreshed every 1h   │                           │
-│                │    └──────────┬───────────┘                           │
-│                │               │                                       │
+│                │    │ JWKS Cache           │   Routine rotation:       │
+│                │    │ (public keys for     │    publish new kid first, │
+│                │    │  signature verify)   │    old kid verify-only 30d│
+│                │    │ Refreshed every 1h,  │   Compromise:             │
+│                │    │  forced on unknown   │    kid removed at once,   │
+│                │    │  kid                 │    pushed to gateways,    │
+│                │    └──────────┬───────────┘    never verify-only      │
+│                │               │   Standby region key: pre-published   │
 │                │    ┌──────────▼───────────┐                           │
 │                │    │ Redis (optional      │                           │
 │                │    │  revocation check:   │                           │
 │                │    │  revoked_token:{jti})│                           │
 │                │    └──────────────────────┘                           │
 │                │                                                       │
-│                v (if valid)                                            │
+│                v (if valid, total p99 < 5ms)                           │
 │         Downstream Service (with user_id, roles from JWT)              │
 └────────────────────────────────────────────────────────────────────────┘
 
@@ -43,14 +45,14 @@ export const architectureAscii = `
 │        │           │            │             │             │          │
 │  ┌─────▼───────────▼────────────▼─────────────▼─────────────▼─────┐    │
 │  │                    PostgreSQL                                  │    │
-│  │ users, refresh_tokens, user_roles, role_permissions,           │    │
-│  │ oauth_clients, social_accounts, sessions, login_audit_log      │    │
+│  │ users, refresh_tokens (sharded by user_id), user_roles,        │    │
+│  │ role_permissions, oauth_clients, social_accounts               │    │
 │  └────────────────────────────────────────────────────────────────┘    │
 │                                                                        │
 │  ┌──────────────────┐     ┌────────────────┐     ┌──────────────────┐  │
 │  │    Redis         │     │ Kafka          │     │ Threat Detection │  │
-│  │ - sessions       │     │ (auth-events)  │     │ Service          │  │
-│  │ - revoked tokens │     │                │     │ - credential     │  │
+│  │ - sessions       │     │ (auth-events,  │     │ Service          │  │
+│  │ - revoked tokens │     │ revocation bus)│     │ - credential     │  │
 │  │ - login attempts │     └───────┬────────┘     │   stuffing detect│  │
 │  │ - auth codes     │             │              │ - impossible     │  │
 │  │ - permissions    │     ┌───────▼────────┐     │   travel (geo)   │  │

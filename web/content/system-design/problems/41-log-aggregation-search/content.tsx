@@ -119,7 +119,7 @@ export const content: ProblemContent = {
   difficulty: "hard",
   companies: ["Splunk", "Elastic", "Datadog", "AWS"],
   apiErrorDomains: ["search"],
-  relatedConcepts: ["18-kafka-architecture-and-guarantees", "10-indexing-and-query-optimization", "29-observability-and-distributed-tracing", "20-stream-processing-basics"],
+  relatedConcepts: ["18-kafka-architecture-and-guarantees", "10-indexing-and-query-optimization", "29-observability-and-distributed-tracing", "20-stream-processing-basics", "40-search-and-inverted-index-fundamentals"],
   seniorDepth: {
     "slug": "41-log-aggregation-search",
     "targetLevel": "senior",

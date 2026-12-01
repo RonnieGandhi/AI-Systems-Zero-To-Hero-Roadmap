@@ -80,7 +80,7 @@ export const content: ProblemContent = {
   category: "storage",
   difficulty: "hard",
   companies: ["AWS", "Google", "Microsoft", "Backblaze"],
-  relatedConcepts: ["21-storage-types-block-file-object", "24-distributed-file-systems-gfs-hdfs", "27-merkle-tree", "31-system-design-interview-patterns"],
+  relatedConcepts: ["21-storage-types-block-file-object", "24-distributed-file-systems-gfs-hdfs", "27-merkle-tree", "31-system-design-interview-patterns", "38-multi-region-and-disaster-recovery"],
   seniorDepth: {
     "slug": "87-blob-storage-s3",
     "targetLevel": "staff",

@@ -549,7 +549,7 @@ export const content: ProblemContent = {
             <h3>ZAB vs. Raft vs. Paxos</h3>
             <p>
               <strong>Paxos</strong>: A family of consensus protocols that establishes the core quorum based safety model, but is often harder to implement and explain than Raft. <br />
-              <strong>Raft (etcd)</strong>: Designed for understandability. Joint consensus for membership changes. Strongly consistent reads by default. <br />
+              <strong>Raft (etcd)</strong>: Designed for understandability. Membership changes go through the log one server at a time (etcd uses single step changes, while joint consensus is the paper's other option). Strongly consistent reads by default. <br />
               <strong>ZAB (ZooKeeper)</strong>: A leader based atomic broadcast protocol tailored to ZooKeeper&apos;s primary backup state machine replication model. It orders transactions through the leader and uses a recovery phase to reconcile follower histories before new proposals resume after leadership changes.
             </p>
           </section>

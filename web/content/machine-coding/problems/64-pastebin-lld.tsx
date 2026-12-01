@@ -705,9 +705,9 @@ export const content: ProblemContent = {
       "Visibility",
     ],
     patterns: [
-      { pattern: "Strategy", where: "Short-key generators can swap, for example `Base62Encoder` over a counter versus random UUID keys." },
       { pattern: "Single Responsibility", where: "`Base62Encoder` only translates ids to keys, while `PasteService` owns storage and expiry." },
-      { pattern: "Open/Closed", where: "The sweeper is a scheduled background thread, so cleanup can change without touching the read path." },
+      { pattern: "Read-Write Lock", where: "Java `getPaste()` reads under the read lock and re-checks under the write lock before evicting an expired paste." },
+      { pattern: "Lazy Eviction", where: "`getPaste()` drops an expired paste on read, and a scheduled sweeper reclaims the ones nobody reads." },
     ],
     keyIdea: "A monotonic `AtomicLong` run through `Base62Encoder` gives a 7-character key that is unique by construction, with no collision retry. SHA-256 of the content maps to an existing key for O(1) dedup. Expiry is lazy on read plus a sweeper.",
     hazard: "Two readers evicting the same expired paste, or two identical pastes created at once. `getPaste()` re-checks `isExpired()` under the write lock, and `createPaste()` does dedup, id and map writes under one write lock.",
@@ -807,9 +807,9 @@ Pastebin (LLD)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern</strong>: Enables swappable short-key generators (e.g. Base62 alphanumeric encoding vs random Cryptographic UUID generators).</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples short-string translation logic (<code>Base62Encoder</code>) from the primary storage engine (<code>PasteService</code>).</li>
-            <li><strong>Open/Closed Principle (OCP)</strong>: The background purging cleaner operates as an decoupled cron thread, enabling modifications without altering the primary read pathways.</li>
+            <li><strong>Key Generation Is Not A Strategy</strong>: <code>Base62Encoder</code> is a static utility that <code>PasteService</code> calls directly, and there is no key generator interface. Swapping in random UUID keys would first need that interface.</li>
+            <li><strong>Lazy Eviction Plus A Sweeper</strong>: <code>getPaste</code> evicts an expired paste when it is read, and a scheduled background task purges expired pastes that nobody reads. Both paths live inside <code>PasteService</code>, so the sweeper is a convenience and not an extension point.</li>
           </ul>
         </div>
       ),
@@ -873,7 +873,7 @@ Pastebin (LLD)  ·  UML Class Diagram
             Ensuring high-frequency, thread-safe paste writes under concurrent anonymous traffic:
           </p>
           <ul>
-            <li><strong>Concurrent Collections & Locks</strong>: Structures storage tables with fine-grained ReadWriteLocks in Java, Mutex queuing in TypeScript, and RLocks in Python to support concurrent operations.</li>
+            <li><strong>Concurrent Collections & Locks</strong>: Structures storage tables with a single <code>PasteService</code> lock in all three blueprints, a <Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link> in Java, a promise-queue Mutex in TypeScript and an <code>RLock</code> in Python. In Java, <code>getPaste</code> reads under the read lock. When it finds an expired paste it releases the read lock, takes the write lock and checks again before deleting, which is the safe replacement for a read-to-write upgrade because another thread may have evicted the paste in the gap.</li>
             <li><strong>Atomic ID Generators</strong>: Drives unique numeric keys using thread-safe atomic counters to prevent collision risks.</li>
           </ul>
         </div>
@@ -909,8 +909,8 @@ Pastebin (LLD)  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the short-key generation scheme.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates encoding, storage, and cleanup.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates encoding from storage and expiry.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link> lets readers share the Java store and makes eviction exclusive.</li>
           </ul>
         </div>
       ),

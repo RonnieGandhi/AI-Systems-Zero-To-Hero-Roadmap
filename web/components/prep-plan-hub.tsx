@@ -351,22 +351,22 @@ export function PrepPlanHub({
           </div>
 
           <section className="group-card stack-sm">
-            <h2 className="text-lg font-bold text-[var(--fg)]">Overlapping problems — read the essential one first</h2>
+            <h2 className="text-lg font-bold text-[var(--fg)]">Overlapping problems: read the essential one first</h2>
             <ul className="text-sm space-y-2 mt-2 text-[var(--muted)]">
               <li>
-                <strong className="text-[var(--fg)]">#06 News Feed</strong> (essential) → <strong className="text-[var(--fg)]">#08 Twitter</strong> (variant: 280 chars, hybrid fan-out)
+                Start with <Link prefetch={false} href="/system-design/problems/06-news-feed-system" className="content-internal-link">News Feed</Link> (essential), then read <Link prefetch={false} href="/system-design/problems/08-twitter-timeline" className="content-internal-link">Twitter Timeline</Link> (variant: 280 chars, hybrid fan-out).
               </li>
               <li>
-                <strong className="text-[var(--fg)]">#35 Live Likes</strong> (live stream) → <strong className="text-[var(--fg)]">#42 Like Count</strong> (static post at celebrity scale)
+                Start with <Link prefetch={false} href="/system-design/problems/35-live-likes-reactions" className="content-internal-link">Live Likes</Link> (live stream), then read <Link prefetch={false} href="/system-design/problems/42-like-count-high-profile" className="content-internal-link">Like Count</Link> (static post at celebrity scale).
               </li>
               <li>
-                <strong className="text-[var(--fg)]">#51 Social Graph Store</strong> (storage + multi-hop) → <strong className="text-[var(--fg)]">#52 Follower/Following</strong> (API + celebrity scaling)
+                Start with <Link prefetch={false} href="/system-design/problems/51-social-graph-store" className="content-internal-link">Social Graph Store</Link> (storage and multi-hop), then read <Link prefetch={false} href="/system-design/problems/52-follower-following-system" className="content-internal-link">Follower and Following</Link> (API and celebrity scaling).
               </li>
               <li>
-                <strong className="text-[var(--fg)]">#74 Digital Wallet</strong> (product UX) → <strong className="text-[var(--fg)]">#78 Banking Ledger</strong> (double-entry + compliance)
+                Start with <Link prefetch={false} href="/system-design/problems/74-digital-wallet-system" className="content-internal-link">Digital Wallet</Link> (product UX), then read <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger</Link> (double-entry and compliance).
               </li>
               <li>
-                <strong className="text-[var(--fg)]">#45 TikTok</strong> (watch-time FYP) → <strong className="text-[var(--fg)]">#48 Recommendation</strong> (generic CTR ranking)
+                Start with <Link prefetch={false} href="/system-design/problems/45-tiktok" className="content-internal-link">TikTok</Link> (watch-time feed), then read <Link prefetch={false} href="/system-design/problems/48-recommendation-system" className="content-internal-link">Recommendation System</Link> (generic CTR ranking).
               </li>
             </ul>
           </section>

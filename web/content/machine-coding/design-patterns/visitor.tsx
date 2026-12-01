@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Visitor Pattern";
-export const summary = "Walkthrough of the Visitor Pattern design pattern.";
+export const summary = "The Visitor pattern moves an operation out of a set of element classes and into a separate visitor class, so new operations can be added without editing the elements. Use it when the element types are stable but the operations over them keep growing, such as analytics, export or tax calculation.";
 
 export const content: ProblemContent = {
   slug: "visitor",
@@ -18,7 +19,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>You have a stable set of element types (e.g., Book, Electronics, Clothing) but you want to add new operations (e.g., <code>calculateTax()</code>, <code>generateReport()</code>, <code>exportToJson()</code>) without modifying each element class. Visitor lets you define a new operation without changing the elements.</p>
+          <p>You have a stable set of element types, for example <code>Book</code>, <code>Electronics</code> and <code>Clothing</code>, and you want to add new operations such as <code>calculateTax()</code>, <code>generateReport()</code> and <code>exportToJson()</code> without modifying each element class. Visitor lets you define a new operation in its own class. Each element only needs an <code>accept(visitor)</code> method that calls back the visit method matching its own type, which is called double dispatch.</p>
         </div>
       ),
     },
@@ -28,12 +29,13 @@ export const content: ProblemContent = {
       icon: "⚖",
       content: (
         <div className="stack-md">
+          <p>Visitor trades one kind of change for another. It makes new operations cheap and new element types expensive, so use it only when the element types rarely change.</p>
           <ContentTable
             headers={["Pro", "Con"]}
             rows={[
               {
-                "Pro": "Adding new operation = new Visitor class (OCP)",
-                "Con": "Adding new element type = update ALL visitors"
+                "Pro": <>Adding a new operation means writing one new visitor class, which follows the <Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open Closed Principle</Link></>,
+                "Con": "Adding a new element type means updating every existing visitor"
               },
               {
                 "Pro": "Related operations grouped in one class",
@@ -45,6 +47,20 @@ export const content: ProblemContent = {
               }
             ]}
           />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where Visitor Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <p>Only one problem in this set needs a visitor, because most element hierarchies here are small enough that a polymorphic method on the element is simpler.</p>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/43-survey-monkey" className="content-internal-link">Survey Monkey (Survey System)</Link> uses <code>QuestionVisitor</code> with <code>ChoiceQuestion</code>, <code>ScaleQuestion</code> and <code>TextQuestion</code> as the stable element types. Each question implements <code>accept(visitor)</code>, and <code>AnalyticsAggregator</code> is the visitor that counts choice answers, averages scale answers and collects text answers. A reporting rule therefore never leaks into the question classes, and a new report is one new visitor class.</li>
+          </ul>
+          <p>That problem also shows the cost named above. Adding a ranking question type means adding one more <code>visit</code> overload to <code>QuestionVisitor</code> and implementing it in every visitor.</p>
         </div>
       ),
     },
@@ -61,13 +77,14 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// An office suite document exporter formatting texts and diagrams to PDF or
-// plain text formats cleanly.
+// Shopping cart items (book, electronics, clothing) that get tax and discount
+// calculated by separate visitors, so the item classes never change.
 //
 // WHERE THE VISITOR FITS IN:
-// DocumentElement is the Element interface accepting visitors. TextElement
-// represents a Concrete Element. DocumentVisitor acts as the Visitor
-// declaring visit().
+// ItemElement is the Element interface with accept(). Book, Electronics and
+// Clothing are the Concrete Elements. ShoppingCartVisitor is the Visitor with
+// one visit() overload per element. TaxCalculator and DiscountCalculator are
+// the Concrete Visitors.
 // ────────────────────────────────────────────────────────────────────────────
 import java.util.ArrayList;
 import java.util.List;
@@ -188,12 +205,12 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: VISITOR TAX CALCULATOR ────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A shopping cart checkout system calculating sales tax across physical
-// products and downloadable eBooks.
+// The smallest version of the pattern, with one element type (Book) and one
+// visitor that returns the price with tax added.
 //
 // WHERE THE VISITOR FITS IN:
-// CartVisitor represents the Visitor interface. Item is the Element
-// interface. Book is a Concrete Element. TaxCalculator is a Concrete Visitor.
+// CartVisitor is the Visitor interface. Item is the Element interface. Book is
+// the only Concrete Element. TaxCalculator is the Concrete Visitor.
 // ────────────────────────────────────────────────────────────────────────────
 interface CartVisitor { double visit(Book book); }
 
@@ -208,7 +225,7 @@ class Book implements Item {
 
 class TaxCalculator implements CartVisitor {
     public double visit(Book book) {
-        return book.getPrice() * 1.05; // 5% tax
+        return book.getPrice() * 1.05; // price plus 5% tax
     }
 }
 

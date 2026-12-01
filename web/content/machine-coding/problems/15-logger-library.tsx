@@ -589,11 +589,11 @@ Logger Library  ·  UML Class Diagram
             <li><strong>Strategy Pattern (Formatting Strategy)</strong>:
               Decouples log formats (JSON vs standard Text) from log targets, satisfying the Open-Closed Principle (OCP).
             </li>
-            <li><strong>Composite & Observer Pattern (Output Delivery)</strong>:
-              By maintaining collections of output targets behind interfaces, loggers distribute records to multiple channels seamlessly without concrete coupling.
+            <li><strong>Observer-Style Fan-Out (Output Delivery)</strong>:
+              <code>AsyncLogManager</code> keeps a list of <code>LogSink</code> objects behind an interface, with <code>addSink</code> to register one, and writes every record to each of them. The manager never learns which concrete sinks it feeds. There is no composite sink and no way to remove a sink.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>Logger</code> enforces filtering. <code>LogRecord</code> formats data fields. <code>AsyncLogManager</code> directs thread queues.
+              <code>Logger</code> enforces filtering. <code>LogRecord</code> carries the data fields. <code>LogFormatter</code> turns a record into a line, <code>LogSink</code> writes it, and <code>AsyncLogManager</code> directs the queue and worker thread.
             </li>
           </ul>
         </div>
@@ -625,7 +625,7 @@ Logger Library  ·  UML Class Diagram
           <h3>Asynchronous Writing Sequence</h3>
           <ol>
             <li>Caller triggers logging event: <code>logger.info("Transaction processed")</code>.</li>
-            <li>Evaluate level threshold. If level meets parameters, create new formatted <code>LogRecord</code>.</li>
+            <li>Evaluate level threshold. If the level meets it, create a new immutable <code>LogRecord</code>. Formatting happens later, on the worker thread.</li>
             <li>Offer record to async buffer queue:
               <ol type="a">
                 <li>If queue is full, write alert to backup streams or drop the record to maintain availability.</li>
@@ -647,7 +647,8 @@ Logger Library  ·  UML Class Diagram
             Because multiple threads execute logging commands simultaneously in high-traffic software systems, raw shared log structures will cause output corruption:
           </p>
           <ul>
-            <li><strong>Bounded Blocking Queues</strong>: Buffer operations in thread-safe <code>LinkedBlockingQueue</code> containers, protecting array boundaries.</li>
+            <li><strong>Bounded Blocking Queues</strong>: Records are buffered in a thread-safe <code>LinkedBlockingQueue</code> capped at 1000, the shape described on the <Link prefetch={false} href="/machine-coding/design-patterns/blockingqueue" className="content-internal-link">Producer-Consumer and Blocking Queue</Link> page. Callers <code>offer</code> and drop the record with a warning when the queue is full, so they never block.</li>
+            <li><strong>Single Worker Thread</strong>: <code>Executors.newSingleThreadExecutor()</code> supplies one consumer, the smallest case of the <Link prefetch={false} href="/machine-coding/design-patterns/threadpool" className="content-internal-link">Thread Pool Pattern</Link>. One worker keeps sink writes in order without a per-write lock, and its loop runs <code>while (running || !queue.isEmpty())</code> so shutdown drains what is left.</li>
             <li><strong>Immutable Log Records</strong>: Construct records as read-only variables once initialized, avoiding write clashes.</li>
           </ul>
         </div>

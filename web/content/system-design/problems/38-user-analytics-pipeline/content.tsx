@@ -448,7 +448,8 @@ export const content: ProblemContent = {
     "20-stream-processing-basics",
     "18-kafka-architecture-and-guarantees",
     "01-back-of-the-envelope-estimation",
-    "31-system-design-interview-patterns"
+    "31-system-design-interview-patterns",
+    "37-backpressure-and-load-shedding",
   ],
   seniorDepth: {
     slug: "38-user-analytics-pipeline",

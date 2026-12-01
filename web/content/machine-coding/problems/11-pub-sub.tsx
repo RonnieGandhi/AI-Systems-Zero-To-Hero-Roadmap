@@ -8,7 +8,7 @@ export const title = "Pub-Sub System (Kafka-lite)";
 export const summary = "Design an in-process pub-sub message broker supporting topics, multiple consumer groups, at-least-once delivery, and backpressure.";
 export const category = "Infrastructure";
 export const difficulty = 4;
-export const keyFocus = "Observer & Thread-safe Offset Streams";
+export const keyFocus = "Pull-based Consumer Groups & Thread-safe Offset Streams";
 
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
@@ -402,8 +402,8 @@ export const content: ProblemContent = {
       "ConsumerGroup",
     ],
     patterns: [
-      { pattern: "Observer", where: "Producers only call `publish` and never know which `ConsumerGroup` later polls the topic." },
-      { pattern: "Copy-on-write iterator", where: "`Partition` stores messages in a `CopyOnWriteArrayList`, so readers poll without blocking writers." },
+      { pattern: "Pull-based pub-sub", where: "Producers only call `publish`. Each `ConsumerGroup` keeps its own offsets and calls `poll`, so the broker never pushes." },
+      { pattern: "Copy-on-write snapshot", where: "`Partition` stores messages in a `CopyOnWriteArrayList`, so readers iterate a snapshot without blocking writers." },
     ],
     keyIdea: "Separate storage from consumption. A `Partition` is an append-only log with monotonic offsets and nothing is deleted on read. Each `ConsumerGroup` stores one next-offset per partition, so many groups share one log and a rewind is just writing a smaller offset.",
     hazard: "Concurrent producers creating duplicate or skipped offsets. `Partition.append` is `synchronized` and draws from an `AtomicInteger`, so offsets stay gap-free. Delivery is at-least-once, so consumers must be idempotent.",
@@ -520,11 +520,11 @@ Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Observer Pattern (Publish & Subscribe)</strong>:
-              Decoupling publishers from subscribers matches the Observer pattern principles, enabling topics to push events dynamically without tracking concrete clients.
+            <li><strong>Pull-Based Publish & Subscribe</strong>:
+              Producers only call <code>publish</code> and never learn which <code>ConsumerGroup</code> reads the message later. This is not the Observer pattern, because the broker keeps no subscriber list and sends no callbacks. Each <code>ConsumerGroup</code> remembers its own offset per partition and pulls new messages with <code>poll</code>.
             </li>
-            <li><strong>Copy-On-Write Iterator Pattern</strong>:
-              By maintaining thread-safe immutable structures (<code>CopyOnWriteArrayList</code>) inside partition data streams, reader processes poll message records cleanly without locking writer channels.
+            <li><strong>Copy-On-Write Snapshot</strong>:
+              Each <code>Partition</code> stores its messages in a <code>CopyOnWriteArrayList</code>, so a reader iterates over a snapshot of the array and never blocks a producer that is appending.
             </li>
           </ul>
         </div>

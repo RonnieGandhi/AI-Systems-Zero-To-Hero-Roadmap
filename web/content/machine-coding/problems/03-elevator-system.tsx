@@ -8,7 +8,7 @@ export const title = "Elevator System";
 export const summary = "Design an elevator control system for a building with N floors and M elevators, handling concurrent floor requests and minimizing wait time.";
 export const category = "Infrastructure";
 export const difficulty = 3;
-export const keyFocus = "State, Strategy (Dispatching)";
+export const keyFocus = "Strategy (Dispatching), Enum State Machine";
 
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
@@ -462,8 +462,8 @@ export const content: ProblemContent = {
       "OptimalDispatchStrategy",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`DispatchStrategy` swaps Nearest-Idle, FCFS or SCAN-optimised cabin selection at runtime without touching `Elevator`." },
-      { pattern: "State", where: "The `Direction` enum (UP, DOWN, IDLE) drives cabin transitions, so for example doors cannot open while the cabin is moving." },
+      { pattern: "Strategy", where: "`DispatchStrategy` hides how a cabin is chosen, and `OptimalDispatchStrategy` is the shipped cost-based rule." },
+      { pattern: "Open Closed", where: "`ElevatorController` receives its strategy in the constructor, so a new dispatch policy is a new class and the controller is untouched." },
     ],
     keyIdea: "Each `Elevator` sweeps one direction fully (SCAN) using two sorted sets, `upRequests` and `downRequests`. The controller picks a cabin by cost score, so an on-the-way cabin beats an idle but far one or one heading the wrong way.",
     hazard: "Concurrent hall calls inserting into one cabin's sorted sets while it steps. `Elevator.addRequest()` and `step()` are synchronized per cabin, so an insert and a sweep step never interleave.",
@@ -558,7 +558,7 @@ Elevator System  ·  UML Class Diagram
 `} />
           <ul>
             <li><strong>Encapsulated state machine</strong>: each <code>Elevator</code> owns its direction and its two sorted request sets, so the SCAN logic reads and mutates one cabin&rsquo;s state behind a lock.</li>
-            <li><strong>Strategy seam</strong>: the <code>DispatchStrategy</code> interface lets the controller swap Nearest-Idle, FCFS, or SCAN-optimised selection at runtime without edits to cabin code.</li>
+            <li><strong>Strategy seam</strong>: the <code>DispatchStrategy</code> interface lets the controller be built with a different cabin selection rule, such as Nearest-Idle or FCFS, without edits to cabin code.</li>
             <li><strong>Shared direction enum</strong>: both <code>Elevator</code> and <code>Request</code> depend on <code>Direction</code>, which keeps hall-call intent and cabin travel direction in the same vocabulary.</li>
           </ul>
         </div>
@@ -571,11 +571,14 @@ Elevator System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>State Pattern (Elevator Operations)</strong>:
-              Instead of scattering fragile nested <code>if/else</code> checks across cabin operations, the active cabin state transitions are isolated to clean enums guarding logical operations (e.g. cannot open doors while moving).
+            <li><strong>Enum-Driven State Machine (Elevator Operations)</strong>:
+              Each cabin keeps its mode in the <code>Direction</code> enum (UP, DOWN, IDLE), and <code>step()</code> branches on it to decide whether to keep moving, reverse or go idle. This is a small state machine in plain branches and not the State Pattern, because there are no state classes and the blueprint has no door or maintenance states. Those would be the reason to promote it to the State Pattern.
             </li>
             <li><strong>Strategy Pattern (Request Dispatching)</strong>:
-              Dispatching algorithms (Nearest-Idle, FCFS, or SCAN-Optimized) implement a single interface, making the allocation logic completely pluggable.
+              The dispatch rule sits behind the single <code>DispatchStrategy</code> interface, which makes the allocation logic pluggable. The blueprint ships one implementation, <code>OptimalDispatchStrategy</code>, which scores every cabin by cost, and Nearest-Idle or FCFS would each be a new class.
+            </li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open Closed Principle (OCP)</Link> (Dispatch Policy)</strong>:
+              <code>ElevatorController</code> receives a <code>DispatchStrategy</code> in its constructor, so choosing a different cabin policy means passing in a new class and never editing the controller or the cabin code.
             </li>
           </ul>
         </div>
@@ -623,7 +626,7 @@ Elevator System  ·  UML Class Diagram
             <li>An external <code>Request</code> is generated and pushed to <code>ElevatorController</code>.</li>
             <li>Controller triggers <code>DispatchStrategy.selectElevator()</code> to resolve the optimal cabin.</li>
             <li>The selected <code>Elevator</code> cabin appends Floor 3 to its internal sorted requests pool.</li>
-            <li>The cabin shifts state from IDLE to MOVING_UP and starts its travel ticks.</li>
+            <li>If the cabin was IDLE, its direction becomes UP (or DOWN for a floor below), and it starts its travel ticks.</li>
           </ol>
 
           <h3>2. SCAN Cabin Traversal Tick</h3>
@@ -682,8 +685,7 @@ Elevator System  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the dispatch algorithm swappable at runtime.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> captures the idle, moving-up, and moving-down transitions of a cabin.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes the dispatch algorithm swappable when the controller is constructed.</li>
           </ul>
           <h3>Core Concepts</h3>
           <ul>

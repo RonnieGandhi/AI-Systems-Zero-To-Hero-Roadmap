@@ -31,7 +31,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "summary": "Design an elevator control system for a building with N floors and M elevators, handling concurrent floor requests and minimizing wait time.",
     "category": "Infrastructure",
     "difficulty": 3,
-    "keyFocus": "State, Strategy (Dispatching)",
+    "keyFocus": "Strategy (Dispatching), Enum State Machine",
     "companies": ["Google", "Amazon", "Microsoft", "Uber"]
   },
   "04-meeting-scheduler": {
@@ -84,7 +84,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
   },
   "10-in-memory-kv-store": {
     "title": "In-Memory Key-Value Store",
-    "summary": "Design an in-memory key-value store supporting GET, SET, DELETE, and ACID transactions with BEGIN, COMMIT, and ROLLBACK, using a clean Command and Memento pattern.",
+    "summary": "Design an in-memory key-value store supporting GET, SET, DELETE, and ACID transactions with BEGIN, COMMIT, and ROLLBACK, using the Command pattern and a layered write buffer per transaction.",
     "category": "Infrastructure",
     "difficulty": 4,
     "keyFocus": "Nested Transactions & Command Logs",
@@ -95,7 +95,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "summary": "Design an in-process pub-sub message broker supporting topics, multiple consumer groups, at-least-once delivery, and backpressure.",
     "category": "Infrastructure",
     "difficulty": 4,
-    "keyFocus": "Observer & Thread-safe Offset Streams",
+    "keyFocus": "Pull-based Consumer Groups & Thread-safe Offset Streams",
     "companies": ["LinkedIn", "Confluent", "Uber", "Netflix"]
   },
   "12-library-management": {
@@ -151,7 +151,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "summary": "Design a multi-channel notification service supporting push, SMS, and email delivery with priority routing strategies, rate limiting, message decorators, and delivery tracking.",
     "category": "Infrastructure",
     "difficulty": 3,
-    "keyFocus": "Factory Method, Strategy Pattern, Decorator Pattern, Rate Limiting",
+    "keyFocus": "Simple Factory, Strategy Pattern, Decorator Pattern, Rate Limiting",
     "companies": ["Meta", "Amazon", "Apple", "Google"]
   },
   "19-digital-wallet": {
@@ -199,15 +199,15 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "summary": "Design a highly concurrent inventory management system for e-commerce platforms featuring two-phase stock reservations with TTL expirations, and Observer-driven low-stock threshold alerts.",
     "category": "Commerce",
     "difficulty": 4,
-    "keyFocus": "Two-Phase Reservation, TTL Cleanup, Observer Pattern, Thread-Safe Inventory Decrements",
+    "keyFocus": "Soft Reservation Holds, TTL Cleanup, Observer Pattern, Thread-Safe Inventory Decrements",
     "companies": ["Amazon", "Walmart", "Shopify"]
   },
   "25-search-engine-trie": {
     "title": "Search Engine with Trie",
-    "summary": "Design a concurrent search engine supporting trie-based autocomplete suggestions, inverted index keyword searches with boolean AND queries, and dynamic Strategy-based document ranking using TF-IDF metric calculations.",
+    "summary": "Design a concurrent search engine supporting trie-based autocomplete suggestions, inverted index keyword searches with multi-term OR queries, and dynamic Strategy-based document ranking using TF-IDF metric calculations.",
     "category": "Search",
     "difficulty": 4,
-    "keyFocus": "Trie suggestions, Inverted Index, TF-IDF Strategy, Boolean Query Intersections",
+    "keyFocus": "Trie suggestions, Inverted Index, TF-IDF Strategy, Multi-Term OR Ranking",
     "companies": ["Google", "Microsoft", "Yahoo"]
   },
   "26-coffee-machine": {
@@ -215,7 +215,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "summary": "Design a smart Coffee Machine implementing the Decorator Pattern for modular beverage add-ons, alongside the State Design Pattern to govern machine cycles and ingredient inventories.",
     "category": "Utility",
     "difficulty": 3,
-    "keyFocus": "Decorator Pattern, State Pattern, Inventory Checks, Thread-Safe Brewing",
+    "keyFocus": "Decorator Pattern, State Pattern, Inventory Checks, Atomic Ingredient Consumption",
     "companies": ["Google", "Amazon", "Microsoft"]
   },
   "27-online-judge": {
@@ -319,7 +319,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "summary": "Design an in-memory relational database supporting CREATE TABLE, INSERT, SELECT (with WHERE, ORDER BY, LIMIT), DELETE, and basic transactions.",
     "category": "Infrastructure",
     "difficulty": 4,
-    "keyFocus": "Query Parser, Row Storage",
+    "keyFocus": "Row Storage, Filtering and Ordering, Transactions",
     "companies": ["Oracle", "Microsoft", "AWS"]
   },
   "40-expense-tracker": {
@@ -771,11 +771,11 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "companies": ["Coinbase", "Binance", "Robinhood"]
   },
   "96-leaderboard-games": {
-    "title": "Game Leaderboard (Min-Heap/Skip List)",
-    "summary": "Design a game leaderboard with O(log n) rank updates, efficient top-K queries, nearby-rank window queries, and tie-breaking by timestamp.",
+    "title": "Game Leaderboard (Skip List)",
+    "summary": "Design a game leaderboard with O(log n) score updates, efficient top-K queries, nearby-rank window queries, and tie-breaking by timestamp.",
     "category": "Games",
     "difficulty": 3,
-    "keyFocus": "Min-Heap / Skip List Logic",
+    "keyFocus": "Skip List Ordered Index, Rank Queries",
     "companies": ["Riot Games", "Epic Games", "Roblox"]
   },
   "97-shared-calendar": {
@@ -839,7 +839,7 @@ export const problemsMetadata: Record<string, ProblemMeta> = {
     "summary": "Design an in-memory version control system simulating Git. Implement Objects (Blob, Tree, Commit), hashing, branches, index (staging area), and commit history.",
     "category": "Infrastructure",
     "difficulty": 4,
-    "keyFocus": "Composite Pattern, Hashing, Directed Acyclic Graph (DAG)",
+    "keyFocus": "Facade Pattern, Hashing, Directed Acyclic Graph (DAG)",
     "companies": ["GitHub", "GitLab", "Atlassian", "Microsoft"]
   }
 };

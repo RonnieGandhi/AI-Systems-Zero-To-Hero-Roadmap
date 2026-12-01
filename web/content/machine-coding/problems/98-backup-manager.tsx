@@ -90,24 +90,29 @@ class BackupManager {
     }
 
     public void applyRetention(int keepCount) {
-        // Simple retention keeping last N backups, protecting intermediate incremental dependencies
-        if (backupHistory.size() <= keepCount) return;
+        // Retention is per source: each source keeps its own last N backups plus every ancestor they need.
+        // Counting across all sources would let a busy source push a quiet source's only restore point out.
+        if (keepCount < 1) throw new IllegalArgumentException("keepCount must be at least 1.");
+
+        List<BackupManifest> history = new ArrayList<>(backupHistory);
+        Map<String, List<BackupManifest>> bySource = new LinkedHashMap<>();
+        for (BackupManifest m : history) {
+            bySource.computeIfAbsent(m.getSourceId(), s -> new ArrayList<>()).add(m);
+        }
 
         Set<String> activeIds = new HashSet<>();
-        List<BackupManifest> history = new ArrayList<>(backupHistory);
-        
-        // Keep the latest N backups and trace all dependencies they rely on
-        int start = history.size() - keepCount;
-        for (int i = start; i < history.size(); i++) {
-            BackupManifest m = history.get(i);
-            activeIds.add(m.getId());
-            
-            // Trace parent dependencies back to FULL
-            String parentId = m.getParentBackupId();
-            while (parentId != null) {
-                activeIds.add(parentId);
-                BackupManifest parent = backupRegistry.get(parentId);
-                parentId = (parent != null) ? parent.getParentBackupId() : null;
+        for (List<BackupManifest> backups : bySource.values()) {
+            for (int i = Math.max(0, backups.size() - keepCount); i < backups.size(); i++) {
+                BackupManifest m = backups.get(i);
+                activeIds.add(m.getId());
+
+                // Trace parent dependencies back to FULL
+                String parentId = m.getParentBackupId();
+                while (parentId != null) {
+                    activeIds.add(parentId);
+                    BackupManifest parent = backupRegistry.get(parentId);
+                    parentId = (parent != null) ? parent.getParentBackupId() : null;
+                }
             }
         }
 
@@ -116,7 +121,7 @@ class BackupManager {
             if (!activeIds.contains(m.getId())) {
                 backupRegistry.remove(m.getId());
                 backupHistory.remove(m);
-                System.out.printf("Retention pruned unneeded backup: %s%n", m.getId());
+                System.out.printf("Retention pruned %s backup of %s%n", m.getType(), m.getSourceId());
             }
         }
     }
@@ -210,6 +215,18 @@ public class Main {
 
         // Check RPO Status
         System.out.println("\\nRPO Status (ms since last backup): " + manager.getRpoStatusMs("source-1"));
+
+        // Retention is per source: source-2's only backup must survive while source-1 is pruned.
+        BackupManager.BackupManifest quiet = manager.performBackup("source-2", BackupType.FULL, filesState1);
+        manager.performBackup("source-1", BackupType.FULL, filesState2);
+        Map<String, BackupManager.FileMetadata> filesState3 = new HashMap<>(filesState2);
+        filesState3.put("style.css", new BackupManager.FileMetadata("style.css", "hash-style-2", System.currentTimeMillis()));
+        BackupManager.BackupManifest latest = manager.performBackup("source-1", BackupType.INCREMENTAL, filesState3);
+
+        System.out.println("\\nApplying retention, keeping the last 2 backups per source:");
+        manager.applyRetention(2);
+        System.out.println("source-2 restore after retention: " + manager.resolveState(quiet.getId()).size() + " files");
+        System.out.println("source-1 restore after retention: " + manager.resolveState(latest.getId()).size() + " files");
     }
 }
 `;
@@ -309,6 +326,42 @@ export class BackupManagerService {
     return restored;
   }
 
+  public applyRetention(keepCount: number): void {
+    // Retention is per source: each source keeps its own last N backups plus every ancestor they need.
+    // Counting across all sources would let a busy source push a quiet source's only restore point out.
+    if (keepCount < 1) throw new Error("keepCount must be at least 1.");
+
+    const bySource = new Map<string, BackupManifest[]>();
+    for (const m of this.backupHistory) {
+      const backups = bySource.get(m.sourceId) ?? [];
+      backups.push(m);
+      bySource.set(m.sourceId, backups);
+    }
+
+    const activeIds = new Set<string>();
+    for (const backups of bySource.values()) {
+      for (const m of backups.slice(-keepCount)) {
+        activeIds.add(m.id);
+
+        // Trace parent dependencies back to FULL
+        let parentId = m.parentBackupId;
+        while (parentId) {
+          activeIds.add(parentId);
+          parentId = this.backupRegistry.get(parentId)?.parentBackupId;
+        }
+      }
+    }
+
+    // Delete manifests not in dependency set
+    for (const m of this.backupHistory) {
+      if (!activeIds.has(m.id)) {
+        this.backupRegistry.delete(m.id);
+        console.log("Retention pruned " + m.type + " backup of " + m.sourceId);
+      }
+    }
+    this.backupHistory = this.backupHistory.filter(m => activeIds.has(m.id));
+  }
+
   public getLatestBackupId(sourceId: string): string | undefined {
     const filtered = this.backupHistory.filter(m => m.sourceId === sourceId);
     return filtered[filtered.length - 1]?.id;
@@ -342,6 +395,18 @@ export function runDemo(): void {
   restored.forEach((hash, path) => {
     console.log("File: " + path + " -> Hash: " + hash);
   });
+
+  // Retention is per source: source-2's only backup must survive while source-1 is pruned.
+  const quiet = manager.performBackup("source-2", BackupType.FULL, filesState1);
+  manager.performBackup("source-1", BackupType.FULL, filesState2);
+  const filesState3 = new Map<string, FileMetadata>(filesState2);
+  filesState3.set("style.css", { path: "style.css", checksum: "hash-style-2", lastModified: Date.now() });
+  const latest = manager.performBackup("source-1", BackupType.INCREMENTAL, filesState3);
+
+  console.log("\\nApplying retention, keeping the last 2 backups per source:");
+  manager.applyRetention(2);
+  console.log("source-2 restore after retention: " + manager.resolveState(quiet.id).size + " files");
+  console.log("source-1 restore after retention: " + manager.resolveState(latest.id).size + " files");
 }
 
 
@@ -427,6 +492,35 @@ class BackupManager:
                 restored[path] = file.checksum
         return restored
 
+    def apply_retention(self, keep_count: int):
+        # Retention is per source: each source keeps its own last N backups plus every ancestor they need.
+        # Counting across all sources would let a busy source push a quiet source's only restore point out.
+        if keep_count < 1:
+            raise ValueError("keep_count must be at least 1.")
+
+        by_source: Dict[str, List[BackupManifest]] = {}
+        for m in self.backup_history:
+            by_source.setdefault(m.source_id, []).append(m)
+
+        active_ids: Set[str] = set()
+        for backups in by_source.values():
+            for m in backups[-keep_count:]:
+                active_ids.add(m.id)
+
+                # Trace parent dependencies back to FULL
+                parent_id = m.parent_backup_id
+                while parent_id:
+                    active_ids.add(parent_id)
+                    parent = self.backup_registry.get(parent_id)
+                    parent_id = parent.parent_backup_id if parent else None
+
+        # Delete manifests not in dependency set
+        for m in self.backup_history:
+            if m.id not in active_ids:
+                self.backup_registry.pop(m.id, None)
+                print("Retention pruned " + m.type.value + " backup of " + m.source_id)
+        self.backup_history = [m for m in self.backup_history if m.id in active_ids]
+
     def _get_latest_id(self, source_id: str) -> Optional[str]:
         filtered = [m for m in self.backup_history if m.source_id == source_id]
         return filtered[-1].id if filtered else None
@@ -458,6 +552,18 @@ if __name__ == '__main__':
     restored = manager.resolve_state(inc_backup.id)
     for path, checksum in restored.items():
         print("File: " + path + " -> Hash: " + checksum)
+
+    # Retention is per source: source-2's only backup must survive while source-1 is pruned.
+    quiet = manager.perform_backup("source-2", BackupType.FULL, files_state_1)
+    manager.perform_backup("source-1", BackupType.FULL, files_state_2)
+    files_state_3 = dict(files_state_2)
+    files_state_3["style.css"] = FileMetadata("style.css", "hash-style-2", int(time.time() * 1000))
+    latest = manager.perform_backup("source-1", BackupType.INCREMENTAL, files_state_3)
+
+    print("\\nApplying retention, keeping the last 2 backups per source:")
+    manager.apply_retention(2)
+    print("source-2 restore after retention: " + str(len(manager.resolve_state(quiet.id))) + " files")
+    print("source-1 restore after retention: " + str(len(manager.resolve_state(latest.id))) + " files")
 `;
 
 export const content: ProblemContent = {
@@ -475,7 +581,7 @@ export const content: ProblemContent = {
       { pattern: "Chain of Responsibility", where: "`parentBackupId` links form the chain that `resolveState()` walks back to a FULL and replays forward." },
     ],
     keyIdea: "An incremental keeps only files whose checksum differs from the resolved parent state, so size follows churn rather than total data. Restore walks the parent links to the nearest FULL, then replays forward with the latest write winning.",
-    hazard: "Retention deleting a parent that a kept incremental still needs. `applyRetention()` marks the last N backups plus every ancestor up to the FULL and prunes only manifests outside that set.",
+    hazard: "Retention deleting a parent a kept incremental needs, or another source's only backup. `applyRetention()` keeps each source's last N backups plus every ancestor up to the FULL and prunes only manifests outside that set.",
     extensions: [
       "Record deleted files as tombstones in an incremental so a restore does not bring them back.",
       "Force a new FULL after a set number of incrementals to bound the chain length and restore time.",
@@ -496,7 +602,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Full and Incremental Backups</strong>: Full backups capture total file states; incremental backups only capture changes/checksum drifts since the last backup.</li>
               <li><strong>Reconstruct state (Restore)</strong>: Reconstruct file system directories at specific backup states by rolling up the FULL backup and subsequent incremental blocks in order.</li>
-              <li><strong>Dependency Protection (Retention Policy)</strong>: Safely purge aged backups without breaking intermediate chain links required by active incremental sets.</li>
+              <li><strong>Dependency Protection (Retention Policy)</strong>: Safely purge aged backups, counting the last N per source, without breaking intermediate chain links required by active incremental sets.</li>
               <li><strong>Recovery Point Objective (RPO) monitoring</strong>: Continuously track time drift since the last backup and flag alarms when data loss limits are exceeded.</li>
             </ul>
           </section>
@@ -543,7 +649,7 @@ Backup Manager  ·  UML Class Diagram
 
   AHA: incremental copies ONLY files whose checksum drifted - size tracks churn, not total data.
   Restore walks parentBackupId back to the nearest FULL, then replays the chain forward (latest write wins).
-  Retention marks kept backups PLUS all ancestors; only manifests outside that set are pruned, so chains never break.
+  Retention marks each source's last N backups PLUS all ancestors; only manifests outside that set are pruned, so chains never break.
 
   Legend:   ──▶ association    FULL = base snapshot    INCREMENTAL = delta vs parent    RPO = time since last backup
 `} />
@@ -568,10 +674,11 @@ Backup Manager  ·  UML Class Diagram
           <p>Restoring a point in time walks parent pointers backward until it reaches the nearest full backup, collecting the chain. It then replays that chain forward from the full, letting later deltas overwrite earlier entries. Because a full resets the accumulated map, the replay always starts from a clean base, and the latest write for each path wins.</p>
           <h3>Dependency-Safe Retention</h3>
           <p>Naive retention that keeps only the last N backups can silently break a chain by deleting a parent still needed by a kept incremental. The safe version first marks the kept backups, then traces each one's parent links back to its full and marks those too. Only manifests outside this dependency set are pruned, so every surviving backup remains fully restorable.</p>
+          <p>The count of kept backups applies per source and not across the whole history. A chain never crosses sources, so if the last N were taken over every source together, a busy source would push a quiet source's only restore point out of the window and retention would delete it. Counting per source keeps at least one restore point for every source that has ever been backed up, which is why the method also rejects a <code>keepCount</code> below one.</p>
           <ol>
             <li>For an incremental, compare each file's checksum to the resolved parent state and keep only drifts.</li>
             <li>To restore, walk parents to the nearest full, then replay the chain forward.</li>
-            <li>To prune, mark kept backups plus all their ancestors and delete only the rest.</li>
+            <li>To prune, mark each source's last N backups plus all their ancestors and delete only the rest.</li>
             <li>Track RPO as the time since the latest backup and alert past the threshold.</li>
           </ol>
         </div>
@@ -603,6 +710,46 @@ Backup Manager  ·  UML Class Diagram
             <li><strong>Isolate Delta</strong>: Collect files with mismatching checksums or files missing in the previous backup's snapshot.</li>
             <li><strong>Link Parent</strong>: Generate an incremental block and link it to the preceding backup ID.</li>
           </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <h3>Shared State And Who Touches It</h3>
+          <p>
+            Two structures are shared. <code>backupRegistry</code> maps a backup id to its <code>BackupManifest</code>, and <code>backupHistory</code> keeps every manifest in creation order across all sources. <code>performBackup()</code> reads the history to find the latest backup of a source, builds a new manifest, and then writes it to both structures. <code>resolveState()</code> walks parent links through the registry, <code>getRpoStatusMs()</code> reads the latest manifest, and <code>applyRetention()</code> removes manifests from both structures. A manifest is built privately by one thread and only then published, and nothing mutates it afterwards, so the manifests themselves need no lock.
+          </p>
+          <h3>Races The Design Must Prevent</h3>
+          <ul>
+            <li><strong>Forked chain</strong>: two incremental backups of the same source start together. Both read the same latest id, so both name the same parent. The history now lists them one after the other, but the second does not descend from the first, so history order no longer matches parent order.</li>
+            <li><strong>Half written pair</strong>: a reader that finds a manifest in the history but not in the registry fails, because the two structures are updated in separate steps.</li>
+            <li><strong>Retention against a live backup</strong>: <code>applyRetention()</code> deletes a manifest while another thread is about to use it as the parent of a new incremental.</li>
+          </ul>
+          <h3>The Guard Each Blueprint Uses</h3>
+          <p>
+            In Java, <code>performBackup()</code> is <code>synchronized</code>, so reading the latest id, building the manifest, and appending it happen as one critical section. Two incrementals of one source can never share a parent, and the chain stays a line. Inside it, <code>performBackup()</code> writes the registry before the history, so any id a reader finds in the history already has a registry entry. The registry is a <code>ConcurrentHashMap</code> and the history is a <code>ConcurrentLinkedQueue</code>, so readers such as <code>resolveState()</code> need no lock. The cost is that the single monitor serializes backups of every source, although chains never cross sources, and it is held while the diff is computed.
+          </p>
+          <p>
+            Retention does not take that monitor. What protects a new incremental from a retention pass running beside it is the keep rule and not a lock. <code>applyRetention()</code> counts per source and rejects a <code>keepCount</code> below one, so every source&rsquo;s latest backup and all its ancestors are always in the keep set, and the latest backup is the only manifest a new incremental ever names as its parent. A parent can therefore never be deleted just before it is used, and <code>getRpoStatusMs()</code> always finds its registry entry.
+          </p>
+          <p>
+            TypeScript has no lock because it runs on one event loop thread and <code>performBackup()</code> contains no <code>await</code>, so the read latest, diff, and append steps cannot interleave. Python has no lock either. A thread switch can land between <code>_get_latest_id()</code> and the two writes at the end of <code>perform_backup()</code>, so the Python blueprint is safe for one thread only, and a production port wraps <code>perform_backup()</code> in a <code>threading.Lock</code>. The TypeScript manifest id is a short random string, not a UUID, so uniqueness is only probable, and a collision would overwrite a registry entry.
+          </p>
+          <h3>What The Blueprint Does Not Guard</h3>
+          <ul>
+            <li><strong>Retention takes no lock</strong>: <code>applyRetention()</code> is not synchronized, and it removes a manifest from the registry first and from the history second. The per source keep rule means the latest backup of a source is never in that gap, but an older manifest can be listed in the history for a moment after the registry has already lost it, so a reader that holds its id can fail with <code>Backup not found</code>. Two retention passes at once only repeat each other&rsquo;s deletions. Taking the same lock in retention and deleting from the history before the registry would close the window.</li>
+            <li><strong>Silent partial restore</strong>: <code>resolveState()</code> stops when a parent lookup returns nothing and does not check that the chain began with a FULL. If retention removes an ancestor during a restore of an old backup, the method returns an incomplete state instead of failing. Production pins the backups a restore is using, so retention skips them, and verifies the chain before returning.</li>
+            <li><strong>The input snapshot</strong>: <code>performBackup()</code> trusts the file map it is given. If the caller changes that map while it is read, the manifest can mix old and new files. Real systems back up a filesystem snapshot so files cannot change mid run.</li>
+            <li><strong>One process only</strong>: the lock protects one JVM. Two backup workers for one source need a distributed lock or a compare and set on the latest manifest id in a database, and manifests should be written before the pointer to them moves.</li>
+          </ul>
+          <h3>A Test That Exposes A Broken Guard</h3>
+          <p>
+            Take one FULL backup, then start eight threads that each run <code>performBackup()</code> with an INCREMENTAL on the same source. Afterwards walk the history in order and assert that each manifest names the previous one as its parent. With <code>synchronized</code> removed, two manifests share a parent and the assertion fails. To test retention, take several FULL and INCREMENTAL backups on two sources, then run <code>applyRetention(1)</code> in a loop on one thread while a second thread keeps calling <code>performBackup()</code> and <code>getRpoStatusMs()</code>. Assert that no <code>NullPointerException</code> and no <code>Backup not found</code> error appears and that every source&rsquo;s latest backup still resolves. Counting the last N across all sources instead of per source makes the quieter source&rsquo;s latest backup disappear, and the last assertion fails.
+          </p>
         </div>
       ),
     },

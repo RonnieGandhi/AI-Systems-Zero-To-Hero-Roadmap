@@ -422,7 +422,8 @@ export const content: ProblemContent = {
     "21-storage-types-block-file-object",
     "24-distributed-file-systems-gfs-hdfs",
     "27-merkle-tree",
-    "31-system-design-interview-patterns"
+    "31-system-design-interview-patterns",
+    "38-multi-region-and-disaster-recovery",
   ],
   seniorDepth: {
     slug: "25-dropbox-google-drive",

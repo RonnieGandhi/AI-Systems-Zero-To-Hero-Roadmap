@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Object Pool Pattern";
-export const summary = "Walkthrough of the Object Pool Pattern design pattern.";
+export const summary = "An object pool keeps a set of expensive, reusable objects such as database connections and lends them out instead of creating and destroying one per request. Reach for it when creation is slow or wraps an external resource and peak load is far above the average, and remember that every borrowed object must be returned.";
 
 export const content: ProblemContent = {
   slug: "objectpool",
@@ -18,7 +19,8 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>Creating objects (DB connections, threads, sockets) is expensive. Instead of creating and destroying them per request, maintain a pool of reusable objects. Borrow, use, return.</p>
+          <p>Some objects are expensive to create, such as database connections, threads and sockets. Creating and destroying one for every request wastes time and can exhaust the resource behind it.</p>
+          <p>An object pool avoids that by keeping a set of ready objects. A caller borrows one, uses it and returns it, and the next caller reuses the same object. The pool also puts a ceiling on how many of the objects can exist at once.</p>
         </div>
       ),
     },
@@ -28,23 +30,39 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>Three signals suggest a pool is worth the extra code. Each one has a matching thing the pool does about it.</p>
           <ContentTable
-            headers={[ "Signal", "Pool Pattern" ]}
+            headers={[ "Signal", "What the Pool Does" ]}
             rows={[
             {
-              "Signal": "Object creation takes > 10 ms",
-              "Pool Pattern": "Reuse across requests"
+              "Signal": "Creating the object takes more than about 10 ms",
+              "What the Pool Does": "Reuses the same objects across requests"
             },
             {
-              "Signal": "Object wraps an external resource (socket, DB handle)",
-              "Pool Pattern": "Pool manages lifespan"
+              "Signal": "The object wraps an external resource such as a socket or a database handle",
+              "What the Pool Does": "Manages the lifespan of the resource in one place"
             },
             {
-              "Signal": "Peak load >> average load",
-              "Pool Pattern": "Pre-warm minimum, grow on demand"
+              "Signal": "Peak load is far above the average load",
+              "What the Pool Does": "Pre-warms a minimum number of objects and grows on demand up to a maximum"
             }
             ]}
           />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where Object Pool Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <p>No problem in this collection builds an object pool for an expensive resource such as a connection, so there is no blueprint to compare with the tabs below. Few LLD problems need it.</p>
+          <p>The nearest relative is the <Link prefetch={false} href="/machine-coding/design-patterns/threadpool" className="content-internal-link">Thread Pool Pattern</Link>, which also reuses expensive objects but keeps the workers and pushes tasks to them through a queue instead of lending the worker to a caller. Two problems show it in a pool you can read.</p>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/32-job-scheduler" className="content-internal-link">Job Scheduler</Link> hands every due job to a <code>ThreadPoolExecutor</code> named <code>workerPool</code>, so the same few threads run job after job.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/67-thumbnail-service" className="content-internal-link">Thumbnail Service</Link> starts <code>threadCount</code> workers from <code>Executors.newFixedThreadPool</code> that keep pulling job ids from one blocking queue.</li>
+          </ul>
         </div>
       ),
     },
@@ -54,6 +72,7 @@ export const content: ProblemContent = {
       icon: "💻",
       content: (
         <div className="stack-md">
+          <p>The first tab is a database connection pool. <code>ConnectionPool</code> pre-warms up to three connections, creates more on demand up to <code>maxSize</code>, and makes a caller wait on <code>borrow</code> when every connection is in use. The second tab is a smaller pool of worker objects whose <code>acquire</code> returns <code>null</code> when none is free instead of waiting.</p>
           <CodeTabs
             tabs={[
               {
@@ -61,12 +80,13 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A database connection manager reusing a static set of heavy socket
-// connections.
+// A database connection pool that reuses expensive connections instead of
+// opening a new one for every query.
 //
 // WHERE THE PATTERN FITS IN:
-// DatabaseConnectionPool acts as the Pool manager, tracking active and idle
-// Connection client instances to throttle load.
+// ConnectionPool is the Pool. It keeps idle connections in a queue, creates
+// more on demand up to maxSize and blocks callers once the cap is reached.
+// DatabaseConnection is the pooled resource that callers borrow and release.
 // ────────────────────────────────────────────────────────────────────────────
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -89,6 +109,9 @@ class DatabaseConnection {
     }
 
     void markInUse(boolean inUse) { this.inUse = inUse; }
+
+    @Override
+    public String toString() { return String.valueOf(id); }
 }
 
 // --- Object Pool ---
@@ -156,11 +179,13 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: WORKER THREAD OBJECT POOL ─────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A multithreaded task executive managing worker threads in a game loop.
+// A small pool of reusable worker objects. They are plain objects and not
+// real threads.
 //
 // WHERE THE PATTERN FITS IN:
-// ThreadPool is the Pool. WorkerThread is the reusable Object being acquired,
-// executed, and released back to prevent garbage collector overhead.
+// ThreadPool is the Pool. WorkerThread is the reusable object that a caller
+// acquires, runs a task on and releases back. acquire returns null when no
+// worker is free and does not wait.
 // ────────────────────────────────────────────────────────────────────────────
 import java.util.*;
 

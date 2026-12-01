@@ -136,6 +136,7 @@ export const content: ProblemContent = {
     "20-stream-processing-basics",
     "26-bloom-filter",
     "31-system-design-interview-patterns",
+    "40-search-and-inverted-index-fundamentals",
   ],
   seniorDepth: {
     slug: "101-search-ranking-learning-to-rank",
@@ -191,7 +192,7 @@ export const content: ProblemContent = {
       {
         question: "Why multiple ranking stages instead of one big model?",
         answer:
-          "Hybrid candidate retrieval combines BM25 and Approximate Nearest Neighbor (ANN) search to reduce 100B documents to a deduplicated 10K candidate pool in ~50ms. A coarse ranker such as LambdaMART scores those 10K down to 500 in ~30ms using precomputed features. A fine ranker using a cross encoder Transformer scores the top 500 in ~100ms as an isolated compute target, capturing complex token level interactions. Finally, a business rule reranker applies diversity, freshness, and final safety checks on the top 50 before returning 10 results. Running a cross encoder directly across 100B documents is computationally infeasible at scale, so the serving system uses bounded candidate sets, batching, and early exits to protect the 200ms p99 budget.",
+          "Hybrid candidate retrieval combines BM25 and Approximate Nearest Neighbor (ANN) search to reduce 100B documents to a deduplicated 10K candidate pool in ~50ms, which is the first stage output. A coarse ranker such as LambdaMART scores those 10K down to 500 in ~30ms using precomputed features, and the 500 are the re-ranking input. A fine ranker using a cross encoder Transformer scores the top 500 in ~100ms as an isolated compute target, capturing complex token level interactions. Finally, a business rule reranker applies diversity, freshness, and final safety checks on the top 50 before returning 10 results. Running a cross encoder directly across 100B documents is computationally infeasible at scale, so the serving system uses bounded candidate sets, batching, and early exits to protect the 200ms p99 budget.",
         level: "staff",
       },
       {
@@ -236,7 +237,7 @@ export const content: ProblemContent = {
         phase: "Phase 2: Learning to Rank (LambdaMART)",
         description: "Automated feature extraction pipeline trained offline on human judgments and click logs using a two stage BM25 retrieval to LambdaMART ranker.",
         components: ["Feature pipeline", "LambdaMART", "Offline eval (NDCG@10)", "A/B testing framework"],
-        trigger: "Relevance gains from the learned ranker plateau or coarse ranking becomes too expensive at 1,000 candidates, so ANN retrieval is introduced to reduce the candidate set",
+        trigger: "Relevance gains from the learned ranker plateau or coarse ranking becomes too expensive at the 1,000 candidates a lexical first stage hands to LambdaMART, so ANN retrieval is introduced to reduce the candidate set",
       },
       {
         phase: "Phase 3: Neural and real time features",
@@ -334,7 +335,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <div className="stack-md">
-          <p>The ranking funnel operates progressively from left to right. Hybrid BM25 and ANN retrieval over 100B documents produces a deduplicated candidate pool of about 10K items in ~50ms. A coarse ranker such as LambdaMART narrows those candidates to 500 in ~30ms, and a cross encoder scores the top 500 in ~100ms as an isolated compute target.</p>
+          <p>The ranking funnel operates progressively from left to right. Hybrid BM25 and ANN retrieval over 100B documents produces a deduplicated candidate pool of about 10K items in ~50ms. A coarse ranker such as LambdaMART narrows those candidates to 500 in ~30ms, and a cross encoder scores the top 500 in ~100ms as an isolated compute target. So 10K is the first stage output and 500 is the input to the expensive re-ranking stage. The <Link prefetch={false} href="/system-design/problems/12-search-engine" className="content-internal-link">Search Engine</Link> problem draws the same funnel with a lexical only first stage, where BM25 cuts the same 10K pool to 1,000 for LambdaMART and an optional cross encoder sees only 100 to 200, so 1,000 there and 500 here are different cutoffs of one pipeline.</p>
           <p>Business rule reranking operates on the final 50 candidates and enforces category diversity, freshness, and final policy checks. Unsafe or disallowed content should also be filtered earlier when reliable metadata is available, so expensive ranking compute is not wasted on known violations. The serving layer enforces the 200ms p99 SLO with explicit admission budgets, batching, cache hits, and an early exit that bypasses the fine model when latency is at risk.</p>
           <p>Offline training pipelines optimize NDCG@10 using human relevance judgments paired with debiased click logs. Production deployments progress through shadow evaluation, Team Draft interleaving, and canary rollouts with automated rollback on quality regression.</p>
           <AsciiDiagram diagram={architectureAscii} />

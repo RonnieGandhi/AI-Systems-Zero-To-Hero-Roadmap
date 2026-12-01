@@ -27,7 +27,7 @@ const kafkaEventDesign = `Topic: match-results
   Partitions: 64 (partition by match_id)
   Retention: 7 days
   Producers: Game Server on match end (scores, duration, player stats)
-  Consumers: Leaderboard Service (ZINCRBY), Profile Service (XP/currency), analytics warehouse
+  Consumers: Leaderboard Service (sorted set updates), Profile Service (XP/currency), analytics warehouse
 
 Topic: player-session-events
   Partitions: 128 (partition by player_id)

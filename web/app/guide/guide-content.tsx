@@ -78,7 +78,7 @@ export function GuideContent() {
                 <tbody>
                   <tr>
                     <td className="border-b border-r border-[var(--line)] p-3 text-sm text-[var(--fg)] font-medium">1 week</td>
-                    <td className="border-b border-[var(--line)] p-3 text-sm text-[var(--muted)]">Core concepts #01, #04, #05, #12, #31 + Arch 25 (first 10 problems)</td>
+                    <td className="border-b border-[var(--line)] p-3 text-sm text-[var(--muted)]">Core concepts on estimation, scaling, consistent hashing, caching and interview patterns, plus the first 10 problems of Arch 25</td>
                   </tr>
                   <tr>
                     <td className="border-b border-r border-[var(--line)] p-3 text-sm text-[var(--fg)] font-medium">2–3 weeks</td>

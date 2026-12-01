@@ -1,12 +1,12 @@
-import { RichText } from "@/components/rich-text";
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Builder Pattern";
-export const summary = "Walkthrough of the Builder Pattern design pattern.";
+export const summary = "Builder assembles a complex object through named, chainable setters and checks it in one build call, so a class with many optional fields never needs an unreadable constructor. Reach for it when an object has more than a handful of parameters and several of them are optional.";
 
 export const content: ProblemContent = {
   slug: "builder",
@@ -19,7 +19,8 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>When an object has 8+ parameters (many optional), constructors become unreadable and error-prone. <code>new House(4, 2, true, false, true, null, null, "tile")</code> — is that 4 bedrooms or 4 bathrooms? Builder solves this with named, chainable setters.</p>
+          <p>When an object has eight or more parameters and many of them are optional, constructors become unreadable and error prone. Look at <code>new House(4, 2, true, false, true, null, null, "tile")</code> and ask whether the first 4 is the bedroom count or the bathroom count. Builder solves this with named, chainable setters, so each value is labeled at the call site and the optional ones can simply be left out.</p>
+          <p>The builder collects the values and checks them together in <code>build()</code>, which then creates the finished object in one step. That also makes it natural to produce an immutable object that is never visible half constructed.</p>
         </div>
       ),
     },
@@ -29,13 +30,14 @@ export const content: ProblemContent = {
       icon: "⚖",
       content: (
         <div className="stack-md">
+          <p>A telescoping constructor adds one overload per optional parameter, so the number of constructors grows quickly. The table compares it with a builder on the points that matter in an interview.</p>
           <ContentTable
             headers={[ "Aspect", "Constructor / Telescoping", "Builder" ]}
             rows={[
             {
               "Aspect": "**Readability**",
-              "Constructor / Telescoping": "Positional — easy to misorder params",
-              "Builder": "Named methods — self-documenting"
+              "Constructor / Telescoping": "Positional, so parameters are easy to misorder",
+              "Builder": "Named methods that document themselves"
             },
             {
               "Aspect": "**Optional params**",
@@ -63,14 +65,12 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <RichText>
-            <ul>
-            <li>**Hotel Booking (#16)**: Search filters (city, dates, guests, amenities, price range)</li>
-            <li>**Email (#57)**: <code>new EmailBuilder().to("x").subject("y").body("z").attach("f").build()</code></li>
-            <li>**Logger Config (#15)**: <code>LoggerConfig.builder().level("INFO").format("JSON").output("stdout").build()</code></li>
-            <li>**Search (#25)**: Query builder with filters, sorting, pagination</li>
+          <p>No problem blueprint writes a Builder class. The blueprints keep their constructors short, so Builder is something you add when a parameter list grows, not something they demonstrate. Two problems do show the symptom that a builder would cure.</p>
+          <ul>
+            <li>The <Link prefetch={false} href="/machine-coding/problems/57-email-client" className="content-internal-link">Email Client</Link> constructs <code>Email</code> with eight positional arguments, and its demo passes <code>null</code> for the attachments and for <code>inReplyTo</code> in <code>new Email("m1", "friend@gmail.com", List.of("user@me.com"), "Weekend plans", "Hi, are we meeting up?", null, "msg-001", null)</code>. A builder would label each argument and let a caller skip the optional ones.</li>
+            <li>The <Link prefetch={false} href="/machine-coding/problems/94-email-search" className="content-internal-link">Email Search Engine</Link> builds a <code>SearchQuery</code> from a keyword, a sender filter, an attachment filter and a group by thread flag, as in <code>new SearchQuery("index", null, null, false)</code>. Search filters are optional by nature, which is the textbook case. Its code uses a plain constructor today, so this is where a builder would help rather than an existing use.</li>
           </ul>
-          </RichText>
+          <p>If you are asked to design a configuration or query object with many optional fields, add a builder and say why. When the question is instead which class to create, that belongs to the <Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory Pattern</Link>.</p>
         </div>
       ),
     },
@@ -87,12 +87,13 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A complex rich-text Document exporter assembling headers, bodies, and
-// footers step-by-step.
+// A hotel booking with three required fields and several optional ones that
+// would be an unreadable constructor call.
 //
 // WHERE THE PATTERN FITS IN:
-// DocumentBuilder acts as the Builder interface, defining individual assembly
-// operations. Document is the Product being built.
+// The static nested class HotelBooking.Builder is the Builder. Its chained
+// setters fill the optional fields and build() validates the dates and returns
+// the immutable HotelBooking Product.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Product ---
 class HotelBooking {
@@ -105,7 +106,7 @@ class HotelBooking {
     private final boolean poolAccess;
     private final String roomType;
 
-    // Private constructor — only called by Builder
+    // Private constructor, only called by Builder
     private HotelBooking(String city, String checkIn, String checkOut, int guests,
                          boolean breakfast, boolean parking, boolean poolAccess, String roomType) {
         this.city = city; this.checkIn = checkIn; this.checkOut = checkOut;
@@ -171,8 +172,8 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: PIZZA ORDERING BUILDER ─────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A dynamic Pizza ordering system enabling highly customized toppings and
-// crust sizes.
+// A Pizza order with a required size and optional cheese and pepperoni
+// toppings.
 //
 // WHERE THE PATTERN FITS IN:
 // The static nested class Pizza.Builder is the Builder, allowing method

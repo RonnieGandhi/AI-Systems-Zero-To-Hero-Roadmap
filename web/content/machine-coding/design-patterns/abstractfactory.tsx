@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Abstract Factory Pattern";
-export const summary = "Walkthrough of the Abstract Factory Pattern design pattern.";
+export const summary = "Abstract Factory creates a whole family of related objects through one interface, so products that must be used together, such as a dark theme's button and checkbox, can never be mixed with another family's. Reach for it when a problem asks for themes, skins or cross platform variants that each need several matching parts.";
 
 export const content: ProblemContent = {
   slug: "abstractfactory",
@@ -18,7 +19,8 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>When you have FAMILIES of related objects that must be used together (e.g., "dark theme" = DarkButton + DarkPanel + DarkText). You don't want <code>DarkButton</code> mixed with <code>LightPanel</code>. Abstract Factory lets you create entire families through one interface.</p>
+          <p>Use Abstract Factory when you have families of related objects that must be used together. A dark theme, for example, is a <code>DarkButton</code>, a <code>DarkPanel</code> and a <code>DarkText</code>, and you never want a <code>DarkButton</code> mixed with a <code>LightPanel</code>.</p>
+          <p>Abstract Factory lets you create an entire family through one interface. The client picks a factory once, and every product it asks for from that factory belongs to the same family.</p>
         </div>
       ),
     },
@@ -28,6 +30,7 @@ export const content: ProblemContent = {
       icon: "⚖",
       content: (
         <div className="stack-md">
+          <p>Both patterns hide which concrete class gets created, but they answer different questions. Factory Method decides which one product to build, while Abstract Factory decides which whole family to build. The <Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory Pattern</Link> page covers the simpler forms.</p>
           <ContentTable
             headers={[ "Aspect", "Factory Method", "Abstract Factory" ]}
             rows={[
@@ -48,8 +51,8 @@ export const content: ProblemContent = {
             },
             {
               "Aspect": "**Use in LLD**",
-              "Factory Method": "Parking spot, chess piece",
-              "Abstract Factory": "UI toolkit, cross-platform widgets"
+              "Factory Method": "Picking one product by a type, such as the payment mode in Parking Lot or the channel in Notification Service",
+              "Abstract Factory": "UI toolkits and cross platform widgets, which none of the problems here need"
             }
             ]}
           />
@@ -62,7 +65,8 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>Simple Factory creates one product. Abstract Factory creates a PRODUCT FAMILY (multiple related products).</p>
+          <p>A simple factory has one creation method and returns one kind of product, such as a payment object chosen by a type. It cannot promise that two products belong together, because each call is independent.</p>
+          <p>An Abstract Factory has one creation method per product, such as <code>createButton()</code> and <code>createCheckbox()</code>, and each concrete factory returns products from a single family. The structure itself keeps the family consistent. The cost is that adding a new kind of product, for example a <code>createSlider()</code>, means changing the interface and every concrete factory, while adding a new family needs only one new factory class.</p>
         </div>
       ),
     },
@@ -72,7 +76,13 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <p>Rare in typical machine coding. Use it when a problem explicitly asks for "themes," "skins," "cross-platform support," or "multiple rendering styles."</p>
+          <p>No problem blueprint on this site needs an Abstract Factory, which is why the pattern is rare in machine coding. Every factory in the problems creates a single kind of product, so they are simple factories.</p>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link> has a <code>PaymentFactory</code> whose <code>createPayment</code> returns a cash, card or UPI <code>Payment</code> for a given type.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link> has an <code>ExpenseSplitStrategyFactory</code> that returns the equal, exact or percent split strategy for a <code>SplitType</code>.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> has a <code>ChannelFactory</code> that returns the SMS, email or push <code>NotificationChannel</code> for a <code>ChannelType</code>.</li>
+          </ul>
+          <p>Each of these returns one product per call, with no second related product that has to match it. Reach for Abstract Factory when a prompt explicitly asks for themes, skins, cross platform support or multiple rendering styles, because that is the signal that several parts must change together.</p>
         </div>
       ),
     },
@@ -148,7 +158,7 @@ class Application {
 
 public class Main {
     public static void main(String[] args) {
-        // Choose family once — all products are consistent
+        // Choose the family once, so every product matches it
         Application app = new Application(new DarkThemeFactory());
         app.render();
     }

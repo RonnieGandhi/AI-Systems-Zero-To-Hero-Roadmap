@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Singleton Pattern";
-export const summary = "Walkthrough of the Singleton Pattern design pattern.";
+export const summary = "The Singleton pattern guarantees that a class has exactly one instance and gives the whole program a single point of access to it. Use it for a resource that must never be duplicated, and prefer passing the instance in through constructors when testability matters.";
 
 export const content: ProblemContent = {
   slug: "singleton",
@@ -18,7 +19,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>Ensure a class has exactly ONE instance and provide a global point of access.</p>
+          <p>Some objects must exist exactly once, such as the single source of truth for a shared resource. If two copies were created, they would hold inconsistent state. The Singleton pattern makes the class itself guarantee that only one instance exists and provides a global point of access to it.</p>
         </div>
       ),
     },
@@ -28,13 +29,14 @@ export const content: ProblemContent = {
       icon: "⚖",
       content: (
         <div className="stack-md">
+          <p>Interviewers probe Singleton for the same three mistakes. Each row below names the trap, explains why it breaks, and gives the fix.</p>
           <ContentTable
             headers={[ "Trap", "Why", "Fix" ]}
             rows={[
             {
               "Trap": "Forgetting `volatile` in Java",
               "Why": "A thread may see a partially constructed instance",
-              "Fix": "Use `volatile` + double-checked locking, or the holder-pattern idiom"
+              "Fix": "Use `volatile` with double-checked locking, or the holder-pattern idiom"
             },
             {
               "Trap": "Creating a new instance in `getInstance()` every time",
@@ -43,8 +45,8 @@ export const content: ProblemContent = {
             },
             {
               "Trap": "Making singleton a God class",
-              "Why": "Singleton has too many responsibilities",
-              "Fix": "Singleton only ensures single instance — it's still SRP"
+              "Why": "The singleton collects unrelated responsibilities because it is easy to reach from anywhere",
+              "Fix": <>Let the singleton guarantee only the single instance and keep other logic in separate classes, as the <Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility Principle</Link> asks</>
             }
             ]}
           />
@@ -57,41 +59,18 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
+          <p>Singleton is rare in this problem set, because most problems create their shared object once in <code>main</code> and pass it to the classes that need it. Only one problem makes the class enforce its own single instance.</p>
           <ContentTable
             headers={[ "Problem", "Singleton Class", "Why" ]}
             rows={[
             {
-              "Problem": "**Parking Lot (#1)**",
-              "Singleton Class": "`ParkingSpotManager`",
-              "Why": "Central spot allocation across all entry gates"
-            },
-            {
-              "Problem": "**Logger (#15)**",
-              "Singleton Class": "`LogManager` / `Logger`",
-              "Why": "Single log queue to avoid interleaving"
-            },
-            {
-              "Problem": "**Cache (#31)**",
-              "Singleton Class": "`CacheManager`",
-              "Why": "Consistent eviction state across consumers"
-            },
-            {
-              "Problem": "**Config** (many)",
-              "Singleton Class": "`AppConfig` / `Environment`",
-              "Why": "Loaded once from file/env"
-            },
-            {
-              "Problem": "**Notification (#18)**",
-              "Singleton Class": "`NotificationQueue`",
-              "Why": "Single queue of pending sends"
-            },
-            {
-              "Problem": "**Job Scheduler (#32)**",
-              "Singleton Class": "`Scheduler`",
-              "Why": "One scheduler loop managing all timers"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link>,
+              "Singleton Class": "`ParkingLot`",
+              "Why": "Every entry and exit gate must see the same floors and active tickets, so occupancy never forks. Java uses a private constructor with double-checked locking on a `volatile` field, TypeScript keeps a private static instance, and Python overrides `__new__` under a lock"
             }
             ]}
           />
+          <p>Several problems are often assumed to use a singleton and do not. The <Link prefetch={false} href="/machine-coding/problems/15-logger-library" className="content-internal-link">Logger Library</Link> builds one <code>AsyncLogManager</code> with <code>new</code> and passes it to each <code>Logger</code>. The <Link prefetch={false} href="/machine-coding/problems/31-in-memory-cache-lru" className="content-internal-link">In-Memory Cache (LRU/LFU)</Link>, the <Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> and the <Link prefetch={false} href="/machine-coding/problems/32-job-scheduler" className="content-internal-link">Job Scheduler</Link> are each created once in <code>main</code> with an ordinary constructor, which keeps them easy to replace in tests. Reach for a singleton only when a second instance would be a bug.</p>
         </div>
       ),
     },
@@ -111,8 +90,9 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>Singleton hides a global dependency, which causes two problems.</p>
           <ul>
-            <li>Singleton makes unit testing harder (you can't inject a mock). If testability matters, pass instances via dependency injection instead.</li>
+            <li>Singleton makes unit testing harder because you cannot inject a mock. If testability matters, pass instances in through constructors instead.</li>
             <li>If you need multiple instances later (multi-tenant config), Singleton is wrong.</li>
           </ul>
         </div>
@@ -126,9 +106,9 @@ export const content: ProblemContent = {
         <>
         <div className="stack-md">
           <h3>1. Eager Initialization (Simple, Safe)</h3>
-          <p>Static initialization creates the instance immediately during class loading. It is simple, thread-safe, and perfect if the instance is cheap or always used. To be absolutely resilient against reflection/serialization attacks out of the box, use an **Enum Singleton**.</p>
+          <p>Static initialization creates the instance immediately during class loading. It is simple, thread-safe, and a good fit when the instance is cheap or always used. To be fully resilient against reflection and serialization attacks without extra code, use an <strong>Enum Singleton</strong>.</p>
           <h3>2. Lazy Initialization (Thread-Safe)</h3>
-          <p>Use when initialization is expensive (reads from disk, connects to DB) and you may not always need it. For senior/production-ready applications, the implementation must prevent **Reflection attacks**, **Serialization bypasses**, and **Cloning bypasses**, while securing thread-safety via **Double-Checked Locking (DCL)** with a <code>volatile</code> field, or the static **Bill Pugh Holder Idiom**.</p>
+          <p>Use lazy initialization when creation is expensive, for example it reads from disk or connects to a database, and you may not always need the instance. A production-ready version must prevent <strong>reflection attacks</strong>, <strong>serialization bypasses</strong> and <strong>cloning bypasses</strong>. It also needs thread safety, which comes from either <strong>double-checked locking</strong> on a <code>volatile</code> field or the static <strong>Bill Pugh holder idiom</strong>.</p>
         </div>
         <div className="stack-md">
           <CodeTabs
@@ -138,7 +118,7 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── DOUBLE-CHECKED LOCKING SINGLETON (SENIOR PATTERN) ──────────────────────
 // Thread-safe, high-performance, and resilient against typical bypass vectors:
-// 1. Reflection Attacks (guards in constructor)
+// 1. Reflection Attacks (constructor throws once an instance exists)
 // 2. Serialization Attacks (defines readResolve())
 // 3. Cloning Attacks (overrides clone())
 // ────────────────────────────────────────────────────────────────────────────
@@ -149,7 +129,7 @@ final class DatabaseConnectionPool implements Serializable, Cloneable {
     
     // volatile is CRITICAL: prevents instruction reordering.
     // Without volatile, a thread may observe a non-null, uninitialized reference:
-    // Memory Allocated -> Assigned to Reference -> Constructor Executes (Reordered!)
+    // The JVM may assign the reference before the constructor has finished.
     private static volatile DatabaseConnectionPool instance;
 
     private DatabaseConnectionPool() {
@@ -214,7 +194,7 @@ final class AppConfigManager implements Serializable, Cloneable {
         System.out.println("  [AppConfigManager] Initializing application configurations...");
     }
 
-    // Nested class is not loaded into memory until getInstance() is called
+    // Nested class is not initialized until getInstance() is called
     private static class Holder {
         private static final AppConfigManager INSTANCE = new AppConfigManager();
     }
@@ -247,7 +227,8 @@ public class Main {
                 language: "java",
                 code: `// ─── ENUM SINGLETON (THE GOLD STANDARD FOR EAGER) ───────────────────────────
 // Recommended by Joshua Bloch (Effective Java). Inherently safe against
-// reflection, serialization, and multi-threading out-of-the-box.
+// reflection, serialization, and multi-threading out-of-the-box. The single
+// INSTANCE is created when the enum class is first initialized.
 // ────────────────────────────────────────────────────────────────────────────
 enum LoggerService {
     INSTANCE;

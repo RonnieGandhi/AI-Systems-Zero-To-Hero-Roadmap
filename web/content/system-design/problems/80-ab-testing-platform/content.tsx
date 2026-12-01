@@ -79,7 +79,7 @@ export const content: ProblemContent = {
     "slug": "80-ab-testing-platform",
     "targetLevel": "staff",
     "sheetGuidance": {
-      "arch25": "Hash user_id → sticky bucket. Assignment sync path < 5ms. Events async to Kafka.",
+      "arch25": "Hash user_id to get a sticky bucket. Assignment sync path < 5ms. Events async to Kafka.",
       "arch50": "500K assignment calls/sec, 50B events/day to ClickHouse. Guardrail auto-pause on metric regression.",
       "arch75": "1,000 concurrent experiments, interaction detection, sequential testing for peeking correction."
     },
@@ -92,7 +92,7 @@ export const content: ProblemContent = {
         },
         {
           "question": "Real-time significance or batch daily reports?",
-          "why": "50B events/day → 5 TB; real-time needs streaming aggregation; batch is simpler and cheaper."
+          "why": "50B events/day amount to 5 TB. Real-time needs streaming aggregation, while batch is simpler and cheaper."
         },
         {
           "question": "How many concurrent experiments can overlap on the same user?",
@@ -124,7 +124,7 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "How would you design Experiment assignment (deterministic hashing)?",
-        "answer": "Invariant: same user always sees same variant. hash(user_id + experiment_salt) % 100 → bucket; map buckets to variants by allocation %. SDK caches experiment config locally; assignment is pure CPU (< 1ms). Chi-squared test on bucket counts alerts if deviation > 2%. Alternative (random per request) breaks stickiness and invalidates experiment results at 500K calls/sec.",
+        "answer": "Invariant: same user always sees same variant. hash(user_id + experiment_salt) % 100 gives the bucket, and buckets map to variants by allocation %. SDK caches experiment config locally; assignment is pure CPU (< 1ms). Chi-squared test on bucket counts alerts if deviation > 2%. Alternative (random per request) breaks stickiness and invalidates experiment results at 500K calls/sec.",
         "level": "senior"
       },
       {
@@ -254,7 +254,7 @@ export const content: ProblemContent = {
             <li><strong>Metric tracking</strong>: Track conversion rates, revenue, engagement metrics per variant</li>
             <li><strong>Statistical analysis</strong>: Compute p-value, confidence interval, statistical significance</li>
             <li><strong>Mutual exclusion</strong>: Prevent conflicting experiments from overlapping</li>
-            <li><strong>Experiment lifecycle</strong>: Draft → Running → Paused → Completed → Archived</li>
+            <li><strong>Experiment lifecycle</strong>: An experiment moves from Draft to Running to Paused to Completed and finally Archived.</li>
             <li><strong>Guardrail metrics</strong>: Auto-stop experiment if key metrics degrade</li>
             <li><strong>Segmentation</strong>: Run experiments on specific user segments</li>
           </ul>

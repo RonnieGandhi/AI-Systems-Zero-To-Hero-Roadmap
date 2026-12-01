@@ -5,7 +5,7 @@ import { RoadmapLayout } from "@/components/roadmap-layout";
 export const metadata: Metadata = {
   title: "The Complete System Design Roadmap (2026)",
   description:
-    "A step-by-step roadmap to mastering system design interviews: 36 core concepts, Arch 25/50/75 problem sheets, and 116+ HLD walkthroughs with staff-level depth.",
+    "A step-by-step roadmap to mastering system design interviews: 42 core concepts, Arch 25/50/75 problem sheets, and 116+ HLD walkthroughs with staff-level depth.",
   alternates: {
     canonical: "https://thedesignround.com/system-design-roadmap",
   },
@@ -25,10 +25,10 @@ export default function SystemDesignRoadmapPage() {
     {
       title: "Master the Core Concepts",
       description:
-        "Before designing large-scale systems, understand estimation, scaling, caching, Kafka, and interview patterns. Start with #01, #04, #05, #12, #31.",
+        "Before designing large-scale systems, understand estimation, scaling, caching, Kafka, and interview patterns. Start with estimation, scaling, consistent hashing, caching and interview patterns.",
       links: [
-        { label: "Study all 36 Core System Design Concepts", href: "/system-design/core-concepts" },
-        { label: "Interview Patterns & 45-min pacing (#31)", href: "/system-design/core-concepts/31-system-design-interview-patterns" },
+        { label: "Study all 42 Core System Design Concepts", href: "/system-design/core-concepts" },
+        { label: "Interview Patterns and 45-minute pacing", href: "/system-design/core-concepts/31-system-design-interview-patterns" },
       ],
     },
     {

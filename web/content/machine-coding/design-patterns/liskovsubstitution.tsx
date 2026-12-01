@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Liskov Substitution Principle (LSP)";
-export const summary = "Walkthrough of the Liskov Substitution Principle (LSP) design pattern.";
+export const summary = "The Liskov Substitution Principle says a subtype must work anywhere its base type is expected, without the caller noticing a difference or breaking a promise the base type made. Reach for it whenever you design an inheritance hierarchy or an interface with several implementations, and treat a subtype that throws UnsupportedOperationException as the warning sign.";
 
 export const content: ProblemContent = {
   slug: "liskovsubstitution",
@@ -18,7 +19,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>Subtypes must be substitutable for their base type without altering the correctness of the program.</p>
+          <p>Subtypes must be substitutable for their base type without altering the correctness of the program. Code written against the base type has to keep working when it is handed any subtype, so a subtype may add behavior but it may not break a promise that the base type makes.</p>
         </div>
       ),
     },
@@ -28,7 +29,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>A <code>Vehicle</code> base class assumes <code>refuel()</code>. <code>ElectricScooter</code> inherits it but cannot satisfy the contract.</p>
+          <p>Suppose a <code>Vehicle</code> base class declares <code>refuel()</code>. An <code>ElectricScooter</code> inherits it but has no tank, so its only options are to do nothing or to throw. Any caller that loops over vehicles and refuels each one now crashes or silently skips the scooter, which is exactly the surprise the principle forbids.</p>
         </div>
       ),
     },
@@ -38,6 +39,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>A subtype keeps its promise to callers when it follows four rules. Each one has a typical way of being broken.</p>
           <ContentTable
             headers={[ "Rule", "Meaning", "Violation Example" ]}
             rows={[
@@ -53,7 +55,7 @@ export const content: ProblemContent = {
             },
             {
               "Rule": "**Exceptions cannot be broader**",
-              "Meaning": "Child throws more exception types",
+              "Meaning": "Child throws exception types the parent does not declare",
               "Violation Example": "Parent throws IOException, child throws Exception"
             },
             {
@@ -72,11 +74,12 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>Four habits keep an interview design on the safe side of the principle.</p>
           <ol>
-            <li>Start with capability interfaces (not deep inheritance)</li>
-            <li>Never throw <code>UnsupportedOperationException</code> in a subtype — that's the #1 LSP signal</li>
-            <li>Prefer composition: <code>Car has-an Engine</code> instead of <code>Car extends Vehicle</code> with no-op methods</li>
-            <li>If you see "is-a" that breaks a base assumption, extract focused interfaces</li>
+            <li>Start with capability interfaces and avoid deep inheritance.</li>
+            <li>Never throw <code>UnsupportedOperationException</code> in a subtype, because it is the clearest sign of an LSP violation.</li>
+            <li>Prefer composition, so a <code>Car</code> has an <code>Engine</code> instead of extending <code>Vehicle</code> with no-op methods.</li>
+            <li>When an is-a relationship breaks an assumption of the base type, extract focused interfaces.</li>
           </ol>
         </div>
       ),
@@ -87,28 +90,34 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
+          <p>Each of these problems passes objects of several subtypes to code that was written against one base type. The table names the contract of that base type and says why substitution holds in the Java blueprint. The last row shows a place where it strains.</p>
           <ContentTable
-            headers={[ "Problem", "Avoid This", "Do This Instead" ]}
+            headers={[ "Problem", "Base Type and Its Contract", "Why Substitution Holds" ]}
             rows={[
             {
-              "Problem": "**Parking Lot (#1)**",
-              "Avoid This": "`Vehicle` with `refuel()` — e-scooter can't",
-              "Do This Instead": "`Startable`, `Refuelable`, `Rechargeable`"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link>,
+              "Base Type and Its Contract": "`Vehicle` exposes only `getLicensePlate()` and `getType()`. `Payment` declares `process()`, which reports whether the payment succeeded",
+              "Why Substitution Holds": "`Motorcycle`, `Car` and `Truck` add nothing and break nothing, and an operation like `refuel()` is left out of `Vehicle` because not every vehicle could honor it. `CashPayment`, `CardPayment` and `UPIPayment` all honor `process()`, so checkout calls it without asking which one it holds"
             },
             {
-              "Problem": "**Chess (#9)**",
-              "Avoid This": "`ChessPiece` with `enPassant()` — king can't",
-              "Do This Instead": "`Promotable`, `EnPassantCapable` interfaces"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/14-chess-game" className="content-internal-link">Chess Game</Link>,
+              "Base Type and Its Contract": "`Piece` declares one method, `isValidMove(targetRow, targetCol, grid)`",
+              "Why Substitution Holds": "`Rook`, `Bishop`, `Knight` and `King` each implement it, and the game calls it on any piece when it validates a move and when it scans for an attacker of the king, without testing the piece type. Adding something like `castle()` to `Piece` would force `Bishop` and `Knight` to implement an operation that means nothing to them"
             },
             {
-              "Problem": "**Vending Machine (#7)**",
-              "Avoid This": "`Item` with `cook()` — cold drinks can't",
-              "Do This Instead": "`Cookable`, `Refrigeratable` capability interfaces"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/20-file-system" className="content-internal-link">File System (Unix-like)</Link>,
+              "Base Type and Its Contract": "`FileSystemNode` declares `isDirectory()` and `getSize()` only",
+              "Why Substitution Holds": "Both make sense for a `File` and for a `Directory`, so `Directory.getSize()` sums its children by calling `getSize()` on each without asking what kind of node it is. `read()` and `write()` exist only on `File`, and `addChild` and `getChildren` only on `Directory`, so no node has to fake an operation it cannot do"
             },
             {
-              "Problem": "**File System (#20)**",
-              "Avoid This": "`FileSystemNode` with `read()` — directory can't",
-              "Do This Instead": "`Readable` for files, `Listable` for directories"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/26-coffee-machine" className="content-internal-link">Coffee Machine</Link>,
+              "Base Type and Its Contract": "`Beverage` declares `getCost()` and `getDescription()`",
+              "Why Substitution Holds": "`Espresso`, `Americano` and every decorator (`MilkDecorator`, `SugarDecorator` and `SyrupDecorator`) honor both, and a decorator always returns the wrapped drink's value plus its own. A plain drink and a heavily customized one can therefore go to the same code"
+            },
+            {
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link>,
+              "Base Type and Its Contract": "`ExpenseSplitStrategy` declares `calculateAndValidate(List<Split> splits, double totalAmount)`",
+              "Why Substitution Holds": "Mostly it does, but `PercentSplitStrategy` throws if any element is not a `PercentSplit`. That is a stronger precondition than the interface states, so the caller must pair each strategy with the right split type, which is the first rule in the table above"
             }
             ]}
           />
@@ -122,7 +131,7 @@ export const content: ProblemContent = {
       content: (
         <>
         <div className="stack-md">
-          <p>Split capabilities into focused interfaces. <code>ElectricScooter</code> implements <code>Rechargeable</code> instead of forcing a no-op <code>refuel()</code>.</p>
+          <p>Split capabilities into focused interfaces. In the code below the fixed scooter implements <code>Rechargeable</code> instead of inheriting a no-op <code>refuel()</code>, and <code>GarageService</code> works with anything that is <code>Startable</code>. Splitting a wide contract into small ones is also the idea behind the <Link prefetch={false} href="/machine-coding/design-patterns/interfacesegregation" className="content-internal-link">Interface Segregation Principle</Link>.</p>
         </div>
         <div className="stack-md">
           <CodeTabs
@@ -132,13 +141,15 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// An autonomous vehicle simulator ensuring all subclasses behave safely when
-// substituted for parent interfaces.
+// A vehicle model where every type can be used wherever its contract is
+// expected, shown first as a violation and then as a fix.
 //
 // WHERE THE PRINCIPLE FITS IN:
-// The code demonstrates that substituting ElectricCar for Car behaves
-// correctly without breaking core interfaces, whereas violations like ToyCar
-// throwing exceptions break expectations.
+// The bad design has ElectricScooter extend Vehicle and throw from refuel(),
+// so a Scooter cannot stand in for a Vehicle. The fix splits the contract into
+// Startable, Refuelable and Rechargeable. PetrolCar and ElectricScooterFixed
+// implement only what they really do, so GarageService can take any Startable
+// without a surprise exception.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Bad: LSP violation ---
 abstract class Vehicle {
@@ -172,7 +183,7 @@ class GarageService {
     public void service(Startable vehicle) {
         System.out.println("  Starting service...");
         vehicle.start();
-        // refuel/charge is not assumed — it's checked by capability
+        // refuel or charge is not assumed, it is checked by capability
         if (vehicle instanceof Refuelable r) {
             r.refuel();
         } else if (vehicle instanceof Rechargeable c) {
@@ -190,7 +201,7 @@ public class Main {
         Startable scooter = new ElectricScooterFixed();
 
         garage.service(car);      // refuels
-        garage.service(scooter);  // charges — no crash!
+        garage.service(scooter);  // charges, no crash
     }
 }`
               }

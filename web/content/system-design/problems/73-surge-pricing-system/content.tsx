@@ -161,12 +161,12 @@ export const content: ProblemContent = {
       },
       {
         "question": "How would you design zone-level pricing?",
-        "answer": "H3 resolution 7 hex cells (~1.2 km²). Lookup: lat/lng → H3 index → Redis GET surge:{zone_id}. 100K lookups/sec served from Redis cluster (< 1ms). Heatmap API returns surrounding cells for driver app. Zone boundaries prevent airport surge from bleeding into residential areas. Alternative (geohash squares) has boundary artifacts at cell edges.",
+        "answer": "H3 resolution 7 hex cells (~5.2 km²). Lookup converts lat/lng to an H3 index, then does a Redis GET surge:{zone_id}. 100K lookups/sec served from Redis cluster (< 1ms). Heatmap API returns surrounding cells for driver app. Zone boundaries prevent airport surge from bleeding into residential areas. Alternative (geohash squares) has boundary artifacts at cell edges.",
         "level": "senior"
       },
       {
         "question": "How would you design price smoothing?",
-        "answer": "Raw multiplier oscillates when supply fluctuates by 1 driver. Apply exponential smoothing: new_mult = 0.7 x old_mult + 0.3 x raw_mult. Ramp up max 0.5x per minute, ramp down max 0.3x per minute. Prevents passenger seeing 3.0x → 1.0x → 2.5x within 3 minutes. Log raw vs smoothed to ClickHouse for tuning.",
+        "answer": "Raw multiplier oscillates when supply fluctuates by 1 driver. Apply exponential smoothing: new_mult = 0.7 x old_mult + 0.3 x raw_mult. Ramp up max 0.5x per minute, ramp down max 0.3x per minute. Prevents a passenger seeing 3.0x, then 1.0x, then 2.5x within 3 minutes. Log raw vs smoothed to ClickHouse for tuning.",
         "level": "staff"
       },
       {
@@ -371,7 +371,7 @@ export const content: ProblemContent = {
           <CodeBlock language="text" code={`Grid squares: corner cells have different distances from center than edges.
 H3 hexagons: all 6 neighbors equidistant. Better circle approximation.
   Resolution 7 (~5 km^2): surge zones
-  Resolution 9 (~175m): precise driver matching
+  Resolution 9 (~0.1 km2, about 200 m edge): precise driver matching
 
 Boundary blending:
   rider_surge = 0.6 * zone_surge + 0.4 * avg(neighbor_surges)
@@ -485,14 +485,14 @@ Watermark strategy:
                   <li>Surge as supply-demand feedback loop, not gouging (5 min)</li>
                   <li>H3 hex zones (~5 km²) with neighbor blending (6 min)</li>
                   <li>Surge = f(demand/supply) with exponential smoothing (5 min)</li>
-                  <li>Pipeline: requests + heartbeats → Flink → Redis multiplier (5 min)</li>
+                  <li>Pipeline: requests and heartbeats go to Flink, which writes the Redis multiplier (5 min)</li>
                   <li>Show multiplier before booking with wait-and-save (4 min)</li>
                 </ul>
               </li>
               <li>Frame surge as a supply-demand feedback loop rather than price gouging, explaining how the multiplier attracts drivers and dampens rider demand.</li>
               <li>Walk through H3 hex zones (resolution 7, ~5 km²) with neighbor blending to avoid cliff-edge pricing at zone boundaries.</li>
               <li>Explain the ratio: surge = f(demand/supply) with exponential smoothing (α ≈ 0.3) to prevent ping-pong oscillation.</li>
-              <li>Cover real-time pipeline: ride requests + driver heartbeats → Flink windowed aggregation → Redis current multiplier per zone.</li>
+              <li>Cover the real-time pipeline: ride requests and driver heartbeats feed Flink windowed aggregation, which then produces the current multiplier per zone in Redis.</li>
               <li>Mention transparency: show multiplier before booking with a "wait and save" estimate when surge is decaying.</li>
               <li>Discuss ethical guardrails: auto-cap at 1.0x during detected emergencies, manual ops override, regulatory caps (NYC 2.5x).</li>
               <li>Common pitfall: updating surge instantly on every request, because drivers chase a spike that vanishes before they arrive, causing supply whiplash.</li>

@@ -2894,6 +2894,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "Geospatial Indexing: Geohash, Quadtree, S2 and H3",
+    "href": "/system-design/core-concepts/41-geospatial-indexing-geohash-quadtree-and-s2",
+    "slug": "41-geospatial-indexing-geohash-quadtree-and-s2",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "Design a Unique ID Generator (Twitter Snowflake)",
     "href": "/system-design/problems/04-unique-id-generator",
     "slug": "04-unique-id-generator",
@@ -3335,6 +3342,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Multi-Region Architecture and Disaster Recovery",
+    "href": "/system-design/core-concepts/38-multi-region-and-disaster-recovery",
+    "slug": "38-multi-region-and-disaster-recovery",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Multi Region Architecture and Disaster Recovery",
+    "href": "/system-design/core-concepts/38-multi-region-and-disaster-recovery",
+    "slug": "38-multi-region-and-disaster-recovery",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "URL Shortener (TinyURL / Bit.ly) System Design",
     "href": "/system-design/problems/01-url-shortener",
     "slug": "01-url-shortener",
@@ -3543,6 +3564,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "slug": "106-distributed-coordination-zookeeper",
     "wordBoundary": true,
     "priority": 45
+  },
+  {
+    "text": "Real-Time Delivery: WebSocket, SSE and Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Real Time Delivery: WebSocket, SSE and Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
   },
   {
     "text": "URL Shortener (TinyURL / Bit.ly) Architecture",
@@ -4049,6 +4084,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "Real Time Delivery Websocket Sse And Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Real-Time Delivery Websocket Sse And Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "Design Timeline and Tweet Service (Twitter)",
     "href": "/system-design/problems/08-twitter-timeline",
     "slug": "08-twitter-timeline",
@@ -4299,6 +4348,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "slug": "118-cicd-platform-gitlab-github-actions",
     "wordBoundary": true,
     "priority": 45
+  },
+  {
+    "text": "Geospatial Indexing Geohash Quadtree And S2",
+    "href": "/system-design/core-concepts/41-geospatial-indexing-geohash-quadtree-and-s2",
+    "slug": "41-geospatial-indexing-geohash-quadtree-and-s2",
+    "wordBoundary": true,
+    "priority": 44
   },
   {
     "text": "Distributed Stream Processing Architecture",
@@ -5771,6 +5827,20 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 42
   },
   {
+    "text": "Search and Inverted Index Fundamentals",
+    "href": "/system-design/core-concepts/40-search-and-inverted-index-fundamentals",
+    "slug": "40-search-and-inverted-index-fundamentals",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Search And Inverted Index Fundamentals",
+    "href": "/system-design/core-concepts/40-search-and-inverted-index-fundamentals",
+    "slug": "40-search-and-inverted-index-fundamentals",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
     "text": "Design a Key-Value Store Architecture",
     "href": "/system-design/problems/03-key-value-store",
     "slug": "03-key-value-store",
@@ -7132,6 +7202,13 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Idempotency & Exactly Once Effects",
     "href": "/system-design/core-concepts/34-idempotency-and-exactly-once-effects",
     "slug": "34-idempotency-and-exactly-once-effects",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Multi Region And Disaster Recovery",
+    "href": "/system-design/core-concepts/38-multi-region-and-disaster-recovery",
+    "slug": "38-multi-region-and-disaster-recovery",
     "wordBoundary": true,
     "priority": 38
   },
@@ -8735,6 +8812,34 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Vector Embeddings & ANN Search",
     "href": "/system-design/core-concepts/35-vector-embeddings-and-ann-search",
     "slug": "35-vector-embeddings-and-ann-search",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Backpressure and Load Shedding",
+    "href": "/system-design/core-concepts/37-backpressure-and-load-shedding",
+    "slug": "37-backpressure-and-load-shedding",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Backpressure And Load Shedding",
+    "href": "/system-design/core-concepts/37-backpressure-and-load-shedding",
+    "slug": "37-backpressure-and-load-shedding",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Transaction Isolation and MVCC",
+    "href": "/system-design/core-concepts/42-transaction-isolation-and-mvcc",
+    "slug": "42-transaction-isolation-and-mvcc",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Transaction Isolation And Mvcc",
+    "href": "/system-design/core-concepts/42-transaction-isolation-and-mvcc",
+    "slug": "42-transaction-isolation-and-mvcc",
     "wordBoundary": true,
     "priority": 34
   },
@@ -10958,13 +11063,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 28
   },
   {
-    "text": "Instagram System Design",
-    "href": "/system-design/problems/06-news-feed-system",
-    "slug": "06-news-feed-system",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
     "text": "News Feed System Design",
     "href": "/system-design/problems/06-news-feed-system",
     "slug": "06-news-feed-system",
@@ -11003,13 +11101,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Twitter timeline",
     "href": "/system-design/problems/08-twitter-timeline",
     "slug": "08-twitter-timeline",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
-    "text": "Instagram System Design",
-    "href": "/system-design/problems/09-instagram",
-    "slug": "09-instagram",
     "wordBoundary": true,
     "priority": 28
   },
@@ -11315,13 +11406,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 27
   },
   {
-    "text": "Instagram Architecture",
-    "href": "/system-design/problems/06-news-feed-system",
-    "slug": "06-news-feed-system",
-    "wordBoundary": true,
-    "priority": 27
-  },
-  {
     "text": "News Feed Architecture",
     "href": "/system-design/problems/06-news-feed-system",
     "slug": "06-news-feed-system",
@@ -11339,13 +11423,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "WhatsApp System Design",
     "href": "/system-design/problems/07-real-time-chat",
     "slug": "07-real-time-chat",
-    "wordBoundary": true,
-    "priority": 27
-  },
-  {
-    "text": "Instagram Architecture",
-    "href": "/system-design/problems/09-instagram",
-    "slug": "09-instagram",
     "wordBoundary": true,
     "priority": 27
   },
@@ -13254,13 +13331,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 21
   },
   {
-    "text": "Design Instagram",
-    "href": "/system-design/problems/06-news-feed-system",
-    "slug": "06-news-feed-system",
-    "wordBoundary": true,
-    "priority": 21
-  },
-  {
     "text": "Design News Feed",
     "href": "/system-design/problems/06-news-feed-system",
     "slug": "06-news-feed-system",
@@ -13292,13 +13362,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Twitter timeline",
     "href": "/system-design/problems/08-twitter-timeline",
     "slug": "08-twitter-timeline",
-    "wordBoundary": true,
-    "priority": 21
-  },
-  {
-    "text": "Design Instagram",
-    "href": "/system-design/problems/09-instagram",
-    "slug": "09-instagram",
     "wordBoundary": true,
     "priority": 21
   },
@@ -14362,13 +14425,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 15
-  },
-  {
-    "text": "Instagram",
-    "href": "/system-design/problems/06-news-feed-system",
-    "slug": "06-news-feed-system",
-    "wordBoundary": true,
-    "priority": 14
   },
   {
     "text": "News Feed",
@@ -15831,34 +15887,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
 
 export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   {
-    "text": "Game Leaderboard (Min-Heap/Skip List) Low Level Design",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Game Leaderboard (Min Heap/Skip List) Low Level Design",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Game Leaderboard (Min-Heap/Skip List) Machine Coding",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Game Leaderboard (Min Heap/Skip List) Machine Coding",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
     "text": "Search Ranking (Learning to Rank) Low Level Design",
     "href": "/machine-coding/problems/100-search-ranking",
     "slug": "100-search-ranking",
@@ -15883,6 +15911,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Microservices Patterns: Strangler, Saga, & Outbox",
     "href": "/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox",
     "slug": "30-microservices-patterns-strangler-saga-outbox",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Geospatial Indexing: Geohash, Quadtree, S2 and H3",
+    "href": "/system-design/core-concepts/41-geospatial-indexing-geohash-quadtree-and-s2",
+    "slug": "41-geospatial-indexing-geohash-quadtree-and-s2",
     "wordBoundary": true,
     "priority": 44
   },
@@ -15915,6 +15950,27 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Text Editor with Undo and Redo Low Level Design",
+    "href": "/machine-coding/problems/105-text-editor-undo-redo",
+    "slug": "105-text-editor-undo-redo",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Multi-Region Architecture and Disaster Recovery",
+    "href": "/system-design/core-concepts/38-multi-region-and-disaster-recovery",
+    "slug": "38-multi-region-and-disaster-recovery",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Multi Region Architecture and Disaster Recovery",
+    "href": "/system-design/core-concepts/38-multi-region-and-disaster-recovery",
+    "slug": "38-multi-region-and-disaster-recovery",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "Survey Monkey (Survey System) Low Level Design",
     "href": "/machine-coding/problems/43-survey-monkey",
     "slug": "43-survey-monkey",
@@ -15927,6 +15983,27 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "slug": "86-inventory-advanced",
     "wordBoundary": true,
     "priority": 45
+  },
+  {
+    "text": "Restaurant Reservation System Low Level Design",
+    "href": "/machine-coding/problems/110-restaurant-reservation",
+    "slug": "110-restaurant-reservation",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Real-Time Delivery: WebSocket, SSE and Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Real Time Delivery: WebSocket, SSE and Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
   },
   {
     "text": "Online Judge (LeetCode-lite) Low Level Design",
@@ -15953,6 +16030,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Tinder Advanced (Elo/Glicko) Low Level Design",
     "href": "/machine-coding/problems/82-tinder-advanced",
     "slug": "82-tinder-advanced",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Game Leaderboard (Skip List) Low Level Design",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Text Editor with Undo and Redo Machine Coding",
+    "href": "/machine-coding/problems/105-text-editor-undo-redo",
+    "slug": "105-text-editor-undo-redo",
     "wordBoundary": true,
     "priority": 45
   },
@@ -16034,16 +16125,9 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
-    "text": "Design Game Leaderboard (Min-Heap/Skip List)",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Design Game Leaderboard (Min Heap/Skip List)",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
+    "text": "Restaurant Reservation System Machine Coding",
+    "href": "/machine-coding/problems/110-restaurant-reservation",
+    "slug": "110-restaurant-reservation",
     "wordBoundary": true,
     "priority": 45
   },
@@ -16051,6 +16135,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Microservices Patterns Strangler Saga Outbox",
     "href": "/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox",
     "slug": "30-microservices-patterns-strangler-saga-outbox",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Real Time Delivery Websocket Sse And Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
+    "text": "Real-Time Delivery Websocket Sse And Polling",
+    "href": "/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling",
+    "slug": "39-real-time-delivery-websocket-sse-and-polling",
     "wordBoundary": true,
     "priority": 44
   },
@@ -16130,6 +16228,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "slug": "82-tinder-advanced",
     "wordBoundary": true,
     "priority": 45
+  },
+  {
+    "text": "Game Leaderboard (Skip List) Machine Coding",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Geospatial Indexing Geohash Quadtree And S2",
+    "href": "/system-design/core-concepts/41-geospatial-indexing-geohash-quadtree-and-s2",
+    "slug": "41-geospatial-indexing-geohash-quadtree-and-s2",
+    "wordBoundary": true,
+    "priority": 44
   },
   {
     "text": "In-Memory Key-Value Store Low Level Design",
@@ -16258,6 +16370,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Traffic Signal Controller Low Level Design",
+    "href": "/machine-coding/problems/106-traffic-signal-controller",
+    "slug": "106-traffic-signal-controller",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Helpdesk Ticketing System Low Level Design",
+    "href": "/machine-coding/problems/109-helpdesk-ticketing",
+    "slug": "109-helpdesk-ticketing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Client-Server vs Peer-to-Peer Architecture",
     "href": "/system-design/core-concepts/02-client-server-vs-peer-to-peer",
     "slug": "02-client-server-vs-peer-to-peer",
@@ -16359,20 +16485,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Foursquare Check In System Machine Coding",
     "href": "/machine-coding/problems/79-foursquare-checkin",
     "slug": "79-foursquare-checkin",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Game Leaderboard (Min-Heap/Skip List) LLD",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Game Leaderboard (Min Heap/Skip List) LLD",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
     "wordBoundary": true,
     "priority": 45
   },
@@ -16524,6 +16636,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Traffic Signal Controller Machine Coding",
+    "href": "/machine-coding/problems/106-traffic-signal-controller",
+    "slug": "106-traffic-signal-controller",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Helpdesk Ticketing System Machine Coding",
+    "href": "/machine-coding/problems/109-helpdesk-ticketing",
+    "slug": "109-helpdesk-ticketing",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Replication, Failover, & Leader Election",
     "href": "/system-design/core-concepts/08-replication-failover-and-leader-election",
     "slug": "08-replication-failover-and-leader-election",
@@ -16650,6 +16776,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 44
   },
   {
+    "text": "Restaurant Reservation Low Level Design",
+    "href": "/machine-coding/problems/110-restaurant-reservation",
+    "slug": "110-restaurant-reservation",
+    "wordBoundary": true,
+    "priority": 44
+  },
+  {
     "text": "CDN, Edge Caching, and Content Delivery",
     "href": "/system-design/core-concepts/16-cdn-and-edge-delivery",
     "slug": "16-cdn-and-edge-delivery",
@@ -16769,9 +16902,30 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 43
   },
   {
+    "text": "Text Editor Undo Redo Low Level Design",
+    "href": "/machine-coding/problems/105-text-editor-undo-redo",
+    "slug": "105-text-editor-undo-redo",
+    "wordBoundary": true,
+    "priority": 43
+  },
+  {
     "text": "Circuit Breakers, Retries, & Bulkheads",
     "href": "/system-design/core-concepts/25-circuit-breaker-retries-and-bulkheads",
     "slug": "25-circuit-breaker-retries-and-bulkheads",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Search and Inverted Index Fundamentals",
+    "href": "/system-design/core-concepts/40-search-and-inverted-index-fundamentals",
+    "slug": "40-search-and-inverted-index-fundamentals",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Search And Inverted Index Fundamentals",
+    "href": "/system-design/core-concepts/40-search-and-inverted-index-fundamentals",
+    "slug": "40-search-and-inverted-index-fundamentals",
     "wordBoundary": true,
     "priority": 42
   },
@@ -16807,13 +16961,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Notification Service Low Level Design",
     "href": "/machine-coding/problems/18-notification-service",
     "slug": "18-notification-service",
-    "wordBoundary": true,
-    "priority": 42
-  },
-  {
-    "text": "Inventory Management Low Level Design",
-    "href": "/machine-coding/problems/24-inventory-management",
-    "slug": "24-inventory-management",
     "wordBoundary": true,
     "priority": 42
   },
@@ -16895,13 +17042,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 42
   },
   {
-    "text": "Inventory Management Low Level Design",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 42
-  },
-  {
     "text": "Review & Rating System Machine Coding",
     "href": "/machine-coding/problems/88-review-system",
     "slug": "88-review-system",
@@ -16916,16 +17056,16 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 42
   },
   {
-    "text": "Game Leaderboard (Min-Heap/Skip List)",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
+    "text": "Design Text Editor with Undo and Redo",
+    "href": "/machine-coding/problems/105-text-editor-undo-redo",
+    "slug": "105-text-editor-undo-redo",
     "wordBoundary": true,
     "priority": 42
   },
   {
-    "text": "Game Leaderboard (Min Heap/Skip List)",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
+    "text": "Restaurant Reservation Machine Coding",
+    "href": "/machine-coding/problems/110-restaurant-reservation",
+    "slug": "110-restaurant-reservation",
     "wordBoundary": true,
     "priority": 42
   },
@@ -16940,6 +17080,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Single Responsibility Principle (SRP)",
     "href": "/machine-coding/design-patterns/singleresponsibility",
     "slug": "singleresponsibility",
+    "wordBoundary": true,
+    "priority": 42
+  },
+  {
+    "text": "Deadlock Prevention and Lock Ordering",
+    "href": "/machine-coding/design-patterns/deadlockavoidance",
+    "slug": "deadlockavoidance",
     "wordBoundary": true,
     "priority": 42
   },
@@ -17098,9 +17245,30 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 41
   },
   {
+    "text": "Text Editor Undo Redo Machine Coding",
+    "href": "/machine-coding/problems/105-text-editor-undo-redo",
+    "slug": "105-text-editor-undo-redo",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
+    "text": "Design Restaurant Reservation System",
+    "href": "/machine-coding/problems/110-restaurant-reservation",
+    "slug": "110-restaurant-reservation",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
     "text": "Dependency Inversion Principle (DIP)",
     "href": "/machine-coding/design-patterns/dependencyinversion",
     "slug": "dependencyinversion",
+    "wordBoundary": true,
+    "priority": 41
+  },
+  {
+    "text": "Producer-Consumer and Blocking Queue",
+    "href": "/machine-coding/design-patterns/blockingqueue",
+    "slug": "blockingqueue",
     "wordBoundary": true,
     "priority": 41
   },
@@ -17171,13 +17339,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Notification Service Machine Coding",
     "href": "/machine-coding/problems/18-notification-service",
     "slug": "18-notification-service",
-    "wordBoundary": true,
-    "priority": 40
-  },
-  {
-    "text": "Inventory Management Machine Coding",
-    "href": "/machine-coding/problems/24-inventory-management",
-    "slug": "24-inventory-management",
     "wordBoundary": true,
     "priority": 40
   },
@@ -17301,13 +17462,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 40
   },
   {
-    "text": "Inventory Management Machine Coding",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 40
-  },
-  {
     "text": "Inventory Advanced Low Level Design",
     "href": "/machine-coding/problems/86-inventory-advanced",
     "slug": "86-inventory-advanced",
@@ -17322,9 +17476,23 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 40
   },
   {
+    "text": "Design Game Leaderboard (Skip List)",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
     "text": "Feature Store (ML) Low Level Design",
     "href": "/machine-coding/problems/99-feature-store",
     "slug": "99-feature-store",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
+    "text": "Helpdesk Ticketing Low Level Design",
+    "href": "/machine-coding/problems/109-helpdesk-ticketing",
+    "slug": "109-helpdesk-ticketing",
     "wordBoundary": true,
     "priority": 40
   },
@@ -17574,6 +17742,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 39
   },
   {
+    "text": "Text Editor with Undo and Redo LLD",
+    "href": "/machine-coding/problems/105-text-editor-undo-redo",
+    "slug": "105-text-editor-undo-redo",
+    "wordBoundary": true,
+    "priority": 39
+  },
+  {
     "text": "Cap Theorem And Consistency Models",
     "href": "/system-design/core-concepts/07-cap-theorem-and-consistency-models",
     "slug": "07-cap-theorem-and-consistency-models",
@@ -17598,6 +17773,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Idempotency & Exactly Once Effects",
     "href": "/system-design/core-concepts/34-idempotency-and-exactly-once-effects",
     "slug": "34-idempotency-and-exactly-once-effects",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Multi Region And Disaster Recovery",
+    "href": "/system-design/core-concepts/38-multi-region-and-disaster-recovery",
+    "slug": "38-multi-region-and-disaster-recovery",
     "wordBoundary": true,
     "priority": 38
   },
@@ -17878,6 +18060,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Feature Store (ML) Machine Coding",
     "href": "/machine-coding/problems/99-feature-store",
     "slug": "99-feature-store",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Helpdesk Ticketing Machine Coding",
+    "href": "/machine-coding/problems/109-helpdesk-ticketing",
+    "slug": "109-helpdesk-ticketing",
+    "wordBoundary": true,
+    "priority": 38
+  },
+  {
+    "text": "Restaurant Reservation System LLD",
+    "href": "/machine-coding/problems/110-restaurant-reservation",
+    "slug": "110-restaurant-reservation",
     "wordBoundary": true,
     "priority": 38
   },
@@ -18225,6 +18421,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 37
   },
   {
+    "text": "Game Leaderboard (Skip List) LLD",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
     "text": "Leaderboard Games Machine Coding",
     "href": "/machine-coding/problems/96-leaderboard-games",
     "slug": "96-leaderboard-games",
@@ -18235,6 +18438,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Shared Calendar Low Level Design",
     "href": "/machine-coding/problems/97-shared-calendar",
     "slug": "97-shared-calendar",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "Design Traffic Signal Controller",
+    "href": "/machine-coding/problems/106-traffic-signal-controller",
+    "slug": "106-traffic-signal-controller",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "Design Helpdesk Ticketing System",
+    "href": "/machine-coding/problems/109-helpdesk-ticketing",
+    "slug": "109-helpdesk-ticketing",
     "wordBoundary": true,
     "priority": 37
   },
@@ -18375,13 +18592,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Logger Library Low Level Design",
     "href": "/machine-coding/problems/15-logger-library",
     "slug": "15-logger-library",
-    "wordBoundary": true,
-    "priority": 36
-  },
-  {
-    "text": "Digital Wallet Low Level Design",
-    "href": "/machine-coding/problems/19-digital-wallet",
-    "slug": "19-digital-wallet",
     "wordBoundary": true,
     "priority": 36
   },
@@ -18599,13 +18809,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Inventory Management (Advanced)",
     "href": "/machine-coding/problems/86-inventory-advanced",
     "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 36
-  },
-  {
-    "text": "Digital Wallet Low Level Design",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
     "priority": 36
   },
@@ -19093,6 +19296,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 35
   },
   {
+    "text": "Text Editor with Undo and Redo",
+    "href": "/machine-coding/problems/105-text-editor-undo-redo",
+    "slug": "105-text-editor-undo-redo",
+    "wordBoundary": true,
+    "priority": 35
+  },
+  {
     "text": "Proxy & Reverse Proxy Patterns",
     "href": "/system-design/core-concepts/15-proxy-and-reverse-proxy-patterns",
     "slug": "15-proxy-and-reverse-proxy-patterns",
@@ -19103,6 +19313,34 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Vector Embeddings & ANN Search",
     "href": "/system-design/core-concepts/35-vector-embeddings-and-ann-search",
     "slug": "35-vector-embeddings-and-ann-search",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Backpressure and Load Shedding",
+    "href": "/system-design/core-concepts/37-backpressure-and-load-shedding",
+    "slug": "37-backpressure-and-load-shedding",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Backpressure And Load Shedding",
+    "href": "/system-design/core-concepts/37-backpressure-and-load-shedding",
+    "slug": "37-backpressure-and-load-shedding",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Transaction Isolation and MVCC",
+    "href": "/system-design/core-concepts/42-transaction-isolation-and-mvcc",
+    "slug": "42-transaction-isolation-and-mvcc",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Transaction Isolation And Mvcc",
+    "href": "/system-design/core-concepts/42-transaction-isolation-and-mvcc",
+    "slug": "42-transaction-isolation-and-mvcc",
     "wordBoundary": true,
     "priority": 34
   },
@@ -19201,13 +19439,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Logger Library Machine Coding",
     "href": "/machine-coding/problems/15-logger-library",
     "slug": "15-logger-library",
-    "wordBoundary": true,
-    "priority": 34
-  },
-  {
-    "text": "Digital Wallet Machine Coding",
-    "href": "/machine-coding/problems/19-digital-wallet",
-    "slug": "19-digital-wallet",
     "wordBoundary": true,
     "priority": 34
   },
@@ -19429,13 +19660,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 34
   },
   {
-    "text": "Digital Wallet Machine Coding",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
-    "wordBoundary": true,
-    "priority": 34
-  },
-  {
     "text": "Multi Currency Machine Coding",
     "href": "/machine-coding/problems/93-multi-currency",
     "slug": "93-multi-currency",
@@ -19460,6 +19684,41 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Backup Manager Machine Coding",
     "href": "/machine-coding/problems/98-backup-manager",
     "slug": "98-backup-manager",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Traffic Signal Controller LLD",
+    "href": "/machine-coding/problems/106-traffic-signal-controller",
+    "slug": "106-traffic-signal-controller",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Connect Four Low Level Design",
+    "href": "/machine-coding/problems/107-connect-four",
+    "slug": "107-connect-four",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Helpdesk Ticketing System LLD",
+    "href": "/machine-coding/problems/109-helpdesk-ticketing",
+    "slug": "109-helpdesk-ticketing",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Restaurant Reservation System",
+    "href": "/machine-coding/problems/110-restaurant-reservation",
+    "slug": "110-restaurant-reservation",
+    "wordBoundary": true,
+    "priority": 34
+  },
+  {
+    "text": "Design Restaurant Reservation",
+    "href": "/machine-coding/problems/110-restaurant-reservation",
+    "slug": "110-restaurant-reservation",
     "wordBoundary": true,
     "priority": 34
   },
@@ -19828,9 +20087,30 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 33
   },
   {
+    "text": "Game Leaderboard (Skip List)",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
     "text": "Feature Store Machine Coding",
     "href": "/machine-coding/problems/99-feature-store",
     "slug": "99-feature-store",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Design Text Editor Undo Redo",
+    "href": "/machine-coding/problems/105-text-editor-undo-redo",
+    "slug": "105-text-editor-undo-redo",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
+    "text": "Hit Counter Low Level Design",
+    "href": "/machine-coding/problems/108-hit-counter",
+    "slug": "108-hit-counter",
     "wordBoundary": true,
     "priority": 33
   },
@@ -19954,13 +20234,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 32
   },
   {
-    "text": "Design Inventory Management",
-    "href": "/machine-coding/problems/24-inventory-management",
-    "slug": "24-inventory-management",
-    "wordBoundary": true,
-    "priority": 32
-  },
-  {
     "text": "Search Engine with Trie LLD",
     "href": "/machine-coding/problems/25-search-engine-trie",
     "slug": "25-search-engine-trie",
@@ -20059,13 +20332,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 32
   },
   {
-    "text": "Design Inventory Management",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 32
-  },
-  {
     "text": "Price Comparison Engine LLD",
     "href": "/machine-coding/problems/89-price-compare",
     "slug": "89-price-compare",
@@ -20090,6 +20356,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Email Search Machine Coding",
     "href": "/machine-coding/problems/94-email-search",
     "slug": "94-email-search",
+    "wordBoundary": true,
+    "priority": 32
+  },
+  {
+    "text": "Connect Four Machine Coding",
+    "href": "/machine-coding/problems/107-connect-four",
+    "slug": "107-connect-four",
     "wordBoundary": true,
     "priority": 32
   },
@@ -20451,6 +20724,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 31
   },
   {
+    "text": "Hit Counter Machine Coding",
+    "href": "/machine-coding/problems/108-hit-counter",
+    "slug": "108-hit-counter",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
+    "text": "Restaurant Reservation LLD",
+    "href": "/machine-coding/problems/110-restaurant-reservation",
+    "slug": "110-restaurant-reservation",
+    "wordBoundary": true,
+    "priority": 31
+  },
+  {
     "text": "Raid And Durability Basics",
     "href": "/system-design/core-concepts/22-raid-and-durability-basics",
     "slug": "22-raid-and-durability-basics",
@@ -20675,13 +20962,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 30
   },
   {
-    "text": "Advanced Low Level Design",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 30
-  },
-  {
     "text": "Design Inventory Advanced",
     "href": "/machine-coding/problems/86-inventory-advanced",
     "slug": "86-inventory-advanced",
@@ -20690,13 +20970,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Digital Wallet (Advanced)",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
-    "wordBoundary": true,
-    "priority": 30
-  },
-  {
-    "text": "Advanced Low Level Design",
     "href": "/machine-coding/problems/92-digital-wallet-advanced",
     "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
@@ -20717,23 +20990,37 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 30
   },
   {
-    "text": "Min-Heap Low Level Design",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 30
-  },
-  {
-    "text": "Min Heap Low Level Design",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 30
-  },
-  {
     "text": "Design Feature Store (ML)",
     "href": "/machine-coding/problems/99-feature-store",
     "slug": "99-feature-store",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
+    "text": "Text Editor Undo Redo LLD",
+    "href": "/machine-coding/problems/105-text-editor-undo-redo",
+    "slug": "105-text-editor-undo-redo",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
+    "text": "Traffic Signal Controller",
+    "href": "/machine-coding/problems/106-traffic-signal-controller",
+    "slug": "106-traffic-signal-controller",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
+    "text": "Helpdesk Ticketing System",
+    "href": "/machine-coding/problems/109-helpdesk-ticketing",
+    "slug": "109-helpdesk-ticketing",
+    "wordBoundary": true,
+    "priority": 30
+  },
+  {
+    "text": "Design Helpdesk Ticketing",
+    "href": "/machine-coding/problems/109-helpdesk-ticketing",
+    "slug": "109-helpdesk-ticketing",
     "wordBoundary": true,
     "priority": 30
   },
@@ -20885,13 +21172,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 29
   },
   {
-    "text": "Inventory Management LLD",
-    "href": "/machine-coding/problems/24-inventory-management",
-    "slug": "24-inventory-management",
-    "wordBoundary": true,
-    "priority": 29
-  },
-  {
     "text": "Distributed ID Generator",
     "href": "/machine-coding/problems/30-distributed-id-gen",
     "slug": "30-distributed-id-gen",
@@ -21007,13 +21287,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Sharded Low Level Design",
     "href": "/machine-coding/problems/74-like-count-sharded",
     "slug": "74-like-count-sharded",
-    "wordBoundary": true,
-    "priority": 29
-  },
-  {
-    "text": "Inventory Management LLD",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
     "wordBoundary": true,
     "priority": 29
   },
@@ -21291,23 +21564,9 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 28
   },
   {
-    "text": "Advanced Machine Coding",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
     "text": "Price Comparison Engine",
     "href": "/machine-coding/problems/89-price-compare",
     "slug": "89-price-compare",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
-    "text": "Advanced Machine Coding",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
     "priority": 28
   },
@@ -21333,23 +21592,16 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 28
   },
   {
-    "text": "Min-Heap Machine Coding",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
-    "text": "Min Heap Machine Coding",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
     "text": "Template Method Pattern",
     "href": "/machine-coding/design-patterns/templatemethod",
     "slug": "templatemethod",
+    "wordBoundary": true,
+    "priority": 28
+  },
+  {
+    "text": "LLD Interview Framework",
+    "href": "/machine-coding/design-patterns/lldinterviewframework",
+    "slug": "lldinterviewframework",
     "wordBoundary": true,
     "priority": 28
   },
@@ -21711,6 +21963,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 27
   },
   {
+    "text": "Helpdesk Ticketing LLD",
+    "href": "/machine-coding/problems/109-helpdesk-ticketing",
+    "slug": "109-helpdesk-ticketing",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
+    "text": "Restaurant Reservation",
+    "href": "/machine-coding/problems/110-restaurant-reservation",
+    "slug": "110-restaurant-reservation",
+    "wordBoundary": true,
+    "priority": 27
+  },
+  {
     "text": "SQL vs NoSQL Databases",
     "href": "/system-design/core-concepts/06-sql-vs-nosql",
     "slug": "06-sql-vs-nosql",
@@ -21784,13 +22050,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Logger Library",
     "href": "/machine-coding/problems/15-logger-library",
     "slug": "15-logger-library",
-    "wordBoundary": true,
-    "priority": 26
-  },
-  {
-    "text": "Design Digital Wallet",
-    "href": "/machine-coding/problems/19-digital-wallet",
-    "slug": "19-digital-wallet",
     "wordBoundary": true,
     "priority": 26
   },
@@ -21970,13 +22229,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 26
   },
   {
-    "text": "Design Digital Wallet",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
-    "wordBoundary": true,
-    "priority": 26
-  },
-  {
     "text": "Multi-Currency Wallet",
     "href": "/machine-coding/problems/93-multi-currency",
     "slug": "93-multi-currency",
@@ -22015,6 +22267,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Backup Manager",
     "href": "/machine-coding/problems/98-backup-manager",
     "slug": "98-backup-manager",
+    "wordBoundary": true,
+    "priority": 26
+  },
+  {
+    "text": "Text Editor Undo Redo",
+    "href": "/machine-coding/problems/105-text-editor-undo-redo",
+    "slug": "105-text-editor-undo-redo",
     "wordBoundary": true,
     "priority": 26
   },
@@ -22323,13 +22582,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Shopping Cart",
     "href": "/machine-coding/problems/85-shopping-cart-merge",
     "slug": "85-shopping-cart-merge",
-    "wordBoundary": true,
-    "priority": 25
-  },
-  {
-    "text": "Inventory Management",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
     "wordBoundary": true,
     "priority": 25
   },
@@ -22656,6 +22908,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 24
   },
   {
+    "text": "Design Connect Four",
+    "href": "/machine-coding/problems/107-connect-four",
+    "slug": "107-connect-four",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
     "text": "Interpreter Pattern",
     "href": "/machine-coding/design-patterns/interpreter",
     "slug": "interpreter",
@@ -22673,6 +22932,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Object Pool Pattern",
     "href": "/machine-coding/design-patterns/objectpool",
     "slug": "objectpool",
+    "wordBoundary": true,
+    "priority": 24
+  },
+  {
+    "text": "Thread Pool Pattern",
+    "href": "/machine-coding/design-patterns/threadpool",
+    "slug": "threadpool",
     "wordBoundary": true,
     "priority": 24
   },
@@ -22799,13 +23065,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Logger Library LLD",
     "href": "/machine-coding/problems/15-logger-library",
     "slug": "15-logger-library",
-    "wordBoundary": true,
-    "priority": 23
-  },
-  {
-    "text": "Digital Wallet LLD",
-    "href": "/machine-coding/problems/19-digital-wallet",
-    "slug": "19-digital-wallet",
     "wordBoundary": true,
     "priority": 23
   },
@@ -23013,13 +23272,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 23
   },
   {
-    "text": "Digital Wallet LLD",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
-    "wordBoundary": true,
-    "priority": 23
-  },
-  {
     "text": "Multi Currency LLD",
     "href": "/machine-coding/problems/93-multi-currency",
     "slug": "93-multi-currency",
@@ -23044,6 +23296,20 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Feature Store (ML)",
     "href": "/machine-coding/problems/99-feature-store",
     "slug": "99-feature-store",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
+    "text": "Design Hit Counter",
+    "href": "/machine-coding/problems/108-hit-counter",
+    "slug": "108-hit-counter",
+    "wordBoundary": true,
+    "priority": 23
+  },
+  {
+    "text": "Helpdesk Ticketing",
+    "href": "/machine-coding/problems/109-helpdesk-ticketing",
+    "slug": "109-helpdesk-ticketing",
     "wordBoundary": true,
     "priority": 23
   },
@@ -23587,6 +23853,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 21
   },
   {
+    "text": "Connect Four LLD",
+    "href": "/machine-coding/problems/107-connect-four",
+    "slug": "107-connect-four",
+    "wordBoundary": true,
+    "priority": 21
+  },
+  {
     "text": "Iterator Pattern",
     "href": "/machine-coding/design-patterns/iterator",
     "slug": "iterator",
@@ -23818,23 +24091,9 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 20
   },
   {
-    "text": "Design Advanced",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 20
-  },
-  {
     "text": "Discount Engine",
     "href": "/machine-coding/problems/90-discount-engine",
     "slug": "90-discount-engine",
-    "wordBoundary": true,
-    "priority": 20
-  },
-  {
-    "text": "Design Advanced",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
     "priority": 20
   },
@@ -23846,23 +24105,16 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 20
   },
   {
-    "text": "Design Min-Heap",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 20
-  },
-  {
-    "text": "Design Min Heap",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 20
-  },
-  {
     "text": "Shared Calendar",
     "href": "/machine-coding/problems/97-shared-calendar",
     "slug": "97-shared-calendar",
+    "wordBoundary": true,
+    "priority": 20
+  },
+  {
+    "text": "Hit Counter LLD",
+    "href": "/machine-coding/problems/108-hit-counter",
+    "slug": "108-hit-counter",
     "wordBoundary": true,
     "priority": 20
   },
@@ -23905,6 +24157,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Visitor Pattern",
     "href": "/machine-coding/design-patterns/visitor",
     "slug": "visitor",
+    "wordBoundary": true,
+    "priority": 20
+  },
+  {
+    "text": "Read-Write Lock",
+    "href": "/machine-coding/design-patterns/readwritelock",
+    "slug": "readwritelock",
     "wordBoundary": true,
     "priority": 20
   },
@@ -24108,13 +24367,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Eta Calculator",
     "href": "/machine-coding/problems/80-eta-calculator",
     "slug": "80-eta-calculator",
-    "wordBoundary": true,
-    "priority": 19
-  },
-  {
-    "text": "Digital Wallet",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
     "priority": 19
   },
@@ -24502,20 +24754,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 17
   },
   {
-    "text": "Advanced LLD",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 17
-  },
-  {
-    "text": "Advanced LLD",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
-    "wordBoundary": true,
-    "priority": 17
-  },
-  {
     "text": "Email Search",
     "href": "/machine-coding/problems/94-email-search",
     "slug": "94-email-search",
@@ -24523,16 +24761,9 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 17
   },
   {
-    "text": "Min-Heap LLD",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 17
-  },
-  {
-    "text": "Min Heap LLD",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
+    "text": "Connect Four",
+    "href": "/machine-coding/problems/107-connect-four",
+    "slug": "107-connect-four",
     "wordBoundary": true,
     "priority": 17
   },
@@ -24651,6 +24882,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Guest Merge",
     "href": "/machine-coding/problems/85-shopping-cart-merge",
     "slug": "85-shopping-cart-merge",
+    "wordBoundary": true,
+    "priority": 16
+  },
+  {
+    "text": "Hit Counter",
+    "href": "/machine-coding/problems/108-hit-counter",
+    "slug": "108-hit-counter",
     "wordBoundary": true,
     "priority": 16
   },
@@ -24854,34 +25092,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Pastebin",
     "href": "/machine-coding/problems/64-pastebin-lld",
     "slug": "64-pastebin-lld",
-    "wordBoundary": true,
-    "priority": 13
-  },
-  {
-    "text": "Advanced",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 13
-  },
-  {
-    "text": "Advanced",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
-    "wordBoundary": true,
-    "priority": 13
-  },
-  {
-    "text": "Min-Heap",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 13
-  },
-  {
-    "text": "Min Heap",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
     "wordBoundary": true,
     "priority": 13
   },
@@ -25114,6 +25324,48 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "#104",
     "href": "/machine-coding/problems/104-git-version-control",
     "slug": "104-git-version-control",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#105",
+    "href": "/machine-coding/problems/105-text-editor-undo-redo",
+    "slug": "105-text-editor-undo-redo",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#106",
+    "href": "/machine-coding/problems/106-traffic-signal-controller",
+    "slug": "106-traffic-signal-controller",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#107",
+    "href": "/machine-coding/problems/107-connect-four",
+    "slug": "107-connect-four",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#108",
+    "href": "/machine-coding/problems/108-hit-counter",
+    "slug": "108-hit-counter",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#109",
+    "href": "/machine-coding/problems/109-helpdesk-ticketing",
+    "slug": "109-helpdesk-ticketing",
+    "wordBoundary": false,
+    "priority": 20
+  },
+  {
+    "text": "#110",
+    "href": "/machine-coding/problems/110-restaurant-reservation",
+    "slug": "110-restaurant-reservation",
     "wordBoundary": false,
     "priority": 20
   },
@@ -25769,30 +26021,9 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 8
   },
   {
-    "text": "LLD",
-    "href": "/machine-coding/problems/64-pastebin-lld",
-    "slug": "64-pastebin-lld",
-    "wordBoundary": true,
-    "priority": 8
-  },
-  {
     "text": "Elo",
     "href": "/machine-coding/problems/82-tinder-advanced",
     "slug": "82-tinder-advanced",
-    "wordBoundary": true,
-    "priority": 8
-  },
-  {
-    "text": "LLD",
-    "href": "/machine-coding/problems/83-quora-lld",
-    "slug": "83-quora-lld",
-    "wordBoundary": true,
-    "priority": 8
-  },
-  {
-    "text": "LLD",
-    "href": "/machine-coding/problems/84-video-rec-engine",
-    "slug": "84-video-rec-engine",
     "wordBoundary": true,
     "priority": 8
   },

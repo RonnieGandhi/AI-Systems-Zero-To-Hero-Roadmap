@@ -8,7 +8,7 @@ export const title = "Coffee Machine";
 export const summary = "Design a smart Coffee Machine implementing the Decorator Pattern for modular beverage add-ons, alongside the State Design Pattern to govern machine cycles and ingredient inventories.";
 export const category = "Utility";
 export const difficulty = 3;
-export const keyFocus = "Decorator Pattern, State Pattern, Inventory Checks, Thread-Safe Brewing";
+export const keyFocus = "Decorator Pattern, State Pattern, Inventory Checks, Atomic Ingredient Consumption";
 
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
@@ -123,9 +123,8 @@ class BrewingState implements CoffeeMachineState {
     @Override
     public void brew(CoffeeMachine machine) {
         Beverage bev = machine.getSelectedBeverage();
-        if (machine.hasIngredients()) {
+        if (machine.tryConsumeIngredients()) {
             System.out.println("Brewing " + bev.getDescription() + "...");
-            machine.decrementIngredients();
             double change = machine.getInsertedCash() - bev.getCost();
             if (change > 0) {
                 System.out.println(String.format("Dispensing change: $%.2f", change));
@@ -159,12 +158,16 @@ class CoffeeMachine {
     public double getInsertedCash() { return insertedCash; }
     public void resetCash() { this.insertedCash = 0.0; }
 
-    public boolean hasIngredients() {
-        return coffeeBeans > 0;
-    }
-
-    public void decrementIngredients() {
-        coffeeBeans--;
+    // Check and consume in one locked step, so two brews cannot both take the last bean.
+    public boolean tryConsumeIngredients() {
+        lock.lock();
+        try {
+            if (coffeeBeans <= 0) return false;
+            coffeeBeans--;
+            return true;
+        } finally {
+            lock.unlock();
+        }
     }
 
     public void restock() {
@@ -290,9 +293,8 @@ export class BrewingState implements CoffeeMachineState {
   }
   public brew(machine: CoffeeMachine): void {
     const bev = machine.getSelectedBeverage()!;
-    if (machine.hasIngredients()) {
+    if (machine.tryConsumeIngredients()) {
       console.log(\`Brewing \${bev.getDescription()}...\`);
-      machine.decrementIngredients();
       const change = machine.getInsertedCash() - bev.getCost();
       if (change > 0) {
         console.log(\`Dispensing change: $\${change.toFixed(2)}\`);
@@ -323,8 +325,13 @@ export class CoffeeMachine {
   public getInsertedCash(): number { return this.insertedCash; }
   public resetCash(): void { this.insertedCash = 0; }
 
-  public hasIngredients(): boolean { return this.coffeeBeans > 0; }
-  public decrementIngredients(): void { this.coffeeBeans--; }
+  // Check and consume in one step. JavaScript runs this to completion on one thread,
+  // so no other call can interleave between the check and the decrement.
+  public tryConsumeIngredients(): boolean {
+    if (this.coffeeBeans <= 0) return false;
+    this.coffeeBeans--;
+    return true;
+  }
 
   public selectBeverage(bev: Beverage): void { this.state.selectBeverage(this, bev); }
   public insertCoin(amount: number): void { this.state.insertCoin(this, amount); }
@@ -410,9 +417,8 @@ class BrewingState(CoffeeMachineState):
         print("Cannot insert coins while brewing.")
     def brew(self, machine):
         bev = machine.selected_beverage
-        if machine.has_ingredients():
+        if machine.try_consume_ingredients():
             print(f"Brewing {bev.get_description()}...")
-            machine.decrement_ingredients()
             change = machine.inserted_cash - bev.get_cost()
             if change > 0:
                 print(f"Dispensing change: \${change:.2f}")
@@ -433,12 +439,13 @@ class CoffeeMachine:
         self.coffee_beans = 10
         self._lock = threading.Lock()
 
-    def has_ingredients(self) -> bool:
-        return self.coffee_beans > 0
-
-    def decrement_ingredients(self):
+    def try_consume_ingredients(self) -> bool:
+        # Check and consume in one locked step, so two brews cannot both take the last bean.
         with self._lock:
+            if self.coffee_beans <= 0:
+                return False
             self.coffee_beans -= 1
+            return True
 
     def reset_cash(self):
         self.inserted_cash = 0.0
@@ -485,7 +492,7 @@ export const content: ProblemContent = {
       { pattern: "State", where: "`IdleState`, `PaymentPendingState` and `BrewingState` each allow only the actions valid in that phase." },
     ],
     keyIdea: "Each condiment is a decorator with a fixed cost delta, so `getCost()` recurses down the wrapper chain and the chain sums itself. The machine delegates every call to its current state, so out-of-order actions are rejected by the state.",
-    hazard: "Two orders both seeing enough ingredients, or a price roll-up mutating shared data. Guard ingredient reserves with a lock before dispatch and keep decorator chains immutable. Short stock refunds the cash and returns to `IdleState`.",
+    hazard: "Two brews both taking the last bean. `tryConsumeIngredients()` checks and decrements under the machine lock, so one wins and the other refunds. State, drink and cash are unsynchronised, so serve one customer at a time.",
     extensions: [
       "Add a new drink or condiment as one more `Beverage` or `BeverageDecorator` class with its own cost delta.",
       "Add an out-of-service or cleaning phase as one more `CoffeeMachineState` class.",
@@ -543,6 +550,8 @@ Coffee Machine  ·  UML Class Diagram
                          │ + selectBeverage(b): void                   │
                          │ + insertCoin(amt): void                     │
                          │ + brew(): void                              │
+                         │ + tryConsumeIngredients(): boolean          │
+                         │ + restock(): void                           │
                          │ + setState(s): void  ·· delegates to state  │
                          └──────────────────────┬──────────────────────┘
                                                 │
@@ -612,8 +621,8 @@ Coffee Machine  ·  UML Class Diagram
             <li><strong>State Design Pattern (Operating Lifecycle)</strong>:
               Isolates transaction state guards into discrete classes, ensuring the machine behaves correctly during each step of the ordering and payment flow.
             </li>
-            <li><strong>Liskov Substitution Principle (LSP)</strong>:
-              Since both decorators and base products implement the exact same <code>Beverage</code> interface, the compiler treats simple and heavily customized orders interchangeably.
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/liskovsubstitution" className="content-internal-link">Liskov Substitution Principle (LSP)</Link> (Beverage Contract)</strong>:
+              Since both decorators and base products implement the exact same <code>Beverage</code> interface, the compiler treats simple and heavily customized orders interchangeably. Every decorator honors <code>getCost()</code> and <code>getDescription()</code> by returning the wrapped drink&rsquo;s value plus its own, so the machine never needs to know how many wrappers a drink has.
             </li>
           </ul>
         </div>
@@ -650,9 +659,9 @@ Coffee Machine  ·  UML Class Diagram
             <li>Machine shifts from <code>IdleState</code> into <code>PaymentPendingState</code> and prints expected cost.</li>
             <li>Customer inserts cash: <code>insertCoin(1.0)</code> and <code>insertCoin(2.0)</code>.</li>
             <li>Upon reaching or exceeding target cost, machine moves into <code>BrewingState</code>.</li>
-            <li>Invoke brewing task: <code>brew()</code>. Validate ingredient stock:
+            <li>Invoke brewing task: <code>brew()</code>. The machine calls <code>tryConsumeIngredients()</code>, which checks the bean count and takes one bean in a single step:
               <ol type="a">
-                <li>If stock is sufficient, dispense coffee, dispense change, reset cash registers, and revert back to <code>IdleState</code>.</li>
+                <li>If a bean was available, dispense coffee, dispense change, reset cash registers, and revert back to <code>IdleState</code>.</li>
                 <li>Otherwise, eject refund and transition back to <code>IdleState</code>.</li>
               </ol>
             </li>
@@ -667,11 +676,12 @@ Coffee Machine  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            For digital kiosks, multiple orders could resolve prices in parallel:
+            For digital kiosks, multiple orders could resolve prices in parallel while the machine consumes a shared bean supply:
           </p>
           <ul>
-            <li><strong>Immutable Decorator Chains</strong>: Decorator references are passed strictly as read-only values, avoiding state mutations post construction.</li>
-            <li><strong>Thread-Safe Ingredient Registers</strong>: Keep condiment ingredient reserves guarded by standard synchronized locks before dispatching orders.</li>
+            <li><strong>Immutable Decorator Chains</strong>: A decorator holds one wrapped drink in a <code>final</code> (Java) or <code>readonly</code> (TypeScript) field and never changes it after construction, so many threads can read the same chain and compute its cost safely.</li>
+            <li><strong>Atomic Ingredient Consumption</strong>: The bean counter is the only inventory the blueprint tracks. <code>tryConsumeIngredients()</code> checks the count and decrements it in one step under the machine lock (<code>ReentrantLock</code> in Java, <code>threading.Lock</code> in Python), so two brews can never both take the last bean and drive the count negative. In TypeScript the same check and decrement run to completion on the single event-loop thread. <code>restock()</code> in the Java blueprint takes the same lock.</li>
+            <li><strong>What is not guarded</strong>: There is no ingredient reservation at selection time and no per-condiment stock, so milk, sugar, and syrup are never counted. Stock is taken only at <code>brew()</code>, after payment, and a short supply refunds the cash. The state, the selected drink, and the inserted cash are plain fields with no synchronisation, so one machine is designed to serve one customer at a time. To share an instance across threads, wrap each public call in an outer lock or give every customer their own session object.</li>
           </ul>
         </div>
       ),

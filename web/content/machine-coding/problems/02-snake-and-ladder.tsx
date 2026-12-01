@@ -532,8 +532,8 @@ Snake & Ladder  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>Dice</code> is only responsible for generating deterministic random values. <code>Board</code> solely controls the structural pathways. <code>GameManager</code> handles the execution loop rules.
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility Principle (SRP)</Link></strong>:
+              <code>StandardDice</code> is only responsible for producing rolls. <code>Board</code> solely resolves a cell to its snake or ladder destination. <code>GameManager</code> handles the turn loop and detects the winner.
             </li>
             <li><strong>Strategy Pattern (Optionally Swappable Dice)</strong>:
               Using a clean abstraction for Dice allows swapping standard rolling logic for loaded dice configurations or rigged testing dice interfaces seamlessly.

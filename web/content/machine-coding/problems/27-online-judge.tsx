@@ -626,7 +626,7 @@ export const content: ProblemContent = {
       { pattern: "Observer", where: "`SubmissionObserver` pushes judged results to `LeaderboardUpdater` and `UserStatManager` without the judge loop knowing them." },
     ],
     keyIdea: "The verdict is the first failing test case, not an aggregate, so evaluation short-circuits on AC, WA, TLE or RE. `submit()` only enqueues onto a bounded thread pool and returns, and the pool size caps concurrent sandboxes.",
-    hazard: "A contest submission storm or an infinite loop starving the machine. A fixed thread pool applies back-pressure, each run is aborted as TLE at `timeLimitMs`, and code runs in isolated containers or secure runtimes.",
+    hazard: "A contest submission storm or an infinite loop starving the machine. A fixed pool of four threads caps concurrent runs, each run is aborted as TLE at `timeLimitMs`, and code runs in isolated containers or secure runtimes.",
     extensions: [
       "Add a language as one more `CodeRunner` registered in the `runners` map.",
       "Enforce a memory limit per run so the existing MLE verdict is actually produced.",
@@ -757,7 +757,7 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
               Triggers real-time leaderboard point accruals and stats computations dynamically upon successful judgements without polluting judge loops.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              Isolating output comparison math from execution sandboxes protects test validators from system process anomalies and thread termination issues.
+              <code>CodeRunner</code> implementations only execute code and report an <code>ExecutionResult</code>. <code>JudgeEngine</code> owns the verdict, including the time check and the output comparison against each <code>TestCase</code>. The observers own points and solved-problem statistics, so a crashing runner never touches the validation logic.
             </li>
           </ul>
         </div>
@@ -778,7 +778,7 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
           </ol>
           <p>The aha moment is that the verdict is the first failing test case, not an aggregate. Short-circuiting on first failure both matches real judge semantics and saves compute, since there is no point running later cases once a submission is known to be wrong.</p>
           <h3>Asynchronous Evaluation</h3>
-          <p>Submitting only enqueues work onto a bounded thread pool and returns immediately, so the caller never waits for sandboxed execution. The pool size caps concurrent sandboxes, which is the back-pressure that protects the machine from a submission storm. When judging finishes, the result is pushed to observers, so leaderboard points and solved-problem sets update without the judge loop knowing who consumes them.</p>
+          <p>Submitting only enqueues work onto a bounded thread pool and returns immediately, so the caller never waits for sandboxed execution. The pool size caps concurrent sandboxes, which protects the machine from a submission storm while extra submissions wait in the pool&rsquo;s unbounded queue. When judging finishes, the result is pushed to observers, so leaderboard points and solved-problem sets update without the judge loop knowing who consumes them.</p>
         </div>
       ),
     },
@@ -793,7 +793,7 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
             <li>User uploads code: <code>submit(userId, problemId, code, lang)</code>.</li>
             <li>Queue <code>Submission</code> into worker channel queues.</li>
             <li>Background thread claims task, fetching relevant <code>Problem</code> test criteria.</li>
-            <li>Resolve runner strategy: <code>RunnerFactory.getRunner(lang)</code>.</li>
+            <li>Resolve the runner strategy by looking the language up in the <code>runners</code> map.</li>
             <li>For each test case:
               <ol type="a">
                 <li>Trigger execution in sandbox: <code>runner.execute(code, input, timeLimitMs)</code>.</li>
@@ -817,7 +817,7 @@ Online Judge (LeetCode-lite)  ·  UML Class Diagram
             When thousands of users submit solutions simultaneously during competitive programming contests:
           </p>
           <ul>
-            <li><strong>Bounded Thread Pools</strong>: Limit sandbox process allocations to a fixed pool of CPUs to prevent resource starvation.</li>
+            <li><strong>Bounded Thread Pools</strong>: In Java, <code>submit()</code> hands each judging task to <code>Executors.newFixedThreadPool(4)</code>, following the <Link prefetch={false} href="/machine-coding/design-patterns/threadpool" className="content-internal-link">Thread Pool Pattern</Link>. At most four evaluations run at once, so sandbox runs cannot starve the machine, and the caller of <code>submit()</code> never waits for a slow runner. The pool&rsquo;s own work queue is unbounded, so a storm of submissions waits there and is not rejected. The Python blueprint instead starts one thread per submission, which is the thread-per-task shape that the pool page warns against.</li>
             <li><strong>Process Isolation</strong>: Run submissions in separate OS containers or lightweight secure runtimes.</li>
           </ul>
         </div>

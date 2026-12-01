@@ -356,7 +356,7 @@ export const content: ProblemContent = {
   difficulty: "medium",
   companies: ["Netflix", "Google", "Amazon", "Disney"],
   apiErrorDomains: ["queue"],
-  relatedConcepts: ["16-cdn-and-edge-delivery", "03-network-protocols-http-grpc-websocket-dns", "04-scaling-0-to-1m-users", "31-system-design-interview-patterns"],
+  relatedConcepts: ["16-cdn-and-edge-delivery", "03-network-protocols-http-grpc-websocket-dns", "04-scaling-0-to-1m-users", "31-system-design-interview-patterns", "38-multi-region-and-disaster-recovery"],
   seniorDepth: {
     slug: "15-video-streaming-platform",
     targetLevel: "senior",

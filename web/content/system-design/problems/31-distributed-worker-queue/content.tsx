@@ -36,7 +36,7 @@ export const content: ProblemContent = {
   category: "infrastructure",
   difficulty: "medium",
   companies: ["Amazon", "Microsoft", "Uber", "Stripe"],
-  relatedConcepts: ["17-message-queues-fundamentals", "31-system-design-interview-patterns", "25-circuit-breaker-retries-and-bulkheads", "04-scaling-0-to-1m-users"],
+  relatedConcepts: ["17-message-queues-fundamentals", "31-system-design-interview-patterns", "25-circuit-breaker-retries-and-bulkheads", "04-scaling-0-to-1m-users", "37-backpressure-and-load-shedding"],
   seniorDepth: {
     "slug": "31-distributed-worker-queue",
     "targetLevel": "staff",

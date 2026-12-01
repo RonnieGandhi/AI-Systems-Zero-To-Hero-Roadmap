@@ -51,8 +51,9 @@ class FeatureStore {
     // Online Store: entityId -> (featureName -> FeatureValue)
     private final ConcurrentHashMap<String, ConcurrentHashMap<String, FeatureValue>> onlineStore = new ConcurrentHashMap<>();
 
-    // Offline Store: entityId -> (featureName -> TreeMap<Long, Object>) (Timestamps sorted naturally)
-    private final ConcurrentHashMap<String, ConcurrentHashMap<String, TreeMap<Long, Object>>> offlineStore = new ConcurrentHashMap<>();
+    // Offline Store: entityId -> (featureName -> ConcurrentSkipListMap<Long, Object>) (Timestamps sorted naturally).
+    // The skip list keeps floorEntry and stays safe when ingests and as-of reads overlap.
+    private final ConcurrentHashMap<String, ConcurrentHashMap<String, ConcurrentSkipListMap<Long, Object>>> offlineStore = new ConcurrentHashMap<>();
 
     public void registerFeature(FeatureDefinition definition) {
         registry.put(definition.getName(), definition);
@@ -61,6 +62,10 @@ class FeatureStore {
     public void ingestFeature(String entityId, String featureName, Object value, long timestamp) {
         if (!registry.containsKey(featureName)) {
             throw new IllegalArgumentException("Feature not registered: " + featureName);
+        }
+        if (value == null) {
+            // ConcurrentSkipListMap cannot hold null, so reject it before either store is touched.
+            throw new IllegalArgumentException("Feature value must not be null: " + featureName);
         }
 
         // 1. Ingest to Online Store (Always keep the latest timestamp)
@@ -74,7 +79,7 @@ class FeatureStore {
 
         // 2. Ingest to Offline Store (Append to timeseries for bulk analysis & training joins)
         offlineStore.computeIfAbsent(entityId, k -> new ConcurrentHashMap<>())
-                    .computeIfAbsent(featureName, k -> new TreeMap<>())
+                    .computeIfAbsent(featureName, k -> new ConcurrentSkipListMap<>())
                     .put(timestamp, value);
     }
 
@@ -94,11 +99,11 @@ class FeatureStore {
 
     public Map<String, Object> getHistoricalFeatures(String entityId, List<String> featureNames, long asOfTimestamp) {
         Map<String, Object> result = new HashMap<>();
-        ConcurrentHashMap<String, TreeMap<Long, Object>> entityFeatures = offlineStore.get(entityId);
+        ConcurrentHashMap<String, ConcurrentSkipListMap<Long, Object>> entityFeatures = offlineStore.get(entityId);
         if (entityFeatures == null) return result;
 
         for (String name : featureNames) {
-            TreeMap<Long, Object> history = entityFeatures.get(name);
+            ConcurrentSkipListMap<Long, Object> history = entityFeatures.get(name);
             if (history != null) {
                 // floorEntry returns the greatest timestamp <= asOfTimestamp (Point-in-time Correct)
                 Map.Entry<Long, Object> entry = history.floorEntry(asOfTimestamp);
@@ -392,9 +397,9 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "CQRS", where: "The online store is the low-latency read side and the offline timestamp-sorted history serves bulk training reads." },
-      { pattern: "Strategy", where: "Batch and stream backfill pipelines plug into one ingestion channel." },
+      { pattern: "Point-in-time lookup", where: "`floorEntry(asOf)` returns the greatest timestamp at or before the cutoff, so a training join never sees a later value." },
     ],
-    keyIdea: "One `ingestFeature()` call dual-writes. The online store keeps only the newest value per entity and feature for constant-time serving, while the offline store appends into a sorted `TreeMap` so training can ask for the value as of any instant.",
+    keyIdea: "One `ingestFeature()` call dual-writes. The online store keeps only the newest value per entity and feature for constant-time serving, while the offline store appends into a sorted `ConcurrentSkipListMap` so training can ask for the value as of any instant.",
     hazard: "Label leakage from future values. `getHistoricalFeatures()` uses `floorEntry(asOf)`, the greatest timestamp at or before the cutoff. The online write also skips any value older than the one stored.",
     extensions: [
       "Expire online entries with a TTL so stale features stop being served.",
@@ -434,18 +439,18 @@ export const content: ProblemContent = {
 Feature Store (ML)  ·  UML Class Diagram
 ========================================================================================================================
 
-  ┌──────────────────────────────────────────────────────────────────┐
-  │                           FeatureStore                           │
-  ├──────────────────────────────────────────────────────────────────┤
-  │ - registry: Map<String, FeatureDefinition>                       │
-  │ - onlineStore: Map<String, Map<String, FeatureValue>>            │
-  │ - offlineStore: Map<String, Map<String, TreeMap<Long, Object>>>  │
-  ├──────────────────────────────────────────────────────────────────┤
-  │ + registerFeature(def)                                           │
-  │ + ingestFeature(entityId, name, value, ts)  «AHA dual-write»     │
-  │ + getOnlineFeatures(entityId, names)  «latest»                   │
-  │ + getHistoricalFeatures(entityId, names, asOf)  «floor»          │
-  └──────────────────────────────┬───────────────────────────────────┘
+  ┌──────────────────────────────────────────────────────────────────────┐
+  │                             FeatureStore                             │
+  ├──────────────────────────────────────────────────────────────────────┤
+  │ - registry: Map<String, FeatureDefinition>                           │
+  │ - onlineStore: Map<String, Map<String, FeatureValue>>                │
+  │ - offlineStore: Map<String, Map<String, NavigableMap<Long, Object>>> │
+  ├──────────────────────────────────────────────────────────────────────┤
+  │ + registerFeature(def)                                               │
+  │ + ingestFeature(entityId, name, value, ts)  «AHA dual-write»         │
+  │ + getOnlineFeatures(entityId, names)  «latest»                       │
+  │ + getHistoricalFeatures(entityId, names, asOf)  «floor»              │
+  └──────────────────────────────┬───────────────────────────────────────┘
                                  │
                ┌─────────────────┴─────────────────┐
                │ registers                         │ stores value+ts
@@ -462,7 +467,7 @@ Feature Store (ML)  ·  UML Class Diagram
   Historical join uses floorEntry(asOf): greatest timestamp <= cutoff, so training NEVER sees a value recorded after the label time.
   Online = low-latency point lookups; Offline = bulk point-in-time correct training joins. Same feature, two read shapes.
 
-  Legend:   ──▶ association    online = latest-only cache    offline = TreeMap history    floor = as-of lookup (no leakage)
+  Legend:   ──▶ association    online = latest-only cache    offline = sorted-map history    floor = as-of lookup (no leakage)
 `} />
           <ul>
             <li><strong>FeatureStore</strong>: Registers features and dual-writes each ingest to the online store (latest only) and the offline store (full history).</li>
@@ -500,7 +505,7 @@ Feature Store (ML)  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Command Query Separation (CQRS)</strong>: Separates online read stores optimized for low-latency from offline histories optimized for bulk analytics.</li>
-            <li><strong>Strategy Pattern (Backfills)</strong>: Supports different historical ingestion pipelines (batch vs stream offsets) under unified ingestion channels.</li>
+            <li><strong>Point-in-Time Lookup (As-Of Join)</strong>: Each entity and feature keeps a timestamp-sorted history, and <code>getHistoricalFeatures()</code> asks it for <code>floorEntry(asOf)</code>, the greatest timestamp at or before the cutoff. A batch or stream backfill is not a separate class in the blueprint, because every pipeline calls the same <code>ingestFeature()</code>.</li>
           </ul>
         </div>
       ),
@@ -518,6 +523,60 @@ Feature Store (ML)  ·  UML Class Diagram
             <li><strong>As-Of floor filtering</strong>: Locate the nearest entry with a timestamp equal to or prior to the training timestamp.</li>
             <li><strong>Block Leakage</strong>: Safely discard feature records modified after the target timestamp. Prevents future data leaking into past ML models.</li>
           </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <p>
+            A feature store is written by several pipelines at once while model servers read from it. Every ingest touches two stores, so the questions are what happens when two ingests for the same entity and feature overlap, and what a read sees while a write is in flight.
+          </p>
+          <h3>Shared Mutable State</h3>
+          <p>
+            Three structures are shared. The <code>registry</code> is written by <code>registerFeature()</code> and read by every ingest. The <code>onlineStore</code> keeps one <code>FeatureValue</code> per entity and feature and is touched by <code>ingestFeature()</code> and <code>getOnlineFeatures()</code>. The <code>offlineStore</code> keeps one timestamp-ordered history per entity and feature and is touched by <code>ingestFeature()</code> and <code>getHistoricalFeatures()</code>. The stored values are never edited in place, because each ingest builds a fresh <code>FeatureValue</code> or history entry, so only the containers need protection.
+          </p>
+          <h3>The Races</h3>
+          <p>
+            The first race is an out-of-order online write. A streaming job delivers fraud_risk 0.82 at timestamp 3000 while a slow backfill delivers 0.02 at timestamp 1000 for the same user. If the backfill checks that its value is newer before the stream write lands and then stores after it, the online store serves the stale 0.02 even though 0.82 was already ingested. The second race is a lost or corrupted history entry. Two ingests for the same entity and feature insert into the same sorted history at the same time, and one entry disappears or the structure breaks, so a later as-of lookup returns the wrong value. The third race is a lost first write. Two ingests for a brand new entity both create its inner map, the second map replaces the first, and the first write is dropped.
+          </p>
+          <p>
+            Label leakage is not a concurrency race here. It is prevented by the data, not by a lock, because <code>floorEntry(asOf)</code> ignores every timestamp above the cutoff. A write that lands during a training read with a later event time can never be returned for an earlier as-of time.
+          </p>
+          <h3>The Guard in Each Language</h3>
+          <p>
+            In Java the registry, the entity level and the feature level are all <code>ConcurrentHashMap</code> instances, so <code>computeIfAbsent()</code> creates each inner map exactly once. The online write goes through <code>compute(featureName, ...)</code>, and the remapping function runs atomically for that key. Comparing the timestamp and replacing the value is therefore one step, so the larger timestamp wins whatever the arrival order, and a tie goes to the later arrival because the check is at-least-as-new. That closes the out-of-order race on the online path.
+          </p>
+          <p>
+            The Java offline path is also safe. Each history is a <code>ConcurrentSkipListMap&lt;Long, Object&gt;</code>, which stays sorted and supports <code>floorEntry()</code> while allowing <code>put()</code> and lookups from many threads at once. <code>computeIfAbsent()</code> protects the creation of the map and the skip list protects what happens to it afterwards, so concurrent ingests for one entity and feature cannot lose an entry or corrupt the structure, and a lookup sees a valid map from before or after any overlapping write. A plain <code>TreeMap</code> would not be safe here, and would need a lock such as a <code>ReentrantReadWriteLock</code> around each history. The skip list cannot hold a null value, so <code>ingestFeature()</code> rejects one before it touches either store. Each history operation is atomic on its own, but the online write and the offline write are still two separate steps, as described next.
+          </p>
+          <p>
+            The TypeScript blueprint relies on the single-threaded event loop. <code>ingestFeature()</code> contains no <code>await</code>, so the online check and write, the map creation, and the append plus sort all finish before any other call starts, and a reader never sees a half-sorted array. That guarantee lasts only while those methods stay synchronous. Adding an <code>await</code> inside, for example to call a remote store between the two writes, would let other calls interleave at that point, and worker threads would each get their own copy of the store rather than sharing one.
+          </p>
+          <p>
+            The Python blueprint has no lock. The GIL makes a single dict or list operation atomic, but <code>ingest_feature()</code> is a sequence of them. A thread can pass the newer-than check, lose the CPU to a thread storing a later timestamp, and then overwrite it with the older value. Two threads can both see a missing entity and each install a fresh dict, losing one write. The <code>append()</code> followed by <code>sort()</code> is also unsafe, because CPython makes a list appear empty while it is being sorted, so a concurrent lookup that tests <code>if history:</code> can skip a feature that exists. One <code>threading.Lock</code> held for the whole of <code>ingest_feature()</code> and the two read methods fixes all three, and a lock per entity reduces contention.
+          </p>
+          <h3>What the Blueprint Does Not Guard</h3>
+          <p>
+            The two writes of one ingest are not atomic together. The online write finishes before the offline write starts, so a reader in between sees a new online value that is not yet in the history, and a crash in between leaves serving ahead of training data. Production systems append every event to a durable log first and let one consumer per store apply it, so both stores are derived from the same ordered record and a replay repairs any gap.
+          </p>
+          <p>
+            A multi-feature online read is not a snapshot. <code>getOnlineFeatures()</code> reads each feature name separately, so under concurrent ingests in Java or Python the returned vector can mix an old <code>session_count</code> with a new <code>fraud_risk</code>. Production stores keep the whole feature row for an entity as one immutable object and replace it atomically, or attach a row version to the read.
+          </p>
+          <p>
+            Two different values with the same timestamp are also unresolved. A retried ingest with an equal timestamp replaces the entry in the Java history and appends a duplicate entry in the TypeScript and Python histories, and in every language the lookup still returns the last one written. Under concurrency, though, the online and offline orders can differ, so the two stores can disagree on which same-timestamp value is the latest. A sequence number or a source priority used as a tiebreaker removes the ambiguity.
+          </p>
+          <p>
+            The as-of join is only repeatable once every event up to the cutoff has arrived. History is keyed by event time alone, so a late event with a timestamp at or below an earlier cutoff changes what the same query returns the next time it runs. Production systems record an ingestion time next to the event time, serve as-of reads only below a watermark, and snapshot each training set so it can be reproduced. Finally, all of this holds for one process. Several service instances would each hold their own maps, so the online store becomes a shared system such as Redis, and the keep-the-newer-timestamp check moves into a server-side script or conditional write.
+          </p>
+          <h3>A Test That Exposes a Broken Guard</h3>
+          <p>
+            Start two threads from a barrier, one ingesting timestamp 2 and one ingesting timestamp 1 for the same entity and feature, and repeat thousands of times in random order. Every round must end with timestamp 2 online and with as-of lookups at 1 and 2 returning their own values. Then run eight threads that each ingest ten thousand distinct timestamps for one entity and feature, and assert that every timestamp is retrievable. The Java skip list should pass both tests, while swapping it back to a plain <code>TreeMap</code> can fail the second test by losing entries or throwing, which shows the guard is doing the work. The Python blueprint can fail both tests, especially once the thread switch interval is lowered with <code>sys.setswitchinterval()</code>.
+          </p>
+
         </div>
       ),
     },
@@ -557,7 +616,7 @@ Feature Store (ML)  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns &amp; Concepts</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps batch versus stream backfill ingestion pipelines.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> is the natural extension if batch and stream backfills ever need different ingestion rules, since the blueprint has one ingest path.</li>
             <li><Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing &amp; Query Optimization</Link> explains the sorted-structure floor lookup behind point-in-time joins.</li>
           </ul>
         </div>

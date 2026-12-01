@@ -5,7 +5,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 
 export const title = "In-Memory Key-Value Store";
-export const summary = "Design an in-memory key-value store supporting GET, SET, DELETE, and ACID transactions with BEGIN, COMMIT, and ROLLBACK, using a clean Command and Memento pattern.";
+export const summary = "Design an in-memory key-value store supporting GET, SET, DELETE, and ACID transactions with BEGIN, COMMIT, and ROLLBACK, using the Command pattern and a layered write buffer per transaction.";
 export const category = "Infrastructure";
 export const difficulty = 4;
 export const keyFocus = "Nested Transactions & Command Logs";
@@ -74,6 +74,13 @@ class Transaction {
         if (parent != null) return parent.get(key);
         return null;
     }
+
+    // True when this level or any ancestor deleted the key, so the global value must stay hidden
+    public boolean isDeleted(String key) {
+        if (deletedKeys.contains(key)) return true;
+        if (localBuffer.containsKey(key)) return false;
+        return parent != null && parent.isDeleted(key);
+    }
 }
 
 class InMemoryKVStore {
@@ -110,7 +117,7 @@ class InMemoryKVStore {
         if (!stack.isEmpty()) {
             Transaction activeTx = stack.peek();
             String val = activeTx.get(key);
-            if (val != null || activeTx.getDeletedKeys().contains(key)) {
+            if (val != null || activeTx.isDeleted(key)) {
                 return val;
             }
         }
@@ -205,6 +212,15 @@ public class InMemoryKVStoreDriver {
         System.out.println("Post-commit Global GET a: " + store.get("a")); // 200
         System.out.println("Post-commit Global GET b: " + store.get("b")); // 300
 
+        // 2b. A key deleted in a parent transaction stays deleted for a nested transaction
+        store.begin();
+        store.delete("a");
+        store.begin();
+        System.out.println("Nested Tx GET a after parent delete: " + store.get("a")); // null
+        store.rollback();
+        store.rollback();
+        System.out.println("Global GET a after both rollbacks: " + store.get("a")); // 200
+
         // 3. Multi-threaded isolation demonstration
         System.out.println("\\n--- Concurrent Thread Isolation Simulation ---");
         Thread thread1 = new Thread(() -> {
@@ -281,6 +297,13 @@ export class Transaction {
     }
     return null;
   }
+
+  // True when this level or any ancestor deleted the key, so the global value must stay hidden
+  public isDeleted(key: string): boolean {
+    if (this.deletedKeys.has(key)) return true;
+    if (this.localBuffer.has(key)) return false;
+    return this.parent !== null && this.parent.isDeleted(key);
+  }
 }
 
 export class InMemoryKVStore {
@@ -312,7 +335,7 @@ export class InMemoryKVStore {
     if (this.transactionStack.length > 0) {
       const activeTx = this.transactionStack[this.transactionStack.length - 1];
       const val = activeTx.get(key);
-      if (val !== null || activeTx.deletedKeys.has(key)) {
+      if (val !== null || activeTx.isDeleted(key)) {
         return val;
       }
     }
@@ -374,6 +397,15 @@ export function runDriver(): void {
   store.commit();
   console.log("Global GET x: " + store.get("x")); // 2
   console.log("Global GET y: " + store.get("y")); // 3
+
+  // A key deleted in a parent transaction stays deleted for a nested transaction
+  store.begin();
+  store.delete("x");
+  store.begin();
+  console.log("Nested Tx GET x after parent delete: " + store.get("x")); // null
+  store.rollback();
+  store.rollback();
+  console.log("Global GET x after both rollbacks: " + store.get("x")); // 2
 }
 
 
@@ -426,6 +458,14 @@ class Transaction:
             return self.parent.get(key)
         return None
 
+    # True when this level or any ancestor deleted the key, so the global value must stay hidden
+    def is_deleted(self, key: str) -> bool:
+        if key in self.deleted_keys:
+            return True
+        if key in self.local_buffer:
+            return False
+        return self.parent is not None and self.parent.is_deleted(key)
+
 class InMemoryKVStore:
     def __init__(self):
         self.global_store = {}
@@ -457,7 +497,7 @@ class InMemoryKVStore:
         if self._stack:
             active_tx = self._stack[-1]
             val = active_tx.get(key)
-            if val is not None or key in active_tx.deleted_keys:
+            if val is not None or active_tx.is_deleted(key):
                 return val
         with self.global_lock:
             return self.global_store.get(key)
@@ -510,6 +550,15 @@ if __name__ == "__main__":
     print("Post-rollback Tx GET a:", store.get("a")) # 2
     store.commit()
     print("Global GET a:", store.get("a")) # 2
+
+    # A key deleted in a parent transaction stays deleted for a nested transaction
+    store.begin()
+    store.delete("a")
+    store.begin()
+    print("Nested Tx GET a after parent delete:", store.get("a")) # None
+    store.rollback()
+    store.rollback()
+    print("Global GET a after both rollbacks:", store.get("a")) # 2
 `;
 
 export const content: ProblemContent = {
@@ -524,8 +573,9 @@ export const content: ProblemContent = {
       "DeleteCommand",
     ],
     patterns: [
-      { pattern: "Command", where: "`PutCommand` and `DeleteCommand` wrap each mutation, so commit replays a child's changes onto its parent uniformly." },
-      { pattern: "Memento", where: "Each `Transaction` is an isolated savepoint, so rollback is a single pop off the stack." },
+      { pattern: "Command", where: "`PutCommand` and `DeleteCommand` wrap each mutation, and a nested commit applies a child's changes to its parent through them." },
+      { pattern: "Write overlay", where: "A `Transaction` holds only its own buffer, delete set and `parent`, so rollback discards the layer and no snapshot is taken." },
+      { pattern: "Read-write lock", where: "`globalLock` lets many reads share the committed map, while outermost commits and non-transactional writes take the write lock." },
     ],
     keyIdea: "Each open `Transaction` holds only its own buffer and delete set plus a `parent` pointer. A read checks deletes, then buffer, then walks up to the global map, giving read-your-writes without copying the store. Commit folds into the parent, rollback is a pop.",
     hazard: "One thread's uncommitted writes leaking to others, or commits colliding. The transaction stack is a `ThreadLocal`, and the global map sits behind a `ReentrantReadWriteLock` where commits take the write lock.",
@@ -569,7 +619,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The store keeps the committed global map plus a per-thread stack of transactions, and it applies every mutation as a command object. Each transaction is an isolated savepoint that points to its parent, so nested begins form a chain and a rollback is just a pop. Every field and method mirrors the code blueprint.</p>
+          <p>The store keeps the committed global map plus a per-thread stack of transactions, and it applies every mutation as a command object. Each transaction is a write layer that holds only its own changes and points to its parent, so nested begins form a chain and a rollback is just a pop. Every field and method mirrors the code blueprint.</p>
           <AsciiDiagram diagram={`
 In-Memory Key-Value Store  ·  UML Class Diagram
 ================================================================================================
@@ -602,6 +652,7 @@ In-Memory Key-Value Store  ·  UML Class Diagram
   ├──────────────────────────────────────────┤                              ┊
   │ + applyCommand(cmd): void                │                              ┊
   │ + get(k): String                         │                              ┊
+  │ + isDeleted(k): bool                     │                              ┊
   └──────────────────────────────────────────┘                              ┊
                                 ⟲ parent (nested savepoint chain)           ┊
                                                                             ┊
@@ -641,16 +692,16 @@ In-Memory Key-Value Store  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Command Pattern (Database Actions)</strong>:
-              Encapsulates all modification operations (SET/DELETE) as command objects (<code>PutCommand</code> and <code>DeleteCommand</code>), standardizing how modifications are applied and propagated between active contexts.
+              Encapsulates the modification operations (SET and DELETE inside a transaction) as command objects (<code>PutCommand</code> and <code>DeleteCommand</code>), standardizing how modifications are applied to a transaction and how a nested commit propagates them to its parent. Each transaction also keeps its commands in <code>commandHistory</code>, which the blueprint never reads back, so that list is the hook for an undo or audit log and is not what rollback uses.
             </li>
-            <li><strong>Memento Pattern (Savepoint States)</strong>:
-              Each <code>Transaction</code> operates as an isolated memento, preserving its local buffer and deleted key lists, allowing instant rollback of actions by simply popping the transaction from the execution stack.
+            <li><strong>Write Overlay on a Parent Chain (Not Memento)</strong>:
+              A memento would capture a snapshot of the store so it could be restored later, and this blueprint never copies the store. Each <code>Transaction</code> records only the changes made at its own level in <code>localBuffer</code> and <code>deletedKeys</code>, plus a <code>parent</code> pointer. A read walks up the chain and falls through to <code>globalStore</code>, and rollback simply pops the transaction so its overlay is discarded. The Memento Pattern would apply if <code>begin()</code> copied the store, or the old value of each key, so that rollback could restore it.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
               <code>Transaction</code> is solely focused on active change sets. <code>InMemoryKVStore</code> coordinates global index commits.
             </li>
-            <li><strong>Singly-Linked Stack List Pattern (Nested States)</strong>:
-              By maintaining hierarchical pointers (<code>parent</code>), transaction states form a clean stack that enables flat commits and savepoint evaluations effortlessly.
+            <li><strong>Parent Chain (Nested Transactions)</strong>:
+              This is a data structure choice and not a GoF pattern. Each transaction points to the one below it through <code>parent</code>, so a nested lookup walks up the chain and a nested commit folds one level into the layer beneath it.
             </li>
           </ul>
         </div>
@@ -668,7 +719,7 @@ In-Memory Key-Value Store  ·  UML Class Diagram
           </p>
           <ol>
             <li>Check the current transaction&rsquo;s delete set, then its write buffer.</li>
-            <li>On a miss, repeat against the parent transaction, level by level.</li>
+            <li>On a miss, repeat against the parent transaction, level by level, and a delete at any level ends the search with absent.</li>
             <li>If no level answers, read the committed global map.</li>
           </ol>
           <h3>Commit folds a child into its parent, rollback just pops</h3>
@@ -730,7 +781,7 @@ In-Memory Key-Value Store  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Thread-Local Isolation</strong>: Wrap transaction stack allocations in Thread-Local variables (<code>ThreadLocal&lt;Stack&lt;Transaction&gt;&gt;</code>) to isolate execution contexts completely per-thread, ensuring uncommitted updates are strictly invisible to other threads.</li>
-            <li><strong>Global Reentrant Read-Write Locks</strong>: Protect global store operations with a read-write lock, permitting high-throughput concurrent reads while serializing commits to maintain absolute global consistency.</li>
+            <li><strong>Global Reentrant Read-Write Locks</strong>: <code>InMemoryKVStore.globalLock</code> is a <code>ReentrantReadWriteLock</code> (see <Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link>) over the committed global map. After checking the thread&rsquo;s own transaction, <code>get</code> reads the global map under the read lock, so many readers proceed together. Non-transactional <code>set</code> and <code>delete</code>, and the outermost <code>commit</code>, take the write lock, which serializes them against every reader so a commit lands as one step. Transactions themselves need no lock because each thread only touches its own stack.</li>
           </ul>
         </div>
       ),
@@ -756,7 +807,7 @@ In-Memory Key-Value Store  ·  UML Class Diagram
       icon: "🔗",
       content: (
         <div className="stack-md">
-          <p>The key-value store combines transactional state with the Command and Memento patterns. Those ideas carry into any system that needs undo, isolation, or replayable mutations.</p>
+          <p>The key-value store combines transactional state with the Command pattern and a layered write overlay. Those ideas carry into any system that needs isolation or replayable mutations.</p>
           <h3>Related Machine Coding Problems</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/problems/08-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> often sits in front of a store like this and shares its per-client state and locking concerns.</li>
@@ -766,7 +817,6 @@ In-Memory Key-Value Store  ·  UML Class Diagram
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> encapsulates each mutation so it can be replayed onto a parent context.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/memento" className="content-internal-link">Memento</Link> captures each savepoint so rollback is a single pop.</li>
           </ul>
           <h3>Core Concepts</h3>
           <ul>

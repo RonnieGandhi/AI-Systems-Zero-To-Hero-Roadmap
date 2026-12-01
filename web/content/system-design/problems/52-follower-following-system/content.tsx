@@ -188,7 +188,7 @@ export const content: ProblemContent = {
       },
       {
         question: "Graph DB (Neo4j) vs TAO pattern: when does each win?",
-        answer: "Native graph databases like Neo4j win for multi-hop graph walks (such as 2-hop to 3-hop friend recommendations and shortest paths) but hit write bottlenecks around 10B edges. The TAO pattern (Cassandra paired with Redis) handles single-hop lookups across 200B+ edges at massive write throughput. Production systems adopt a hybrid model: TAO for online 1-hop checks and offline Spark batch jobs for daily 2-hop suggestion generation.",
+        answer: "Native graph databases like Neo4j win for multi-hop graph walks (such as 2-hop to 3-hop friend recommendations and shortest paths) but become hard to shard and to scale for writes at this size, because writes funnel through a few leaders and multi-hop traversals cross shards. The TAO pattern (Cassandra paired with Redis) handles single-hop lookups across 200B+ edges at massive write throughput. Production systems adopt a hybrid model: TAO for online 1-hop checks and offline Spark batch jobs for daily 2-hop suggestion generation.",
         level: "staff"
       }
     ],
@@ -497,7 +497,7 @@ suggestions:{uid}     -> List (pre-computed, TTL: 24h)`} />
               <li>Maintain denormalized counts in a Redis hash updated atomically on follow and unfollow actions, avoiding expensive COUNT(*) database scans.</li>
               <li>Apply hybrid feed fan-out: push fan-out on write for users under 10K followers, and pull fan-out on read for celebrities above 100K.</li>
               <li>Compute mutual friends via Redis ZINTERSTORE for standard users; for celebrity profiles, intersect the viewer's following list instead.</li>
-              <li>Use the TAO pattern (Cassandra paired with Redis) rather than a graph database, because graph databases struggle past 500B edges at social network scale.</li>
+              <li>Use the TAO pattern (Cassandra paired with Redis) rather than a graph database, because a native graph cluster is hard to shard and to scale for writes at this size.</li>
               <li>Handle follow and unfollow races with Last-Writer-Wins timestamps so out-of-order packets do not leave stale follow states.</li>
               <li>Common pitfall: attempting pure write fan-out when a celebrity with 100M followers posts, because 100M inbox writes per post is structurally impossible.</li>
             </ul>
@@ -517,7 +517,7 @@ suggestions:{uid}     -> List (pre-computed, TTL: 24h)`} />
           </section>
           <section>
             <h3>Graph DB (Neo4j) vs Cassandra + Redis (TAO Pattern)</h3>
-            <p>Single-hop queries complete fastest in Redis under 1 ms. Multi-hop friend-of-friend traversals run natively in graph databases but hit limits around 10B edges. Under high write throughput, Cassandra excels and scales past 200B+ edges. The TAO pattern remains the recommended choice for large-scale social networks.</p>
+            <p>Single-hop queries complete fastest in Redis under 1 ms. Multi-hop friend-of-friend traversals run natively in graph databases but sharding and write scaling become the limit at this size. Under high write throughput, Cassandra excels and scales past 200B+ edges. The TAO pattern remains the recommended choice for large-scale social networks.</p>
           </section>
           <section>
             <h3>Feed Fan-Out: Write vs Read</h3>

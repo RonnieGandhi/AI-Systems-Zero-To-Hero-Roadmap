@@ -105,7 +105,7 @@ export const content: ProblemContent = {
     decisions: [
       { choice: "Three layers: Contraction Hierarchies, Redis traffic, XGBoost correction", why: "CH routes in under 1 ms, Redis adds live speed per segment, and the model fixes human biases the physics misses." },
       { choice: "Reverse Dijkstra from the destination for batch ETA", why: "One backward traversal reaches all 20 driver origins instead of running 20 separate searches." },
-      { choice: "Precomputed H3 cell-to-cell ETA matrix for matching", why: "About 2 GB per city gives an O(1) lookup within 2 to 3 minutes. Only the top 3 drivers get full routing." },
+      { choice: "Precomputed H3 cell-to-cell ETA matrix for matching", why: "About 3 GB per city gives an O(1) lookup within 2 to 3 minutes. Only the top 3 drivers get full routing." },
       { choice: "Flink map-matching into 60 second median speeds in Redis", why: "`traffic:{segment_id}` expires after 120 seconds, so stale data falls back to historical speeds, then 70% of the speed limit." },
     ],
     numbers: [
@@ -129,7 +129,7 @@ export const content: ProblemContent = {
   difficulty: "hard",
   companies: ["Uber", "Lyft", "Google", "Grab"],
   apiErrorDomains: ["realtime"],
-  relatedConcepts: ["12-caching-patterns-and-invalidation", "06-sql-vs-nosql", "01-back-of-the-envelope-estimation", "31-system-design-interview-patterns"],
+  relatedConcepts: ["12-caching-patterns-and-invalidation", "06-sql-vs-nosql", "01-back-of-the-envelope-estimation", "31-system-design-interview-patterns", "41-geospatial-indexing-geohash-quadtree-and-s2"],
   seniorDepth: {
     "slug": "57-eta-calculation-service",
     "targetLevel": "senior",
@@ -185,7 +185,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "How do you compute batch ETA for 20 drivers to one pickup in under 500ms?",
-        "answer": "Run reverse Dijkstra or reverse Contraction Hierarchies from the destination once, reading travel times backward to all 20 driver origins. A single graph traversal covers all candidate origins in approximately 5ms, compared to 20 separate 5ms queries totaling 100ms or more. For high-scale driver matching, the system pre-computes H3 hexagonal cell-to-cell ETAs within a 30km radius (about 500M pairs at 4 bytes, totaling 2 GB per metropolitan area). This matrix lookup runs in O(1) time with an accuracy within 2 to 3 minutes, sufficient for candidate ranking before refining the top 3 drivers with full routing and live traffic overlays.",
+        "answer": "Run reverse Dijkstra or reverse Contraction Hierarchies from the destination once, reading travel times backward to all 20 driver origins. A single graph traversal covers all candidate origins in approximately 5ms, compared to 20 separate 5ms queries totaling 100ms or more. For high-scale driver matching, the system pre-computes H3 hexagonal cell-to-cell ETAs within a 30km radius. That radius covers about 2,830 km2, and a resolution 9 cell averages about 0.105 km2 (edges of about 201 meters), so the area holds about 27,000 cells and all pairs come to about 720M entries, which at 4 bytes is about 2.9 GB per metropolitan area. This matrix lookup runs in O(1) time with an accuracy within 2 to 3 minutes, sufficient for candidate ranking before refining the top 3 drivers with full routing and live traffic overlays.",
         "level": "senior"
       },
       {
@@ -200,7 +200,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "What is your caching strategy at 500K requests/sec?",
-        "answer": "The service achieves an approximate 30% cache hit rate using eta_cache:{origin_geo6}:{dest_geo6}:{mode}:{hour} with a 300-second TTL. Geohash-6 cells span roughly 1.2km, which provides high cache reuse for recurring commute corridors. Cache misses execute the three-layer routing pipeline. With 500K requests/sec and a 70% miss rate, the architecture scales across stateless routing workers while pre-warming top commute routes during morning and evening rush hours. Batch dispatch matching queries bypass this cache entirely in favor of the in-memory H3 matrix.",
+        "answer": "The service achieves an approximate 30% cache hit rate using eta_cache:{origin_geo6}:{dest_geo6}:{mode}:{hour} with a 300-second TTL. Geohash-6 cells are about 1.2km wide by 0.6km tall at the equator (about 1.0km by 0.6km at San Francisco's latitude), which provides high cache reuse for recurring commute corridors. Cache misses execute the three-layer routing pipeline. With 500K requests/sec and a 70% miss rate, the architecture scales across stateless routing workers while pre-warming top commute routes during morning and evening rush hours. Batch dispatch matching queries bypass this cache entirely in favor of the in-memory H3 matrix.",
         "level": "senior"
       },
       {
@@ -413,8 +413,8 @@ Layer 3: ML Correction Model ⭐ (secret sauce)
   ~5 ms for 20 origins (vs 20 ms for separate queries)
 
 ETA Matrix (pre-computed):
-  H3 cells (resolution 9 ≈ 175m), pre-compute cell-to-cell ETAs within 30 km
-  ~500M pairs x 4 bytes = 2 GB per city → O(1) lookup
+  H3 cells (resolution 9: ~0.105 km2, ~201 m edges), pre-compute cell-to-cell ETAs within 30 km
+  30 km radius = ~2,830 km2 = ~27,000 cells, so ~720M pairs x 4 bytes = ~2.9 GB per city → O(1) lookup
   Accuracy ±2-3 min, good enough for initial matching
 
 Refinement: After narrowing to top 3, compute exact ETA with full route + traffic`} />

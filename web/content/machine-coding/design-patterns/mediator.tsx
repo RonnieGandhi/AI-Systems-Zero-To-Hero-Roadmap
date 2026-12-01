@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Mediator Pattern";
-export const summary = "Walkthrough of the Mediator Pattern design pattern.";
+export const summary = "Mediator routes all communication between a group of peer objects through one central object, so the peers never reference each other and the interaction rules live in a single place. Reach for it when many objects interact in tangled many-to-many ways, such as users in a chat room, and you want to change how they cooperate without editing each of them.";
 
 export const content: ProblemContent = {
   slug: "mediator",
@@ -18,7 +19,8 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>Multiple objects interact in complex ways. Without Mediator, every object knows about every other object (many-to-many coupling). With Mediator, objects only know about the mediator (many-to-one). The mediator encapsulates the interaction logic.</p>
+          <p>When several objects interact in complex ways, letting each one talk to the others directly means every object has to know about every other object. That is many-to-many coupling, and adding one more peer touches all the existing ones.</p>
+          <p>With Mediator the objects only know the mediator, which makes the coupling many-to-one. The mediator holds the interaction logic, so a change to who talks to whom is made in one class. The cost is that the mediator collects every interaction rule and can grow into a large class that is hard to change, so keep each rule small and let the peers do their own work.</p>
         </div>
       ),
     },
@@ -28,6 +30,7 @@ export const content: ProblemContent = {
       icon: "⚖",
       content: (
         <div className="stack-md">
+          <p>Both patterns put a go-between in front of a group of objects, which is why they are easy to confuse. The difference is the shape of the traffic. A mediator coordinates peers that talk to one another, while the <Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer Pattern</Link> broadcasts one subject's changes to listeners that never reply through it.</p>
           <ContentTable
             headers={["Aspect", "Mediator", "Observer"]}
             rows={[
@@ -39,7 +42,7 @@ export const content: ProblemContent = {
               {
                 "Aspect": "**Direction**",
                 "Mediator": "Bidirectional",
-                "Observer": "Unidirectional (subject → observer)"
+                "Observer": "Unidirectional, from the subject to its observers"
               },
               {
                 "Aspect": "**Control**",
@@ -57,11 +60,24 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Where Mediator Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <p>Only one problem in this collection is built around a mediator, so treat it as the single genuine example and not as a common shape.</p>
+          <p><Link prefetch={false} href="/machine-coding/problems/37-discord-slack" className="content-internal-link">Discord / Slack (Messaging)</Link> uses <code>MessagingService</code> as the hub. On <code>userLogin</code> it creates a <code>UserSession</code>, records presence and subscribes the session to every channel of the workspaces the user belongs to. On <code>postMessage</code> it checks workspace membership, builds the <code>Message</code>, publishes it into the right <code>Channel</code> and updates the <code>ReadReceiptTracker</code>. The sessions, channels, <code>PresenceManager</code> and tracker never call one another, so the rules for how they cooperate sit in one class.</p>
+          <p>It is a looser fit than the chat room in the code tabs below. There the colleagues send messages to each other through the mediator, while in the messaging problem the service mostly coordinates helpers and the fan-out to subscribers is the <Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer Pattern</Link>.</p>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
       content: (
         <div className="stack-md">
+          <p>Both tabs build the same chat room. <code>ChatRoom</code> is the concrete mediator, <code>User</code> is the colleague, and a user sends a message by calling the mediator, which delivers it to everyone except the sender.</p>
           <CodeTabs
             tabs={[
               {
@@ -69,13 +85,13 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// An aviation control tower regulating flight paths and runway clearances for
-// multiple landing airplanes.
+// A chat room where users send messages to each other without holding
+// references to each other.
 //
 // WHERE THE MEDIATOR FITS IN:
-// AirportControlTower acts as the Mediator. Flight acts as the Colleague
-// interface. Planes communicate solely through the tower to prevent
-// collisions.
+// ChatMediator is the Mediator interface and ChatRoom is the concrete
+// mediator. User is the Colleague. A user sends through the mediator, which
+// delivers to everyone except the sender.
 // ────────────────────────────────────────────────────────────────────────────
 import java.util.ArrayList;
 import java.util.List;
@@ -149,12 +165,13 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: CHAT HUB MEDIATOR ──────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A network chatroom server routing text messages across multiple active
-// client screens.
+// A chat room that routes text messages between users, written more
+// compactly than example 1 with an abstract User and a ChatUser subclass.
 //
 // WHERE THE MEDIATOR FITS IN:
-// ChatMediator is the Mediator. User is the Colleague interface. Users send
-// messages via the central hub instead of coupling directly.
+// ChatMediator is the Mediator interface and ChatRoom is the concrete
+// mediator. User is the abstract Colleague and ChatUser is the concrete one.
+// Users send through the mediator instead of coupling directly.
 // ────────────────────────────────────────────────────────────────────────────
 import java.util.*;
 

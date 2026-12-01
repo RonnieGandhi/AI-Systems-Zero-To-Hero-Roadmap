@@ -87,7 +87,7 @@ export function PreambleContent({
         {legacyScope || genericOutOfScope ? (
           <>
             <p className="senior-section-lead">
-              In-scope items are listed in <strong>Functional Requirements</strong> above — use that
+              In-scope items are listed in <strong>Functional Requirements</strong> above, so use that
               as your checklist. State adjacent systems you are <em>not</em> designing unless the
               interviewer expands scope.
             </p>
@@ -200,8 +200,8 @@ export function EvolutionContent({ phases }: { phases: EvolutionPhase[] }) {
   return (
     <div className="stack-md senior-evolution">
       <p className="senior-section-lead">
-        Staff interviews expect you to articulate how the system evolves under real growth —
-        not jump straight to the final architecture.
+        Staff interviews expect you to articulate how the system evolves under real growth,
+        rather than jumping straight to the final architecture.
       </p>
       {phases.map((phase) => (
         <section key={phase.phase} className="senior-evolution-phase">

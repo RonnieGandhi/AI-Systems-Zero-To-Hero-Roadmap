@@ -8,7 +8,7 @@ export const title = "In-Memory SQL Database";
 export const summary = "Design an in-memory relational database supporting CREATE TABLE, INSERT, SELECT (with WHERE, ORDER BY, LIMIT), DELETE, and basic transactions.";
 export const category = "Infrastructure";
 export const difficulty = 4;
-export const keyFocus = "Query Parser, Row Storage";
+export const keyFocus = "Row Storage, Filtering and Ordering, Transactions";
 
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
@@ -744,7 +744,7 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Memento", where: "`Transaction.begin()` copies every table's rows and `rollback()` restores them through `restoreRows()`." },
-      { pattern: "Interpreter", where: "Each SQL clause is a plain function, a predicate for WHERE and a comparator for ORDER BY, composed inside `select()`." },
+      { pattern: "Single Responsibility", where: "`Table` owns rows and indexes, `Transaction` owns snapshots, `Database` only registers tables." },
     ],
     keyIdea: "`select()` is a pipeline of filter, sort, limit, project. Hash indexes give O(1) equality probes and primary key uniqueness checks. Rollback copies rows on begin instead of keeping a per-operation undo log.",
     hazard: "Duplicate primary keys under concurrent inserts. `Table.insert()` holds the write lock across type validation, the primary key index check and the row and index update. `select()` takes the read lock so readers run in parallel.",
@@ -769,7 +769,7 @@ export const content: ProblemContent = {
               <li><strong>Schema Definitions</strong>: Build table schema catalogs mapping column names to strict type rules.</li>
               <li><strong>Type-Checked Inserts</strong>: Validate incoming row fields against table types before completing inserts.</li>
               <li><strong>Filtered Query Executors</strong>: Perform SELECT selections supporting WHERE filters, sorted ORDER BY constraints, and row LIMIT values.</li>
-              <li><strong>Transactional Undo Logs</strong>: Track row mutations to support basic transaction scopes (BEGIN, COMMIT, ROLLBACK).</li>
+              <li><strong>Snapshot Transactions</strong>: Copy every table&rsquo;s rows on BEGIN so ROLLBACK can restore them, and drop the copy on COMMIT.</li>
             </ul>
           </section>
           <section>
@@ -856,8 +856,11 @@ In-Memory SQL Database  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Interpreter/Command Pattern (Database Commands)</strong>:
-              Decoupling database executions into distinct operation commands (Insert, Select, Delete) helps support atomic undo executions for robust rollbacks, satisfying OCP.
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/memento" className="content-internal-link">Memento Pattern</Link> (Transaction Snapshots)</strong>:
+              <code>Transaction.begin()</code> asks every table for a copy of its rows through <code>getRawRows()</code>, and <code>rollback()</code> hands each copy back to <code>restoreRows()</code>, which also rebuilds the indexes. There are no command objects and no undo log, so commit simply discards the copies.
+            </li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/iterator" className="content-internal-link">Iterator Pattern</Link> (Row Deletion)</strong>:
+              In the Java blueprint, <code>Table.delete</code> walks the row list with an explicit <code>Iterator</code> and calls <code>iterator.remove()</code> on each row that matches the predicate, then drops that row from every index. Removing through the iterator keeps the traversal safe while the list shrinks. The TypeScript and Python blueprints do not include <code>delete</code>.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
               <code>Table</code> manages row storage; <code>Transaction</code> tracks catalog states; <code>Database</code> manages table registers.
@@ -896,19 +899,19 @@ In-Memory SQL Database  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Transaction & Rollback Lifecycle</h3>
           <ol>
-            <li>Caller initiates transaction block: <code>beginTransaction()</code>.</li>
-            <li>Enable transactional tracking and instantiate undo logs.</li>
-            <li>Perform insert: <code>insert("users", newRow)</code>.
+            <li>Caller starts a transaction: <code>tx.begin()</code> marks it active.</li>
+            <li>The transaction copies the rows of every table with <code>getRawRows()</code> and keeps the copies as snapshots.</li>
+            <li>Caller performs an insert: <code>users.insert(row)</code> runs against the live table.
               <ol type="a">
                 <li>Validate columns against target types.</li>
-                <li>Write insert records and original states into the transaction undo log.</li>
+                <li>Check the primary key index for a duplicate, then store a copy of the row and update the indexes.</li>
               </ol>
             </li>
-            <li>If user executes <code>commit()</code>: clear undo log and finalize transaction status.</li>
-            <li>If user executes <code>rollback()</code>:
+            <li>If the caller executes <code>commit()</code>: discard the snapshots and mark the transaction inactive.</li>
+            <li>If the caller executes <code>rollback()</code>:
               <ol type="a">
-                <li>Read undo logs in reverse order.</li>
-                <li>Remove inserted rows to restore original database state.</li>
+                <li>For each table, <code>restoreRows(snapshot)</code> clears the rows and the indexes.</li>
+                <li>Re-insert the snapshot rows, which removes the rows added during the transaction and rebuilds every index.</li>
               </ol>
             </li>
           </ol>
@@ -925,8 +928,8 @@ In-Memory SQL Database  ·  UML Class Diagram
             When multiple threads insert, select, and delete rows in parallel:
           </p>
           <ul>
-            <li><strong>Read-Write Locking</strong>: Guard table mutations with reentrant read-write locks, ensuring thread-safe reads in parallel while maintaining absolute write serialization.</li>
-            <li><strong>Isolated Transaction Snapshots</strong>: Keep uncommitted updates isolated to transaction contexts to prevent dirty reads.</li>
+            <li><strong>Read-Write Locking</strong>: The Java <code>Table</code> guards its rows, schema and indexes with a <Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link>. <code>select</code> and <code>getRawRows</code> take the read lock so queries run in parallel, while <code>addColumn</code>, <code>insert</code>, <code>delete</code> and <code>restoreRows</code> take the write lock. <code>restoreRows</code> calls <code>insert</code> while it holds the write lock, which works because the lock is reentrant. The Python <code>Table</code> uses one reentrant mutex for reads and writes, and the TypeScript blueprint has no lock because it runs on a single thread.</li>
+            <li><strong>Snapshots Are For Rollback, Not Isolation</strong>: A transaction writes straight to the live tables and keeps its snapshot only to undo those writes. Another thread can therefore read uncommitted rows, and a rollback also overwrites whatever other threads changed after <code>begin</code>. Real isolation would need versioned rows or a lock held for the whole transaction.</li>
           </ul>
         </div>
       ),
@@ -961,8 +964,8 @@ In-Memory SQL Database  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/interpreter" className="content-internal-link">Interpreter</Link> frames each SQL clause as a composable operator.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/memento" className="content-internal-link">Memento</Link> captures table snapshots for transactional rollback.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates row storage, snapshots and the table registry.</li>
           </ul>
         </div>
       ),

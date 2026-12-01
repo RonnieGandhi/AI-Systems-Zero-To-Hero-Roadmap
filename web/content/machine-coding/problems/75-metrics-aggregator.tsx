@@ -13,7 +13,6 @@ export const keyFocus = "Rollup Logic, Percentiles";
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 class MetricSample {
     private final String metricName;
@@ -48,7 +47,7 @@ class RollupBucket {
         this.startTimeMs = startTimeMs;
         this.endTimeMs = endTimeMs;
         this.min = Double.MAX_VALUE;
-        this.max = Double.MIN_VALUE;
+        this.max = Double.NEGATIVE_INFINITY; // MIN_VALUE is the smallest positive double, which breaks negative samples
         this.sum = 0.0;
         this.count = 0;
         this.bucketBoundaries = bucketBoundaries.clone();
@@ -703,11 +702,11 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Pyramidal Tiered Aggregation", where: "1-minute buckets merge into 5-minute ones and those into 1-hour ones, so a raw sample is touched only once." },
-      { pattern: "Strategy", where: "`PercentileCalculator` isolates histogram interpolation so DDSketch or t-digest could replace it." },
-      { pattern: "Single Responsibility", where: "Collection, rollup, interpolation arithmetic and range querying each have their own place." },
+      { pattern: "Fixed Histogram Sketch", where: "Each bucket counts values into fixed boundaries, so percentiles are estimated in constant memory and bins merge by addition." },
+      { pattern: "Single Responsibility", where: "`PercentileCalculator` holds the interpolation math and `RollupBucket` its statistics, so `MetricsAggregator` only routes samples and tiers." },
     ],
     keyIdea: "Store only mergeable statistics. Sum, count, min, max and histogram bins all combine by addition, so coarser tiers come from merging finer buckets with no raw rescan, and a fixed histogram keeps percentile memory constant at any volume.",
-    hazard: "Samples lost or torn while a rollup sweep runs. The aggregated raw slice is evicted atomically so fresh samples survive, and `RollupBucket.recordValue()` and `merge()` are `synchronized` so concurrent updates cannot corrupt counts.",
+    hazard: "Samples lost or torn while a rollup sweep runs. The Java sweep polls a `ConcurrentLinkedQueue` only up to the window end, so fresh samples stay, and `recordValue()` and `merge()` are `synchronized` against torn counts.",
     extensions: [
       "Group buckets by `MetricSample` tags such as host or region, keeping one bucket series per tag combination.",
       "Replace linear interpolation with DDSketch or t-digest when wide histogram bins make p99 too coarse.",
@@ -806,8 +805,8 @@ Metrics Aggregator  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Pyramidal Tiered Aggregation Pattern</strong>: Reuses lower-tier aggregated buckets to compute higher-tier summaries, minimizing duplicate iterations over raw data.</li>
-            <li><strong>Strategy Pattern</strong>: Encapsulates percentile estimation within a dedicated calculator class, enabling easy swapping of linear interpolation with other approaches (e.g. DDSketch, t-digest).</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Clearly segregates metric collection, rollup processing, interpolation arithmetic, and range querying.</li>
+            <li><strong>Percentile Calculator Is A Static Helper, Not A Strategy</strong>: <code>PercentileCalculator.computePercentile</code> is a static method that callers invoke directly, and there is no estimator interface. Swapping in DDSketch or t-digest would first need that interface.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>PercentileCalculator</code> holds the interpolation arithmetic and <code>RollupBucket</code> owns its statistics and merging. <code>MetricsAggregator</code> still handles ingestion, rollup scheduling and range querying together.</li>
           </ul>
         </div>
       ),
@@ -820,7 +819,7 @@ Metrics Aggregator  ·  UML Class Diagram
         <div className="stack-md">
           <p>Two ideas let this system answer percentile queries over long ranges cheaply: aggregates that compose, and a histogram that approximates percentiles in fixed memory.</p>
           <h3>Mergeable Aggregates Build A Pyramid</h3>
-          <p>Recomputing a one-hour summary from raw samples every time would be wasteful. The aha moment is that the chosen statistics are all mergeable: sum, count, min, and max of a union are simple combinations of the parts, and histogram bins add elementwise. So a 5-minute bucket is built by merging twelve 1-minute buckets, and an hour from twelve 5-minute buckets. Each raw sample is touched once at the base tier, and every coarser tier reuses the tier below, turning rollups into cheap additions.</p>
+          <p>Recomputing a one-hour summary from raw samples every time would be wasteful. The aha moment is that the chosen statistics are all mergeable: sum, count, min, and max of a union are simple combinations of the parts, and histogram bins add elementwise. So a 5-minute bucket is built by merging five 1-minute buckets, and an hour from twelve 5-minute buckets. Each raw sample is touched once at the base tier, and every coarser tier reuses the tier below, turning rollups into cheap additions.</p>
           <h3>Why Means Are Not Enough</h3>
           <p>Averages hide tail latency, so the system tracks percentiles. Storing every sample to compute an exact p99 would cost unbounded memory. Instead each bucket keeps a fixed histogram: counts of values falling between preset boundaries. Memory is constant regardless of sample volume, and crucially histograms merge by adding bins, which is what makes them survive the pyramid.</p>
           <h3>Interpolating A Percentile</h3>
@@ -876,8 +875,9 @@ Metrics Aggregator  ·  UML Class Diagram
             Ensuring high-frequency ingestion does not block rollup scheduler calculations:
           </p>
           <ul>
-            <li><strong>Thread-Safe Stores</strong>: Uses concurrent list structures and thread-safe read/write locking to isolate ingestion from aggregation sweeps.</li>
-            <li><strong>Atomic Swapping/Eviction</strong>: During rollup iterations, the aggregated slice of raw samples is sliced out using write locks, ensuring fresh incoming updates are never lost.</li>
+            <li><strong>Thread-Safe Stores</strong>: The Java aggregator keeps its raw samples in a <code>ConcurrentLinkedQueue</code> and its rollups in <code>CopyOnWriteArrayList</code> values of a <code>ConcurrentHashMap</code>, so ingestion never waits for a sweep. The Python blueprint holds one <code>Lock</code> around each aggregator operation, and TypeScript runs on a single thread.</li>
+            <li><strong>Draining Only The Closed Window</strong>: The Java 1-minute rollup polls the queue only while the head sample is older than the window end, so samples that arrive during the sweep keep their place. It assumes one rollup caller per metric, because two concurrent sweeps could both peek the same head sample.</li>
+            <li><strong>Synchronized Buckets</strong>: <code>RollupBucket.recordValue</code> and <code>merge</code> are <code>synchronized</code> in Java and guarded by a per-bucket lock in Python, so concurrent updates cannot tear the count, sum and histogram.</li>
           </ul>
         </div>
       ),
@@ -912,8 +912,7 @@ Metrics Aggregator  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> isolates the percentile estimation approach.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates ingestion, rollup, and querying.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> keeps percentile math and bucket statistics out of the aggregator.</li>
           </ul>
         </div>
       ),

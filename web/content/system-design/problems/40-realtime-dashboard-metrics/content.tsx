@@ -457,6 +457,7 @@ const ftTableRows = [
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "40-realtime-dashboard-metrics",
+  variantOf: { slug: "39-distributed-metrics-aggregation", baseTitle: "Design a Distributed Metrics Aggregation System", relation: "variant", same: "Both center on the same time series data kept at several resolutions, and this design reads that data instead of rebuilding the ingestion path.", changes: ["Load flips from 10M data points written per second to about 50K panel queries per second, so a caching Query Proxy becomes the hot path.", "Protection moves from cardinality caps to a Redis query cache with singleflight, which coalesces repeated panel queries into one backend fetch.", "Viewers get WebSocket delta pushes with a full snapshot on reconnect, and each panel is downsampled to about 1,000 points.", "Dashboards are versioned PostgreSQL documents, and every panel has its own timeout so one slow data source cannot block the others."] },
   quickCard: {
     kind: "hld",
     archetype: "A read-heavy fan-in where hundreds of viewers repeat the same panel queries, so a caching Query Proxy and push refresh shield the time series backends.",
@@ -488,7 +489,7 @@ export const content: ProblemContent = {
   difficulty: "medium",
   companies: ["Datadog", "Uber", "Grafana", "AWS"],
   apiErrorDomains: ["search"],
-  relatedConcepts: ["20-stream-processing-basics", "33-time-series-and-metrics-storage", "03-network-protocols-http-grpc-websocket-dns", "12-caching-patterns-and-invalidation"],
+  relatedConcepts: ["20-stream-processing-basics", "33-time-series-and-metrics-storage", "03-network-protocols-http-grpc-websocket-dns", "12-caching-patterns-and-invalidation", "39-real-time-delivery-websocket-sse-and-polling"],
   seniorDepth: {
     slug: "40-realtime-dashboard-metrics",
     targetLevel: "senior",

@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Strategy Pattern";
-export const summary = "Walkthrough of the Strategy Pattern design pattern.";
+export const summary = "The Strategy pattern puts each algorithm in its own class behind one interface, so the calling code can pick or swap an algorithm at runtime without changing. Use it when you have a family of interchangeable rules such as pricing, ranking, eviction or routing, and new variants should be one new class.";
 
 export const content: ProblemContent = {
   slug: "strategy",
@@ -18,7 +19,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>You have a family of interchangeable algorithms. The client should be able to pick one at runtime without modifying the calling code.</p>
+          <p>You have a family of interchangeable algorithms, such as several ways to split a bill or to evict a cache entry. The Strategy pattern gives each one its own class behind a shared interface. The client can then pick one at runtime without modifying the calling code, and a new algorithm is a new class and not a new branch.</p>
         </div>
       ),
     },
@@ -28,6 +29,7 @@ export const content: ProblemContent = {
       icon: "⚖",
       content: (
         <div className="stack-md">
+          <p>Strategy and <Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> share the same shape, an interface with several implementations behind a context. They differ in who chooses the implementation and why.</p>
           <ContentTable
             headers={[ "Aspect", "Strategy", "State" ]}
             rows={[
@@ -62,38 +64,39 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>Strategy is the most common pattern in this problem set. These six problems each define a strategy interface and ship at least two real implementations, and the table names the interface and the classes behind it.</p>
           <ContentTable
             headers={[ "Problem", "Strategy Interface", "Strategies" ]}
             rows={[
             {
-              "Problem": "**Splitwise (#5)**",
-              "Strategy Interface": "`SplitStrategy`",
-              "Strategies": "`EqualSplit`, `PercentSplit`, `ExactSplit`, `RatioSplit`"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link>,
+              "Strategy Interface": "`ExpenseSplitStrategy`, which validates and computes the shares of one expense",
+              "Strategies": "`EqualSplitStrategy`, `ExactSplitStrategy`, `PercentSplitStrategy`, chosen by `ExpenseSplitStrategyFactory` from the `SplitType`"
             },
             {
-              "Problem": "**Parking Lot (#1)**",
-              "Strategy Interface": "`PricingStrategy`",
-              "Strategies": "`HourlyPricing`, `DailyPricing`, `WeekendSurcharge`, `SeasonalPricing`"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/31-in-memory-cache-lru" className="content-internal-link">In-Memory Cache (LRU/LFU)</Link>,
+              "Strategy Interface": "`EvictionStrategy`, which `InMemoryCache` calls through `onAccess`, `onPut`, `onRemove` and `evict`",
+              "Strategies": "`LRUEvictionStrategy`, `LFUEvictionStrategy`, passed to the cache constructor"
             },
             {
-              "Problem": "**Payment (#16)**",
-              "Strategy Interface": "`PaymentMethod`",
-              "Strategies": "`CreditCard`, `UPI`, `Wallet`, `NetBanking`"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link>,
+              "Strategy Interface": "`RoutingStrategy`, whose `route` picks the channel for a notification",
+              "Strategies": "`CostEffectiveRouting`, `PushPreferredRouting`, passed to the service constructor"
             },
             {
-              "Problem": "**Notification (#18)**",
-              "Strategy Interface": "`NotificationChannel`",
-              "Strategies": "`EmailChannel`, `SMSChannel`, `PushChannel`"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/23-cab-sharing" className="content-internal-link">Cab Sharing (Uber-lite)</Link>,
+              "Strategy Interface": "`PricingStrategy`, whose `calculateFare` takes distance, demand and available drivers",
+              "Strategies": "`StandardPricingStrategy`, `SurgePricingStrategy`, swapped with `setPricingStrategy()`"
             },
             {
-              "Problem": "**Cache (#31)**",
-              "Strategy Interface": "`EvictionPolicy`",
-              "Strategies": "`LRUPolicy`, `LFUPolicy`, `TTLPolicy`"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/36-coupon-management" className="content-internal-link">Coupon Management System</Link>,
+              "Strategy Interface": "`StackingStrategy`, which decides how several coupons combine into one discount",
+              "Strategies": "`ExclusiveStackingStrategy`, `AdditiveStackingStrategy`, `BestOnlyStackingStrategy`, passed in at redemption"
             },
             {
-              "Problem": "**Search (#25)**",
-              "Strategy Interface": "`RankingStrategy`",
-              "Strategies": "`RelevanceRanking`, `DateRanking`, `PopularityRanking`"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/12-library-management" className="content-internal-link">Library Management System</Link>,
+              "Strategy Interface": "`PenaltyStrategy`, which prices a late return",
+              "Strategies": "`StandardPenaltyStrategy`, `PremiumPenaltyStrategy`"
             }
             ]}
           />
@@ -106,7 +109,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>"As you can see, adding a new pricing strategy means one new class implementing <code>PricingStrategy</code>. The <code>ParkingFeeCalculator</code> never changes. The factory registers the new strategy. OCP preserved, testable in isolation."</p>
+          <p>A strong closing line sounds like this. "Adding a new pricing strategy means one new class implementing <code>PricingStrategy</code>. The class that calls it, for example a <code>ParkingFeeCalculator</code>, never changes, and the factory registers the new strategy. That keeps the design open for extension and closed for modification, as the <Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open Closed Principle</Link> asks, and each strategy is testable in isolation."</p>
         </div>
       ),
     },
@@ -123,13 +126,13 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A check-out cart selecting pricing deductions (flat, percentage, or
-// seasonal discounts) at checkout.
+// A parking fee calculator whose pricing rule (hourly, daily or weekend
+// surcharge) is chosen at runtime.
 //
 // WHERE THE STRATEGY FITS IN:
-// DiscountStrategy is the Strategy interface. FlatDiscount and
-// PercentageDiscount represent Concrete Strategies. CheckoutCart is the
-// Context.
+// PricingStrategy is the Strategy interface. HourlyPricing, DailyPricing and
+// WeekendSurchargePricing are the Concrete Strategies. ParkingFeeCalculator
+// is the Context that holds one strategy and delegates to it.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Strategy interface ---
 interface PricingStrategy {
@@ -178,7 +181,7 @@ public class Main {
 
         System.out.println("Weekday 5h: " + weekday.calculate(10, 5));   // 50.0
         System.out.println("Weekend 5h: " + weekend.calculate(10, 5));   // 75.0
-        System.out.println("Daily 30h: " + new ParkingFeeCalculator(new DailyPricing()).calculate(10, 30)); // 240.0
+        System.out.println("Daily 30h: " + new ParkingFeeCalculator(new DailyPricing()).calculate(10, 30)); // 16.0
     }
 }`
               },
@@ -187,12 +190,13 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: ROUTE NAVIGATION STRATEGY ─────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A GPS navigation application selecting optimal routing based on
-// transportation mode.
+// A navigator that builds a route using a walking or driving strategy. The
+// strategies only print a message and do not compute a real route.
 //
 // WHERE THE STRATEGY FITS IN:
 // RouteStrategy is the Strategy interface. WalkingStrategy and
-// DrivingStrategy act as Concrete Strategies. Navigator is the Context.
+// DrivingStrategy are the Concrete Strategies. Navigator is the Context and
+// its setStrategy swaps the strategy.
 // ────────────────────────────────────────────────────────────────────────────
 interface RouteStrategy { void buildRoute(String start, String end); }
 

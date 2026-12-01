@@ -5,12 +5,14 @@
  * Ratcheted: problems that have no card yet are listed in scripts/baselines/quick-cards.json. A new
  * problem without a card fails, and with --strict a problem that gained a card must leave the baseline.
  *
+ * Also checks `variantOf` banners: the base problem must exist in the same area with the exact title.
+ *
  * Run: bun run validate:quick-cards [--strict] [--update-baseline [--allow-grow]]
  *      bun run validate:quick-cards --cards=<folder>   check <slug>.json files before applying them
  */
 import fs from "node:fs";
 import path from "node:path";
-import type { HldQuickCard, LldQuickCard, ProblemContent, QuickCard } from "../content/content-types";
+import type { HldQuickCard, LldQuickCard, ProblemContent, QuickCard, VariantOf } from "../content/content-types";
 import { getAllSlugs, getContent } from "../content/registry";
 import { getAllProblems as getAllLldProblems } from "../content/machine-coding/problems/registry";
 import { diffAgainstBaseline, loadBaseline, saveBaseline, type Counts } from "./lib/baseline";
@@ -138,6 +140,21 @@ function checkLld(slug: string, card: LldQuickCard, source: string) {
   if (total > LLD.words) fail(slug, `card is ${total} words, budget ${LLD.words} for a 30-second read`);
 }
 
+const VARIANT = { same: 170, change: 150 };
+
+function checkVariant(slug: string, area: "hld" | "lld", variant: VariantOf, titles: Map<string, string>) {
+  const baseTitle = titles.get(variant.slug);
+  if (variant.slug === slug) fail(slug, "variantOf points at the problem itself");
+  else if (baseTitle === undefined) fail(slug, `variantOf.slug "${variant.slug}" is not a ${area.toUpperCase()} problem`);
+  else if (baseTitle !== variant.baseTitle) fail(slug, `variantOf.baseTitle is "${variant.baseTitle}" but the base problem is titled "${baseTitle}"`);
+  if (variant.relation !== "variant" && variant.relation !== "extension") fail(slug, `variantOf.relation must be "variant" or "extension"`);
+  checkText(slug, "variantOf.same", variant.same, VARIANT.same);
+  if (/[.!?]$/.test(variant.same ?? "") === false) fail(slug, "variantOf.same should be a complete sentence ending in a period");
+  if (checkCount(slug, "variantOf.changes", variant.changes, 2, 4)) {
+    variant.changes.forEach((c, i) => checkText(slug, `variantOf.changes[${i}]`, c, VARIANT.change));
+  }
+}
+
 function checkCard(slug: string, area: "hld" | "lld", card: QuickCard, source: string) {
   if (card.kind !== area) return fail(slug, `kind is "${card.kind}" but this is a ${area} problem`);
   if (card.kind === "hld") checkHld(slug, card, source);
@@ -148,6 +165,14 @@ const missing: Counts = {};
 let cards = 0;
 
 function scanRegistries() {
+  const hldTitles = new Map<string, string>();
+  const lldTitles = new Map<string, string>();
+  for (const slug of getAllSlugs()) hldTitles.set(slug, (getContent(slug) as ProblemContent).title);
+  for (const problem of getAllLldProblems()) {
+    const content = (problem as unknown as { content: ProblemContent | string }).content;
+    if (typeof content !== "string") lldTitles.set(problem.slug, content.title);
+  }
+
   for (const slug of getAllSlugs()) {
     const content = getContent(slug) as ProblemContent;
     if (!content.quickCard) {
@@ -158,6 +183,10 @@ function scanRegistries() {
     const source = fs.readFileSync(path.join(ROOT, "content/system-design/problems", slug, "content.tsx"), "utf8");
     checkCard(slug, "hld", content.quickCard, source);
   }
+  for (const slug of getAllSlugs()) {
+    const variant = (getContent(slug) as ProblemContent).variantOf;
+    if (variant) checkVariant(slug, "hld", variant, hldTitles);
+  }
 
   for (const problem of getAllLldProblems()) {
     const content = (problem as unknown as { content: ProblemContent | string }).content;
@@ -167,6 +196,10 @@ function scanRegistries() {
     }
     cards++;
     checkCard(problem.slug, "lld", content.quickCard, fs.readFileSync(path.join(ROOT, "content/machine-coding/problems", `${problem.slug}.tsx`), "utf8"));
+  }
+  for (const problem of getAllLldProblems()) {
+    const content = (problem as unknown as { content: ProblemContent | string }).content;
+    if (typeof content !== "string" && content.variantOf) checkVariant(problem.slug, "lld", content.variantOf, lldTitles);
   }
 }
 

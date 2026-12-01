@@ -70,7 +70,7 @@ export const content: ProblemContent = {
   difficulty: "hard",
   companies: ["Zoom", "Microsoft", "Google", "Cisco"],
   apiErrorDomains: ["realtime"],
-  relatedConcepts: ["31-system-design-interview-patterns", "03-network-protocols-http-grpc-websocket-dns", "14-load-balancing-algorithms", "04-scaling-0-to-1m-users"],
+  relatedConcepts: ["31-system-design-interview-patterns", "03-network-protocols-http-grpc-websocket-dns", "14-load-balancing-algorithms", "04-scaling-0-to-1m-users", "39-real-time-delivery-websocket-sse-and-polling"],
   seniorDepth: {
     "slug": "83-video-conferencing-zoom",
     "targetLevel": "staff",

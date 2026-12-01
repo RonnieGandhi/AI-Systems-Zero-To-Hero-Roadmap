@@ -217,7 +217,7 @@ export const content: ProblemContent = {
     "slug": "79-multi-currency-payment",
     "targetLevel": "staff",
     "sheetGuidance": {
-      "arch25": "FX quote → lock → charge → settle. Minor units (integer cents). Rate lock at authorize protects buyer and merchant.",
+      "arch25": "FX quote, then lock, then charge, then settle. Minor units (integer cents). Rate lock at authorize protects buyer and merchant.",
       "arch50": "Multi-provider FX ingestion every 30s, Redis hot rates, PostgreSQL ledger per currency. PSP routing by currency/country.",
       "arch75": "Treasury hedging for net FX exposure, triangulation for exotic pairs, 5M active rate locks, 50K FX lookups/sec."
     },
@@ -263,7 +263,7 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "How would you design FX rate service?",
-        "answer": "Invariant: buyer sees a fair, fresh conversion rate. FX Service polls Reuters → Bloomberg → ECB every 30s, stores rates in Redis (fx_rate:{base}:{quote}, 60s TTL). 50K lookups/sec served from cache; triangulate exotic pairs (NGN→BRL via USD). Alert on rate staleness > 5 min. An alternative live API call per quote breaks at 50K/sec because it adds 200ms of latency and exhausts provider rate limits.",
+        "answer": "Invariant: buyer sees a fair, fresh conversion rate. FX Service polls Reuters, then Bloomberg, then ECB every 30s, and stores rates in Redis (fx_rate:{base}:{quote}, 60s TTL). 50K lookups/sec are served from cache, and exotic pairs are triangulated (NGN to BRL via USD). Alert on rate staleness > 5 min. An alternative live API call per quote breaks at 50K/sec because it adds 200ms of latency and exhausts provider rate limits.",
         "level": "senior"
       },
       {
@@ -295,7 +295,7 @@ export const content: ProblemContent = {
     "evolution": [
       {
         "phase": "Phase 1: Single-currency MVP",
-        "description": "One PSP, one settlement currency (USD). PostgreSQL ledger, Redis for rate cache. Proves charge → settle flow.",
+        "description": "One PSP, one settlement currency (USD). PostgreSQL ledger, Redis for rate cache. Proves the flow from charge to settle.",
         "components": [
           "Single PSP adapter",
           "PostgreSQL ledger",
@@ -354,7 +354,7 @@ export const content: ProblemContent = {
         {
           "scenario": "Primary FX provider down, all rates stale",
           "detection": "Rate age > 5 min for major pairs; provider health check failures",
-          "mitigation": "Failover Reuters → Bloomberg → ECB; serve last-known-good with orange staleness badge; widen markup 0.5% on stale rates"
+          "mitigation": "Fail over from Reuters to Bloomberg to ECB, serve last-known-good with an orange staleness badge, and widen the markup by 0.5% on stale rates"
         },
         {
           "scenario": "Rate lock expired mid-payment",
@@ -541,14 +541,14 @@ TTL: 60 (stale after 1 min without update)`} />
                 <strong>25-minute cut</strong>
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
                 <ul className="minute-cut-list">
-                  <li>FX quote → lock → charge → settle flow (8 min)</li>
+                  <li>FX quote, then lock, then charge, then settle flow (8 min)</li>
                   <li>Minor units as integer cents rather than floating point numbers (9 min)</li>
                   <li>Rate lock at authorize protects buyer and merchant (8 min)</li>
                 </ul>
               </li>
               <li>Frame the problem as FX risk management rather than basic currency conversion, because the platform holds exposure between charge and settlement.</li>
               <li>Walk through checkout: lock FX rate at payment initiation (15-min window), charge in buyer currency, settle to merchant in their currency.</li>
-              <li>Explain rate sourcing hierarchy: primary provider → secondary fallback → last-known-good with staleness flag and wider spread.</li>
+              <li>Explain the rate sourcing hierarchy. Start with the primary provider, fall back to the secondary, and finally use last-known-good with a staleness flag and wider spread.</li>
               <li>Cover treasury hedging: net daily FX exposure per currency pair and execute forward contracts to limit platform P&amp;L swings.</li>
               <li>Mention payment routing: route USD through Stripe US, EUR through Adyen EU, local methods (UPI, PIX) through regional acquirers.</li>
               <li>Discuss multi-currency ledger with separate balance accounts per currency and cross-currency transfers via FX conversion entries, coordinating with the <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link> and <Link prefetch={false} href="/system-design/problems/74-digital-wallet-system" className="content-internal-link">Digital Wallet System</Link>.</li>

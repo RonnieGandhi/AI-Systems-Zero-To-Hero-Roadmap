@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Null Object Pattern";
-export const summary = "Walkthrough of the Null Object Pattern design pattern.";
+export const summary = "Null Object replaces a null reference with a real object that implements the same interface and does nothing, so callers can use it without checking for null. Reach for it when a collaborator is optional and the right behavior for its absence is simply to do nothing, such as a disabled logger.";
 
 export const content: ProblemContent = {
   slug: "nullobject",
@@ -18,7 +19,19 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>Instead of returning <code>null</code> and forcing the caller to check <code>if (x != null)</code>, return a "null object" that implements the same interface with no-op behavior.</p>
+          <p>A method that returns <code>null</code> forces every caller to remember <code>if (x != null)</code>, and one forgotten check becomes a <code>NullPointerException</code>. Null Object removes the check by returning a real object that implements the same interface and does nothing, so the caller treats the absent case exactly like the present one.</p>
+          <p>Use it only when doing nothing is the correct behavior for the missing collaborator. If the absence is an error that the caller must hear about, fail loudly instead of hiding it behind a silent object.</p>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where Null Object Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <p>No problem in this collection defines a null object class, so there is no blueprint to point at. Few LLD problems need the pattern, so treat it as a small refactoring to know and not as a recurring shape.</p>
+          <p>The nearest place to practice it is the <Link prefetch={false} href="/machine-coding/problems/15-logger-library" className="content-internal-link">Logger Library</Link>. Its <code>AsyncLogManager</code> fans each record out to a <code>{"List<LogSink>"}</code>, so a do-nothing <code>LogSink</code> would be a null object for a disabled logger or for a test. The blueprint itself does not include one, which makes it a good extension to propose in an interview.</p>
         </div>
       ),
     },
@@ -28,6 +41,7 @@ export const content: ProblemContent = {
       icon: "💻",
       content: (
         <div className="stack-md">
+          <p>Both tabs follow the same shape, an interface with a real implementation and a null implementation. In the first tab <code>ReportService</code> calls a <code>Logger</code> without ever checking it, and passing <code>NullLogger</code> instead of <code>ConsoleLogger</code> silences the output. The second tab does the same for a <code>Router</code>.</p>
           <CodeTabs
             tabs={[
               {
@@ -35,12 +49,13 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A telemetry pipeline using safe, do-nothing fallbacks to prevent manual
-// null-checks.
+// A report service that logs through a Logger and never null-checks it,
+// because a do-nothing logger can be passed in when logging is off.
 //
 // WHERE THE NULL OBJECT FITS IN:
-// Logger is the abstraction. RealLogger is the active logging component.
-// NullLogger acts as the Null Object acting as a safe, silent NOP.
+// Logger is the abstraction. ConsoleLogger is the real logger that prints.
+// NullLogger is the Null Object that silently discards. ReportService is the
+// client that treats both the same.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Interface ---
 interface Logger {
@@ -57,7 +72,7 @@ class ConsoleLogger implements Logger {
 // --- Null Object ---
 class NullLogger implements Logger {
     public void log(String message) {
-        // No-op — silently discard
+        // No-op, silently discard
     }
 }
 
@@ -80,7 +95,7 @@ public class Main {
         // With logging
         new ReportService(new ConsoleLogger()).generateReport();
 
-        // Without logging — pass NullLogger, no null checks needed
+        // Without logging, pass NullLogger so no null checks are needed
         new ReportService(new NullLogger()).generateReport();
     }
 }`
@@ -90,12 +105,12 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: EMPTY ROUTER FALLBACK ─────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A network router fallback ensuring safe request routing even during network
-// gateway disconnects.
+// A Router with a real implementation and a do-nothing one that can stand in
+// when no router is available. Main calls both directly to show the contrast.
 //
 // WHERE THE NULL OBJECT FITS IN:
-// Router is the interface. RealRouter routes calls. NullRouter is the Null
-// Object doing NOP safe handling.
+// Router is the interface. RealRouter prints where it routes the client.
+// NullRouter is the Null Object whose route does nothing.
 // ────────────────────────────────────────────────────────────────────────────
 interface Router { void route(String destination); }
 
@@ -104,7 +119,7 @@ class RealRouter implements Router {
 }
 
 class NullRouter implements Router {
-    public void route(String dest) { /* Safe mock NOP */ }
+    public void route(String dest) { /* No-op, silently ignore */ }
 }
 
 public class Main {

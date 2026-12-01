@@ -26,9 +26,9 @@ enum StackingGroup {
 }
 
 enum StackingPolicy {
-    EXCLUSIVE,    // Only one exclusive promotion can be applied (usually the best one)
-    ADDITIVE,     // All matching promotions can stack
-    BEST_DEAL     // Automatically calculate the single highest discount combination
+    EXCLUSIVE,    // Only the single largest discount applies
+    ADDITIVE,     // Every non-exclusive promotion stacks, an exclusive promotion never applies
+    BEST_DEAL     // The larger of the best exclusive promotion and the stack of non-exclusive ones
 }
 
 class OrderItem {
@@ -252,26 +252,29 @@ class DiscountEngine {
                 .ifPresent(finalSelection::add);
         } 
         else if (policy == StackingPolicy.BEST_DEAL) {
-            // Greedily select non-overlapping/compatible strategies or pick best single exclusive vs. stacked
-            applicable.sort((a, b) -> Double.compare(b.getDiscountAmount(), a.getDiscountAmount()));
+            // Keep the larger saving: the best single exclusive promotion or the stack of all non-exclusive ones
+            List<DiscountResult> stacked = new ArrayList<>();
+            double stackedTotal = 0.0;
+            DiscountResult bestExclusive = null;
             for (DiscountResult res : applicable) {
-                if (res.getPromotion().isExclusive() && finalSelection.isEmpty()) {
-                    finalSelection.add(res);
-                    break;
-                }
-                if (!res.getPromotion().isExclusive()) {
-                    finalSelection.add(res);
+                if (res.getPromotion().isExclusive()) {
+                    if (bestExclusive == null || res.getDiscountAmount() > bestExclusive.getDiscountAmount()) {
+                        bestExclusive = res;
+                    }
+                } else {
+                    stacked.add(res);
+                    stackedTotal += res.getDiscountAmount();
                 }
             }
-        } 
-        else if (policy == StackingPolicy.ADDITIVE) {
-            // Apply all non-exclusives, or if exclusive exists, pick highest exclusive or stacked
-            boolean hasExclusive = applicable.stream().anyMatch(r -> r.getPromotion().isExclusive());
-            if (hasExclusive) {
-                applicable.stream().filter(r -> !r.getPromotion().isExclusive()).forEach(finalSelection::add);
+            if (bestExclusive != null && bestExclusive.getDiscountAmount() > stackedTotal) {
+                finalSelection.add(bestExclusive);
             } else {
-                finalSelection.addAll(applicable);
+                finalSelection.addAll(stacked);
             }
+        }
+        else if (policy == StackingPolicy.ADDITIVE) {
+            // An exclusive promotion never combines with anything, so ADDITIVE stacks only the non-exclusive ones
+            applicable.stream().filter(r -> !r.getPromotion().isExclusive()).forEach(finalSelection::add);
         }
 
         return finalSelection;
@@ -339,7 +342,9 @@ public class Main {
         List<Promotion> promos = Arrays.asList(
             new Promotion("P1", "ELEC10", PromotionType.PERCENTAGE, 0.1, "Electronics", 100.0, StackingGroup.ITEM_LEVEL, false, 5),
             new Promotion("P2", "FLAT20", PromotionType.FLAT_OFF, 20.0, null, 150.0, StackingGroup.CART_TOTAL, false, 10),
-            new Promotion("P3", "FREESHIP", PromotionType.FREE_SHIPPING, 0.0, null, 50.0, StackingGroup.SHIPPING, false, 2)
+            new Promotion("P3", "FREESHIP", PromotionType.FREE_SHIPPING, 0.0, null, 50.0, StackingGroup.SHIPPING, false, 2),
+            // Exclusive and worth 45, which is less than the 55 the stack saves, so BEST_DEAL keeps the stack
+            new Promotion("P4", "VIP15", PromotionType.PERCENTAGE, 0.15, null, 100.0, StackingGroup.CART_TOTAL, true, 5)
         );
 
         System.out.println("Calculating best discounts under StackingPolicy.BEST_DEAL...");
@@ -542,32 +547,21 @@ export class DiscountEngine {
       if (applicable[0]) finalSelection.push(applicable[0]);
     } 
     else if (policy === StackingPolicy.BEST_DEAL) {
-      applicable.sort((a, b) => b.discountAmount - a.discountAmount);
-      for (const res of applicable) {
-        if (res.promotion.isExclusive && finalSelection.length === 0) {
-          finalSelection.push(res);
-          break;
-        }
-        if (!res.promotion.isExclusive) {
-          finalSelection.push(res);
-        }
-      }
-    } 
-    else if (policy === StackingPolicy.ADDITIVE) {
-      const hasExclusive = applicable.some(r => r.promotion.isExclusive);
-      if (hasExclusive) {
-        const exclusives = applicable.filter(r => r.promotion.isExclusive);
-        const additived = applicable.filter(r => !r.promotion.isExclusive);
-        const bestExclusive = exclusives.sort((a, b) => b.discountAmount - a.discountAmount)[0];
-        const sumAdditived = additived.reduce((sum, r) => sum + r.discountAmount, 0);
-        if (bestExclusive && bestExclusive.discountAmount > sumAdditived) {
-          finalSelection.push(bestExclusive);
-        } else {
-          finalSelection.push(...additived);
-        }
+      // Keep the larger saving: the best single exclusive promotion or the stack of all non-exclusive ones
+      const stacked = applicable.filter(r => !r.promotion.isExclusive);
+      const stackedTotal = stacked.reduce((sum, r) => sum + r.discountAmount, 0);
+      const bestExclusive = applicable
+        .filter(r => r.promotion.isExclusive)
+        .sort((a, b) => b.discountAmount - a.discountAmount)[0];
+      if (bestExclusive && bestExclusive.discountAmount > stackedTotal) {
+        finalSelection.push(bestExclusive);
       } else {
-        finalSelection.push(...applicable);
+        finalSelection.push(...stacked);
       }
+    }
+    else if (policy === StackingPolicy.ADDITIVE) {
+      // An exclusive promotion never combines with anything, so ADDITIVE stacks only the non-exclusive ones
+      finalSelection.push(...applicable.filter(r => !r.promotion.isExclusive));
     }
 
     return finalSelection;
@@ -638,7 +632,9 @@ export function runDemo() {
   const promos = [
     new Promotion("P1", "ELEC10", PromotionType.PERCENTAGE, 0.1, "Electronics", 100, StackingGroup.ITEM_LEVEL, false, 5),
     new Promotion("P2", "FLAT20", PromotionType.FLAT_OFF, 20.0, null, 150, StackingGroup.CART_TOTAL, false, 10),
-    new Promotion("P3", "FREESHIP", PromotionType.FREE_SHIPPING, 0, null, 50, StackingGroup.SHIPPING, false, 2)
+    new Promotion("P3", "FREESHIP", PromotionType.FREE_SHIPPING, 0, null, 50, StackingGroup.SHIPPING, false, 2),
+    // Exclusive and worth 45, which is less than the 55 the stack saves, so BEST_DEAL keeps the stack
+    new Promotion("P4", "VIP15", PromotionType.PERCENTAGE, 0.15, null, 100, StackingGroup.CART_TOTAL, true, 5)
   ];
 
   console.log("Calculating best discounts under StackingPolicy.BEST_DEAL...");
@@ -659,6 +655,7 @@ runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+from abc import ABC, abstractmethod
 from enum import Enum
 from typing import List, Dict, Set, Optional
 
@@ -729,6 +726,42 @@ class DiscountResult:
         self.discount_amount = discount_amount
         self.description = description
 
+class DiscountStrategy(ABC):
+    @abstractmethod
+    def calculate_discount(self, order: OrderContext, promo: Promotion, current_subtotal: float) -> DiscountResult:
+        ...
+
+class PercentageDiscountStrategy(DiscountStrategy):
+    def calculate_discount(self, order: OrderContext, promo: Promotion, current_subtotal: float) -> DiscountResult:
+        if current_subtotal < promo.min_spend_requirement:
+            return DiscountResult(promo, 0.0, "Min spend requirement not met")
+        if promo.target_category:
+            base = sum(item.total_price for item in order.items
+                       if item.category.lower() == promo.target_category.lower())
+        else:
+            base = current_subtotal
+        return DiscountResult(promo, base * promo.value, str(promo.value * 100) + "% off")
+
+class FlatDiscountStrategy(DiscountStrategy):
+    def calculate_discount(self, order: OrderContext, promo: Promotion, current_subtotal: float) -> DiscountResult:
+        if current_subtotal < promo.min_spend_requirement:
+            return DiscountResult(promo, 0.0, "Min spend requirement not met")
+        return DiscountResult(promo, min(current_subtotal, promo.value), "Flat $" + str(promo.value) + " discount")
+
+class FreeShippingStrategy(DiscountStrategy):
+    def calculate_discount(self, order: OrderContext, promo: Promotion, current_subtotal: float) -> DiscountResult:
+        if current_subtotal < promo.min_spend_requirement:
+            return DiscountResult(promo, 0.0, "Min spend requirement not met")
+        return DiscountResult(promo, order.shipping_cost, "Free shipping promo")
+
+class BogoStrategy(DiscountStrategy):
+    def calculate_discount(self, order: OrderContext, promo: Promotion, current_subtotal: float) -> DiscountResult:
+        discount = 0.0
+        for item in order.items:
+            if not promo.target_category or item.category.lower() == promo.target_category.lower():
+                discount += (item.quantity // 2) * item.unit_price
+        return DiscountResult(promo, discount, "Buy 1 Get 1 Free category offer")
+
 class UsageGuard:
     def __init__(self):
         self._user_promo_redemptions = {}
@@ -749,8 +782,14 @@ class UsageGuard:
 class DiscountEngine:
     def __init__(self):
         self.usage_guard = UsageGuard()
+        self.strategies: Dict[PromotionType, DiscountStrategy] = {
+            PromotionType.PERCENTAGE: PercentageDiscountStrategy(),
+            PromotionType.FLAT_OFF: FlatDiscountStrategy(),
+            PromotionType.FREE_SHIPPING: FreeShippingStrategy(),
+            PromotionType.BOGO: BogoStrategy(),
+        }
 
-    def calculate_best_discounts(self, order: OrderContext, active_promotions: List[Promotion], 
+    def calculate_best_discounts(self, order: OrderContext, active_promotions: List[Promotion],
                                  policy: StackingPolicy) -> List[DiscountResult]:
         subtotal = order.cart_subtotal
         applicable: List[DiscountResult] = []
@@ -758,59 +797,33 @@ class DiscountEngine:
         for promo in active_promotions:
             if promo.remaining_limit <= 0:
                 continue
-
-            amount = 0.0
-            desc = ""
-
-            if promo.type == PromotionType.PERCENTAGE:
-                if subtotal >= promo.min_spend_requirement:
-                    base = sum(item.total_price for item in order.items if item.category.lower() == promo.target_category.lower()) if promo.target_category else subtotal
-                    amount = base * promo.value
-                    desc = str(promo.value * 100) + "% off"
-            elif promo.type == PromotionType.FLAT_OFF:
-                if subtotal >= promo.min_spend_requirement:
-                    amount = min(subtotal, promo.value)
-                    desc = "Flat $" + str(promo.value) + " discount"
-            elif promo.type == PromotionType.FREE_SHIPPING:
-                if subtotal >= promo.min_spend_requirement:
-                    amount = order.shipping_cost
-                    desc = "Free shipping promo"
-            elif promo.type == PromotionType.BOGO:
-                for item in order.items:
-                    if not promo.target_category or item.category.lower() == promo.target_category.lower():
-                        amount += (item.quantity // 2) * item.unit_price
-                desc = "Buy 1 Get 1 Free category offer"
-
-            if amount > 0:
-                applicable.append(DiscountResult(promo, amount, desc))
+            strategy = self.strategies.get(promo.type)
+            if strategy is None:
+                continue
+            res = strategy.calculate_discount(order, promo, subtotal)
+            if res.discount_amount > 0:
+                applicable.append(res)
 
         if not applicable:
             return []
-
-        final_selection = []
 
         if policy == StackingPolicy.EXCLUSIVE:
             applicable.sort(key=lambda x: x.discount_amount, reverse=True)
             return applicable[:1]
 
-        if policy == StackingPolicy.BEST_DEAL:
-            applicable.sort(key=lambda x: x.discount_amount, reverse=True)
-            for res in applicable:
-                if res.promotion.is_exclusive and len(final_selection) == 0:
-                    final_selection.append(res)
-                    break
-                if not res.promotion.is_exclusive:
-                    final_selection.append(res)
-            return final_selection
+        stacked = [r for r in applicable if not r.promotion.is_exclusive]
 
-        # Default ADDITIVE
-        exclusives = [r for r in applicable if r.promotion.is_exclusive]
-        additived = [r for r in applicable if not r.promotion.is_exclusive]
-        best_exclusive = max(exclusives, key=lambda x: x.discount_amount, default=None)
-        sum_additived = sum(r.discount_amount for r in additived)
-        if best_exclusive and best_exclusive.discount_amount > sum_additived:
-            return [best_exclusive]
-        return additived
+        if policy == StackingPolicy.BEST_DEAL:
+            # Keep the larger saving: the best single exclusive promotion or the stack of all non-exclusive ones
+            stacked_total = sum(r.discount_amount for r in stacked)
+            best_exclusive = max((r for r in applicable if r.promotion.is_exclusive),
+                                 key=lambda x: x.discount_amount, default=None)
+            if best_exclusive and best_exclusive.discount_amount > stacked_total:
+                return [best_exclusive]
+            return stacked
+
+        # ADDITIVE: an exclusive promotion never combines with anything, so only non-exclusive ones stack
+        return stacked
 
     def checkout(self, order: OrderContext, applied_discounts: List[DiscountResult]) -> bool:
         acquired_promos = []
@@ -866,7 +879,9 @@ if __name__ == "__main__":
     promos = [
         Promotion("P1", "ELEC10", PromotionType.PERCENTAGE, 0.1, "Electronics", 100.0, StackingGroup.ITEM_LEVEL, False, 5),
         Promotion("P2", "FLAT20", PromotionType.FLAT_OFF, 20.0, None, 150.0, StackingGroup.CART_TOTAL, False, 10),
-        Promotion("P3", "FREESHIP", PromotionType.FREE_SHIPPING, 0.0, None, 50.0, StackingGroup.SHIPPING, False, 2)
+        Promotion("P3", "FREESHIP", PromotionType.FREE_SHIPPING, 0.0, None, 50.0, StackingGroup.SHIPPING, False, 2),
+        # Exclusive and worth 45, which is less than the 55 the stack saves, so BEST_DEAL keeps the stack
+        Promotion("P4", "VIP15", PromotionType.PERCENTAGE, 0.15, None, 100.0, StackingGroup.CART_TOTAL, True, 5)
     ]
 
     print("Calculating best discounts under StackingPolicy.BEST_DEAL...")
@@ -883,6 +898,7 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "90-discount-engine",
+  variantOf: { slug: "36-coupon-management", baseTitle: "Coupon Management System", relation: "variant", same: "Both cap how often a promotion can be redeemed with a counter that is claimed atomically and released on failure, and both pick a stacking policy at checkout.", changes: ["All three blueprints give each promotion type its own `DiscountStrategy`, with free shipping and item-level BOGO, instead of a switch in `Coupon`.", "`UsageGuard` adds a per-user redemption limit on top of the global usage cap, which the base design does not track.", "Checkout also rolls claims back when payment fails, and a promotion can be flagged exclusive so the stacking policy treats it specially.", "Eligibility is just a minimum spend and an optional target category, with no composable `CouponSpecification` rule tree."] },
   quickCard: {
     kind: "lld",
     entities: [
@@ -900,7 +916,7 @@ export const content: ProblemContent = {
       { pattern: "Saga rollback", where: "`DiscountEngine.checkout()` tracks each claim and releases all of them on any failure." },
     ],
     keyIdea: "Score and select in separate stages. Each eligible promotion is priced by its own strategy first, then the stacking policy keeps winners. BEST_DEAL compares the best EXCLUSIVE promo with the sum of the non-exclusives and keeps the larger.",
-    hazard: "Two checkouts racing for the last use of a coupon. `tryAcquireUsage()` never drops `globalUsageLimit` below zero, `UsageGuard` blocks a repeat by the same user, and a failed acquire or payment releases every claim.",
+    hazard: "Two checkouts racing for the last use of a coupon. In Java the CAS loop in `tryAcquireUsage()` never goes below zero and `UsageGuard` blocks repeat users. The Python blueprint has no lock, so threaded use needs one.",
     extensions: [
       "Add a category-capped percentage promo as one more `DiscountStrategy` registered in the engine map.",
       "Use `StackingGroup` so promos in one group never combine while other groups still stack.",
@@ -920,7 +936,7 @@ export const content: ProblemContent = {
             <h3>Functional Specifications</h3>
             <ul>
               <li><strong>Dynamic Promotion Applicability</strong>: Computes multi-level discounts including Percentage off, Flat Amount off, Free Shipping, and Buy One Get One (BOGO) deals.</li>
-              <li><strong>Smart Stacking Policy Resolver</strong>: Supports resolving discounts with <code>EXCLUSIVE</code> rules (only best promo), <code>ADDITIVE</code> rules (stack all matching), and <code>BEST_DEAL</code> optimization.</li>
+              <li><strong>Smart Stacking Policy Resolver</strong>: Supports resolving discounts with <code>EXCLUSIVE</code> rules (only best promo), <code>ADDITIVE</code> rules (stack every non-exclusive promo), and <code>BEST_DEAL</code> optimization (the larger of the best exclusive promo and the non-exclusive stack).</li>
               <li><strong>Atomic Usage Safeguards</strong>: Locks global promotion pools and tracks per-user redemption limits atomically, ensuring thread safety and automatic recovery on transaction failure.</li>
             </ul>
           </section>
@@ -1007,7 +1023,7 @@ Discount Engine  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Pattern</strong>: Encapsulates discount logic per promotion type (BOGO, Percentage, Flat) dynamically, avoiding complex nested conditional switches.</li>
-            <li><strong>Optimistic Atomic Operations</strong>: Leverages Compare-And-Swap (CAS) state primitives inside <code>UsageGuard</code> to bypass expensive system-level locks.</li>
+            <li><strong>Optimistic Atomic Operations</strong>: Leverages Compare-And-Swap (CAS) state primitives inside <code>Promotion</code> to bypass expensive system-level locks.</li>
             <li><strong>Saga/Transactional Recovery Pattern</strong>: Ensures promotional claims are queued sequentially and rolled back completely if downstream checkout steps fail.</li>
           </ul>
         </div>
@@ -1023,7 +1039,7 @@ Discount Engine  ·  UML Class Diagram
           <h3>Polymorphic Scoring</h3>
           <p>Each promotion type knows how to value itself. The engine looks up a strategy by type and asks it for a discount amount against the current order, so adding a new promotion type means adding a strategy rather than editing a growing switch. The aha moment is that scoring and selection are separate stages: every eligible promotion is priced independently first, then a policy decides which ones survive.</p>
           <h3>Stacking Resolution</h3>
-          <p>Stacking is where naive engines lose money or give too much away. Under EXCLUSIVE only the single largest discount wins. Under ADDITIVE all non-exclusive promotions combine. Under BEST_DEAL the engine compares the best exclusive promotion against the summed non-exclusive stack and keeps whichever is larger, which is the choice that actually maximizes the shopper's saving. Sorting by amount first makes each of these selections a simple linear pass.</p>
+          <p>Stacking is where naive engines lose money or give too much away. Under EXCLUSIVE only the single largest discount wins. Under ADDITIVE every non-exclusive promotion combines, and an exclusive promotion is never applied because it cannot be combined with anything, and Java, TypeScript and Python all follow that one rule. Under BEST_DEAL the engine compares the best exclusive promotion against the summed non-exclusive stack and keeps whichever is larger, with a tie going to the stack, which is the choice that actually maximizes the shopper's saving. Each selection is one linear pass over the priced list.</p>
           <h3>Atomic Redemption And Rollback</h3>
           <p>Selecting a discount is not the same as spending its budget. At checkout the engine acquires each promotion sequentially: it records a per-user redemption and decrements a global counter with compare-and-set, so two concurrent checkouts can never drive a limit below zero. If any acquire fails or payment is rejected, a Saga rollback releases every counter already claimed, leaving the system exactly as it started.</p>
           <ol>
@@ -1049,6 +1065,36 @@ Discount Engine  ·  UML Class Diagram
             <li><strong>Payment Gateway Callback</strong>: Process credit/crypto card payment transaction.</li>
             <li><strong>Commit or Rollback</strong>: On failure, trigger Saga rollbacks to increment all acquired counts immediately.</li>
           </ol>
+        </div>
+      ),
+    },
+    {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <h3>Shared State And The Races It Invites</h3>
+          <p>Two pieces of state are shared across checkouts and mutated by them. The first is the global usage counter on each <code>Promotion</code>, which <code>tryAcquireUsage()</code> decrements, <code>releaseUsage()</code> restores and <code>calculateBestDiscounts()</code> reads. The second is the per-user redemption map inside <code>UsageGuard</code>, which <code>checkAndTrackUserLimit()</code> and <code>releaseUserRedemption()</code> update. The strategy map in <code>DiscountEngine</code> is filled once in the constructor and only read afterward, and the engine never mutates <code>OrderContext</code>, so neither needs a guard.</p>
+          <ul>
+            <li>Two checkouts see one use left on a promotion. Both read the counter as 1 and both decrement it, so a one-use promotion is redeemed twice or the counter drops to minus one.</li>
+            <li>The same shopper submits a checkout from two tabs at once. Both ask whether this user already redeemed the promotion, both hear no, and the per-user limit is bypassed.</li>
+            <li>One checkout claims the last use of P1, then fails on P2 and releases P1. A second checkout that arrived in that window saw zero remaining and was rejected, even though the use was handed back a moment later.</li>
+          </ul>
+          <h3>The Guard In Each Language</h3>
+          <p>Java uses no locks. <code>Promotion.tryAcquireUsage()</code> reads the <code>AtomicInteger</code> in a loop, gives up when it is zero or less, and otherwise calls <code>compareAndSet(current, current - 1)</code>, retrying when another thread won the race. That makes the check and the decrement one indivisible step, so the counter can never go below zero. <code>UsageGuard</code> gets the same property for users from <code>ConcurrentHashMap.computeIfAbsent</code> and a concurrent key set whose <code>add</code> returns false on a repeat, so exactly one of two simultaneous requests wins. Each step is atomic on its own, but <code>checkout()</code> as a whole is not. It relies on compensation through <code>rollback()</code> instead of holding a lock across the sequence, which costs the brief spurious rejection described in the third race and buys the fact that no thread ever blocks another.</p>
+          <p>TypeScript relies on the single-threaded event loop. <code>checkout()</code> and <code>tryAcquireUsage()</code> are fully synchronous, so no other callback can run between the zero check and the decrement, and the plain number and <code>Set</code> are safe as written. That guarantee lasts only while there is no <code>await</code> inside the claim loop. It also does not extend across Worker threads or multiple Node processes, because each one would own a separate copy of every counter.</p>
+          <p>The Python blueprint has no lock at all, and it is the one version that is not safe for threads. <code>try_acquire_usage()</code> tests <code>remaining_limit</code> and then runs <code>remaining_limit -= 1</code> as separate steps. The method body is so short that CPython rarely switches threads in the middle of it, but that is an implementation detail rather than a promise, and a free-threaded build removes even that. <code>check_and_track_user_limit()</code> is more exposed, because it calls <code>set()</code> between the membership test and the store, which gives the interpreter a point to switch. Two threads can then each create a fresh set for a new user and lose one of the redemptions, so a duplicate redemption by the same user is easy to reproduce. The demo runs on a single thread, so its output is correct. A threaded server would need a <code>threading.Lock</code> per <code>Promotion</code> around acquire and release, plus one lock in <code>UsageGuard</code> around its check and add. Under <code>asyncio</code> the same code is safe for the reason given for TypeScript.</p>
+          <h3>What The Blueprint Does Not Guard</h3>
+          <p>The usage counters protect the cap, but they do not turn a checkout into a transaction. Several gaps remain, and each has a standard production fix.</p>
+          <ul>
+            <li>The <code>getRemainingLimit()</code> filter inside <code>calculateBestDiscounts()</code> is advisory. Another order can take the last use between pricing and checkout, in which case <code>checkout()</code> returns false for the whole basket and the caller must price it again.</li>
+            <li>There is no idempotency key. A successful checkout leaves the user redemption recorded for good, so a client retry of the same order after a lost response is rejected as a repeat use. Production keys each claim by <code>orderId</code> so a retry returns the original outcome.</li>
+            <li>All state is in memory and per process, so the cap is not shared across servers, and once the counters are persisted a crash between acquire and payment would strand claims. Production moves the cap into the database as one conditional update that decrements only while the remaining value is above zero, enforces the per-user limit with a unique key on user and promotion, and holds claims as reservations with an expiry that a successful payment confirms.</li>
+            <li><code>releaseUsage()</code> increments without an upper bound, so a double rollback would push a counter above its original limit. The blueprint calls it once per claim, but a retry-safe version would cap the value.</li>
+          </ul>
+          <h3>A Test That Exposes A Broken Guard</h3>
+          <p>Create one promotion with a limit of one and start 200 threads that each check out the same basket for a different user, all released together by a latch. Assert that exactly one checkout returns true and that the remaining limit is zero. Then repeat with a single user across 50 threads and a large limit, and assert exactly one success. Swapping the atomic counter or the concurrent key set for plain unsynchronized ones will typically fail both assertions, and in Python the same-user test is the one most likely to fail first.</p>
         </div>
       ),
     },

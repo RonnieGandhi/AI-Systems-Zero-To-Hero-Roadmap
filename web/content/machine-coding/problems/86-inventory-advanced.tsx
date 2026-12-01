@@ -669,6 +669,7 @@ interface SimWarehouse {
 
 export const content: ProblemContent = {
   slug: "86-inventory-advanced",
+  variantOf: { slug: "24-inventory-management", baseTitle: "Inventory Management", relation: "extension", same: "Stock is reserved before it is sold and can be released, and Observer listeners are told when stock drops below a configured threshold.", changes: ["Stock is spread across warehouses, so an order is split nearest-first and rolled back in full if any quantity is left over.", "An overbooking buffer lets effective availability exceed physical stock, which the base never allows.", "Stock is counted as physical, reserved and damaged, and there is no TTL sweeper, so unshipped holds are not reclaimed automatically.", "Low-stock alerts watch the global total across operational warehouses instead of one product's count."] },
   quickCard: {
     kind: "lld",
     entities: [

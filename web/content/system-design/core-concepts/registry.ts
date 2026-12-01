@@ -34,6 +34,12 @@ import * as concept_33_time_series_and_metrics_storage from "./33-time-series-an
 import * as concept_34_idempotency_and_exactly_once_effects from "./34-idempotency-and-exactly-once-effects";
 import * as concept_35_vector_embeddings_and_ann_search from "./35-vector-embeddings-and-ann-search";
 import * as concept_36_data_serialization_and_schema_evolution from "./36-data-serialization-and-schema-evolution";
+import * as concept_37_backpressure_and_load_shedding from "./37-backpressure-and-load-shedding";
+import * as concept_38_multi_region_and_disaster_recovery from "./38-multi-region-and-disaster-recovery";
+import * as concept_39_real_time_delivery_websocket_sse_and_polling from "./39-real-time-delivery-websocket-sse-and-polling";
+import * as concept_40_search_and_inverted_index_fundamentals from "./40-search-and-inverted-index-fundamentals";
+import * as concept_41_geospatial_indexing_geohash_quadtree_and_s2 from "./41-geospatial-indexing-geohash-quadtree-and-s2";
+import * as concept_42_transaction_isolation_and_mvcc from "./42-transaction-isolation-and-mvcc";
 
 import type { ConceptContent } from "@/content/content-types";
 
@@ -75,6 +81,12 @@ registry.set("33-time-series-and-metrics-storage", concept_33_time_series_and_me
 registry.set("34-idempotency-and-exactly-once-effects", concept_34_idempotency_and_exactly_once_effects);
 registry.set("35-vector-embeddings-and-ann-search", concept_35_vector_embeddings_and_ann_search);
 registry.set("36-data-serialization-and-schema-evolution", concept_36_data_serialization_and_schema_evolution);
+registry.set("37-backpressure-and-load-shedding", concept_37_backpressure_and_load_shedding);
+registry.set("38-multi-region-and-disaster-recovery", concept_38_multi_region_and_disaster_recovery);
+registry.set("39-real-time-delivery-websocket-sse-and-polling", concept_39_real_time_delivery_websocket_sse_and_polling);
+registry.set("40-search-and-inverted-index-fundamentals", concept_40_search_and_inverted_index_fundamentals);
+registry.set("41-geospatial-indexing-geohash-quadtree-and-s2", concept_41_geospatial_indexing_geohash_quadtree_and_s2);
+registry.set("42-transaction-isolation-and-mvcc", concept_42_transaction_isolation_and_mvcc);
 
 export function getConcept(slug: string) {
   return registry.get(slug);

@@ -906,10 +906,10 @@ export const content: ProblemContent = {
       { pattern: "Greedy settle solver", where: "`settleUp()` pairs the largest debtor with the largest creditor using two heaps, at most N minus 1 transfers." },
     ],
     keyIdea: "Keep one consolidated `balanceSheet` of who owes whom instead of a row per expense. `settleUp()` nets each person to a single figure, which sums to zero across everyone, then greedily settles `min(debt, credit)` each round.",
-    hazard: "Rounding drift. Ten dollars split three ways leaves one cent, so each strategy floors shares to cents and pushes the remainder onto the first participant. Comparisons use an epsilon so no phantom one-cent debt survives.",
+    hazard: "Rounding drift. Ten dollars split three ways leaves one cent, so the equal and percent strategies floor shares to cents and push the remainder onto the first participant. Comparisons use an epsilon so no phantom one-cent debt survives.",
     extensions: [
       "A new split type such as shares-based is one strategy class plus one `SplitType` entry in the factory.",
-      "Run `settleUp()` on a point-in-time immutable clone of the balance graph so concurrent expenses cannot disturb the plan.",
+      "Run `settleUp()` on a point-in-time copy of the balance graph so a long settlement no longer holds up new expenses.",
       "Provably minimum transfers is NP-hard, so offer brute-force subset search only for tiny groups.",
     ],
   },
@@ -1021,10 +1021,16 @@ Splitwise  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Pattern (Splits Allocation)</strong>:
-              Swapping split strategies (Equal vs Percentage) is encapsulated inside split subclasses, keeping the central service closed to modifications (Open-Closed Principle).
+              Each way of splitting an expense is an <code>ExpenseSplitStrategy</code> implementation (<code>EqualSplitStrategy</code>, <code>ExactSplitStrategy</code> and <code>PercentSplitStrategy</code>), and <code>ExpenseSplitStrategyFactory</code> hands the right one to <code>SplitwiseService</code> for a given <code>SplitType</code>. The split subclasses only carry per-user data, and the calculation lives in the strategies.
             </li>
-            <li><strong>Graph Settle Solver</strong>:
-              Decoupling debt settlement algorithms from storage collections allows you to upgrade standard greedy solvers to complex cycle-detection systems without refactoring the core Balance maps.
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open Closed Principle (OCP)</Link> (New Split Types)</strong>:
+              The factory keeps the strategies in a map keyed by <code>SplitType</code>, so a ratio or adjustment split is one new strategy class, one new <code>SplitType</code> value and one registration line, and <code>SplitwiseService</code> is not edited.
+            </li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/liskovsubstitution" className="content-internal-link">Liskov Substitution Principle (LSP)</Link> (Split Strategies)</strong>:
+              <code>addExpense()</code> calls <code>calculateAndValidate()</code> through the <code>ExpenseSplitStrategy</code> interface without asking which strategy it holds. The substitution is not perfect, because <code>PercentSplitStrategy</code> throws unless every element is a <code>PercentSplit</code>, which is a stronger precondition than the interface states. The caller must therefore pair each <code>SplitType</code> with the matching split class.
+            </li>
+            <li><strong>Greedy Settle Solver (Not a GoF Pattern)</strong>:
+              <code>settleUp()</code> runs the two-heap greedy matching inside <code>SplitwiseService</code>. It reads <code>balanceSheet</code> to build a separate net-position map and never changes the balance maps, so the solver could be extracted into its own class and upgraded to a smarter algorithm without touching how balances are stored.
             </li>
           </ul>
         </div>
@@ -1054,7 +1060,7 @@ Splitwise  ·  UML Class Diagram
           </p>
           <h3>Guarding against floating point drift</h3>
           <p>
-            Splitting ten dollars three ways leaves a one-cent remainder, so every strategy floors each share to cents and then pushes the leftover onto the first participant. All comparisons use a small epsilon rather than exact equality, which keeps a stray fraction of a cent from spawning a phantom one-cent debt.
+            Splitting ten dollars three ways leaves a one-cent remainder, so the equal and percent strategies floor each share to cents and then push the leftover onto the first participant, while the exact strategy only checks that the given amounts sum to the total. All comparisons use a small epsilon rather than exact equality, which keeps a stray fraction of a cent from spawning a phantom one-cent debt.
           </p>
         </div>
       ),
@@ -1105,8 +1111,10 @@ Splitwise  ·  UML Class Diagram
             In shared flat/group scenarios, multiple members add overlapping expenses at the same time. This concurrent modification can cause dirty reads or race conditions in balance maps:
           </p>
           <ul>
-            <li><strong>Concurrent Map Operations</strong>: Use synchronized methods or reentrant segment locks to coordinate expense inserts.</li>
-            <li><strong>Atomic Settle Operations</strong>: Ensure the settlement plan runs on a point-in-time immutable clone of the balance graph to prevent race conditions from concurrent updates.</li>
+            <li><strong>One Service-Wide Lock</strong>: <code>SplitwiseService</code> owns a single <code>ReentrantLock</code> (a <code>Mutex</code> in TypeScript and a <code>threading.Lock</code> in Python). <code>addExpense()</code> holds it while it records the expense and updates both mirrored entries, <code>balance[payer][user]</code> and <code>balance[user][payer]</code>, so no reader ever sees half of a transfer.</li>
+            <li><strong>No Lock Ordering Needed</strong>: With one lock there is nothing to acquire in the wrong order, so two expenses can never deadlock each other. The price is that independent expenses queue behind one another, which is the single coarse lock choice described in <Link prefetch={false} href="/machine-coding/design-patterns/deadlockavoidance" className="content-internal-link">Deadlock Prevention and Lock Ordering</Link>. A design with one lock per user would need a global order, such as sorting user ids, before it could take two locks together.</li>
+            <li><strong>Settle Under the Same Lock</strong>: <code>settleUp()</code> takes the same lock for the whole aggregation and matching pass, so the plan is computed from one consistent state. Running it on a point-in-time copy of the balance graph would stop it from blocking new expenses, but the blueprint does not do that.</li>
+            <li><strong>Outside the Lock</strong>: The strategy runs before the lock is taken and writes shares into the split objects the caller passed in, so concurrent calls must not share one split list.</li>
           </ul>
         </div>
       ),
@@ -1137,7 +1145,7 @@ Splitwise  ·  UML Class Diagram
           <ul>
             <li><Link prefetch={false} href="/machine-coding/problems/19-digital-wallet" className="content-internal-link">Digital Wallet</Link> moves money between accounts with the same balance-consistency and atomicity concerns.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/13-atm-machine" className="content-internal-link">ATM Machine</Link> adds transactional state and withdrawal limits on top of balance tracking.</li>
-            <li><Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link> shows the same strategy-plus-factory pairing applied to pricing.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link> applies the same strategy and factory ideas to pricing and payments.</li>
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>

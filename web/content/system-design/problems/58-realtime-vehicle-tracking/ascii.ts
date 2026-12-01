@@ -1,7 +1,7 @@
 export const architectureAscii = `
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │                                      TELEMETRY SOURCES                                                   │
-│   10M active vehicles · GPS / telematics devices · 5s reporting · persistent MQTT connections · QoS 1    │
+│   10M vehicles · GPS / telematics · 5s reporting = ~2M updates/sec · persistent MQTT connections · QoS 1 │
 └───────────────────────────────────────────────┬──────────────────────────────────────────────────────────┘
                                                 │ MQTT / TLS
                                                 ▼
@@ -12,6 +12,7 @@ export const architectureAscii = `
 │  • Persistent sessions + heartbeat / Last Will                                                           │
 │  • ~200K connections per broker as a starting capacity assumption                                        │
 │  • ~50 brokers for 10M vehicles                                                                          │
+│  • PUBACK < 100ms after durable acceptance, then the idempotent bridge retries Kafka independently       │
 └───────────────────────────────────────────────┬──────────────────────────────────────────────────────────┘
                                                 │ idempotent bridge
                                                 ▼
@@ -28,22 +29,22 @@ export const architectureAscii = `
 │        LOCATION PROCESSOR      │ │         ALERT ENGINE           │ │          TRAIL WRITER          │
 │             Flink              │ │            Flink               │ │             Flink              │
 │                                │ │                                │ │                                │
-│ • Validate coordinates         │ │ • Speed + idle rules           │ │ • Buffer 5 seconds             │
-│ • Deduplicate by event_id      │ │ • Movement status              │ │ • 10M row micro-batches        │
-│ • Enrich fleet metadata        │ │ • Geofence integration         │ │ • Idempotent replay            │
-│ • Update latest position       │ │ • Publish alert + status       │ │ • Bulk insert into TimescaleDB │
-│ • Maintain live state          │ │   change events                │ │                                │
+│ • Validate coordinates + speed │ │ • Speed limit + idle > 30 min  │ │ • Buffer 5 seconds             │
+│ • Deduplicate by event_id      │ │ • Geofence integration         │ │ • 10M row micro-batches        │
+│ • Enrich fleet metadata        │ │ • Publish to vehicle-alerts    │ │ • Idempotent replay            │
+│ • Update latest position (Lua) │ │                                │ │ • Bulk insert into TimescaleDB │
+│ • Status changes + counters    │ │                                │ │                                │
 └───────────────┬────────────────┘ └───────────┬───────────────┬────┘ └───────────────────┬────────────┘
                 │                              │               │ ▲                        │
                 ▼                              │      geofence │ │                        ▼
 ┌─────────────────────────────────────┐        │    evaluation │ │          ┌────────────────────────────────┐
-│                REDIS                │        │               │ │          │          TIMESCALEDB           │
+│      REDIS CLUSTER · 20 shards      │        │               │ │          │          TIMESCALEDB           │
 │                                     │        │               │ │          │                                │
 │ • vehicle:{vehicle_id}              │        │               │ │          │ • location_points              │
-│   latest position + event_id        │        │               │ │          │ • Recent 90-day trails         │
+│   position + event_id · 5 min TTL   │        │               │ │          │ • Recent 90-day trails         │
 │ • vehicle_connectivity:{vehicle_id} │        │               │ │          │ • Time + vehicle partitioning  │
-│   session / heartbeat state         │        │               │ │          │ • 10M row micro-batches        │
-│ • fleet_vehicles:{fleet_id}         │        │               │ │          │ • Compression + replay         │
+│   heartbeat state · 5 min TTL       │        │               │ │          │ • 4 shards, 2.5M rows each     │
+│ • fleet_vehicles:{fleet_id}         │        │               │ │          │ • 10x compression after 24h    │
 │ • fleet stats + active alerts       │        │               │ │          │ • SQL / PostGIS / replay       │
 │ • geohash-scoped Pub/Sub channels   │        │               │ │          │                                │
 └───────────────┬─────────────────────┘        │               │ │          └─────────────────┬──────────────┘
@@ -53,17 +54,17 @@ export const architectureAscii = `
 ┌────────────────────────────────────────────────────┐   │  ┌──────────────────────────┐  ┌────────────────────────────────┐
 │             DASHBOARD WEBSOCKET GATEWAYS           │   │  │    GEOFENCING SERVICE    │  │          CLICKHOUSE            │
 │                                                    │   │  │                          │  │                                │
-│ • 500K concurrent dashboard connections            │   │  │ • Polygon / zone logic   │  │ • 2+ year cold analytics       │
+│ • 500K concurrent connections · 10 servers         │   │  │ • Polygon / zone logic   │  │ • 2+ year cold analytics       │
 │ • Subscribe by fleet + geohash viewport            │   │  │ • Enter / exit events    │  │ • Aggregate segments / rollups │
 │ • Push live position deltas                        │   │  │ • Returns alert results  │  │ • Historical analytics         │
 │ • Reconnect → refresh current state via REST       │   │  └──────────────────────────┘  └────────────────────────────────┘
 └──────────────────────────────┬─────────────────────┘   │                
-                               │ WebSocket / TLS         │alert / status events
+                               │ WebSocket / TLS         │alert events        
                                ▼                         ▼                
 ┌────────────────────────────────────────────────────┐  ┌──────────────────────────────┐
 │                   FLEET / CUSTOMER CLIENTS         │  │        DERIVED EVENTS        │
 │  • Fleet dashboard · live map · alerts             │  │ vehicle-alerts · 64 parts    │
-│  • Historical route replay · fleet overview        │  │ vehicle-status-changes       │
+│  • Historical route replay · fleet overview        │  │ vehicle-status-changes · 64  │
 │  • Customer delivery tracking · ETA updates        │  │ • Notification Service       │
 └──────────────────────────────┬─────────────────────┘  │ • Fleet integrations         │
                                │ REST / HTTPS           └──────────────────────────────┘
@@ -86,6 +87,6 @@ export const architectureAscii = `
 │                                  RELIABILITY / RECOVERY / OPERATIONS                                       │
 │  Kafka replay → rebuild Redis · Flink checkpoints · TimescaleDB replay · GPS blackout buffer / replay      │
 │  event-time watermarks · bounded out-of-order handling · DLQ after 3 retries · alert on Kafka lag > 60s    │
-│  Redis loss → rebuild latest state from Kafka · downstream storage failures do not block telemetry ingest  │
+│  Redis loss → replay last 5 min of Kafka (key TTL window) · storage failures do not block telemetry ingest │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 `;

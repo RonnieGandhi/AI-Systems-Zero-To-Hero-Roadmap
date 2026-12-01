@@ -583,6 +583,7 @@ enum MergePolicy {
 
 export const content: ProblemContent = {
   slug: "85-shopping-cart-merge",
+  variantOf: { slug: "61-ecommerce-cart", baseTitle: "E-commerce Cart & Checkout", relation: "variant", same: "Both keep carts as items keyed by product id with a quantity and price, and both merge a guest cart into the logged-in user's cart.", changes: ["Duplicate products are settled by a `MergePolicy` such as KEEP_GUEST or PREFER_HIGHER_QTY, where the base always sums quantities.", "Live stock clamps each resolved quantity, removing sold-out lines and trimming shortfalls, with a notification for each change.", "The guest cart is discarded after the merge so repeated logins cannot double-apply it, which the base does not do.", "Promotions, tax, shipping and order placement are dropped so the article focuses on merging."] },
   quickCard: {
     kind: "lld",
     entities: [

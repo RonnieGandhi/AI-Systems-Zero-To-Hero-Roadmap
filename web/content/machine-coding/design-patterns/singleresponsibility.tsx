@@ -1,12 +1,12 @@
-import { RichText } from "@/components/rich-text";
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Single Responsibility Principle (SRP)";
-export const summary = "Walkthrough of the Single Responsibility Principle (SRP) design pattern.";
+export const summary = "The Single Responsibility Principle says a class should have only one reason to change, so things that change at different rates live in different classes. Use it to split a growing service into small, independently testable parts joined by a thin coordinator.";
 
 export const content: ProblemContent = {
   slug: "singleresponsibility",
@@ -19,7 +19,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>A class should have only one reason to change.</p>
+          <p>A class should have only one reason to change. A reason to change is a separate concern that can force an edit, such as a pricing rule, a validation rule or a notification channel. If two unrelated concerns share a class, a change to one risks breaking the other.</p>
         </div>
       ),
     },
@@ -29,7 +29,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>A single <code>OrderService</code> that does everything. Any change to pricing, validation, or notification logic modifies the same class.</p>
+          <p>Picture a single <code>OrderService</code> that validates, prices, saves and notifies. Any change to pricing, validation or notification logic modifies the same class, so every change risks the other three jobs and the class cannot be tested one concern at a time.</p>
         </div>
       ),
     },
@@ -39,11 +39,12 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>In an interview, walk through these four steps in order and say each one out loud.</p>
           <ol>
-            <li>Identify class responsibilities explicitly — what CAN change?</li>
-            <li>Extract at "change-rate boundaries" — things that change differently belong in different classes</li>
-            <li>Keep orchestration thin — the orchestrator knows everything but does nothing complex</li>
-            <li>Every class becomes independently testable</li>
+            <li>Identify class responsibilities explicitly by asking what can change.</li>
+            <li>Extract at change-rate boundaries, because things that change for different reasons belong in different classes.</li>
+            <li>Keep orchestration thin. The orchestrator knows who to call and in what order but does no complex work itself.</li>
+            <li>Check that every class is now independently testable.</li>
           </ol>
         </div>
       ),
@@ -54,23 +55,24 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>Over-splitting too early. Start with 2–3 clear seams, then split where change pressure is real.</p>
+          <p>The common trap is over-splitting too early, which leaves a tangle of tiny classes that each do almost nothing. Start with two or three clear seams and split further only where change pressure is real.</p>
         </div>
       ),
     },
     {
       type: "additional-considerations",
-      title: "Where This Appears",
+      title: "Where SRP Appears in LLD Problems",
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <RichText>
-            <ul>
-            <li>**Parking Lot (#1)**: extract <code>PricingStrategy</code>, <code>SpotAllocation</code>, <code>PaymentGateway</code>, <code>TicketService</code></li>
-            <li>**Splitwise (#5)**: extract <code>ExpenseCalculator</code>, <code>BalanceManager</code>, <code>NotificationDispatcher</code></li>
-            <li>**Elevator (#3)**: extract <code>ElevatorController</code>, <code>RequestDispatcher</code>, <code>DoorManager</code>, <code>SafetyMonitor</code></li>
+          <p>Nearly every LLD problem applies this principle, so these five show it most plainly. In each one a different class owns a different reason to change.</p>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/02-snake-and-ladder" className="content-internal-link">Snake &amp; Ladder</Link> gives each job to its own class. <code>StandardDice</code> only produces rolls, <code>Board</code> only resolves a cell to the snake or ladder destination, and <code>GameManager</code> only runs the turn loop and detects the winner.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/31-in-memory-cache-lru" className="content-internal-link">In-Memory Cache (LRU/LFU)</Link> keeps entry lifespan in <code>CacheEntry</code> and keeps hit, miss and eviction counting in <code>CacheStats</code>. <code>InMemoryCache</code> only coordinates the two with its eviction strategy.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/64-pastebin-lld" className="content-internal-link">Pastebin (LLD)</Link> keeps <code>Base62Encoder</code> responsible only for turning numeric ids into short keys. <code>PasteService</code> owns storage, deduplication and expiry.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/63-distributed-lock" className="content-internal-link">Distributed Lock Manager</Link> splits locking from its safety checks. <code>DistributedLock</code> tracks its holder and fencing token, <code>FencingTokenValidator</code> rejects stale writes, and <code>DeadlockDetector</code> searches the wait-for graph for cycles.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/20-file-system" className="content-internal-link">File System (Unix-like)</Link> lets <code>File</code> own its content and lock, <code>Directory</code> own its children map, and <code>FileSystem</code> own path parsing and traversal.</li>
           </ul>
-          </RichText>
         </div>
       ),
     },
@@ -91,13 +93,14 @@ export const content: ProblemContent = {
                   language: "java",
                   code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// An order processing workflow composed of highly cohesive, single-focus
-// subservices.
+// An order placement workflow split into single-focus classes, instead of one
+// large OrderService that does everything.
 //
 // WHERE THE PRINCIPLE FITS IN:
-// The principle separates OrderValidator (validation), PricingService
-// (pricing), OrderRepository (DB persistence), and NotificationService
-// (notifications) instead of keeping them in a single massive OrderService.
+// OrderValidator owns validation, PricingService owns the discount,
+// OrderRepository owns persistence (simulated by a print) and
+// NotificationService owns the confirmation. OrderApplicationService is the
+// thin orchestrator that calls them in order.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Model ---
 class Order {

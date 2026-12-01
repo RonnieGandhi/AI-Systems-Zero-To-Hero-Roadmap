@@ -132,7 +132,7 @@ class DAGScheduler {
     
     private final ExecutorService executor = Executors.newFixedThreadPool(4);
     private final ReentrantLock schedulerLock = new ReentrantLock();
-    private boolean workflowFailed = false;
+    private volatile boolean workflowFailed = false;
 
     public void addStep(Step step) {
         steps.put(step.getId(), step);
@@ -488,7 +488,7 @@ runDriver();
 const pythonCode = `# ─── PYTHON BLUEPRINT ─────────────────────────────────────────────────────────
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Dict, Set
 
 class StepStatus:
@@ -566,6 +566,8 @@ class DAGScheduler:
         self.step_status: Dict[str, str] = {}
         self.lock = threading.RLock()
         self.workflow_failed = False
+        self.remaining = 0
+        self.done = threading.Event()
         self.executor = ThreadPoolExecutor(max_workers=4)
 
     def add_step(self, step: Step):
@@ -582,13 +584,17 @@ class DAGScheduler:
         context = {}
         roots = [id for id, deg in self.in_degree.items() if deg == 0]
         
-        futures = []
-        for root in roots:
-            futures.append(self.executor.submit(self._execute_node, root, context))
+        self.remaining = len(self.steps)
+        if self.remaining == 0:
+            self.done.set()
 
-        # Wait for all submitted node tasks to complete
-        for future in as_completed(futures):
-            pass
+        for root in roots:
+            self.executor.submit(self._execute_node, root, context)
+
+        # Wait until every step has completed or one has failed permanently,
+        # like the CountDownLatch in the Java blueprint. Child steps are submitted
+        # by worker threads, so waiting on the root futures alone would return early.
+        self.done.wait(timeout=10)
 
         if self.workflow_failed:
             print("\\n[SAGA TRIGGERED] Workflow failed. Executing compensation rollback...")
@@ -627,7 +633,10 @@ class DAGScheduler:
             if success and not self.workflow_failed:
                 self.step_status[step_id] = StepStatus.COMPLETED
                 self.completed_steps.append(step_id)
-                
+                self.remaining -= 1
+                if self.remaining == 0:
+                    self.done.set()
+
                 children = self.adj_list.get(step_id, [])
                 for child in children:
                     self.in_degree[child] -= 1
@@ -637,6 +646,7 @@ class DAGScheduler:
                 self.workflow_failed = True
                 self.step_status[step_id] = StepStatus.FAILED
                 print(f"[FAILED] Step {step_id} failed permanently.")
+                self.done.set()
 if __name__ == "__main__":
     print("--- Scenario 1: Successful DAG execution ---")
     success_scheduler = DAGScheduler()
@@ -869,7 +879,8 @@ Workflow Engine  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Thread-Safe Context Maps</strong>: Use thread-safe maps (e.g., <code>ConcurrentHashMap</code>) to allow safe parallel writes and reads.</li>
-            <li><strong>Atomic Step Transitions</strong>: Synchronize child decrement checks using atomic variables and thread locks to prevent duplicate execution triggers in parallel branches.</li>
+            <li><strong>Atomic Step Transitions</strong>: Synchronize child decrement checks using atomic variables and thread locks to prevent duplicate execution triggers in parallel branches. The Java <code>workflowFailed</code> flag is <code>volatile</code> so retry loops on other workers see a failure promptly.</li>
+            <li><strong>Fixed Worker Pool</strong>: Independent steps run in parallel on a fixed pool of 4 workers in the style of the <Link prefetch={false} href="/machine-coding/design-patterns/threadpool" className="content-internal-link">Thread Pool Pattern</Link>, which is <code>Executors.newFixedThreadPool(4)</code> in Java and <code>ThreadPoolExecutor(max_workers=4)</code> in Python. Steps never block on each other, because a finished step submits its ready children instead of waiting for them, so a small pool cannot deadlock on a deep graph. The caller waits on a <code>CountDownLatch</code> in Java and on a <code>threading.Event</code> in Python, and the TypeScript blueprint runs its parallel branches as promises on one thread.</li>
           </ul>
         </div>
       ),
@@ -905,7 +916,7 @@ Workflow Engine  ·  UML Class Diagram
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> packages each step&rsquo;s execute and compensate actions.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps retry and scheduling policies.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> keeps each step&rsquo;s work in the step and the ordering in the scheduler.</li>
           </ul>
         </div>
       ),

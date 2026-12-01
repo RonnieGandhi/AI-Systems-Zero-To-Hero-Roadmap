@@ -277,6 +277,7 @@ SADD moderation_tombstones:live-123 "881239589218311"`;
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "36-live-comments-system",
+  variantOf: { slug: "35-live-likes-reactions", baseTitle: "Design Live Likes & Reactions", relation: "variant", same: "Both shrink a huge write rate before fan-out, then publish through Redis Pub/Sub to about 100 WebSocket gateways holding 100K viewers each for a 10M viewer stream.", changes: ["Comments are unique text that cannot be summed, so a sampler keeps about 50 per second and host and moderator comments bypass it.", "Moderation is new, with a sub-millisecond dictionary filter, async ML scoring, `delete_comment` frames and shadow bans.", "Late joiners backfill from a Redis list of the last 100 comments and reconnects resume from `last_seen_comment_id`, not a count snapshot.", "Snowflake IDs give approximate order and a `client_message_id` key makes retries safe, in place of per user `action_seq` state."] },
   quickCard: {
     kind: "hld",
     archetype: "A 100K comments/sec fan-in against a 10M-viewer fan-out, solved by sampling to about 50/sec before a Redis Pub/Sub and WebSocket gateway hierarchy.",
@@ -306,7 +307,7 @@ export const content: ProblemContent = {
   category: "realtime-systems",
   difficulty: "hard",
   companies: ["Meta", "Google", "Twitch", "ByteDance"],
-  relatedConcepts: ["31-system-design-interview-patterns", "03-network-protocols-http-grpc-websocket-dns", "17-message-queues-fundamentals", "12-caching-patterns-and-invalidation"],
+  relatedConcepts: ["31-system-design-interview-patterns", "03-network-protocols-http-grpc-websocket-dns", "17-message-queues-fundamentals", "12-caching-patterns-and-invalidation", "39-real-time-delivery-websocket-sse-and-polling"],
   seniorDepth: {
     "slug": "36-live-comments-system",
     "targetLevel": "senior",
@@ -377,7 +378,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "What happens when a WebSocket server with 100K clients crashes?",
-        "answer": "Clients reconnect with exponential backoff and jitter (0-500ms) to avoid thundering herd. They send last_seen_comment_id so the new gateway subscribes first, buffers live frames briefly, replays the retained gap from the Redis recent buffer, and then drains the live buffer with client side deduplication. If the gap exceeds the retained buffer, historical Cassandra pagination is used instead. Snowflake IDs make approximate gap detection straightforward.",
+        "answer": "Clients reconnect with exponential backoff and jitter (0-500ms) to avoid thundering herd. They send last_seen_comment_id so the new gateway subscribes first, buffers live frames briefly, replays the retained gap from the Redis recent buffer, and then drains the live buffer with client side deduplication. If the gap exceeds the retained buffer, historical Cassandra pagination is used instead. Snowflake IDs are time ordered but not dense or consecutive, so a client cannot detect a missing comment from a jump between two ids and the ids only order comments. The server finds the gap instead, by locating the cursor in the Redis list and replaying everything pushed after it. To notice a silent drop while the socket stays open, the publisher can stamp each broadcast batch with a per stream sequence number (one Redis INCR per stream is cheap at 50 comments per second), and a client that sees a jump asks for a replay after its last contiguous number.",
         "level": "senior"
       },
       {
@@ -799,7 +800,7 @@ export const content: ProblemContent = {
                 <strong>Resumption Cursor Handoff</strong>: When reconnecting, the client includes its <code>last_seen_comment_id</code> in the WebSocket connection query parameters.
               </li>
               <li>
-                <strong>Server-Side Gap Replay</strong>: The new WebSocket gateway first subscribes the socket to the live Redis Pub/Sub channel and temporarily buffers those live frames. It then reads the Redis recent comments buffer (<code>recent_comments:&#123;stream_id&#125;</code>) for entries newer than <code>last_seen_comment_id</code>, sends the available gap, and drains the temporarily buffered live frames with client side deduplication. If the requested cursor is older than the retained Redis buffer, the gateway falls back to historical Cassandra pagination instead of assuming Redis can replay an unbounded gap. This ordering avoids the race between backfill and live subscription.
+                <strong>Server-Side Gap Replay</strong>: The new WebSocket gateway first subscribes the socket to the live Redis Pub/Sub channel and temporarily buffers those live frames. It then reads the Redis recent comments buffer (<code>recent_comments:&#123;stream_id&#125;</code>), locates <code>last_seen_comment_id</code> in the list, sends everything pushed after it, and drains the temporarily buffered live frames with client side deduplication. If the requested cursor is no longer in the retained Redis buffer, the gateway falls back to historical Cassandra pagination instead of assuming Redis can replay an unbounded gap. The cursor is matched by position in the list because Snowflake IDs only order comments. They are time ordered but not dense or consecutive, and IDs from different Comment Service instances can be slightly out of order, so neither an ID gap nor a plain greater than comparison is a reliable gap detector. This ordering avoids the race between backfill and live subscription.
               </li>
             </ul>
           </section>

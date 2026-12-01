@@ -288,7 +288,7 @@ Rollup 3 (1d avg/max)     retain 5+ years    cold archive (Parquet)`} />
           <p className="text-sm">In interviews, route metrics dashboards to a TSDB, business analytics over click events to Kafka and a columnar warehouse, and grep-able logs to a search index. Many production stacks use all three with clear boundaries.</p>
 
           <h3>Capacity Sketch</h3>
-          <p className="text-sm">10k pods x 500 metrics x 1 sample per 15s is roughly 333k samples per second. At ~2 bytes compressed per sample (optimistic), that is ~600 MB per minute raw, and retention and cardinality multiply this quickly. Always estimate the <strong>active series count</strong> (unique metric and label combinations), not just the sample rate.</p>
+          <p className="text-sm">10k pods x 500 metrics x 1 sample per 15s is roughly 333k samples per second. At ~2 bytes compressed per sample (optimistic), that is about 40 MB per minute raw (333k x 2 B x 60 s), and retention and cardinality multiply this quickly. Always estimate the <strong>active series count</strong> (unique metric and label combinations), not just the sample rate.</p>
         </div>
       ),
     },

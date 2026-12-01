@@ -110,7 +110,7 @@ export const content: ProblemContent = {
   difficulty: "medium",
   companies: ["Uber", "Lyft", "Grab", "Didi", "Google"],
   apiErrorDomains: ["realtime"],
-  relatedConcepts: ["31-system-design-interview-patterns", "09-sharding-and-partitioning", "03-network-protocols-http-grpc-websocket-dns", "12-caching-patterns-and-invalidation"],
+  relatedConcepts: ["31-system-design-interview-patterns", "09-sharding-and-partitioning", "03-network-protocols-http-grpc-websocket-dns", "12-caching-patterns-and-invalidation", "41-geospatial-indexing-geohash-quadtree-and-s2"],
   seniorDepth: {
     "slug": "19-ride-hailing-uber",
     "targetLevel": "senior",
@@ -163,7 +163,7 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "How do S2 and H3 compare for driver location indexing, and which is preferable for ride hailing?",
-        "answer": "Both partition the Earth into hierarchical cells. Google's S2 uses spherical geometry with a cubic projection across 30 levels, while Uber's H3 uses a hierarchical hexagonal grid that provides more uniform local neighborhoods for proximity queries. H3 is a strong fit for ride hailing because its cells provide predictable neighbor expansion with less boundary distortion than a square grid. In practice, the system maps each H3 cell to a Redis set containing driver IDs. For queries, the matching engine expands a fixed k-ring around the pickup cell at resolution 9, using 19 cells for a k = 2 example, merges the candidate sets, and filters by availability and rating. On each location ping, the service moves the driver between the previous and new H3 cell sets while updating the latest timestamp and sequence. Older sequence values and timestamps are ignored so delayed packets cannot move a driver backward. For a fixed k, neighbor expansion is bounded, while candidate filtering remains proportional to the returned driver set. Resolution 8 (around 460-meter edges) is used for highway tracking, whereas resolution 9 serves dense urban matching.",
+        "answer": "Both partition the Earth into hierarchical cells. Google's S2 uses spherical geometry with a cubic projection across 30 levels, while Uber's H3 uses a hierarchical hexagonal grid that provides more uniform local neighborhoods for proximity queries. H3 is a strong fit for ride hailing because its cells provide predictable neighbor expansion with less boundary distortion than a square grid. In practice, the system maps each H3 cell to a Redis set containing driver IDs. For queries, the matching engine expands a fixed k-ring around the pickup cell at resolution 9, using 19 cells for a k = 2 example, merges the candidate sets, and filters by availability and rating. On each location ping, the service moves the driver between the previous and new H3 cell sets while updating the latest timestamp and sequence. Older sequence values and timestamps are ignored so delayed packets cannot move a driver backward. For a fixed k, neighbor expansion is bounded, while candidate filtering remains proportional to the returned driver set. Resolution 8 (around 531-meter edges) is used for highway tracking, whereas resolution 9 serves dense urban matching.",
         "level": "senior"
       },
       {
@@ -372,7 +372,7 @@ export const content: ProblemContent = {
               <li><strong>GeoHash with Redis</strong>: Encodes latitude and longitude into hierarchical string prefixes where proximate points share common prefixes. While straightforward, Redis single-threaded write bottlenecks make sustaining 500K location updates per second difficult without extensive manual sharding.</li>
               <li><strong>QuadTree</strong>: Recursively partitions two-dimensional space into four quadrants where each leaf node bounds at most ~100 drivers. The driver payload alone would require about 128 MB at 64 bytes per driver, before accounting for tree nodes and other index overhead. The structure can then be naturally sharded along metropolitan boundaries.</li>
               <li><strong>Google S2 Geometry</strong>: Projects the spherical Earth onto the faces of an enclosing cube using hierarchical Hilbert curve space-filling cells across 30 levels, with each cell referenced by a 64-bit integer identifier.</li>
-              <li><strong>Uber H3 Hexagonal Grid</strong>: H3 provides 16 hierarchical resolutions. Resolution 9 has approximately 0.1 km&sup2; nominal cell areas with roughly 174-meter edges. Its hexagonal layout gives more uniform local neighborhoods than a square grid, which makes radial k-ring expansion predictable. For a fixed k, neighbor expansion is bounded, while filtering remains proportional to the returned driver set.</li>
+              <li><strong>Uber H3 Hexagonal Grid</strong>: H3 provides 16 hierarchical resolutions. Resolution 9 has an average cell area of about 0.105 km&sup2; with edges of about 201 meters, and resolution 7 (used for surge zones) has about 5.16 km&sup2; with edges of about 1.41 km. Its hexagonal layout gives more uniform local neighborhoods than a square grid, which makes radial k-ring expansion predictable. For a fixed k, neighbor expansion is bounded, while filtering remains proportional to the returned driver set.</li>
             </ul>
           </section>
           <section>

@@ -667,7 +667,10 @@ File System (Unix-like)  ·  UML Class Diagram
             <li><strong>Composite Design Pattern (Directories / Files)</strong>:
               By forcing directories and files to inherit from the same <code>FileSystemNode</code> class, callers treat folders and leaf files uniformly, satisfying both SRP and OCP.
             </li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>:
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/liskovsubstitution" className="content-internal-link">Liskov Substitution Principle (LSP)</Link> (Node Contract)</strong>:
+              <code>FileSystemNode</code> declares only <code>isDirectory()</code> and <code>getSize()</code>, which both <code>File</code> and <code>Directory</code> can honor. <code>Directory.getSize()</code> sums its children by calling <code>getSize()</code> on each without asking what kind of node it is. Operations that exist on one kind only, such as <code>read()</code> and <code>write()</code> on <code>File</code> and <code>addChild</code> on <code>Directory</code>, stay off the base class, so no node has to fake an operation it cannot do.
+            </li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility Principle (SRP)</Link></strong>:
               <code>File</code> manages raw content access and locks; <code>Directory</code> maintains children collections and structure; <code>FileSystem</code> coordinates parsing and traversal operations.
             </li>
           </ul>
@@ -724,7 +727,8 @@ File System (Unix-like)  ·  UML Class Diagram
             When multiple threads navigate, edit, or delete files concurrently within the directory tree, structural conflicts can occur:
           </p>
           <ul>
-            <li><strong>Fine-Grained ReadWriteLocks</strong>: Guard individual files and directories with read-write locks (<code>ReentrantReadWriteLock</code>) to allow parallel reads while ensuring exclusive writes.</li>
+            <li><strong>Fine-Grained ReadWriteLocks</strong>: Guard individual files and directories with read-write locks (<code>ReentrantReadWriteLock</code>) to allow parallel reads while ensuring exclusive writes. The <Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link> page describes the pattern, and here <code>File.read</code> and <code>Directory.getChildren</code> take the read lock while <code>File.write</code>, <code>addChild</code> and <code>removeChild</code> take the write lock.</li>
+            <li><strong>Global Tree Lock</strong>: In Java, <code>FileSystem</code> also holds one global read-write lock. <code>resolvePath</code> takes the read lock, and <code>mkdir</code> and <code>createFile</code> take the write lock. <code>createFile</code> calls <code>mkdir</code> and <code>resolvePath</code> while it holds the write lock, which works only because <code>ReentrantReadWriteLock</code> lets the owner of the write lock acquire the write or read lock again.</li>
             <li><strong>Atomic Subtree Locks</strong>: Directory edits (adding or removing children) acquire target directory locks exclusively to prevent list corruption.</li>
           </ul>
         </div>

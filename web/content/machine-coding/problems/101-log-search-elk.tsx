@@ -44,7 +44,7 @@ class IndexSegment {
     private final String id;
     private final long startTime;
     private final long endTime;
-    private StorageTier tier = StorageTier.HOT;
+    private volatile StorageTier tier = StorageTier.HOT; // written under the engine lock, read without it
     private final List<LogEvent> logs = new CopyOnWriteArrayList<>();
     private final ConcurrentHashMap<String, List<LogEvent>> invertedIndex = new ConcurrentHashMap<>();
 
@@ -63,7 +63,8 @@ class IndexSegment {
     }
 
     public List<LogEvent> search(String keyword) {
-        return invertedIndex.getOrDefault(keyword.toLowerCase(), Collections.emptyList());
+        List<LogEvent> postings = invertedIndex.get(keyword.toLowerCase());
+        return postings == null ? Collections.emptyList() : Collections.unmodifiableList(postings);
     }
 
     public String getId() { return id; }
@@ -71,8 +72,14 @@ class IndexSegment {
     public long getEndTime() { return endTime; }
     public StorageTier getTier() { return tier; }
     public void setTier(StorageTier tier) { this.tier = tier; }
-    public List<LogEvent> getLogs() { return logs; }
-    public Map<String, List<LogEvent>> getInvertedIndex() { return invertedIndex; }
+    public List<LogEvent> getLogs() { return Collections.unmodifiableList(logs); }
+
+    // A snapshot of the posting lists, each one read-only, so a caller cannot change the live index.
+    public Map<String, List<LogEvent>> getInvertedIndex() {
+        Map<String, List<LogEvent>> snapshot = new HashMap<>();
+        invertedIndex.forEach((token, postings) -> snapshot.put(token, Collections.unmodifiableList(postings)));
+        return Collections.unmodifiableMap(snapshot);
+    }
 }
 
 class LogSearchEngine {
@@ -134,7 +141,7 @@ class LogSearchEngine {
     }
 
     public List<IndexSegment> getSegments() {
-        return segments;
+        return Collections.unmodifiableList(segments);
     }
 }
 
@@ -290,7 +297,7 @@ export class LogSearchEngine {
   }
 
   public getSegments(): IndexSegment[] {
-    return this.segments;
+    return [...this.segments];
   }
 }
 
@@ -462,8 +469,9 @@ export const content: ProblemContent = {
       "StorageTier",
     ],
     patterns: [
-      { pattern: "State", where: "`StorageTier` (HOT, WARM, COLD, PURGED) changes a segment's read and write behavior and latency as it ages." },
-      { pattern: "Observer", where: "Log watchers receive ingestion errors and trigger console trackers to start an immediate sweep." },
+      { pattern: "Inverted index", where: "Each `IndexSegment` maps every lowercase token to the events containing it, so a keyword query reads one posting list." },
+      { pattern: "Time-partitioned segments", where: "`LogSearchEngine` seals the hot segment at a time boundary, and `query()` skips any segment whose time range does not overlap." },
+      { pattern: "Tier lifecycle enum", where: "`manageTiers()` advances `StorageTier` by segment age and `query()` skips PURGED ones. It is a flag, not a State class hierarchy." },
     ],
     keyIdea: "Seal the hot segment when a log's timestamp crosses its end boundary, so an unbounded stream becomes immutable time-bounded shards. A query prunes by time overlap first, then runs the inverted index on survivors only.",
     hazard: "Two threads crossing the boundary could both rotate. In Java, `ingest()` checks the boundary and calls `rotate()` inside one `synchronized` method and `query()` reads copy-on-write snapshots. Python has no lock.",
@@ -576,8 +584,9 @@ Log Search (ELK-style)  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>State Pattern (Tier Management)</strong>: Adapts segment read/write behaviors and latency metrics according to their current tier state.</li>
-            <li><strong>Observer Pattern (Log Watchers)</strong>: Publishes ingestion errors directly to console trackers to launch immediate system sweeps.</li>
+            <li><strong>Inverted Index (Posting Lists)</strong>: <code>IndexSegment.index()</code> adds each event to the posting list of every lowercase token in its message, and <code>search()</code> reads one list instead of scanning the segment.</li>
+            <li><strong>Time-Partitioned Segments (Rotation)</strong>: <code>LogSearchEngine</code> seals the hot segment when a log passes its end time and opens a new one, and <code>query()</code> checks each segment's time range before it searches it.</li>
+            <li><strong>Tier Lifecycle (Enum, Not a State Hierarchy)</strong>: <code>manageTiers()</code> moves each sealed segment through <code>WARM</code>, <code>COLD</code> and <code>PURGED</code> by age, and <code>query()</code> skips purged ones. A State pattern with one class per tier would only pay off if each tier needed its own read and write behavior, and the blueprint only flips a flag.</li>
           </ul>
         </div>
       ),
@@ -627,10 +636,10 @@ Log Search (ELK-style)  ·  UML Class Diagram
           </p>
           <h3>What the Blueprint Does Not Guard</h3>
           <p>
-            The Java <code>tier</code> field is a plain field, not <code>volatile</code>. It is written under the engine lock in <code>manageTiers()</code> but read without the lock in <code>query()</code>, so a reader can briefly act on a stale tier. Here that is harmless, because the stale value can only be an older tier and a segment marked <code>PURGED</code> still holds its data, since purging only flips the flag. Making the field <code>volatile</code> is cheap, and a purge that really deletes segment files must first wait for in-flight queries to finish, usually with a reference count per segment.
+            The Java <code>tier</code> field is <code>volatile</code>. It is written under the engine lock in <code>manageTiers()</code> but read without the lock in <code>query()</code>, so <code>volatile</code> is what makes a new tier visible to a reader right away. A query can still be running when a segment is demoted, so it may act on the older tier for one more pass. That is harmless here, because a segment marked <code>PURGED</code> still holds its data, since purging only flips the flag. A purge that really deletes segment files must first wait for in-flight queries to finish, usually with a reference count per segment.
           </p>
           <p>
-            A query is not a point-in-time view of an ingest. It can run after <code>logs.add()</code> but before the posting lists are updated and miss an event that is still being indexed, which matches the near-real-time visibility that real engines expose through a refresh interval. The accessors <code>getSegments()</code>, <code>getLogs()</code> and <code>getInvertedIndex()</code> hand out the live collections, so a caller can mutate them outside the lock, and production code returns read-only views.
+            A query is not a point-in-time view of an ingest. It can run after <code>logs.add()</code> but before the posting lists are updated and miss an event that is still being indexed, which matches the near-real-time visibility that real engines expose through a refresh interval. In Java, <code>getSegments()</code> and <code>getLogs()</code> return unmodifiable views, <code>getInvertedIndex()</code> returns a snapshot whose posting lists are read-only, and <code>search()</code> returns a read-only view, so a caller cannot change the collections outside the lock. The <code>IndexSegment</code> objects inside <code>getSegments()</code> are still the live ones, so a caller can reach <code>setTier()</code> and <code>index()</code> on them, and production code hides those behind a narrower read-only interface. The TypeScript <code>getSegments()</code> returns a copy of the array but its segments are live, and the Python blueprint exposes its attributes directly.
           </p>
           <p>
             Ingest is not idempotent. The event id is generated inside the constructor or the engine, a random UUID in Java and Python and a random string in TypeScript, so a retried ingest indexes a duplicate. Production pipelines let the producer assign the id and make the write an upsert. Everything here is also per process. Several ingest nodes would each rotate on their own clock, so a cluster evaluates one shared rollover policy in a single place instead of trusting every node's clock.
@@ -679,7 +688,7 @@ Log Search (ELK-style)  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns &amp; Concepts</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> drives per-segment behavior across hot, warm, and cold tiers.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> is what a segment's hot, warm and cold tiers would grow into if each needed its own read and write behavior. The blueprint keeps the tier as a plain enum.</li>
             <li><Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing &amp; Query Optimization</Link> explains time pruning plus inverted lookup.</li>
           </ul>
         </div>

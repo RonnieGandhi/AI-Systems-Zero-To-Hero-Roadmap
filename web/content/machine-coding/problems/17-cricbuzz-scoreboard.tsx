@@ -123,6 +123,11 @@ class MatchScorecard {
     }
 
     public void recordBall(int over, int ball, String bowler, String batsman, int runs, OutcomeType type, String extraCommentary) {
+        int runsSnapshot;
+        int wicketsSnapshot;
+        double overs;
+        int projected;
+        String commentary;
         lock.writeLock().lock();
         try {
             int runsScored = runs;
@@ -137,7 +142,7 @@ class MatchScorecard {
                 ballsBowled++;
             }
 
-            String commentary = String.format("Over %d.%d: %s to %s -> %s (Runs: %d)", 
+            commentary = String.format("Over %d.%d: %s to %s -> %s (Runs: %d)",
                 over, ball, bowler, batsman, type, runsScored);
             if (extraCommentary != null && !extraCommentary.isEmpty()) {
                 commentary += " | " + extraCommentary;
@@ -146,18 +151,21 @@ class MatchScorecard {
             Delivery delivery = new Delivery(over, ball, bowler, batsman, runsScored, type, commentary);
             deliveries.add(delivery);
 
-            double overs = (ballsBowled / 6) + ((ballsBowled % 6) / 10.0);
-            int projected = projectionStrategy.projectFinalScore(totalRuns, ballsBowled, totalBalls, wickets);
+            overs = (ballsBowled / 6) + ((ballsBowled % 6) / 10.0);
+            projected = projectionStrategy.projectFinalScore(totalRuns, ballsBowled, totalBalls, wickets);
 
-            notifyObservers(overs, projected, commentary);
+            // Decide inside the lock what to publish, but call the observers only after unlocking
+            runsSnapshot = totalRuns;
+            wicketsSnapshot = wickets;
         } finally {
             lock.writeLock().unlock();
         }
+        notifyObservers(runsSnapshot, wicketsSnapshot, overs, projected, commentary);
     }
 
-    private void notifyObservers(double overs, int projected, String commentary) {
+    private void notifyObservers(int runsSnapshot, int wicketsSnapshot, double overs, int projected, String commentary) {
         for (ScoreObserver obs : observers) {
-            obs.onScoreUpdate(matchId, totalRuns, wickets, overs, projected, commentary);
+            obs.onScoreUpdate(matchId, runsSnapshot, wicketsSnapshot, overs, projected, commentary);
         }
     }
 }
@@ -309,11 +317,13 @@ export class MatchScorecard {
     const overs = Math.floor(this.ballsBowled / 6) + (this.ballsBowled % 6) / 10;
     const projected = this.projectionStrategy.projectFinalScore(this.totalRuns, this.ballsBowled, this.totalBalls, this.wickets);
 
-    this.notifyObservers(overs, projected, commentary);
+    // Capture the snapshot first, then publish it. An observer that calls back into the
+    // scorecard cannot change the values the remaining observers receive.
+    this.notifyObservers(this.totalRuns, this.wickets, overs, projected, commentary);
   }
 
-  private notifyObservers(overs: number, projected: number, commentary: string): void {
-    this.observers.forEach((obs) => obs.onScoreUpdate(this.matchId, this.totalRuns, this.wickets, overs, projected, commentary));
+  private notifyObservers(runsSnapshot: number, wicketsSnapshot: number, overs: number, projected: number, commentary: string): void {
+    [...this.observers].forEach((obs) => obs.onScoreUpdate(this.matchId, runsSnapshot, wicketsSnapshot, overs, projected, commentary));
   }
 }
 
@@ -441,12 +451,17 @@ class MatchScorecard:
 
             overs = (self.balls_bowled // 6) + (self.balls_bowled % 6) / 10.0
             projected = self.projection_strategy.project_final_score(self.total_runs, self.balls_bowled, self.total_balls, self.wickets)
-            
-            self._notify_observers(overs, projected, commentary)
 
-    def _notify_observers(self, overs: float, projected: int, commentary: str):
-        for observer in self.observers:
-            observer.on_score_update(self.match_id, self.total_runs, self.wickets, overs, projected, commentary)
+            # Decide inside the lock what to publish, but call the observers only after unlocking
+            runs_snapshot = self.total_runs
+            wickets_snapshot = self.wickets
+            observers_snapshot = list(self.observers)
+
+        self._notify_observers(observers_snapshot, runs_snapshot, wickets_snapshot, overs, projected, commentary)
+
+    def _notify_observers(self, observers, runs: int, wickets: int, overs: float, projected: int, commentary: str):
+        for observer in observers:
+            observer.on_score_update(self.match_id, runs, wickets, overs, projected, commentary)
 
 # Driver Execution
 if __name__ == "__main__":
@@ -480,10 +495,10 @@ export const content: ProblemContent = {
       { pattern: "Strategy", where: "`ProjectionStrategy` swaps `CurrentRunRateProjector` and `DefensiveMatchProjector` at runtime via `setProjectionStrategy`." },
     ],
     keyIdea: "Track runs and legal balls as two independent counters. A wide or no-ball adds a run but is not a legal delivery, so `ballsBowled` stays put and the over count and run rate stay honest.",
-    hazard: "Readers seeing runs updated without the matching ball count. `recordBall` updates runs, wickets, `ballsBowled`, the delivery list and the projection under the write lock of a `ReentrantReadWriteLock`.",
+    hazard: "A slow or re-entrant observer stalling the scorer. `recordBall` changes state under the write lock, copies a snapshot, and calls observers only after unlocking. Concurrent scorers may notify out of order.",
     extensions: [
       "Add a bowler and batsman stats observer that aggregates from each `Delivery`.",
-      "Notify observers outside the write lock, so a slow dashboard cannot hold up the next `recordBall`.",
+      "Stamp each snapshot with a sequence number so observers can discard an update that arrives after a newer one.",
       "Support a second innings with a target and a required-run-rate projection as a new `ProjectionStrategy`.",
     ],
   },
@@ -541,7 +556,7 @@ Cricbuzz Scoreboard  ·  UML Class Diagram
                                   │ + recordBall(over, ball, bowler, batsman, runs, type, note): void  «write»  │
                                   │ + addObserver / removeObserver(o): void                                     │
                                   │ + setProjectionStrategy(s): void                                            │
-                                  │ - notifyObservers(overs, proj, note): void                                  │
+                                  │ - notifyObservers(runs, wkts, overs, proj, note): void                      │
                                   └──────────────────────────────────────┬──────────────────────────────────────┘
                                                                          │
                  ┌───────────────────────────────────────────────────────┼───────────────────────────────────────────────────────────────────┐
@@ -582,7 +597,7 @@ Cricbuzz Scoreboard  ·  UML Class Diagram
           <ul>
             <li><strong>Push-based observers</strong>: <code>MatchScorecard</code> notifies each <code>ScoreObserver</code> with a full snapshot, so dashboards never poll or reach back into the scorecard.</li>
             <li><strong>Swappable forecasts</strong>: <code>ProjectionStrategy</code> isolates the run-rate maths, letting the match switch between aggressive and defensive models at runtime.</li>
-            <li><strong>Read-write separation</strong>: the scorecard guards its counters with a read-write lock so many readers see consistent stats while a ball is recorded exclusively.</li>
+            <li><strong>Read-write separation</strong>: the scorecard guards its counters with a read-write lock, so a ball is recorded exclusively and the observers are called only after that lock is released.</li>
           </ul>
         </div>
       ),
@@ -635,15 +650,17 @@ Cricbuzz Scoreboard  ·  UML Class Diagram
           <h3>Ball Score Aggregator Pipeline</h3>
           <ol>
             <li>Scorer inputs details: <code>recordBall(over, ball, bowler, batsman, runs, type, extraCommentary)</code>.</li>
-            <li>Instantiate new <code>Delivery</code> object and push to delivery history array.</li>
-            <li>Acquire exclusive scorecard lock:
+            <li>Acquire the exclusive scorecard write lock. Inside it:
               <ol type="a">
-                <li>If outcome is a Wicket, increment wickets counter.</li>
-                <li>Otherwise, parse runs and increment total runs (accounting for extra runs like Wide or No Ball).</li>
+                <li>Add the runs to the total, plus one extra run for a Wide or No Ball, and increment the wickets counter if the outcome is a Wicket.</li>
+                <li>Increment <code>ballsBowled</code> only for a legal delivery, which excludes a Wide or No Ball.</li>
+                <li>Instantiate the new <code>Delivery</code> object and append it to the delivery history.</li>
+                <li>Execute the selected <code>ProjectionStrategy</code> to estimate the final innings score.</li>
+                <li>Copy the total runs, wickets, overs, projection and commentary into local variables. This is the snapshot to publish.</li>
               </ol>
             </li>
-            <li>Execute the selected <code>ProjectionStrategy</code> to estimate final innings score.</li>
-            <li>Loop over registered observers, dispatching scoring updates dynamically.</li>
+            <li>Release the write lock.</li>
+            <li>Loop over the registered observers and send each one the snapshot. No scorecard lock is held, so a slow observer does not block the next ball and an observer that calls back into the scorecard cannot deadlock.</li>
           </ol>
         </div>
       ),
@@ -658,8 +675,9 @@ Cricbuzz Scoreboard  ·  UML Class Diagram
             When thousands of users poll scorecards while scorers enter delivery outcomes in real-time, concurrency issues arise:
           </p>
           <ul>
-            <li><strong>Read-Write Locks (ReentrantReadWriteLock)</strong>: Allow high-throughput concurrent reads of match statistics while ensuring that recording a ball has exclusive write-lock protection to keep statistics consistent.</li>
-            <li><strong>Copy-On-Write Observers</strong>: Manage observer registers using safe collection wrappers (<code>CopyOnWriteArrayList</code>) to prevent thread collision during updates.</li>
+            <li><strong>Read-Write Locks (ReentrantReadWriteLock)</strong>: <code>recordBall()</code> takes the write lock so the runs, wickets, <code>ballsBowled</code>, delivery list, and projection change together. The blueprint has no polling getter yet, so nothing takes the read lock today. A getter for a polling endpoint would take it, letting many pollers read in parallel between balls.</li>
+            <li><strong>Publish After Unlocking</strong>: Inside the critical section <code>recordBall()</code> copies the total runs, wickets, overs, projection, and commentary into local variables. It releases the write lock and only then calls each observer with that snapshot. Observers are arbitrary code, so calling them under the lock would let a slow dashboard stall every scorer, and a dashboard that calls back into the scorecard (for example to switch the projection) could deadlock, notably on the non-reentrant Python lock. The trade-off is ordering. Two scorers recording balls at once may have their notifications delivered in the opposite order, which is why each one carries a full snapshot and a sequence number is listed as an extension. This matches the fix described on the <Link prefetch={false} href="/machine-coding/problems/24-inventory-management" className="content-internal-link">Inventory Management</Link> page.</li>
+            <li><strong>Copy-On-Write Observers</strong>: Manage observer registers using safe collection wrappers (<code>CopyOnWriteArrayList</code>) to prevent thread collision during updates. Because the observers run outside the lock, the Python blueprint copies its observer list inside the lock and iterates the copy, and the TypeScript blueprint iterates a copy so an observer that unsubscribes mid-notification skips nobody.</li>
           </ul>
         </div>
       ),

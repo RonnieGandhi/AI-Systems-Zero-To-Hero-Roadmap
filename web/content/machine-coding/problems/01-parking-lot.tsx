@@ -755,7 +755,7 @@ export const content: ProblemContent = {
       "PaymentFactory",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`PricingStrategy` swaps hourly and flat-rate fees without touching exit-gate logic." },
+      { pattern: "Strategy", where: "`PricingStrategy` lets the fee rule change without touching exit-gate logic, and `HourlyPricing` is the shipped rule." },
       { pattern: "Singleton", where: "One `ParkingLot` is the source of truth across every gate." },
       { pattern: "Factory", where: "`PaymentFactory` resolves Cash, Card or UPI at checkout." },
     ],
@@ -883,13 +883,19 @@ Parking Lot  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Pattern (Fee Calculation)</strong>:
-              Injecting a <code>PricingStrategy</code> interface (with concrete implementations like <code>HourlyPricing</code> and <code>FlatRatePricing</code>) into the billing engine allows easy adjustments without rewriting exit-gate ticket verification.
+              Injecting a <code>PricingStrategy</code> interface into the billing engine allows easy adjustments without rewriting exit-gate ticket verification. The blueprint ships one implementation, <code>HourlyPricing</code>, and a flat rate or any other rule would be one more class.
             </li>
             <li><strong>Singleton Pattern (ParkingLot)</strong>:
               Orchestrating state across distinct physical gates requires a single, concurrent source of truth (<code>ParkingLot</code>) to prevent overallocation or inconsistent occupancy counts.
             </li>
             <li><strong>Factory Pattern (Payment Processor)</strong>:
               Resolves dynamic payment modes (Cash, Card, UPI) through a factory at checkout, which keeps the checkout controller decoupled from every concrete payment class.
+            </li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open Closed Principle (OCP)</Link> (Pricing Rules)</strong>:
+              <code>ParkingLot</code> depends only on the <code>PricingStrategy</code> interface and accepts a new rule through <code>setPricingStrategy</code>, so a weekend surcharge or a seasonal rate adds a class and leaves the lot unchanged.
+            </li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/liskovsubstitution" className="content-internal-link">Liskov Substitution Principle (LSP)</Link> (Vehicles and Payments)</strong>:
+              <code>Motorcycle</code>, <code>Car</code> and <code>Truck</code> add nothing to <code>Vehicle</code>, and <code>CashPayment</code>, <code>CardPayment</code> and <code>UPIPayment</code> all honor <code>process()</code>, so checkout calls it without asking which payment it holds.
             </li>
           </ul>
         </div>

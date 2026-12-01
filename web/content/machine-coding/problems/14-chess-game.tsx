@@ -660,7 +660,7 @@ export const content: ProblemContent = {
       "King",
     ],
     patterns: [
-      { pattern: "Strategy (polymorphic pieces)", where: "Each `Piece` subclass owns its `isValidMove`, so the game loop never switches on piece type." },
+      { pattern: "Polymorphic pieces (LSP)", where: "Each `Piece` subclass owns its `isValidMove`, so the game loop never switches on piece type." },
       { pattern: "Command", where: "`Move` stores the captured piece and has `execute(board)` and `undo(board)`, which drives both legality testing and the undo stack." },
     ],
     keyIdea: "A move is legal in two layers. The piece geometry must pass with a clear path, and the move must not leave your own king attacked. Check detection reuses the same `isValidMove` against the king's square.",
@@ -789,11 +789,11 @@ Chess Game  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Polymorphic Strategy Pattern (Movement Vectors)</strong>:
-              Instead of using ugly switch cases matching piece names to resolve movement boundaries, each piece subclass encapsulates its own validation rules, adhering to the Open-Closed Principle.
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/liskovsubstitution" className="content-internal-link">Liskov Substitution Principle (LSP)</Link> (Polymorphic Movement Rules)</strong>:
+              Instead of using switch cases that match piece names to resolve movement boundaries, each subclass of <code>Piece</code> implements its own <code>isValidMove</code>. The game calls it on any piece, both when it validates a move and when it scans for an attacker of the king, without testing the piece type. This is plain subtype polymorphism and not a Strategy object, because no piece holds a swappable rule. It also keeps the design open to new pieces without edits to the game loop.
             </li>
             <li><strong>Command Pattern (Move Reversals)</strong>:
-              Each player action is encapsulated within a <code>Move</code> object, enabling robust structural undo/redo operations simply.
+              Each player action is encapsulated within a <code>Move</code> object that remembers the captured piece, so <code>undo(board)</code> restores both squares exactly. The blueprint implements undo only, and redo is left as an extension.
             </li>
           </ul>
         </div>
@@ -854,7 +854,7 @@ Chess Game  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Synchronized Turn Controls</strong>: Game session updates run under exclusive player locks, discarding actions from out-of-turn threads.</li>
-            <li><strong>Atomic Board Snapshots</strong>: Duplicate board states prior to moves simulations to calculate check exposure securely without polluting live arrays.</li>
+            <li><strong>Make-Test-Unmake Under the Lock</strong>: The check simulation applies the move to the live board and rolls it back with <code>undo</code>, so nothing is cloned. The whole of <code>playMove</code> and <code>undo</code> runs under <code>gameLock</code>, which keeps any other thread from seeing the temporary position.</li>
           </ul>
         </div>
       ),
@@ -889,7 +889,7 @@ Chess Game  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> expresses each piece&rsquo;s movement rule as its own polymorphic behaviour.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> is the nearest GoF pattern to each piece&rsquo;s movement rule, though here the rule is chosen by subclass and not by a swappable strategy object.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> captures each move so it can be applied and reversed.</li>
           </ul>
         </div>

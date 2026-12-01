@@ -738,14 +738,14 @@ export const content: ProblemContent = {
       "PNRStatus",
     ],
     patterns: [
-      { pattern: "State", where: "`PNRStatus` moves a ticket from `WAITLISTED` to `CONFIRMED` to `CANCELLED`, and only a cancellation frees capacity." },
-      { pattern: "Strategy", where: "Refund slabs by hours to departure sit behind one policy, so the cancellation flow stays unchanged when the rule does." },
+      { pattern: "Per-Segment Locking", where: "One `ReentrantLock` per train and date serializes booking and cancellation, so unrelated trains never contend." },
+      { pattern: "Iterator", where: "Java's `processWaitlistPromotions` walks a `CopyOnWriteArrayList` snapshot iterator, so removing a confirmed PNR mid-loop is safe." },
     ],
     keyIdea: "Quotas are separate counters over one physical seat pool. A request tries its preferred quota, then the shared General pool, else it waitlists. Promotion is event-driven and runs only on cancellation, walking the waitlist in queue order.",
     hazard: "Two bookings racing for the last seats of one train and date. `bookTicket()` and `cancelTicket()` hold one `ReentrantLock` per train and date while they check quota, deduct, assign seats and promote.",
     extensions: [
       "Add an RAC status between waitlist and confirmed as one more `PNRStatus` transition.",
-      "Make refunds depend on quota, for example no refund on Tatkal, by swapping the refund strategy.",
+      "Make refunds depend on quota, for example no refund on Tatkal, by extracting `computeRefund` into a swappable refund strategy.",
       "Track availability per leg of a multi-stop route by keying seat pools on journey segment.",
     ],
   },
@@ -762,8 +762,8 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Hierarchical Quota Allocation Engine</strong>: Handles General, Tatkal, Ladies, and Foreign Quotas with automatic General pool fallbacks.</li>
-              <li><strong>Waitlist/RAC State Machine Management</strong>: Holds waitlisted PNR entities and resolves active promotions automatically upon cancellation.</li>
-              <li><strong>PNR lifecycle Transitioning</strong>: Enforces strict transitions so a <code>WAITLISTED</code> ticket becomes <code>CONFIRMED</code> when a cancellation frees capacity.</li>
+              <li><strong>Waitlist Management</strong>: Holds waitlisted PNR entities and resolves active promotions automatically upon cancellation.</li>
+              <li><strong>PNR Lifecycle Transitions</strong>: A <code>WAITLISTED</code> ticket becomes <code>CONFIRMED</code> when a cancellation frees capacity, and a <code>CANCELLED</code> PNR cannot be cancelled again.</li>
               <li><strong>Dynamic Hourly Refund Engine</strong>: Automatically calculates refunds based on standard cancellation policies.</li>
             </ul>
           </section>
@@ -840,9 +840,10 @@ Railway Booking System  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>State Pattern</strong>: Controls PNR transitions cleanly as a ticket moves from waitlisted to confirmed to cancelled.</li>
-            <li><strong>Strategy Pattern</strong>: Encapsulates custom refund rules depending on hourly intervals.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates segment seat layouts mapping from ticket pricing and refund pipelines.</li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/iterator" className="content-internal-link">Iterator Pattern</Link> (Waitlist Promotion)</strong>: In the Java blueprint, <code>processWaitlistPromotions</code> iterates a <code>CopyOnWriteArrayList</code> of waitlisted PNRs. That list hands out a snapshot iterator, so the loop can call <code>waitlist.remove</code> on a PNR it just confirmed without a <code>ConcurrentModificationException</code>. The TypeScript and Python blueprints walk the list by index instead.</li>
+            <li><strong>PNR Status Is An Enum, Not The State Pattern</strong>: <code>PNRStatus</code> is a field on <code>PNR</code> that <code>bookTicket</code>, <code>cancelTicket</code> and the promotion loop assign directly. There are no state classes, so the lifecycle from waitlisted to confirmed to cancelled is a plain status flag.</li>
+            <li><strong>Refund Slabs Are A Method, Not A Strategy</strong>: <code>computeRefund</code> is one private method with an if chain over the hours to departure. Pulling it into a refund policy interface would turn it into a Strategy.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>PNR</code>, <code>Seat</code> and <code>Passenger</code> are small data holders, but <code>RailwayBookingSystem</code> still handles quota, seats, waitlist, fare and refund together, so splitting out fare and refund classes is the natural next refactor.</li>
           </ul>
         </div>
       ),
@@ -941,8 +942,7 @@ Railway Booking System  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> drives the PNR lifecycle transitions.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> encapsulates the refund slab policy.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/iterator" className="content-internal-link">Iterator</Link> lets the Java promotion loop remove confirmed PNRs from the waitlist safely.</li>
           </ul>
         </div>
       ),

@@ -2306,11 +2306,14 @@ Helpdesk Ticketing  ·  UML Class Diagram
             <li><strong>Observer Pattern (SLA Events)</strong>:
               <code>SlaTracker</code> is the subject and <code>SlaListener</code> is the observer interface. <code>EscalationObserver</code> is the one registered listener, and a second listener such as a pager or a dashboard could be added without changing the tracker.
             </li>
-            <li><strong>Facade Pattern (Helpdesk)</strong>:
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/facade" className="content-internal-link">Facade Pattern</Link> (Helpdesk)</strong>:
               <code>Helpdesk</code> hides the dispatcher, the tracker and the ticket map behind a handful of calls, and it keeps the order of multi-step operations in one place, such as resolving a ticket and then cancelling its SLA events.
             </li>
             <li><strong>Dependency Injection (Clock)</strong>:
               Every class that needs the time takes a <code>Clock</code>. The demo injects <code>ManualClock</code> and advances it by hand, so SLA behavior is tested without sleeping and results are repeatable.
+            </li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/interfacesegregation" className="content-internal-link">Interface Segregation Principle (ISP)</Link> (Narrow Contracts)</strong>:
+              Each collaborator depends on one small contract. <code>Dispatcher</code> asks an <code>AssignmentStrategy</code> only to <code>pick</code> an agent, <code>SlaTracker</code> notifies a <code>SlaListener</code> only through <code>onSlaEvent</code>, and <code>Clock</code> exposes only <code>now</code>. <code>EscalationObserver</code> implements <code>SlaListener</code> alone, so it is never forced to provide assignment or timing methods it does not use.
             </li>
           </ul>
         </div>

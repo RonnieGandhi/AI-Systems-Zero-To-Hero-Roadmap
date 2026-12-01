@@ -618,6 +618,12 @@ In-Memory Cache (LRU/LFU)  ·  UML Class Diagram
             <li><strong>Single Responsibility Principle (SRP)</strong>:
               <code>CacheStats</code> measures cache hit metadata, <code>CacheEntry</code> monitors lifespans, and <code>InMemoryCache</code> controls coordination.
             </li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/dependencyinversion" className="content-internal-link">Dependency Inversion Principle (DIP)</Link> (Eviction Port)</strong>:
+              <code>InMemoryCache</code> depends on the <code>EvictionStrategy</code> interface and receives a <code>LRUEvictionStrategy</code> or <code>LFUEvictionStrategy</code> through its constructor, so it never names a concrete policy.
+            </li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/iterator" className="content-internal-link">Iterator Pattern</Link> (Oldest Key Lookup)</strong>:
+              <code>LRUEvictionStrategy.evict</code> calls <code>order.iterator().next()</code> on its insertion-ordered set to read the oldest key, so it never needs to know how the set stores that order. The Java and TypeScript blueprints do this, and the Python blueprint pops the front of a list instead.
+            </li>
           </ul>
         </div>
       ),
@@ -667,7 +673,7 @@ In-Memory Cache (LRU/LFU)  ·  UML Class Diagram
             When multiple threads fetch, write, and evict keys simultaneously:
           </p>
           <ul>
-            <li><strong>Concurrent Locks Safeguards</strong>: Protect backing collections with thread-safe reader/writer locks (ReentrantReadWriteLock).</li>
+            <li><strong>Concurrent Locks Safeguards</strong>: The Java guard is a <Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link> (<code>ReentrantReadWriteLock</code>) around the store and the eviction strategy. Even <code>get</code> takes the write side, because a hit reorders the LRU list and an expired entry is purged on read, so a shared read lock would let two readers corrupt the eviction order.</li>
             <li><strong>Lazy TTL Expirations</strong>: Minimises locks holding duration by resolving item validity lazily during read execution.</li>
           </ul>
         </div>

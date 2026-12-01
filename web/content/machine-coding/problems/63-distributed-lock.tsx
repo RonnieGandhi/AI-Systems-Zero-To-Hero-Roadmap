@@ -141,6 +141,11 @@ class DeadlockDetector {
         }
     }
 
+    // A client that obtained its lock is no longer waiting on anyone
+    public synchronized void clearWaits(String clientA) {
+        waitForGraph.remove(clientA);
+    }
+
     public synchronized boolean detectDeadlock() {
         Set<String> visited = new HashSet<>();
         Set<String> stack = new HashSet<>();
@@ -184,6 +189,7 @@ class DistributedLockManager {
 
         long token = lock.tryAcquire(clientId, ttlMillis, now);
         if (token != -1) {
+            deadlockDetector.clearWaits(clientId);
             return token;
         }
 
@@ -202,12 +208,7 @@ class DistributedLockManager {
     public boolean releaseLock(String lockId, String clientId) {
         DistributedLock lock = lockStore.get(lockId);
         if (lock != null) {
-            String currentHolder = lock.getHolderClientId();
-            boolean released = lock.tryRelease(clientId);
-            if (released && currentHolder != null) {
-                deadlockDetector.removeWaitRelation(clientId, currentHolder);
-            }
-            return released;
+            return lock.tryRelease(clientId);
         }
         return false;
     }
@@ -278,6 +279,15 @@ public class Main {
         } catch (IllegalStateException e) {
             System.out.println("  [DEADLOCK BLOCKED] " + e.getMessage());
         }
+
+        // Scenario 4: a wait that has ended must not leave a stale edge behind
+        System.out.println("\\n--- Testing No False Deadlock After A Wait Ends ---");
+        manager.acquireLock("resource-P", "client-3", 5000);
+        manager.acquireLock("resource-P", "client-4", 5000); // client-4 waits on client-3
+        manager.releaseLock("resource-P", "client-3");
+        manager.acquireLock("resource-P", "client-4", 5000); // client-4 now holds it and stops waiting
+        long attempt = manager.acquireLock("resource-P", "client-3", 5000); // client-3 now waits on client-4
+        System.out.println("  Client 3 waits on client-4 with no false deadlock (result: " + attempt + ")");
 
         System.out.println("=== DISTRIBUTED LOCK MANAGER SIMULATION COMPLETE ===");
     }
@@ -370,6 +380,11 @@ export class DeadlockDetector {
     }
   }
 
+  // A client that obtained its lock is no longer waiting on anyone
+  public clearWaits(clientA: string): void {
+    this.waitForGraph.delete(clientA);
+  }
+
   public detectDeadlock(): boolean {
     const visited = new Set<string>();
     const stack = new Set<string>();
@@ -417,6 +432,7 @@ export class DistributedLockManager {
     const token = lock.tryAcquire(clientId, ttlMillis, now);
 
     if (token !== -1) {
+      this.deadlockDetector.clearWaits(clientId);
       return token;
     }
 
@@ -434,12 +450,7 @@ export class DistributedLockManager {
   public releaseLock(lockId: string, clientId: string): boolean {
     const lock = this.lockStore.get(lockId);
     if (lock) {
-      const currentHolder = lock.holderClientId;
-      const released = lock.tryRelease(clientId);
-      if (released && currentHolder !== null) {
-        this.deadlockDetector.removeWaitRelation(clientId, currentHolder);
-      }
-      return released;
+      return lock.tryRelease(clientId);
     }
     return false;
   }
@@ -549,6 +560,11 @@ class DeadlockDetector:
                 if not relations:
                     del self.wait_for_graph[client_a]
 
+    def clear_waits(self, client_a: str) -> None:
+        # A client that obtained its lock is no longer waiting on anyone
+        with self._lock:
+            self.wait_for_graph.pop(client_a, None)
+
     def detect_deadlock(self) -> bool:
         with self._lock:
             visited: Set[str] = set()
@@ -590,6 +606,7 @@ class DistributedLockManager:
         now = time.time()
         token = lock.try_acquire(client_id, ttl_ms, now)
         if token != -1:
+            self.deadlock_detector.clear_waits(client_id)
             return token
 
         current_holder = lock.holder_client_id
@@ -604,11 +621,7 @@ class DistributedLockManager:
         with self._lock:
             lock = self.lock_store.get(lock_id)
         if lock:
-            current_holder = lock.holder_client_id
-            released = lock.try_release(client_id)
-            if released and current_holder is not None:
-                self.deadlock_detector.remove_wait_relation(client_id, current_holder)
-            return released
+            return lock.try_release(client_id)
         return False
 
     def renew_lock(self, lock_id: str, client_id: str, ttl_ms: float) -> bool:
@@ -641,9 +654,9 @@ export const content: ProblemContent = {
       "DeadlockDetector",
     ],
     patterns: [
-      { pattern: "Strategy", where: "Lease length and renewal policy can swap per configuration without changing how `DistributedLock` grants a lock." },
       { pattern: "Single Responsibility", where: "`DeadlockDetector` owns cycle search, `FencingTokenValidator` guards the resource, and `DistributedLock` only tracks its holder." },
-      { pattern: "Interface Segregation", where: "Clients call narrow `acquireLock()`, `renewLock()` and `releaseLock()` and never see validator details." },
+      { pattern: "Fencing Token", where: "`DistributedLock` issues a rising token on each grant and `FencingTokenValidator` rejects any write that is not higher." },
+      { pattern: "Wait-For Graph", where: "`DeadlockDetector` records who waits on whom and rejects an acquire that would close a cycle, using a depth first search." },
     ],
     keyIdea: "A lease frees a crashed holder's lock, but a GC-paused holder can wake up and write late. Each acquire issues a strictly increasing fencing token, and the protected resource rejects any token not higher than the last one it accepted.",
     hazard: "A stale writer whose lease expired after a second client took over. `FencingTokenValidator.validateAndWrite()` updates the highest token in one atomic `compute` and rejects any token not strictly greater.",
@@ -741,9 +754,8 @@ Distributed Lock Manager  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern</strong>: Enables swappable lease calculation logic based on specific configurations.</li>
-            <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates dependency cycle calculations from primary locking storage.</li>
-            <li><strong>Interface Segregation Principle (ISP)</strong>: Clients consume clear, narrow methods for locking without exposing validator details.</li>
+            <li><strong>Single Responsibility Principle (SRP)</strong>: <code>DeadlockDetector</code> owns the wait-for graph and cycle search, <code>FencingTokenValidator</code> owns the per-resource token check, and <code>DistributedLock</code> only tracks its holder, lease and token.</li>
+            <li><strong>Fencing Token and Wait-For Graph</strong>: These are the two distributed systems techniques the design is built on. The lease length is just a <code>ttlMillis</code> argument, so there are no lease strategy classes and no interfaces, and the manager exposes its three operations directly.</li>
           </ul>
         </div>
       ),
@@ -808,6 +820,7 @@ Distributed Lock Manager  ·  UML Class Diagram
           <ul>
             <li><strong>Atomic Monotonic Counters</strong>: Implements thread-safe increments for fencing tokens to prevent duplication issues under load.</li>
             <li><strong>Fine-Grained Reentrant Locks</strong>: Protects lock changes via fine-grained synchronization to avoid thundering herd contention.</li>
+            <li><strong>Wait-For Graph Detection</strong>: <code>DeadlockDetector</code> keeps a wait-for graph, the general technique described in <Link prefetch={false} href="/machine-coding/design-patterns/deadlockavoidance" className="content-internal-link">Deadlock Prevention and Lock Ordering</Link>. After a failed acquire the manager adds the edge from the waiting client to the holder and runs a depth first search, and it removes the edge and throws if a cycle appears. A client that finally obtains its lock drops all of its wait edges through <code>clearWaits</code>, so a finished wait cannot cause a false deadlock later. A client that gives up and never retries leaves its edge behind until it next acquires something, and a production version would expire such edges on a timeout. Leases give a second way out, because an expired holder can simply be replaced.</li>
           </ul>
         </div>
       ),
@@ -842,8 +855,8 @@ Distributed Lock Manager  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps lease and renewal policies.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates locking, fencing, and deadlock detection.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/deadlockavoidance" className="content-internal-link">Deadlock Prevention and Lock Ordering</Link> explains the wait-for graph that <code>DeadlockDetector</code> keeps.</li>
           </ul>
         </div>
       ),

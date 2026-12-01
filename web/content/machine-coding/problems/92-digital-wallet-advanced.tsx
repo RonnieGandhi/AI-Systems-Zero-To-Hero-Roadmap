@@ -111,6 +111,7 @@ class WalletService {
         Wallet to = wallets.get(toId);
 
         if (from == null || to == null) return false;
+        if (fromId.equals(toId)) return false; // a self transfer would debit again on every retry
         if (from.getStatus() != WalletStatus.ACTIVE || to.getStatus() != WalletStatus.ACTIVE) return false;
 
         // Resource ordering to prevent deadlock
@@ -228,6 +229,11 @@ public class Main {
         System.out.println("Transfer Success: " + t1);
         System.out.println("Alice Balance: $" + alice.getBalance() + " (v" + alice.getVersion() + ")");
 
+        System.out.println("\\n--- Rejecting Self Transfer: Alice to Alice $50 ---");
+        boolean selfTransfer = walletService.transfer("W_ALICE", "W_ALICE", 50.0, "TX_102");
+        System.out.println("Self Transfer Success: " + selfTransfer);
+        System.out.println("Alice Balance: $" + alice.getBalance() + " (v" + alice.getVersion() + ")");
+
         System.out.println("\\n--- Placing Fraud Hold of $50 on Bob ---");
         boolean h1 = fraudHoldService.placeHold(bob, 50.0);
         System.out.println("Hold Placed: " + h1);
@@ -310,6 +316,7 @@ export class WalletService {
     const to = this.wallets.get(toId);
 
     if (!from || !to) return false;
+    if (fromId === toId) return false; // a self transfer would debit again on every retry
     if (from.status !== WalletStatus.ACTIVE || to.status !== WalletStatus.ACTIVE) return false;
 
     let retry = 0;
@@ -422,6 +429,11 @@ export function runDemo(): void {
   console.log("Transfer Success: " + t1);
   console.log("Alice Balance: " + alice.balance + " (v" + alice.version + ")");
 
+  console.log("\\nRejecting Self Transfer: Alice -> Alice $50");
+  const selfTransfer = walletService.transfer("W_ALICE", "W_ALICE", 50.0, "TX_102");
+  console.log("Self Transfer Success: " + selfTransfer);
+  console.log("Alice Balance: " + alice.balance + " (v" + alice.version + ")");
+
   console.log("\\nPlacing Fraud Hold of $50 on Bob");
   const h1 = fraudHoldService.placeHold(bob, 50.0);
   console.log("Hold Placed: " + h1);
@@ -503,6 +515,9 @@ class WalletService:
 
         if not from_wallet or not to_wallet:
             return False
+
+        if from_id == to_id:
+            return False  # a self transfer would debit again on every retry
 
         if from_wallet.status != WalletStatus.ACTIVE or to_wallet.status != WalletStatus.ACTIVE:
             return False
@@ -587,6 +602,11 @@ if __name__ == '__main__':
     print("Transfer Success: " + str(t1))
     print("Alice Balance: " + str(alice.balance) + " (v" + str(alice.version) + ")")
 
+    print("\\nRejecting Self Transfer: Alice -> Alice 50")
+    self_transfer = wallet_service.transfer("W_ALICE", "W_ALICE", 50.0, "TX_102")
+    print("Self Transfer Success: " + str(self_transfer))
+    print("Alice Balance: " + str(alice.balance) + " (v" + str(alice.version) + ")")
+
     print("\\nPlacing Fraud Hold of 50 on Bob")
     h1 = fraud_service.place_hold(bob, 50.0)
     print("Hold Placed: " + str(h1))
@@ -616,7 +636,7 @@ export const content: ProblemContent = {
       { pattern: "Single responsibility", where: "Transfer, fraud hold and reconciliation live in three separate services." },
     ],
     keyIdea: "Detect conflicts instead of preventing them. Read balance and version, compute, then CAS commit only if the version is unchanged, else retry up to a bound. Holds sit in a separate `heldAmount`, so quarantined money cannot be spent.",
-    hazard: "Double-spend and deadlock. In Java a stale read fails the version CAS and retries up to `MAX_OCC_RETRIES`, and wallets lock in id order so opposite transfers cannot deadlock. The Python blueprint has no locks.",
+    hazard: "Double-spend and deadlock. In Java a stale read fails the version CAS and retries, and wallets lock in id order so opposite transfers cannot deadlock. A self transfer is rejected up front. Python has no locks.",
     extensions: [
       "Add idempotency keys on `referenceId` so a retried client request cannot post a second transfer.",
       "Give each hold an expiry and a capture step so a fraud review settles or releases funds automatically.",
@@ -771,13 +791,13 @@ Digital Wallet (Advanced)  ·  UML Class Diagram
             <li>Books versus balance. A reader that reconciles a wallet in the middle of a transfer can see the new balance before the ledger entry exists, and report a mismatch that is not real.</li>
           </ul>
           <h3>The Guard In Each Language</h3>
-          <p>Java combines optimistic reads with short pessimistic commits. Every <code>Wallet</code> accessor and both swap methods are <code>synchronized</code> on the wallet, so each read and each compare-and-swap is atomic and visible to other threads. <code>transfer()</code> first reads a snapshot of balance, hold and version without holding a lock and validates the funds against it. It then locks both wallets in <code>walletId</code> order, re-checks both versions, applies both swaps and appends the ledger entry before releasing. Ordering the locks by id means opposite transfers always contend for the same wallet first, so they cannot deadlock. A version mismatch sends the loop to a randomized sleep of 10 to 24 milliseconds and another attempt, up to <code>MAX_OCC_RETRIES</code> of 5, after which <code>transfer()</code> returns false. For two distinct wallets the swaps cannot fail once the versions have been re-checked under both locks. The registry is a <code>ConcurrentHashMap</code> and the ledger is a <code>CopyOnWriteArrayList</code>, which makes every append safe and every iteration stable, at the cost of copying the whole array on each append. <code>placeHold()</code> and <code>releaseHold()</code> take no lock beyond the wallet monitor and simply retry their swap in a loop, which always makes progress because a failed swap means another thread succeeded.</p>
+          <p>Java combines optimistic reads with short pessimistic commits. Every <code>Wallet</code> accessor and both swap methods are <code>synchronized</code> on the wallet, so each read and each compare-and-swap is atomic and visible to other threads. <code>transfer()</code> first reads a snapshot of balance, hold and version without holding a lock and validates the funds against it. It then locks both wallets in <code>walletId</code> order, re-checks both versions, applies both swaps and appends the ledger entry before releasing. Taking the locks in id order is the <Link prefetch={false} href="/machine-coding/design-patterns/deadlockavoidance" className="content-internal-link">Deadlock Prevention and Lock Ordering</Link> rule, because opposite transfers always contend for the same wallet first and so cannot deadlock. A version mismatch sends the loop to a randomized sleep of 10 to 24 milliseconds and another attempt, up to <code>MAX_OCC_RETRIES</code> of 5, after which <code>transfer()</code> returns false. <code>transfer()</code> returns false for a self transfer before it reads any state, so the two wallets are always distinct, and their swaps cannot fail once the versions have been re-checked under both locks. The registry is a <code>ConcurrentHashMap</code> and the ledger is a <code>CopyOnWriteArrayList</code>, which makes every append safe and every iteration stable, at the cost of copying the whole array on each append. <code>placeHold()</code> and <code>releaseHold()</code> take no lock beyond the wallet monitor and simply retry their swap in a loop, which always makes progress because a failed swap means another thread succeeded.</p>
           <p>TypeScript relies on the single-threaded event loop. <code>transfer()</code> and the hold methods are synchronous, so nothing can change a wallet between the snapshot and the swaps, and the version check always passes. The retry loop therefore never fires because of a genuine conflict, and the OCC machinery earns its keep only if balance updates become asynchronous, for example by awaiting a database, at which point an interleaving between the read and the write becomes possible. There is no deadlock to avoid, and state is not shared across Worker threads or Node processes.</p>
           <p>The Python blueprint has no locks, and it is not safe for threads even though its method names promise compare-and-swap. <code>compare_and_swap_balance()</code> checks the old value and the version and then writes, with nothing making those steps one unit. More importantly, <code>transfer()</code> calls the debit swap and the credit swap as two separate calls with no lock between them, so a thread can debit the sender, lose the credit swap to a concurrent change on the receiver, and leave the money subtracted and never added. The retry loop then debits again. A multithreaded test that moves small amounts between two wallets reliably fails to conserve the total money. The fix mirrors Java, which is one <code>threading.Lock</code> per wallet acquired in wallet id order around the version re-check, both swaps and the ledger append. Under <code>asyncio</code> the same code is safe for the reason given for TypeScript.</p>
+          <p>All three blueprints reject a transfer whose source and destination are the same wallet. Without that check the first swap would debit and bump the version, the second swap would then fail, and every retry would debit again, so a 50 transfer on a balance of 500 would return false and leave 250 with nothing credited. The driver shows the rejection, with the balance and version unchanged.</p>
           <h3>What The Blueprint Does Not Guard</h3>
           <p>Several gaps remain even in the Java version, and each has a standard production answer.</p>
           <ul>
-            <li>Self transfer. A transfer from a wallet to itself is not rejected. The first swap debits and bumps the version, the second swap then fails, and each retry debits again, so a 50 transfer on a balance of 500 returns false and leaves 250 with nothing credited. All three blueprints behave this way. Production rejects equal source and destination ids before locking.</li>
             <li>Torn snapshot. The snapshot reads balance, hold and version in three separate calls with the version last. A hold placed between the hold read and the version read is invisible to the later version check, so the transfer validates against a stale hold and can spend quarantined money. <code>placeHold()</code> has the mirror problem with a concurrent debit. Reading the version first, or returning all fields from one synchronized snapshot method, closes the gap.</li>
             <li>Status checked outside the lock. <code>transfer()</code> tests <code>status</code> before locking and <code>setStatus()</code> does not bump the version, so a wallet suspended mid-transfer can still be debited. Production keeps status inside the versioned row and checks it in the same transaction.</li>
             <li>No idempotency. The <code>referenceId</code> is stored on the ledger entry but never consulted, so a client retry of the same request posts a second transfer. Production enforces a unique constraint on the reference and returns the stored outcome.</li>

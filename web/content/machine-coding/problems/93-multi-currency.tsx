@@ -529,11 +529,11 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Factory", where: "`FXRateService.generateQuote()` builds a quote carrying the rate, spread fee and expiry timestamp." },
-      { pattern: "Value object", where: "Money is `BigDecimal` at four decimal places, never `double`, so amounts stay exact." },
+      { pattern: "Value object", where: "Java and Python keep money in immutable `BigDecimal` and `Decimal` at four places. TypeScript uses a rounded `number`." },
       { pattern: "Single responsibility", where: "Rate lookup, conversion and transfer are three separate classes." },
     ],
     keyIdea: "Keep the rate table sparse and anchored on USD. A missing pair is derived as (from to USD) times (USD to target). A quote locks the rate plus spread for a TTL, and conversion rounds half-to-even so rounding bias cancels out.",
-    hazard: "A user confirming at a rate that has already moved. `ConversionService.convert()` refuses an expired `FXQuote`, and all math uses `BigDecimal` rounded half-to-even, so drift never accumulates.",
+    hazard: "A user confirming at a rate that has already moved. `convert()` refuses an expired `FXQuote`. Java `BigDecimal` and Python `Decimal` round half-to-even exactly, while TypeScript `number` only approximates it.",
     extensions: [
       "Add CHF by adding one USD leg to the rate table. Cross rates then work with no other change.",
       "Make debit and credit atomic, with a compensating reversal if the credit side fails.",
@@ -554,7 +554,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Multi-Holding Wallet Balance</strong>: Holds concurrent balance registers for USD, EUR, GBP, and JPY in a single customer entity.</li>
               <li><strong>Exchange Conversion Quote Locks</strong>: Offers dynamic lock-in pricing quotes with TTL protection bounds before conversion execution.</li>
-              <li><strong>Precision Rounding Safeguards</strong>: Utilizes Banker's Rounding (Round-Half-To-Even) to prevent floating-point calculation drift.</li>
+              <li><strong>Precision Rounding Safeguards</strong>: Utilizes Banker's Rounding (Round-Half-To-Even) to prevent floating-point calculation drift. Java uses <code>BigDecimal</code> and Python uses <code>Decimal</code>, which are exact. TypeScript has no built-in decimal type, so its blueprint rounds a <code>number</code> to four places after each operation, which is an approximation.</li>
               <li><strong>Cross-Currency Settlements</strong>: Debits sending wallets in sending assets, calculates conversion rates with fees, and credits targets in foreign denominations atomically.</li>
             </ul>
           </section>
@@ -632,7 +632,7 @@ Multi-Currency Wallet  ·  UML Class Diagram
           <h3>Quote Locking With TTL</h3>
           <p>Rates move continuously, so the price a user sees must be the price they get for a short window. The service mints a quote carrying the rate, the spread fee, and an expiry timestamp. Conversion refuses to execute against an expired quote, which eliminates the race where a user confirms at a rate that has already moved against the platform.</p>
           <h3>Banker's Rounding</h3>
-          <p>Converting then truncating with ordinary rounding biases totals upward over time because exact halves always round up. Round-half-to-even sends exact halves to the nearest even digit, so rounding errors cancel across many transactions and the books stay balanced. All balances are held at four decimal places and every credit and debit is quantized the same way.</p>
+          <p>Converting then truncating with ordinary rounding biases totals upward over time because exact halves always round up. Round-half-to-even sends exact halves to the nearest even digit, so rounding errors cancel across many transactions and the books stay balanced. All balances are held at four decimal places and every credit and debit is quantized the same way. Java does this with <code>BigDecimal</code> and Python with <code>Decimal</code>, so the stored values are exact decimals. TypeScript stores a double precision <code>number</code> and a <code>bankersRounding()</code> helper snaps it to four places, which hides the representation error for the amounts in the demo but does not remove it, because most decimal fractions have no exact binary form. A production TypeScript version would keep integer minor units or use a decimal library.</p>
           <ol>
             <li>Look up the direct pair, else derive it through the USD cross.</li>
             <li>Apply the spread fee and seal rate plus expiry into a quote.</li>
@@ -650,7 +650,7 @@ Multi-Currency Wallet  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Factory Pattern (FX Quotes)</strong>: Encapsulates currency quote creation with randomized tokens, expiration timestamps, and markup configurations.</li>
-            <li><strong>Value Object Pattern</strong>: Models currency values as immutable BigDecimal-style wrappers to safeguard against representation defects.</li>
+            <li><strong>Value Object Pattern</strong>: Java and Python keep amounts in the immutable <code>BigDecimal</code> and <code>Decimal</code> types, and Java also makes <code>FXQuote</code> immutable with final fields. No class wraps them in a dedicated money type. TypeScript uses a plain <code>number</code> with a rounding helper, so it gets the four place rounding but not exact decimal arithmetic.</li>
           </ul>
         </div>
       ),

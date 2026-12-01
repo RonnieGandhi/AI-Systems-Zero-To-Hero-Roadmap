@@ -106,12 +106,23 @@ class InvertedIndex {
         }
     }
 
-    public List<Posting> getPostings(String token) {
-        return index.getOrDefault(token.toLowerCase(), Collections.emptyList());
+    // Snapshot taken under the same lock as recordToken, so a caller never holds a live list
+    public synchronized List<Posting> getPostings(String token) {
+        List<Posting> live = index.get(token.toLowerCase());
+        if (live == null) return Collections.emptyList();
+        List<Posting> snapshot = new ArrayList<>(live.size());
+        for (Posting p : live) {
+            snapshot.add(new Posting(p.getDocId(), p.getTermFrequency(), new ArrayList<>(p.getPositions()), p.isInSubject()));
+        }
+        return Collections.unmodifiableList(snapshot);
     }
 
-    public Map<String, List<Posting>> getRawIndex() {
-        return Collections.unmodifiableMap(index);
+    public synchronized Map<String, List<Posting>> getRawIndex() {
+        Map<String, List<Posting>> snapshot = new HashMap<>();
+        for (String token : index.keySet()) {
+            snapshot.put(token, getPostings(token));
+        }
+        return Collections.unmodifiableMap(snapshot);
     }
 }
 
@@ -304,8 +315,10 @@ export class InvertedIndex {
     }
   }
 
+  // Return a snapshot so a caller can neither change the index nor see later writes
   public getPostings(token: string): Posting[] {
-    return this.index.get(token.toLowerCase()) ?? [];
+    const live = this.index.get(token.toLowerCase()) ?? [];
+    return live.map(p => ({ ...p, positions: [...p.positions] }));
   }
 }
 
@@ -512,7 +525,9 @@ class InvertedIndex:
             postings.append(Posting(doc_id, 1, [position], in_subject))
 
     def get_postings(self, token: str) -> List[Posting]:
-        return self.index.get(token.lower(), [])
+        # Return a snapshot so a caller can neither change the index nor see later writes
+        live = self.index.get(token.lower(), [])
+        return [Posting(p.doc_id, p.term_frequency, list(p.positions), p.in_subject) for p in live]
 
 class SearchQuery:
     def __init__(self, keyword_query: str, sender_filter: Optional[str] = None, attachment_filter: Optional[bool] = None, group_by_thread: bool = False):
@@ -630,11 +645,11 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Inverted index", where: "`InvertedIndex` maps each term to `Posting` entries with term frequency, positions and a subject flag." },
-      { pattern: "Strategy", where: "Scoring swaps between plain TF-IDF, positional relevance and recency weighting at runtime." },
-      { pattern: "Builder", where: "`SearchQuery` is assembled with mixed filters such as sender, dates, attachments and phrases." },
+      { pattern: "Staged pipeline", where: "`QueryPlanner.search()` runs tokenize, score, filter, sort and thread fold as ordered stages." },
+      { pattern: "Single responsibility", where: "`InvertedIndex` stores postings, `QueryPlanner` scores and filters, and the query and result types only carry data." },
     ],
     keyIdea: "Invert the scan. Ask each term which emails contain it, not each email whether it matches. Score is TF times IDF with a 3x subject boost. Sender and attachment filters run after scoring, and thread folding keeps the top email per `threadId`.",
-    hazard: "Two emails ingested at once could interleave the find, remove and re-add of a `Posting`. In Java `recordToken()` is `synchronized`, so each write lands whole, but searches take no lock and can still race a write.",
+    hazard: "Two emails ingested at once could interleave the find, remove and re-add of a `Posting`. In Java `recordToken()` and `getPostings()` are `synchronized`, so each write lands whole and a search reads a snapshot copy, never a live list.",
     extensions: [
       "Support quoted phrase queries by checking that stored `Posting.positions` are adjacent across terms.",
       "Shard the index per mailbox so a search never touches other users' postings.",
@@ -656,7 +671,7 @@ export const content: ProblemContent = {
               <li><strong>Dynamic Inverted Index Storage</strong>: Tokenizes and registers messages under mapping dictionaries instantly on ingestion.</li>
               <li><strong>TF-IDF &amp; Field Boost Scoring</strong>: Computes keyword matches and boosts terms found inside <code>Subject</code> lines by 3x.</li>
               <li><strong>Thread Grouping Resolvers</strong>: Collapses matching emails into unified visual conversation threads.</li>
-              <li><strong>Positional Adjacency (Phrase Search)</strong>: Maps arrays of word index locations to support double-quoted phrase lookups.</li>
+              <li><strong>Positional Adjacency (Phrase Search)</strong>: Stores the word index locations of each term in its posting, which is the data a double-quoted phrase lookup needs. The blueprint keeps the positions but does not run phrase queries yet.</li>
             </ul>
           </section>
         </div>
@@ -750,9 +765,11 @@ Email Search Engine  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern (Scoring)</strong>: Supports switching between plain TF-IDF, positional relevance scoring, or chronologically weighted score metrics at runtime.</li>
-            <li><strong>Builder Pattern (Query Config)</strong>: Simplifies assembling search queries with mixed filters (senders, dates, attachments, phrases).</li>
+            <li><strong>Inverted Index</strong>: <code>InvertedIndex</code> maps each term to its <code>Posting</code> entries, so a query term jumps straight to the emails that contain it.</li>
+            <li><strong>Staged Pipeline</strong>: <code>QueryPlanner.search()</code> runs tokenize, score, filter, sort and thread fold as ordered stages over one result list.</li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility Principle (SRP)</Link> (Index, Plan, Carry)</strong>: <code>InvertedIndex</code> owns the postings, <code>QueryPlanner</code> owns scoring and filtering, and <code>SearchQuery</code>, <code>SearchResult</code> and <code>EmailDocument</code> only carry data.</li>
           </ul>
+          <p>The blueprint implements neither the Strategy Pattern nor the Builder Pattern. Scoring is one TF-IDF formula with a 3x subject boost written inside <code>QueryPlanner.search()</code>, so offering positional or recency scoring would mean extracting a scorer interface first. <code>SearchQuery</code> is created through a plain constructor in Java, an object literal in TypeScript and keyword arguments with defaults in Python. That is enough for four fields. A <Link prefetch={false} href="/machine-coding/design-patterns/builder" className="content-internal-link">Builder Pattern</Link> would start to pay off once the query also carries date ranges and quoted phrases.</p>
         </div>
       ),
     },
@@ -785,27 +802,27 @@ Email Search Engine  ·  UML Class Diagram
           <ul>
             <li><strong>Torn posting list</strong>: two emails that both contain <code>index</code> are ingested together. Each finds, removes and adds entries on the same list, so one addition is lost or the list is corrupted. This is the race the Java lock exists to stop.</li>
             <li><strong>Lost posting at term creation</strong>: two emails introduce the term <code>roadmap</code> at once. Both see no entry, and the second assignment replaces the list the first just filled, so the first email never appears for that term. A check then create sequence is the cause.</li>
-            <li><strong>Reader against writer</strong>: a search loops over a posting list while an ingest removes and re-adds an entry in it. The search can throw, skip an entry, or briefly miss the email whose posting sits between the remove and the add.</li>
+            <li><strong>Reader against writer</strong>: a search loops over a posting list while an ingest removes and re-adds an entry in it. If the search holds the live list it can throw, skip an entry, or briefly miss the email whose posting sits between the remove and the add. The Java blueprint closes this race for a single term by searching a snapshot.</li>
             <li><strong>Half indexed email</strong>: the subject tokens of a new email are in the index but the body tokens are not yet. A search in that window ranks the email on partial data.</li>
             <li><strong>Duplicate delivery</strong>: the same email is ingested twice after a retry. Its term frequency doubles and its positions repeat, so it ranks higher than it should.</li>
           </ul>
           <h3>The Guard in Each Language</h3>
           <ul>
-            <li><strong>Java</strong>: <code>recordToken</code> is <code>synchronized</code> on the <code>InvertedIndex</code>, and it is the only method that changes a posting list, so the find, the position update, the remove and the add happen as one step per token. The term map is a <code>ConcurrentHashMap</code> and the list is created with <code>computeIfAbsent</code>, which removes the lost posting at creation. <code>registerDocument</code> puts the email in the concurrent document store before it indexes it, so a posting can never point at a missing email. The cost is that every token of every email passes through one monitor, so writers run strictly one at a time. Searches take no lock, which is the gap described below.</li>
-            <li><strong>TypeScript</strong>: there is no lock. <code>registerDocument</code> and <code>search</code> are synchronous, so the event loop never runs a search in the middle of an ingest. That also gives whole email visibility for free, because a search sees an email fully indexed or not at all. It holds only while no <code>await</code> sits inside those methods, and only inside one process.</li>
+            <li><strong>Java</strong>: <code>recordToken</code> is <code>synchronized</code> on the <code>InvertedIndex</code>, and it is the only method that changes a posting list, so the find, the position update, the remove and the add happen as one step per token. The term map is a <code>ConcurrentHashMap</code> and the list is created with <code>computeIfAbsent</code>, which removes the lost posting at creation. <code>registerDocument</code> puts the email in the concurrent document store before it indexes it, so a posting can never point at a missing email. The cost is that every token of every email passes through one monitor, so writers run strictly one at a time. <code>getPostings</code> is <code>synchronized</code> on the same monitor and returns an unmodifiable copy of the posting list in which every <code>Posting</code> and its positions are copied too, so <code>search</code> iterates a private snapshot that no writer can change and cannot throw <code>ConcurrentModificationException</code>. <code>getRawIndex</code> builds the same kind of snapshot for every term. A search waits only while a writer finishes one token and while its own copy is made.</li>            <li><strong>TypeScript</strong>: there is no lock. <code>registerDocument</code> and <code>search</code> are synchronous, so the event loop never runs a search in the middle of an ingest. That also gives whole email visibility for free, because a search sees an email fully indexed or not at all. It holds only while no <code>await</code> sits inside those methods, and only inside one process.</li>
             <li><strong>Python</strong>: there is no lock and no threading import. <code>_record_token</code> checks whether the term exists, then creates the list, then searches it and updates it, and threads can interleave at every step, so the lost posting and torn update races are reachable. Python list appends do not raise during iteration, so a search does not crash, but it can miss a fresh posting. The blueprint is safe only with one thread, as its demo uses. A single <code>threading.Lock</code> around <code>_record_token</code> is the smallest fix.</li>
+            <li><strong>Snapshots in TypeScript and Python</strong>: <code>getPostings</code> and <code>get_postings</code> copy each posting and its positions before returning, so a caller cannot change the index through the result or see a later write in it. In TypeScript that removes aliasing, since the event loop already prevents a torn read. In Python it also removes aliasing, but the copy is made without a lock, so a thread that ingests at the same moment can still be missed.</li>
           </ul>
           <h3>What the Blueprint Does Not Guard</h3>
           <ul>
-            <li><strong>Readers in Java</strong>: <code>getPostings</code> returns the live <code>ArrayList</code>, and <code>search</code> walks it without taking the lock. A concurrent write can make that loop throw <code>ConcurrentModificationException</code>, which is only a best effort check, or show a stale or half updated list. The concurrent map makes the term lookup safe, but it does not protect the list stored inside it. The Java lock covers two writers, and this gap is about a writer and a reader.</li>
+            <li><strong>Snapshot scope and cost</strong>: the snapshot covers one term and not a whole query. A search for several words copies each term at a slightly different moment, so it can see an ingest between two of them. Each copy also runs while holding the writers' lock and costs time proportional to every posting and position of that term, so a very common word makes searches slow and makes writers wait.</li>
             <li><strong>Whole email atomicity</strong>: the lock is taken once per token, not once per email, so a search can see an email with only some of its tokens indexed. The idf term also reads <code>docStore.size()</code> while documents are arriving, so scores inside one query can use slightly different totals.</li>
             <li><strong>Idempotent ingest, update and delete</strong>: <code>registerDocument</code> never checks whether the email id is already indexed, in any language, so a retried ingest inflates term frequency. There is also no way to remove or replace an email.</li>
             <li><strong>Durability and scale</strong>: the index lives in one process, so a restart loses it and a second process would hold a different copy.</li>
           </ul>
           <h3>Hardening for Production</h3>
-          <p>Inside one process the smallest fix is to stop sharing mutable lists. A writer copies the posting list for a term, changes the copy and swaps it in with <code>compute</code> on the concurrent map, so a reader always sees the old list or the new one and never a list in the middle of an update. A <code>CopyOnWriteArrayList</code> gives the same effect at the cost of a full copy on every add, which suits a read heavy index. A <code>ReentrantReadWriteLock</code> is the lock based alternative. To make an email appear all at once, build its postings in a private map first and merge them in one critical section. Real search engines go further and write immutable segments that readers open as a point in time snapshot, with deletes recorded as tombstones and merged away later. Ingest then runs through a durable queue with the message id as an idempotency key, as explained in <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>, and each mailbox gets its own shard with a single writer, which removes most lock contention.</p>
+          <p>The blueprint copies on read, which is simple but makes every search pay for the copy while writers wait. Inside one process the cheaper fix is to move the copy to the write side. A writer copies the posting list for a term, changes the copy and swaps it in with <code>compute</code> on the concurrent map, so a reader always sees the old list or the new one and never a list in the middle of an update, and needs no lock and no copy of its own. A <code>CopyOnWriteArrayList</code> gives the same effect at the cost of a full copy on every add, which suits a read heavy index. A <code>ReentrantReadWriteLock</code> is the lock based alternative. To make an email appear all at once, build its postings in a private map first and merge them in one critical section. Real search engines go further and write immutable segments that readers open as a point in time snapshot, with deletes recorded as tombstones and merged away later. Ingest then runs through a durable queue with the message id as an idempotency key, as explained in <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>, and each mailbox gets its own shard with a single writer, which removes most lock contention.</p>
           <h3>A Test That Exposes a Broken Guard</h3>
-          <p>Start 8 writer threads released together by a <code>CountDownLatch</code>, each registering 200 emails with distinct ids that all contain <code>index</code>, while 2 reader threads loop on <code>search</code> for <code>index</code> until the writers finish. Afterwards assert that the posting list for <code>index</code> has exactly 1600 entries with no repeated id, and that no reader threw. Removing <code>synchronized</code> from <code>recordToken</code> lets the count assertion fail by losing entries or throwing. With the blueprint as written the count passes, but the readers can still hit <code>ConcurrentModificationException</code>, which exposes the unguarded read path.</p>
+          <p>Start 8 writer threads released together by a <code>CountDownLatch</code>, each registering 200 emails with distinct ids that all contain <code>index</code>, while 2 reader threads loop on <code>search</code> for <code>index</code> until the writers finish. Afterwards assert that the posting list for <code>index</code> has exactly 1600 entries with no repeated id, and that no reader threw. Removing <code>synchronized</code> from <code>recordToken</code> lets the count assertion fail by losing entries or throwing. With the blueprint as written the count passes and the readers finish without an exception, because each search reads a snapshot. Change <code>getPostings</code> back to return the live list and the readers start to hit <code>ConcurrentModificationException</code>, which exposes the unguarded read path.</p>
         </div>
       ),
     },
@@ -845,7 +862,8 @@ Email Search Engine  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns &amp; Concepts</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps scoring between TF-IDF, positional, and recency weighting.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates the index, the query planner, and the data carrying types.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> is the natural extension for swapping scoring between TF-IDF, positional, and recency weighting, since the blueprint hard codes one formula.</li>
             <li><Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing & Query Optimization</Link> underpins the inverted index and posting lists.</li>
           </ul>
         </div>

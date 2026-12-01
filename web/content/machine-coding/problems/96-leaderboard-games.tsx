@@ -6,11 +6,11 @@ import React, { useState, useMemo } from "react";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 
-export const title = "Game Leaderboard (Min-Heap/Skip List)";
-export const summary = "Design a game leaderboard with O(log n) rank updates, efficient top-K queries, nearby-rank window queries, and tie-breaking by timestamp.";
+export const title = "Game Leaderboard (Skip List)";
+export const summary = "Design a game leaderboard with O(log n) score updates, efficient top-K queries, nearby-rank window queries, and tie-breaking by timestamp.";
 export const category = "Games";
 export const difficulty = 3;
-export const keyFocus = "Min-Heap / Skip List Logic";
+export const keyFocus = "Skip List Ordered Index, Rank Queries";
 
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
@@ -40,8 +40,9 @@ class ConcurrentLeaderboard {
         if (player == null) return -1;
 
         ScoreKey key = new ScoreKey(player.getScore(), player.getTimestamp(), playerId);
-        // HeadSet gives elements strictly greater than key.
-        // Size operation is O(log n) when using index traversal or order-statistic skip list structures.
+        // headSet(key) is every key that sorts before this one, which means every player ranked higher.
+        // ConcurrentSkipListSet keeps no subtree sizes, so size() walks that view and getRank is O(n).
+        // An order-statistic skip list would make it O(log n).
         return sortedScores.headSet(key).size() + 1;
     }
 
@@ -242,7 +243,7 @@ export class SkipListLeaderboard {
     this.playerMap.set(playerId, { score, timestamp: now });
     const newKey = new ScoreKey(score, now, playerId);
     
-    // Insert using binary search insertion (O(log n)) to simulate index properties
+    // Binary search finds the slot in O(log n), but splice then shifts O(n) elements, so an update is O(n)
     let low = 0;
     let high = this.sortedKeys.length;
     while (low < high) {
@@ -378,7 +379,7 @@ class Leaderboard:
         self.player_map[player_id] = (score, now)
         new_key = ScoreKey(score, now, player_id)
         
-        # Binary insertion to simulate skip list logarithmic insertion
+        # bisect finds the slot in O(log n), but the list insert shifts O(n) elements, so an update is O(n)
         bisect.insort(self.sorted_keys, new_key)
 
     def get_rank(self, player_id: str) -> int:
@@ -470,7 +471,7 @@ export const content: ProblemContent = {
     patterns: [
       { pattern: "Composite Key", where: "`ScoreKey` orders by score descending, then earlier timestamp, then player id, giving a total order." },
       { pattern: "Skip list index", where: "`ConcurrentSkipListSet<ScoreKey>` keeps rank order with logarithmic inserts and removes." },
-      { pattern: "Order-statistic tree", where: "Subtree sizes on skip list nodes turn `getRank()` from a linear count into O(log n)." },
+      { pattern: "Dual index", where: "`playerMap` answers one player's score in O(1) while `sortedScores` holds rank order, and `updateScore()` changes both under one lock." },
     ],
     keyIdea: "Run two indexes and update them together. A hash map from player to current score answers lookups in O(1), and a sorted set of composite keys holds rank order. An update reads the old value, removes the stale key, inserts the new key, then overwrites the map.",
     hazard: "The map and the sorted set drifting apart, which yields wrong ranks. `updateScore()` is `synchronized` and removes the old `ScoreKey` before adding the new one, so a stale key never survives.",
@@ -480,7 +481,7 @@ export const content: ProblemContent = {
       "Back the board with a Redis sorted set once one process cannot hold every player.",
     ],
   },
-  title: "Game Leaderboard (Min-Heap/Skip List)",
+  title: "Game Leaderboard (Skip List)",
   order: 96,
   sections: [
     {
@@ -507,7 +508,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>A concurrent leaderboard pairs a hash map from player to current score with a sorted skip-list set of composite score keys, letting it update, rank, and slice in logarithmic time while returning leaderboard entries. Field and method names mirror the code blueprint.</p>
+          <p>A concurrent leaderboard pairs a hash map from player to current score with a sorted skip-list set of composite score keys, letting the Java blueprint update in logarithmic time and read the top K in O(K). Rank and window lookups scan the set, so they are linear. The result is returned as leaderboard entries. Field and method names mirror the code blueprint.</p>
           <AsciiDiagram diagram={`
 Game Leaderboard  ·  UML Class Diagram
 ========================================================================================================================
@@ -537,7 +538,7 @@ Game Leaderboard  ·  UML Class Diagram
   AHA: TWO indexes, one update. Map gives O(1) 'what is X's score'; sorted set gives rank order. updateScore() fixes BOTH:
        read old -> remove old key from sorted set -> insert new key -> overwrite map. Drift between them = wrong ranks.
   Composite key = score DESC, then timestamp ASC (earlier wins ties), then id. Total order => stable, reproducible ranks.
-  top-K reads the front K (O(K)); window finds the index and slices N each side; size-augmented skip list makes rank O(log n).
+  top-K reads the front K (O(K)). Rank and window find the player by scanning (O(n)) here, and a size-augmented skip list would make rank O(log n).
 
   Legend:   ──▶ association    composite key = (score, ts, id)    skip list = probabilistic O(log n) index
 `} />
@@ -561,7 +562,13 @@ Game Leaderboard  ·  UML Class Diagram
           <h3>Composite Key Ordering</h3>
           <p>Ties are not left to chance. The sort key compares by score descending first, then by timestamp ascending so the player who reached a score earlier ranks higher, and finally by player id to guarantee a total order. Because the comparator is deterministic and total, no two entries ever compare equal by accident, which keeps the sorted structure stable and ranks reproducible.</p>
           <h3>Top-K And Window Slicing</h3>
-          <p>With entries already in order, top-K is just reading the first K from the front in O(K). A nearby-rank window finds the target's index, then slices N entries on each side, clamping at the ends of the board. A production implementation augments skip-list nodes with subtree sizes so both the rank count and the window offset resolve in logarithmic time rather than a linear scan.</p>
+          <p>With entries already in order, top-K is just reading the first K from the front in O(K). A nearby-rank window finds the target's index, then slices N entries on each side, clamping at the ends of the board. The blueprint finds the player with a linear scan. A production implementation augments skip-list nodes with subtree sizes so both the rank count and the window offset resolve in logarithmic time instead.</p>
+          <h3>What Each Operation Costs In The Blueprint</h3>
+          <ul>
+            <li><strong>Java</strong>: <code>updateScore()</code> is <code>O(log n)</code> because the skip list removes and inserts in logarithmic time. <code>getTopK()</code> is <code>O(K)</code>. <code>getRank()</code> is <code>O(n)</code> because <code>headSet(key).size()</code> walks every higher ranked key, and <code>getWindow()</code> is <code>O(n)</code> because it copies the whole set into a list before searching it.</li>
+            <li><strong>TypeScript and Python</strong>: the sorted array or list is found by binary search in <code>O(log n)</code>, but removing the old key and inserting the new one both shift elements, so an update is <code>O(n)</code>. <code>getRank()</code> and <code>getWindow()</code> scan for the player and are <code>O(n)</code>, while the top K is <code>O(K)</code>.</li>
+          </ul>
+          <p>Java has no cheap logarithmic rank for this structure, since <code>ConcurrentSkipListSet</code> stores no subtree sizes. Getting there means writing an order-statistic skip list or a balanced tree with size counts, which is an extension and not part of the blueprint.</p>
           <ol>
             <li>On update, remove the old key, insert the new key, and refresh the map.</li>
             <li>Order by score descending, then earliest timestamp, then id.</li>
@@ -579,8 +586,8 @@ Game Leaderboard  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Composite Key Pattern</strong>: Bundles multiple sorting metrics (score, timestamp, playerId) into a single comparable key to enforce deterministic natural sorting.</li>
-            <li><strong>Index Multi-Leveling (Skip List)</strong>: Utilizes probabilistic node heights to build skip links, bypassing long scans to find matching nodes in logarithmic time.</li>
-            <li><strong>Order-Statistic Tree Expansion</strong>: Augments index nodes with subtree sizes to make rank retrieval an <code>O(log n)</code> operation instead of <code>O(n)</code> scan.</li>
+            <li><strong>Index Multi-Leveling (Skip List)</strong>: In the Java blueprint, <code>ConcurrentSkipListSet</code> uses probabilistic node heights to build skip links, which finds, inserts and removes keys in logarithmic time. The TypeScript and Python blueprints use a sorted array or list instead.</li>
+            <li><strong>Order-Statistic Tree Expansion (extension, not implemented)</strong>: Augmenting index nodes with subtree sizes would make rank retrieval an <code>O(log n)</code> operation. The blueprint does not do this, so <code>getRank()</code> counts the higher ranked keys in <code>O(n)</code>.</li>
           </ul>
         </div>
       ),
@@ -597,7 +604,7 @@ Game Leaderboard  ·  UML Class Diagram
             <li><strong>Index Invalidation</strong>: If present, extract the previous composite key and remove the matching node from the <code>SkipListIndex</code>.</li>
             <li><strong>Generate New Key</strong>: Record the new score and capture the current timestamp. Instantiated as the new composite key.</li>
             <li><strong>Sorted Insertion</strong>: Traverse down skip list layers. Insert new node at random height and repair pointer tracks in <code>O(log n)</code>.</li>
-            <li><strong>Rank Resolution</strong>: Count the cumulative size of preceding nodes at higher intervals to resolve the updated rank instantly.</li>
+            <li><strong>Rank Resolution</strong>: <code>getRank()</code> counts the keys that sort before the player's key. The blueprint walks them, so this step is <code>O(n)</code>. With subtree sizes stored in the nodes it would add up a few counts instead and take <code>O(log n)</code>.</li>
           </ol>
         </div>
       ),
@@ -1124,14 +1131,14 @@ function Simulator() {
             </div>
           </div>
 
-          {/* O(log n) Rank Query Search */}
+          {/* Rank Query Search */}
           <div style={{
             background: "rgba(255,255,255,0.02)",
             border: "1px solid rgba(255,255,255,0.06)",
             borderRadius: "12px",
             padding: "16px"
           }}>
-            <h3 style={{ fontSize: "0.9rem", color: "#a5b4fc", margin: "0 0 10px 0", fontWeight: 650 }}>🎯 Instant O(log n) Rank Lookup</h3>
+            <h3 style={{ fontSize: "0.9rem", color: "#a5b4fc", margin: "0 0 10px 0", fontWeight: 650 }}>🎯 Rank Lookup</h3>
             <div style={{ display: "flex", gap: "8px" }}>
               <input
                 type="text"

@@ -8,7 +8,7 @@ export const title = "Notification Service";
 export const summary = "Design a multi-channel notification service supporting push, SMS, and email delivery with priority routing strategies, rate limiting, message decorators, and delivery tracking.";
 export const category = "Infrastructure";
 export const difficulty = 3;
-export const keyFocus = "Factory Method, Strategy Pattern, Decorator Pattern, Rate Limiting";
+export const keyFocus = "Simple Factory, Strategy Pattern, Decorator Pattern, Rate Limiting";
 
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
@@ -813,17 +813,17 @@ Notification Service  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Factory Method Pattern (Channel Drivers)</strong>:
-              Decoupling specific channel implementations using a structural factory adheres to OCP, enabling developers to attach additional messaging channels (like Slack or WhatsApp) easily.
+            <li><strong>Simple Factory (Channel Registry)</strong>:
+              <code>ChannelFactory.getChannel(type)</code> looks a channel up in a map keyed by <code>ChannelType</code>. It is a registry of shared instances and not the Factory Method pattern, because no creator subclass decides which class to build. The design follows the <Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open Closed Principle (OCP)</Link>, since adding a channel such as Slack or WhatsApp takes one new <code>NotificationChannel</code> class and one map entry while the sending loop stays unchanged.
             </li>
             <li><strong>Decorator Pattern (Message Enrichment)</strong>:
-              Enables adding behaviors (like payload encryption, logging, or delivery tracking) to notifications dynamically at runtime without subclassing the concrete classes.
+              Enables adding behaviors (like payload encryption or delivery tracking) to notifications dynamically at runtime without subclassing the concrete classes.
             </li>
             <li><strong>Strategy Pattern (Channel Routing)</strong>:
               Encapsulates the decision engine of which channel to target (e.g. prioritize speed by selecting Push, or cost-minimization by using Email) into pluggable classes.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>NotificationChannel</code> handles structural message formatting and delivery. <code>NotificationService</code> manages sorting, rate limiting, and queueing flows.
+              <code>NotificationChannel</code> only delivers a message over its own transport. <code>NotificationService</code> manages deduplication, priority ordering, rate limiting, and queueing flows.
             </li>
           </ul>
         </div>
@@ -881,7 +881,8 @@ Notification Service  ·  UML Class Diagram
             When processing high volumes of notifications from concurrent application threads, the scheduler can suffer race conditions:
           </p>
           <ul>
-            <li><strong>Thread-Safe Priority Queues</strong>: Manage operations in thread-safe <code>PriorityBlockingQueue</code> containers.</li>
+            <li><strong>Thread-Safe Priority Queues</strong>: Manage operations in a thread-safe <code>PriorityBlockingQueue</code>. Workers <code>poll</code> it with a timeout, as described on the <Link prefetch={false} href="/machine-coding/design-patterns/blockingqueue" className="content-internal-link">Producer-Consumer and Blocking Queue</Link> page, and the queue is unbounded.</li>
+            <li><strong>Fixed Worker Pool</strong>: <code>Executors.newFixedThreadPool(2)</code> runs two <code>processQueue</code> loops, following the <Link prefetch={false} href="/machine-coding/design-patterns/threadpool" className="content-internal-link">Thread Pool Pattern</Link>. A volatile <code>running</code> flag plus the timed poll lets each worker notice shutdown quickly.</li>
             <li><strong>Concurrent Deduplication Stores</strong>: Store transaction IDs inside safe concurrency structures (<code>ConcurrentHashMap.newKeySet()</code>) to verify deduplication.</li>
             <li><strong>Thread-Safe Limiting</strong>: Coordinate token refills inside synchronized rate-limiting procedures.</li>
           </ul>

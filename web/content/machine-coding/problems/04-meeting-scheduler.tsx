@@ -669,7 +669,7 @@ Meeting Scheduler  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Pattern (Room Selection Strategy)</strong>:
-              Decouples room selection/allocation algorithms (e.g. <code>BestFitRoomSelectionStrategy</code> vs <code>FirstFitRoomSelectionStrategy</code>) from the core <code>MeetingScheduler</code> orchestrator class, enabling runtime swappability and adhering to the Open-Closed Principle (OCP).
+              Decouples room selection/allocation algorithms (e.g. <code>BestFitRoomSelectionStrategy</code> vs <code>FirstFitRoomSelectionStrategy</code>) from the core <code>MeetingScheduler</code> orchestrator class. The strategy is passed to the constructor, so the policy is chosen when the scheduler is built and a new one never edits the orchestrator, in line with the Open-Closed Principle (OCP).
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
               <code>TimeSlot</code> solely evaluates time intersections. <code>Room</code> handles dynamic occupancy sets and thread synchronization. <code>MeetingScheduler</code> orchestrates room lists, delegating matching and selection to pluggable strategy instances.
@@ -715,16 +715,16 @@ Meeting Scheduler  ·  UML Class Diagram
           <h3>1. Room Allocation Flow</h3>
           <ol>
             <li>Client invokes <code>scheduleMeeting(organizer, attendees, timeSlot)</code>.</li>
-            <li>Scheduler iterates through room set, sorting matching entries by size capacity.</li>
-            <li>For every qualified room, a booking reservation transaction is attempted:
+            <li>The scheduler asks the <code>RoomSelectionStrategy</code> for a room. Best-fit sorts the capacity-eligible rooms ascending and returns the first one that is free for the slot, and first-fit returns the first eligible free room in list order.</li>
+            <li>If a room comes back, the scheduler creates a <code>Booking</code> and calls <code>room.book()</code>:
               <ol type="a">
                 <li>Acquire the targeted room's localized Reentrant lock.</li>
-                <li>Evaluate interval intersections: <code>start1 &lt; end2 && start2 &lt; end1</code>.</li>
-                <li>If collision occurs, release lock immediately and check next room.</li>
-                <li>Otherwise, create <code>Booking</code>, update occupancy records, release lock, and return.</li>
+                <li>Evaluate interval intersections again, because the earlier availability check may be stale: <code>start1 &lt; end2 && start2 &lt; end1</code>.</li>
+                <li>If another thread booked an overlapping slot first, release the lock immediately and return false, so the scheduler reports a failure and the caller can retry.</li>
+                <li>Otherwise, add the booking to the room's occupancy list, release the lock, and return.</li>
               </ol>
             </li>
-            <li>If all matching rooms are blocked, return an explicit error notification.</li>
+            <li>If no room is both big enough and free, return an explicit error notification.</li>
           </ol>
         </div>
       ),
@@ -736,11 +736,12 @@ Meeting Scheduler  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <p>
-            The critical concurrency vulnerability occurs when multiple threads attempt to book the **same room** for overlapping intervals simultaneously. This can lead to double-bookings if the check and insertion are not performed atomically:
+            The critical concurrency vulnerability occurs when multiple threads attempt to book the <strong>same room</strong> for overlapping intervals simultaneously. This can lead to double-bookings if the check and insertion are not performed atomically:
           </p>
           <ul>
             <li><strong>Fine-Grained Reentrant Locks</strong>: Locking individual rooms instead of the entire scheduler allows parallel booking transactions to succeed concurrently across different rooms.</li>
-            <li><strong>Atomic Checkout Check</strong>: The check-then-act logic (checking overlap and inserting booking) is entirely enclosed inside the lock's scope.</li>
+            <li><strong>Atomic Check and Insert</strong>: The check-then-act logic (checking overlap and inserting booking) is entirely enclosed inside the lock's scope in <code>Room.book()</code>.</li>
+            <li><strong>Selection Is Only a Hint</strong>: The strategy reads <code>isAvailable()</code> under the room lock but releases it before <code>book()</code> runs, so another thread can take the slot in between. <code>book()</code> repeats the overlap check under the lock and returns false in that case, which makes <code>scheduleMeeting()</code> report a failure that the caller can retry.</li>
           </ul>
         </div>
       ),
@@ -775,7 +776,7 @@ Meeting Scheduler  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes best-fit and first-fit room selection swappable at runtime.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes best-fit and first-fit room selection swappable when the scheduler is constructed.</li>
           </ul>
           <h3>Core Concepts</h3>
           <ul>

@@ -788,11 +788,11 @@ export const content: ProblemContent = {
       "ShippingEstimator",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`PercentagePromo` and `BulkDiscountPromo` implement `Promotion`, so new discounts and tax models plug in without touching checkout." },
-      { pattern: "Command", where: "Cart updates and coupon additions are discrete operations, which lets a failed checkout pipeline roll back." },
+      { pattern: "Strategy", where: "`PercentagePromo` and `BulkDiscountPromo` implement `Promotion`, so new discount types plug in without touching checkout." },
+      { pattern: "Lock Ordering", where: "`placeOrder()` sorts product ids and takes each `ReentrantLock` in that order, so two checkouts cannot wait on each other in a cycle." },
       { pattern: "Single Responsibility", where: "`ShippingEstimator` weight math stays apart from `TaxCalculator` jurisdiction rules." },
     ],
-    keyIdea: "Freeze `CartItem.snapshotPrice` at add time and apply promotions in priority order because discounts do not commute. Then split a cart-wide discount across items proportionally so each share is taxed at its own category rate.",
+    keyIdea: "Freeze `CartItem.snapshotPrice` at add time and apply the `Promotion` that matches the entered code. Then split a cart-wide discount across items proportionally so each share is taxed at its own category rate.",
     hazard: "Two shoppers locking the same products in opposite order deadlock. `OrderService.placeOrder()` sorts product ids, takes each `ReentrantLock` in that order, then re-checks stock and deducts before releasing.",
     extensions: [
       "Roll back the stock deduction when payment fails by undoing the checkout operations in reverse order.",
@@ -813,7 +813,7 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Snapshot Pricing Protection</strong>: Freezes the unit cost at the precise millisecond of cart insertion, mitigating mid-checkout pricing shifts.</li>
-              <li><strong>Tiered Promotion Application</strong>: Supports standard percentage discounts and item-specific bulk triggers with custom priority weights.</li>
+              <li><strong>Pluggable Promotion Application</strong>: Supports standard percentage discounts and item-specific bulk triggers, each looked up by promo code and carrying a priority field that a stacking rule could sort on.</li>
               <li><strong>Modular Tax & Shipping Estimators</strong>: Calculates location-based jurisdictional taxes and volumetric freight surcharges dynamically.</li>
               <li><strong>Session Cart Merge Pipelines</strong>: Safely reconciles anonymous guest cart items into authenticated user balances on login.</li>
             </ul>
@@ -872,9 +872,9 @@ E-commerce Cart & Checkout  ·  UML Class Diagram
   └────────────────────────────────────┘
 
   Cart ── contains ──▶ CartItem (snapshotPrice frozen at add-to-cart)
-  Promotion ◁── implemented by: PercentagePromo, BulkDiscountPromo (sorted by priority)
+  Promotion ◁── implemented by: PercentagePromo, BulkDiscountPromo (picked by promo code, priority carried)
 
-  AHA: promos apply in PRIORITY order (discounts don't commute). A cart-wide coupon is split per item
+  AHA: the matching promo is applied to the subtotal. A cart-wide coupon is split per item
   PROPORTIONALLY then taxed by each item's category, so tax-free food stays untaxed beside a taxed TV.
   Multi-item checkout sorts productIds and locks in that global order -> no deadlock; re-check + deduct atomically.
 
@@ -895,8 +895,7 @@ E-commerce Cart & Checkout  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern</strong>: Structures swappable tax models (e.g., standard flat VAT, state-by-state origin taxes, destination zip rules).</li>
-            <li><strong>Command Pattern</strong>: Treats cart updates and coupons addition as discrete operations to facilitate rolling back checkout pipelines.</li>
+            <li><strong>Strategy Pattern (Promotions)</strong>: <code>PercentagePromo</code> and <code>BulkDiscountPromo</code> implement <code>Promotion</code>, so <code>placeOrder</code> applies whichever one matches the entered code through <code>apply</code> and a new discount type needs no checkout change. <code>TaxCalculator</code> is a single class driven by a rule table and not a family of tax strategies.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Decouples shipping weight estimation from tax rules.</li>
           </ul>
         </div>
@@ -908,16 +907,16 @@ E-commerce Cart & Checkout  ·  UML Class Diagram
       icon: "∑",
       content: (
         <div className="stack-md">
-          <p>Checkout looks like simple arithmetic but hides three traps: the order discounts apply in, how a cart-level discount splits across differently taxed items, and how to deduct stock for many products at once without deadlocking.</p>
-          <h3>Snapshot Pricing And Promotion Priority</h3>
-          <p>Each line item freezes its unit price when added to the cart, so a mid-session price change never surprises the shopper at payment. Promotions then apply in a defined priority order because discounts do not commute: ten percent off followed by a flat five dollars off is not the same total as the reverse. Sorting by priority makes the final price deterministic and auditable, which is the aha moment that turns a pile of coupons into a predictable pipeline.</p>
+          <p>Checkout looks like simple arithmetic but hides three traps: freezing prices and picking the discount, how a cart-level discount splits across differently taxed items, and how to deduct stock for many products at once without deadlocking.</p>
+          <h3>Snapshot Pricing And Promotion Lookup</h3>
+          <p>Each line item freezes its unit price when added to the cart, so a mid-session price change never surprises the shopper at payment. Checkout then finds the one <code>Promotion</code> whose code matches the entered code and applies it to the snapshot subtotal, which keeps the final price deterministic and auditable. Every promotion also carries a priority, and the blueprint does not sort on it yet. Stacking several promotions would need that sort, because discounts do not commute: ten percent off followed by a flat five dollars off is not the same total as the reverse.</p>
           <h3>Splitting A Cart Discount Across Tax Categories</h3>
           <p>Tax cannot be charged on the pre-discount price, but a cart-wide coupon does not belong to any single item. The engine solves this by giving each item a share of the discounted subtotal proportional to its own contribution, then taxing that share at its category rate. This keeps a tax-free grocery item untaxed even when it shares a cart with a fully taxed electronic, which naive flat-rate tax would get wrong.</p>
           <h3>Deadlock-Free Multi-Item Inventory</h3>
           <p>Buying several products means locking several inventory rows. If two shoppers lock the same rows in opposite orders they deadlock forever. The fix is a global ordering: sort the product ids and always acquire locks in that order, so a cycle of waits can never form. Stock is re-checked under the lock, then deducted atomically, so limited stock is never oversold under a concurrent rush.</p>
           <ol>
             <li>Freeze each item price at add-to-cart time.</li>
-            <li>Apply promotions in priority order for a deterministic total.</li>
+            <li>Apply the promotion that matches the entered code to the snapshot subtotal.</li>
             <li>Allocate the discount per item, then tax each by its category.</li>
             <li>Sort product ids, lock in that order, re-check and deduct atomically.</li>
           </ol>
@@ -937,7 +936,7 @@ E-commerce Cart & Checkout  ·  UML Class Diagram
                 <li>Execute hard check comparing required line-item quantities with physical stock databases under thread safety.</li>
                 <li>Deduct inventory numbers immediately upon positive match.</li>
                 <li>Proceed with calculation steps: compute coupon percentage drops, calculate taxes, estimate shipping.</li>
-                <li>If payment failures pop up, rollback deductions immediately.</li>
+                <li>Payment capture is out of scope, so the blueprint has no rollback step. A real checkout would add the deducted stock back if the payment failed.</li>
               </ol>
             </li>
             <li><strong>Anonymous Cart Merge</strong>:
@@ -961,7 +960,7 @@ E-commerce Cart & Checkout  ·  UML Class Diagram
             Enforcing atomic consistency under concurrent multi-user inventory checks:
           </p>
           <ul>
-            <li><strong>Deadlock Prevention via Sorted Acquisition</strong>: Products are sorted by ID globally before grabbing individual reentrant locks, completely preventing circular lock waiting.</li>
+            <li><strong>Deadlock Prevention via Sorted Acquisition</strong>: In the Java and Python blueprints, <code>placeOrder</code> sorts the cart&rsquo;s product ids, takes each product lock in that order and releases them in reverse, which is the global lock ordering described in <Link prefetch={false} href="/machine-coding/design-patterns/deadlockavoidance" className="content-internal-link">Deadlock Prevention and Lock Ordering</Link>. Two checkouts that share products therefore queue behind each other and never wait in a cycle. The TypeScript blueprint takes no locks because its checkout is one synchronous step.</li>
             <li><strong>Atomic Counter Operations</strong>: Safely manages multi-core inventory deductions without thundering herd lock conflicts.</li>
           </ul>
         </div>
@@ -993,12 +992,12 @@ E-commerce Cart & Checkout  ·  UML Class Diagram
           <ul>
             <li><Link prefetch={false} href="/machine-coding/problems/06-movie-booking-bms" className="content-internal-link">Movie Booking (BookMyShow)</Link> shares atomic reservation of limited inventory.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/60-property-rental-airbnb" className="content-internal-link">Property Rental (Airbnb)</Link> shares striped locking and multi-step order placement.</li>
-            <li><Link prefetch={false} href="/machine-coding/problems/49-fraud-detection-rules" className="content-internal-link">Fraud Detection Rules</Link> shares prioritized rule evaluation over a transaction.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/49-fraud-detection-rules" className="content-internal-link">Fraud Detection Rules</Link> shares configurable rule evaluation over a transaction.</li>
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps promotion and tax rules.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command</Link> frames cart operations for rollback.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the promotion that discounts the cart.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> keeps shipping math apart from tax rules.</li>
           </ul>
         </div>
       ),

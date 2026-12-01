@@ -481,8 +481,8 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Mirrored adjacency sets", where: "`followingMap` and `followersMap` hold each edge twice so both directions read in O(1)." },
-      { pattern: "Proxy / Cache", where: "Atomic `followerCounts` and `followingCounts` answer size queries without scanning a celebrity's follower set." },
-      { pattern: "Push vs pull fan-out", where: "Normal accounts push to follower homefeeds. Celebrities with millions of followers are pulled at load time." },
+      { pattern: "Denormalized counters", where: "Atomic `followerCounts` and `followingCounts` answer size queries without scanning a celebrity's follower set." },
+      { pattern: "Read-Write Lock", where: "Java `FollowService.rwLock` lets queries share the read lock while `follow()` and `unfollow()` take the write lock." },
     ],
     keyIdea: "Write every follow edge twice, into the follower's following set and the followee's followers set, so both questions are O(1) reads. Mutuals are following intersected with followers, and denormalized counters stay in step.",
     hazard: "A half-written edge or a drifting count. `follow()` and `unfollow()` update both maps and both counters under the write lock, a duplicate follow returns false before counting, and decrements clamp at zero.",
@@ -558,7 +558,7 @@ Follower / Following System  ·  UML Class Diagram
   followingMap: userId ──▶ Set<followeeId>   ·   followersMap: userId ──▶ Set<followerId>   (same edge, both ways)
 
   AHA: each follow is written TWICE (follower's following-set + followee's followers-set) so BOTH directions
-  read in O(1) -- space-for-time. Mutuals = following ∩ followers (iterate the smaller set). Atomic counters
+  read in O(1) -- space-for-time. Mutuals = following ∩ followers (retainAll over a copy). Atomic counters
   are kept in sync with every edge change, so getFollowerCount is O(1) and never scans a celebrity's follower set.
 
   Legend:   ──▶ association    ∩ set intersection    dual maps mirror one edge    counts denormalized for O(1)
@@ -579,7 +579,7 @@ Follower / Following System  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Graph Representation Design</strong>: Implements graph adjacency sets to represent asymmetric nodes and social links.</li>
-            <li><strong>Proxy / Cache Pattern</strong>: Protects servers from computing <code>Set.size()</code> on high-follower accounts by tracking metrics in an atomic count cache.</li>
+            <li><strong>Denormalized Count Cache</strong>: Protects servers from computing <code>Set.size()</code> on high-follower accounts by tracking metrics in an atomic count cache. This is a cached counter next to the data and not the Proxy pattern, because no wrapper object stands in for the sets.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Isolates follow state updates from timeline layouts and message routing.</li>
           </ul>
         </div>
@@ -595,7 +595,7 @@ Follower / Following System  ·  UML Class Diagram
           <h3>Why Store The Edge Twice</h3>
           <p>A single map from user to followees answers who do I follow in O(1), but answering who follows me would require scanning every user. The aha moment is to store each follow edge in two maps at once: once under the follower's following set and once under the followee's followers set. Both directions then read in O(1), at the cost of writing two entries per follow. This mirrored adjacency is the classic space-for-time trade that social graphs rely on.</p>
           <h3>Mutual Follows By Set Intersection</h3>
-          <p>Two users are mutual when each follows the other. Rather than checking pairs one by one, the mutual set for a user is the intersection of the people they follow with the people who follow them. Iterating the smaller set and testing membership in the larger yields the mutuals in time proportional to the smaller set, which is what powers direct-message eligibility.</p>
+          <p>Two users are mutual when each follows the other. Rather than checking pairs one by one, the mutual set for a user is the intersection of the people they follow with the people who follow them. The Java blueprint copies the following set and retains only the ids that also appear in the followers set, which takes time proportional to the following set, while the other two blueprints build the same intersection with their set helpers. That is what powers direct-message eligibility.</p>
           <h3>Denormalized Counts</h3>
           <p>Follower counts are read constantly on profile loads, and calling size on a celebrity's follower set repeatedly is wasteful. The design keeps atomic counters that increment and decrement alongside each edge change, so a count read is a single O(1) lookup that never touches the underlying set.</p>
           <ol>
@@ -617,9 +617,9 @@ Follower / Following System  ·  UML Class Diagram
           <ol>
             <li><strong>Asymmetric Follow Processing</strong>:
               <ol type="a">
-                <li>Verify target User IDs exist and are not identical.</li>
-                <li>Add the relationship to the follower's <code>followingMap</code> and the followee's <code>followersMap</code>.</li>
-                <li>Atomically increment both count caches. Roll back if graph updates fail.</li>
+                <li>Reject a request where the follower and the followee are the same user.</li>
+                <li>Take the write lock and add the relationship to the follower's <code>followingMap</code> and the followee's <code>followersMap</code>, returning false early if the edge already exists.</li>
+                <li>Increment both count caches before releasing the write lock, so no reader sees the maps and the counts disagree.</li>
               </ol>
             </li>
             <li><strong>Celebrity Scaling & Feed Lookup Strategy (Interview context)</strong>:
@@ -644,6 +644,7 @@ Follower / Following System  ·  UML Class Diagram
           <ul>
             <li><strong>Atomic Counts</strong>: Follow count caches use atomic updates to prevent lost updates under parallel operations.</li>
             <li><strong>Concurrent Graph Sets</strong>: Graph edges utilize concurrent sets to support high-throughput lookups without blocking reads.</li>
+            <li><strong>Read-Write Lock</strong>: In Java, <code>FollowService.rwLock</code> is a <Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link> over the two mirrored adjacency maps and the count caches. <code>follow</code> and <code>unfollow</code> take the write lock because they update both maps and both counts together. Every query, such as <code>isFollowing</code>, <code>isMutual</code> and <code>getFollowerCount</code>, takes the read lock. <code>isMutual</code> holds the read lock and calls <code>isFollowing</code>, which takes it again, and that is safe because the lock is reentrant for readers. The Python blueprint uses one <code>RLock</code> for everything, and TypeScript needs no lock on a single thread.</li>
           </ul>
         </div>
       ),
@@ -679,7 +680,7 @@ Follower / Following System  ·  UML Class Diagram
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> isolates graph state from feeds and messaging.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> frames push versus pull fan-out for celebrity scale.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link> lets many queries share the Java graph while a follow or unfollow takes it exclusively.</li>
           </ul>
         </div>
       ),

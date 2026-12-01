@@ -15,7 +15,6 @@ export const keyFocus = "Dynamic Multiplier, Zone-based";
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicReference;
 
 class GeoZone {
     private final String zoneId;
@@ -394,8 +393,9 @@ export const content: ProblemContent = {
       "GeoZone",
     ],
     patterns: [
-      { pattern: "Strategy", where: "`SurgeCalculator` can swap its curve (linear, logarithmic, exponential, step) at runtime." },
-      { pattern: "Observer", where: "Zone multiplier changes are broadcast to drivers and matchers so supply relocates into high-value cells." },
+      { pattern: "Precomputed cache", where: "`SurgeCache.updateSnapshot()` recomputes the multiplier on each write, so `getMultiplier()` is a single map lookup." },
+      { pattern: "Single responsibility", where: "`SurgeCalculator` computes, `SurgeCache` stores per zone, and `PriceEstimator` quotes a fare." },
+      { pattern: "Constructor injection", where: "The calculator, cache and estimator each receive their collaborator through the constructor, so a test can build the chain by hand." },
     ],
     keyIdea: "Turn demand over supply into a multiplier using a threshold, a coefficient and a max clamp, then make it asymmetric. Jump up instantly, but step down by at most `maxRampDownStep` per interval. Cache per zone so quoting is one lookup.",
     hazard: "A zone with zero drivers would divide by zero. `SupplyDemandSnapshot.getRatio()` handles it explicitly, mapping pending requests with no drivers to a fixed high ratio, and the max clamp stops runaway prices.",
@@ -419,7 +419,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Dynamic Geofenced Pricing</strong>: Adjusts fares dynamically per coordinate zone depending on realtime supply/demand dynamics.</li>
               <li><strong>Gradual Price Smoothness (Ramp-Down)</strong>: Multipliers decrement smoothly over multiple update cycles rather than sharp sudden drops.</li>
-              <li><strong>Driver Attraction Feedbacks</strong>: Higher multiplier incentives trigger system events that relocate nearby supply into high-value cells.</li>
+              <li><strong>Driver Attraction Signal</strong>: The cached multiplier is the incentive that drivers and matchers read through <code>getMultiplier()</code> to relocate supply into high-value cells. The blueprint does not push change events, so a notification channel is an extension.</li>
             </ul>
           </section>
           <section>
@@ -498,9 +498,11 @@ Surge Pricing Engine  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Strategy Pattern</strong>: Allows the surge pricing curve calculator to choose dynamic curves (e.g. logarithmic, exponential, step curves) at runtime.</li>
-            <li><strong>Observer Pattern</strong>: Dispatches zone surge change events to active drivers, inviting dynamic spatial relocations.</li>
+            <li><strong>Precomputed Cache</strong>: <code>SurgeCache.updateSnapshot()</code> recomputes a zone's multiplier whenever a snapshot arrives, so fare estimation is one map lookup and never runs the calculator.</li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility Principle (SRP)</Link> (Calculate, Store, Quote)</strong>: <code>SurgeCalculator</code> holds the curve and keeps no state, <code>SurgeCache</code> owns the per zone state, and <code>PriceEstimator</code> only multiplies a base fare.</li>
+            <li><strong>Constructor Injection</strong>: <code>SurgeCalculator</code> takes its <code>SurgeRuleConfig</code>, <code>SurgeCache</code> takes its calculator and <code>PriceEstimator</code> takes its cache, so each layer can be built by hand in a test.</li>
           </ul>
+          <p>The blueprint does not implement the <Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy Pattern</Link> or the <Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer Pattern</Link>. <code>SurgeCalculator</code> is one concrete class with a single linear curve, and nothing notifies drivers when a multiplier changes. Both are natural extensions. A curve interface behind the calculator would let a city choose a step, logarithmic or exponential curve, and a listener list on <code>SurgeCache</code> would broadcast changes to drivers and matchers.</p>
         </div>
       ),
     },
@@ -538,7 +540,7 @@ Surge Pricing Engine  ·  UML Class Diagram
             <li><strong>Calculate Ratio</strong>: <code>Ratio = Demand / Supply</code>.</li>
             <li><strong>Evaluate Surge</strong>: If <code>Ratio &gt; Threshold</code>, compute surge.</li>
             <li><strong>Apply Gradual Smoothness</strong>: Clamp the output to prevent drops exceeding <code>maxRampDownStep</code> per interval.</li>
-            <li><strong>Flush Cache</strong>: Broadcast update to ride matchers.</li>
+            <li><strong>Store The Multiplier</strong>: Write the new snapshot and multiplier to the zone cache, where fare estimates and any matcher that polls the cache read it.</li>
           </ol>
         </div>
       ),
@@ -607,10 +609,11 @@ Surge Pricing Engine  ·  UML Class Diagram
             <li><Link prefetch={false} href="/machine-coding/problems/80-eta-calculator" className="content-internal-link">ETA Calculator</Link> shares live per-zone signals from a ride network.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/75-metrics-aggregator" className="content-internal-link">Metrics Aggregator</Link> shares windowed aggregation of streaming counts.</li>
           </ul>
-          <h3>Design Patterns Used Here</h3>
+          <h3>Design Patterns &amp; Concepts</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the surge curve (step, linear, exponential) at runtime.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> broadcasts multiplier changes to drivers and matchers.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility</Link> separates the calculator, the cache and the estimator.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> is the natural extension for swapping the surge curve, since the blueprint hard codes one linear curve.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer</Link> is the natural extension for broadcasting multiplier changes, since the blueprint only exposes a lookup.</li>
           </ul>
         </div>
       ),

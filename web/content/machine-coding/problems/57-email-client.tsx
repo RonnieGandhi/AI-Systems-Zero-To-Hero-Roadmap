@@ -711,7 +711,7 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Strategy", where: "`FilterRule` delegates to `FilterStrategy`, so sender and subject routing swap without touching `EmailClient`." },
-      { pattern: "Composite", where: "`Folder` nests through `parentId`, giving one uniform recursive folder tree." },
+      { pattern: "Factory", where: "`FilterStrategyFactory` builds sender and subject filters through static methods, so callers never name the concrete classes." },
     ],
     keyIdea: "Search inverts mail into token postings with separate subject and body indexes, and a subject hit counts 3x a body hit. A reply inherits its parent's `threadId`, so a deep chain collapses to one key. Filter rules run first-match-wins.",
     hazard: "One email landing in two folders. `receiveEmail()` walks `filterRules` and breaks on the first match, defaulting to INBOX, and `moveEmail()` removes the id from every folder before adding it to one. Concurrent maps avoid split reads.",
@@ -733,7 +733,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
-              <li><strong>Nested Folder Tree</strong>: A recursive folder hierarchy enabling explicit, exclusive email moves and placement tree navigation.</li>
+              <li><strong>Folder Hierarchy</strong>: Each folder can name a parent through <code>parentId</code>, and every email sits in exactly one folder at a time through explicit, exclusive moves.</li>
               <li><strong>Thread Grouping Chains</strong>: Reconstructing interactive conversations by grouping emails matching mutual parent/references headers.</li>
               <li><strong>Weighted Inverted Search Index</strong>: Scoring query matches over subject (3x weight) and body tokens (1x weight) to return ranked email lists.</li>
               <li><strong>Inbound Filtering Router</strong>: Automating folder assignment triggers based on sender addresses or text keyword checks.</li>
@@ -817,8 +817,9 @@ Email Client  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Composite Pattern</strong>: Models nested folder directory trees uniformly where folders can recursive-link nested subfolders.</li>
-            <li><strong>Strategy Pattern</strong>: Enables swappable mail-routing rules and custom search-ranking metrics without editing client structures.</li>
+            <li><strong>Strategy Pattern (Filter Rules)</strong>: <code>FilterRule</code> delegates to a <code>FilterStrategy</code>, so new mail-routing rules plug in without editing <code>EmailClient</code>. The 3x and 1x search weights are fixed in <code>SearchIndex</code> and are not a strategy.</li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory Pattern</Link> (Filter Creation)</strong>: <code>FilterStrategyFactory.createSenderFilter(pattern)</code> and <code>createSubjectFilter(keyword)</code> are static creation methods that return a <code>FilterStrategy</code>, so callers never name <code>SenderFilterStrategy</code> or <code>SubjectFilterStrategy</code>. This is a simple factory and not the factory method form.</li>
+            <li><strong>Folder Tree Is Not Composite</strong>: <code>Folder</code> only stores a <code>parentId</code> and the client keeps every folder in one map. The folders are plain data classes with no shared leaf and container interface, and the blueprint never walks the tree, so this is an ordinary parent-id tree.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Search index indexing and query ranking logic are kept entirely decoupled from mail receipt systems.</li>
           </ul>
         </div>
@@ -832,7 +833,7 @@ Email Client  ·  UML Class Diagram
         <div className="stack-md">
           <p>Two algorithms give an email client its feel of intelligence: a weighted inverted index that makes search feel relevant, and a reference-chain walk that stitches scattered replies into a single conversation.</p>
           <h3>The Inverted Index And Field Weighting</h3>
-          <p>Scanning every email for a query would be linear in mailbox size, so the client inverts the data: each token maps to the emails that contain it and how many times. A query then intersects only the tiny posting lists for its tokens. The aha moment is the field weighting. A subject hit counts three times a body hit, so an email whose subject is the query ranks above one that merely mentions it in passing, which matches how people actually search their mail.</p>
+          <p>Scanning every email for a query would be linear in mailbox size, so the client inverts the data: each token maps to the emails that contain it and how many times. A query then reads only the tiny posting lists for its tokens and adds up the weighted counts per email. The aha moment is the field weighting. A subject hit counts three times a body hit, so an email whose subject is the query ranks above one that merely mentions it in passing, which matches how people actually search their mail.</p>
           <h3>Resolving Threads From Reply Headers</h3>
           <p>Every message carries its own id and optionally the id of the message it replied to. When a new email arrives, the client looks up the parent: if found, the new email inherits the parent&rsquo;s thread id; if not, the email starts a new thread rooted at itself. Because thread id is inherited transitively, an arbitrarily deep reply chain collapses to one stable identifier, so the entire conversation is retrievable with a single key.</p>
           <h3>Exclusive Routing In One Pass</h3>
@@ -904,13 +905,13 @@ Email Client  ·  UML Class Diagram
           <h3>Related Machine Coding Problems</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/problems/52-news-feed-ranker" className="content-internal-link">News Feed Ranker</Link> shares weighted multi-signal scoring and ranking.</li>
-            <li><Link prefetch={false} href="/machine-coding/problems/49-fraud-detection-rules" className="content-internal-link">Fraud Detection Rules</Link> shares first-match rule evaluation over incoming items.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/49-fraud-detection-rules" className="content-internal-link">Fraud Detection Rules</Link> is the contrast case, because it runs every rule and combines weighted scores instead of stopping at the first match.</li>
             <li><Link prefetch={false} href="/machine-coding/problems/43-survey-monkey" className="content-internal-link">Survey Platform</Link> shares strategy-driven, configurable processing pipelines.</li>
           </ul>
           <h3>Design Patterns Used Here</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> models the nested folder tree.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps filter and ranking rules.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> swaps the filter rules that route incoming mail.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory</Link> creates the sender and subject filter strategies.</li>
           </ul>
         </div>
       ),

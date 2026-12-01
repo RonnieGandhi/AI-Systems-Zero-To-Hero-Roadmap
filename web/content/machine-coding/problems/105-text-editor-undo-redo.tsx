@@ -1289,7 +1289,7 @@ Text Editor with Undo and Redo  ·  UML Class Diagram
             <li><strong>Observer Pattern (EditorObserver)</strong>:
               <code>TextEditor</code> is the subject and calls <code>onChange(text, cursor)</code> on every registered <code>EditorObserver</code> once per action, so a view, a status bar or an autosave can react without the editor knowing they exist.
             </li>
-            <li><strong>Facade (TextEditor)</strong>:
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/facade" className="content-internal-link">Facade Pattern</Link> (TextEditor)</strong>:
               One class exposes <code>type</code>, <code>deleteRange</code>, <code>replace</code>, <code>moveCursor</code>, <code>undo</code> and <code>redo</code>, and hides the document, the manager and the lock behind them.
             </li>
             <li><strong>Open-Closed Principle</strong>:

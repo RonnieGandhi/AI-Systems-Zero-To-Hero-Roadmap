@@ -173,7 +173,7 @@ class BookingService {
             targetSeats.add(s);
         }
 
-        // Lock sorting to prevent Deadlocks
+        // Sorted by id so overlapping requests try the same seat first (seat locks never nest)
         targetSeats.sort(Comparator.comparing(Seat::getId));
 
         List<Seat> acquired = new ArrayList<>();
@@ -420,7 +420,7 @@ export class BookingService {
       targetSeats.push(s);
     }
 
-    // Lock Sorting mechanism (Alphabetical ids)
+    // Sorted by id so overlapping requests try the same seat first
     targetSeats.sort((a, b) => a.id.localeCompare(b.id));
 
     const acquired: Seat[] = [];
@@ -641,7 +641,7 @@ class BookingService:
                 return None
             target_seats.append(s)
 
-        # Sort seats to prevent deadlock
+        # Sorted by id so overlapping requests try the same seat first (seat locks never nest)
         target_seats.sort(key=lambda s: s.id)
 
         acquired = []
@@ -739,11 +739,11 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Strategy", where: "`PricingStrategy` with `DynamicPricingStrategy` prices by seat category and weekend flag without touching core models." },
-      { pattern: "State", where: "`BookingState` moves PENDING to CONFIRMED, CANCELLED or EXPIRED, and each transition drives the matching seat operation." },
-      { pattern: "Ordered locking", where: "Seat ids are sorted before locking, so every thread acquires locks in the same global order." },
+      { pattern: "Enum state machine", where: "`BookingState` moves PENDING to CONFIRMED, CANCELLED or EXPIRED through guarded `Booking` methods, with no State classes." },
+      { pattern: "Fine-grained locking", where: "Each `Seat` has its own lock, held for its check-and-reserve, so two threads never both reserve one seat." },
     ],
     keyIdea: "A two-phase hold. `createBooking()` locks and reserves seats one by one and rolls back every seat already held on the first failure, so group holds are all or nothing. `confirm()` then flips RESERVED seats to BOOKED after payment.",
-    hazard: "Two groups both wanting S5 and S6 can each lock one seat and wait forever. `createBooking()` sorts seat ids first so lock order is global, and the first failed reserve releases every seat already acquired.",
+    hazard: "Two threads reserving the same seat. Each seat's check-and-reserve runs under its own lock, so only one wins and locks never nest. Sorted ids make overlapping groups try the same seat first, and a failed reserve rolls back.",
     extensions: [
       "Surge or festival pricing as one more `PricingStrategy` implementation.",
       "An idempotency key on `confirmBooking()` so a retried payment cannot book the same seats twice.",
@@ -765,7 +765,7 @@ export const content: ProblemContent = {
               <li><strong>Dynamic Seat Layout</strong>: Model various categories (Silver, Gold, VIP) and individual seat layout allocations.</li>
               <li><strong>Dynamic Weekend/Peak Pricing</strong>: Support dynamic seat pricing strategies dynamically responding to show weekend peaks.</li>
               <li><strong>Two-Phase Reservations</strong>: Prevent instant double-booking. Seats are held (RESERVED) with a dynamic TTL (e.g., 10 minutes) allowing transaction flow.</li>
-              <li><strong>Fail-Safe Multi-Seat Rollback</strong>: Acquire multiple locks systematically (sorted to prevent deadlocks) and run rolling rollbacks if any single seat fails.</li>
+              <li><strong>Fail-Safe Multi-Seat Rollback</strong>: Reserve the requested seats one at a time in sorted id order, each under its own seat lock, and release the seats already held if any single seat fails.</li>
               <li><strong>Transactional Expiry Cleanup</strong>: Automatically release seat holds back to AVAILABLE upon payment expiration or client cancellation.</li>
             </ul>
           </section>
@@ -842,9 +842,10 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
   └──────────────┘        └────────────┘        │ EXPIRED      │
                                                 └──────────────┘
 
-  AHA: createBooking() sorts seat ids then locks them in that global order,
-  so two groups fighting for S5,S6 can never deadlock; any failure rolls back
-  every seat already held. Reserved seats expire by TTL, so abandoned holds self-heal.
+  AHA: createBooking() sorts seat ids, then locks, reserves and unlocks one
+  seat at a time, so no thread holds two seat locks and two groups fighting for
+  S5,S6 both try S5 first, and any failure rolls back every seat already held.
+  Reserved seats expire by TTL, so abandoned holds self-heal.
 
   Legend:   ◆── composition / owns    ┄▶ uses (strategy)    △── implements    ·· depends on enum
 
@@ -866,13 +867,13 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Strategy Pattern (Dynamic Pricing)</strong>:
-              Implemented via <code>PricingStrategy</code> interface and concrete <code>DynamicPricingStrategy</code> to allow easy adjustment of price calculators without modifying core models.
+              Implemented via the <code>PricingStrategy</code> interface and the concrete <code>DynamicPricingStrategy</code>, so price calculation can change without modifying <code>Seat</code>, <code>Show</code> or <code>Booking</code>. <code>BookingService</code> creates the strategy in a field initializer, so choosing another rule is a one-line change there or a constructor parameter.
             </li>
-            <li><strong>State Pattern (Booking State Machine)</strong>:
-              Booking states (PENDING, CONFIRMED, EXPIRED, CANCELLED) transition predictably, ensuring seat state operations (reserve, book, release) match the transaction state flow.
+            <li><strong>Enum-Driven State Machine (Booking Lifecycle)</strong>:
+              <code>BookingState</code> (PENDING, CONFIRMED, EXPIRED, CANCELLED) is changed only through <code>Booking.confirm()</code> and <code>cancel()</code>, which act only while the booking is PENDING and then call <code>Seat.book()</code> or <code>Seat.release()</code>. This is a guarded enum and not the State Pattern, because there are no state classes. <code>SeatStatus</code> works the same way.
             </li>
-            <li><strong>Deadlock Prevention via Lock Ordering</strong>:
-              Avoids deadlocks by sorting the requested seat IDs alphabetically prior to acquiring locks. This guarantees that concurrent threads requesting overlapping seats acquire locks in the exact same sequence.
+            <li><strong>Sorted Seat Order (Not Deadlock Prevention Here)</strong>:
+              <code>createBooking()</code> sorts the requested seats by id, but it locks, reserves and unlocks one seat at a time, so no thread ever holds two seat locks and a circular wait cannot form with or without the sort. What the sort buys is a fair contest between overlapping groups. If two groups both want S5 and S6, both try S5 first, so one wins S5 and goes on to S6 while the other fails at S5 and rolls back. Without the sort each group could hold one seat the other needs, and both would fail.
             </li>
           </ul>
         </div>
@@ -890,11 +891,14 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
           </p>
           <h3>Why the seats are sorted first</h3>
           <p>
-            Two people both asking for seats five and six could deadlock if one locks five while the other locks six, each then waiting forever for the other. Sorting the requested seat ids before locking forces every thread to acquire locks in the same global order, which removes the circular wait that deadlock needs. This lock-ordering rule is the key insight and costs only one sort per request.
+            The seat lock is held only while one seat is checked and flipped to RESERVED, and then it is released before the next seat is touched. No thread ever holds two seat locks, so a circular wait cannot form and the sort is not what prevents deadlock here. What stops double booking is that the check and the flip happen under that one seat&rsquo;s lock, so two threads can never both reserve the same seat.
+          </p>
+          <p>
+            The sort still earns its one line of cost. Two people both asking for seats five and six would otherwise be able to reserve one seat each and then fail on the other&rsquo;s seat, so neither gets a booking even though one of them could have won both. With sorted ids both try seat five first, so exactly one wins it and proceeds to seat six, while the other fails on the contested seat and rolls back whatever it held. The sort would become essential for deadlock avoidance if a design ever held several seat locks at once while waiting for more.
           </p>
           <ol>
             <li>Resolve seat ids to seat objects, then sort them by id.</li>
-            <li>Lock and reserve each seat in order, tracking the ones acquired.</li>
+            <li>Lock, reserve and unlock each seat in order, tracking the ones acquired.</li>
             <li>On the first failure, release all acquired seats and return nothing.</li>
             <li>On full success, create a PENDING booking and start the hold timer.</li>
           </ol>
@@ -914,8 +918,8 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
           <h3>Two-Phase Booking Pipeline</h3>
           <ol>
             <li>Client invokes <code>createBooking(show, seatIds)</code>.</li>
-            <li>System retrieves target seats. To avoid deadlocks, it sorts the seats by ID.</li>
-            <li>System attempts to lock and reserve each seat in order:
+            <li>System retrieves target seats and sorts them by ID, so overlapping requests try the same seat first.</li>
+            <li>System attempts to lock, reserve and unlock each seat in order:
               <ol type="a">
                 <li>If the seat is AVAILABLE (or its reservation expired), transition to RESERVED and set <code>reservationTime = now</code>.</li>
                 <li>If any seat fails reservation, trigger an immediate rollback: release all seats acquired in this transaction.</li>
@@ -938,8 +942,9 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
             In high-demand ticket sales, multiple threads seek to book overlapping seat selections simultaneously:
           </p>
           <ul>
-            <li><strong>Fine-Grained Seat Locks</strong>: Individual reentrant locks protect status changes at the seat level, keeping throughput high compared to synchronizing the global service.</li>
-            <li><strong>Deterministic Lock Sorting</strong>: Sorting requested seat IDs (e.g. S1 before S2) eliminates circular wait conditions, making the system 100% deadlock-proof under concurrent requests.</li>
+            <li><strong>Fine-Grained Seat Locks</strong>: Each <code>Seat</code> has its own <code>ReentrantLock</code>, taken in <code>createBooking()</code> around the status check and the flip to RESERVED, and again around the rollback release. Because the check and the flip happen under one seat lock, two threads can never both reserve the same seat, and that is what prevents double booking. Seat locks keep throughput high compared to synchronizing the whole service.</li>
+            <li><strong>One Seat Lock at a Time</strong>: <code>createBooking()</code> sorts the seat IDs, but it locks, reserves and unlocks each seat in turn, so no thread holds two seat locks and no circular wait can form. That is the &ldquo;do not nest locks&rdquo; fix from <Link prefetch={false} href="/machine-coding/design-patterns/deadlockavoidance" className="content-internal-link">Deadlock Prevention and Lock Ordering</Link>. The sort makes overlapping groups try the same seat first so one of them wins, and it would be essential if a design ever held several seat locks together.</li>
+            <li><strong>Per-Booking Monitor</strong>: <code>confirmBooking()</code>, <code>cancelBooking()</code> and <code>cleanupExpiredBookings()</code> synchronize on the <code>Booking</code>, so one booking cannot be confirmed and expired at the same moment. Those paths call <code>Seat.book()</code> and <code>Seat.release()</code> without the seat lock, so the seat lock guards the reservation step only.</li>
             <li><strong>Concurrent HashMaps</strong>: Store booking references safely to handle thread-safe insertions and quick reads.</li>
           </ul>
         </div>
@@ -976,7 +981,6 @@ Movie Booking (BookMyShow)  ·  UML Class Diagram
           <h3>Design Patterns Used Here</h3>
           <ul>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> makes weekend and surge pricing swappable.</li>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/state" className="content-internal-link">State</Link> models the seat and booking lifecycles.</li>
           </ul>
           <h3>Core Concepts</h3>
           <ul>

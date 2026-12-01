@@ -8,7 +8,7 @@ export const title = "Inventory Management";
 export const summary = "Design a highly concurrent inventory management system for e-commerce platforms featuring two-phase stock reservations with TTL expirations, and Observer-driven low-stock threshold alerts.";
 export const category = "Commerce";
 export const difficulty = 4;
-export const keyFocus = "Two-Phase Reservation, TTL Cleanup, Observer Pattern, Thread-Safe Inventory Decrements";
+export const keyFocus = "Soft Reservation Holds, TTL Cleanup, Observer Pattern, Thread-Safe Inventory Decrements";
 
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
@@ -54,18 +54,25 @@ class Product {
     public void addObserver(InventoryObserver obs) { observers.add(obs); }
 
     public boolean reserve(int qty) {
+        boolean lowStock = false;
+        int remaining = 0;
         lock.lock();
         try {
-            if (availableQty >= qty) {
-                availableQty -= qty;
-                reservedQty += qty;
-                checkThreshold();
-                return true;
+            if (availableQty < qty) {
+                return false;
             }
-            return false;
+            availableQty -= qty;
+            reservedQty += qty;
+            // Decide inside the lock whether an alert is due, but publish it only after unlocking
+            remaining = availableQty;
+            lowStock = remaining <= lowStockThreshold;
         } finally {
             lock.unlock();
         }
+        if (lowStock) {
+            notifyLowStock(remaining);
+        }
+        return true;
     }
 
     public void confirm(int qty) {
@@ -96,11 +103,9 @@ class Product {
         }
     }
 
-    private void checkThreshold() {
-        if (availableQty <= lowStockThreshold) {
-            for (InventoryObserver obs : observers) {
-                obs.onLowStock(id, availableQty);
-            }
+    private void notifyLowStock(int remaining) {
+        for (InventoryObserver obs : observers) {
+            obs.onLowStock(id, remaining);
         }
     }
 }
@@ -233,13 +238,18 @@ export class Product {
   }
 
   public reserve(qty: number): boolean {
-    if (this.availableQty >= qty) {
-      this.availableQty -= qty;
-      this.reservedQty += qty;
-      this.checkThreshold();
-      return true;
+    if (this.availableQty < qty) {
+      return false;
     }
-    return false;
+    this.availableQty -= qty;
+    this.reservedQty += qty;
+    // Decide first whether an alert is due, then publish it once the stock update is finished
+    const remaining = this.availableQty;
+    const lowStock = remaining <= this.lowStockThreshold;
+    if (lowStock) {
+      this.notifyLowStock(remaining);
+    }
+    return true;
   }
 
   public confirm(qty: number): void {
@@ -251,10 +261,8 @@ export class Product {
     this.availableQty += qty;
   }
 
-  private checkThreshold(): void {
-    if (this.availableQty <= this.lowStockThreshold) {
-      this.observers.forEach((obs) => obs.onLowStock(this.id, this.availableQty));
-    }
+  private notifyLowStock(remaining: number): void {
+    this.observers.forEach((obs) => obs.onLowStock(this.id, remaining));
   }
 }
 
@@ -373,12 +381,16 @@ class Product:
 
     def reserve(self, qty: int) -> bool:
         with self._lock:
-            if self.available_qty >= qty:
-                self.available_qty -= qty
-                self.reserved_qty += qty
-                self._check_threshold()
-                return True
-            return False
+            if self.available_qty < qty:
+                return False
+            self.available_qty -= qty
+            self.reserved_qty += qty
+            # Decide inside the lock whether an alert is due, but publish it only after unlocking
+            remaining = self.available_qty
+            low_stock = remaining <= self.threshold
+        if low_stock:
+            self._notify_low_stock(remaining)
+        return True
 
     def confirm(self, qty: int):
         with self._lock:
@@ -389,10 +401,9 @@ class Product:
             self.reserved_qty = max(0, self.reserved_qty - qty)
             self.available_qty += qty
 
-    def _check_threshold(self):
-        if self.available_qty <= self.threshold:
-            for obs in self.observers:
-                obs.on_low_stock(self.id, self.available_qty)
+    def _notify_low_stock(self, remaining: int):
+        for obs in self.observers:
+            obs.on_low_stock(self.id, remaining)
 
 class Reservation:
     def __init__(self, res_id: str, product_id: str, qty: int, ttl_ms: int):
@@ -490,11 +501,11 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Two-phase soft hold", where: "`Product.reserve()` moves units from `availableQty` to `reservedQty`, then `confirm()` drains reserved or `release()` returns it." },
-      { pattern: "Observer", where: "`Product.checkThreshold()` fires `onLowStock` to each `InventoryObserver`, such as `RestockAlertSystem`." },
+      { pattern: "Observer", where: "`Product.reserve()` fires `onLowStock` to each `InventoryObserver`, such as `RestockAlertSystem`, after it releases the lock." },
       { pattern: "Scheduled TTL sweeper", where: "A `ScheduledExecutorService` runs `cleanExpiredReservations()` so checkout stays free of cleanup work." },
     ],
     keyIdea: "Split stock into `availableQty` and `reservedQty` under one lock so a hold is reversible. The decrement and threshold check are atomic, so two buyers cannot both win the last unit, and a TTL sweeper reclaims abandoned holds.",
-    hazard: "Overselling the last unit. `Product.reserve()` checks and moves the count inside the per-product `ReentrantLock`. Expiry racing confirm is settled by `ConcurrentHashMap.remove()` on the reservation, so a hold is never sold and released.",
+    hazard: "Overselling the last unit. `Product.reserve()` checks and moves the count under the per-product `ReentrantLock`, then notifies observers after unlocking so none can stall buyers. `ConcurrentHashMap.remove()` settles expiry versus confirm.",
     extensions: [
       "Add a `cancelReservation()` that calls `Product.release()` at once on checkout failure instead of waiting for the TTL.",
       "Fire `onLowStock` only when stock crosses the threshold, so alerts do not repeat on every reserve below it.",
@@ -568,7 +579,7 @@ Inventory Management  ·  UML Class Diagram
                                    │ + reserve(qty): boolean  «AHA atomic split»  │                   ├─────────────────────────┤
                                    │ + confirm(qty): void                         │                   │ + onLowStock(..): void  │
                                    │ + release(qty): void                         │                   └─────────────────────────┘
-                                   │ - checkThreshold(): void                     │
+                                   │ - notifyLowStock(qty): void                  │
                                    └──────────────────────────────────────────────┘
 
                           ·· Product fires onLowStock to its InventoryObserver list
@@ -593,11 +604,11 @@ Inventory Management  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Two-Phase Commit Pattern (Soft hold)</strong>:
-              Decoupling reservations from concrete purchases satisfies data validation flows (SRP), ensuring items are not sold to multiple concurrent checkout threads.
+            <li><strong>Two-Phase Reservation (Soft Hold)</strong>:
+              Reserving first and confirming or releasing later keeps a held unit out of the available count, so it cannot be sold to a second checkout thread. This is a soft hold with a time to live and not the distributed two-phase commit protocol.
             </li>
             <li><strong>Observer Pattern (Stock Alerting)</strong>:
-              Attaching observers to monitor stock boundaries decouples messaging triggers from the core checkout pathways.
+              Attaching observers to monitor stock boundaries decouples messaging triggers from the core checkout pathways. <code>reserve()</code> decides inside its lock whether the new quantity is at or below the threshold and calls the observers only after the lock is released.
             </li>
           </ul>
         </div>
@@ -660,8 +671,9 @@ Inventory Management  ·  UML Class Diagram
             Flash sales can route thousands of concurrent requests to purchase the same inventory items:
           </p>
           <ul>
-            <li><strong>Fine-Grained synchronized Monitors</strong>: Lock individual <code>Product</code> instances rather than global maps to limit thread bottlenecks.</li>
-            <li><strong>Thread-Safe Map Registries</strong>: Keep reservation lookups safe inside robust <code>ConcurrentHashMap</code> structures.</li>
+            <li><strong>Fine-Grained Per-Product Locks</strong>: Each <code>Product</code> has its own lock, a <code>ReentrantLock</code> in Java and a plain <code>Lock</code> in Python, so buyers of different items never contend and no global map lock is needed.</li>
+            <li><strong>Thread-Safe Map Registries</strong>: Keep reservation lookups safe inside robust <code>ConcurrentHashMap</code> structures. In Java, removing a reservation is the single step that decides whether confirm or the expiry sweeper owns it.</li>
+            <li><strong>Observers Run Outside the Lock</strong>: <code>reserve()</code> decides inside the critical section whether an alert is due and calls the observers only after unlocking. A slow observer therefore cannot stall other buyers of that product, and an observer that calls back into the inventory cannot self-deadlock on the non-reentrant Python lock or build the nested locks that the <Link prefetch={false} href="/machine-coding/design-patterns/deadlockavoidance" className="content-internal-link">Deadlock Prevention and Lock Ordering</Link> page warns about. Apart from that, each Java service call takes one product lock at a time. In Python, <code>confirm_purchase</code> and the sweeper take the service lock and then a product lock, and no code path takes them in the opposite order. The TypeScript blueprint takes no lock because it is single threaded.</li>
           </ul>
         </div>
       ),

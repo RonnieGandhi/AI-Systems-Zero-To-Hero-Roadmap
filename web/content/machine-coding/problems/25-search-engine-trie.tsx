@@ -5,10 +5,10 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 
 export const title = "Search Engine with Trie";
-export const summary = "Design a concurrent search engine supporting trie-based autocomplete suggestions, inverted index keyword searches with boolean AND queries, and dynamic Strategy-based document ranking using TF-IDF metric calculations.";
+export const summary = "Design a concurrent search engine supporting trie-based autocomplete suggestions, inverted index keyword searches with multi-term OR queries, and dynamic Strategy-based document ranking using TF-IDF metric calculations.";
 export const category = "Search";
 export const difficulty = 4;
-export const keyFocus = "Trie suggestions, Inverted Index, TF-IDF Strategy, Boolean Query Intersections";
+export const keyFocus = "Trie suggestions, Inverted Index, TF-IDF Strategy, Multi-Term OR Ranking";
 
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.util.*;
@@ -189,7 +189,7 @@ class SearchEngine {
     }
 
     public List<SearchResult> search(String query) {
-        // Simple space-separated AND query resolver
+        // Space-separated OR query: a document matching any term is ranked
         String[] terms = query.toLowerCase().split("\\\\s+");
         List<String> queryTerms = Arrays.asList(terms);
         return rankingStrategy.rank(queryTerms, invertedIndex, registeredDocIds.size());
@@ -507,12 +507,12 @@ export const content: ProblemContent = {
       { pattern: "Strategy", where: "`TFIDFRankingStrategy` and `SimpleFrequencyRankingStrategy` implement `RankingStrategy`, swapped with `setRankingStrategy()`." },
       { pattern: "Data structure encapsulation", where: "`Trie` owns character paths, the inverted index owns `Posting` lists, and the ranker owns scoring, so each can change alone." },
     ],
-    keyIdea: "Cache a top-5 suggestion list at every `TrieNode` on insert, so autocomplete is an O(length of prefix) walk plus an O(1) read. Keep posting lists in document order so an AND query is a linear O(N+M) merge.",
+    keyIdea: "Cache a top-5 suggestion list at every `TrieNode` on insert, so autocomplete is an O(length of prefix) walk plus an O(1) read. A multi-term query is OR: each term's scores are summed per document, so any matching document is returned.",
     hazard: "Indexing documents while users autocomplete. `TrieNode.addSuggestion()` takes the node's write lock, `getSuggestions()` returns a copy under the read lock, and child links use `ConcurrentHashMap.computeIfAbsent`.",
     extensions: [
       "Rank suggestions by query frequency instead of word length, keeping the top 5 per node with a small min-heap.",
       "Add a `BM25RankingStrategy` as one more `RankingStrategy` without touching `SearchEngine`.",
-      "Support OR and NOT queries with a union merge and a set difference over the sorted posting lists.",
+      "Add strict AND queries by intersecting document-ordered posting lists with an O(N+M) merge, and NOT with a set difference.",
     ],
   },
   title: "Search Engine with Trie",
@@ -530,7 +530,7 @@ export const content: ProblemContent = {
               <li><strong>Trie Prefix Autocomplete</strong>: Build efficient Trie prefix indexes returning top-5 matching keywords.</li>
               <li><strong>Inverted Posting Index</strong>: Map individual word terms to document IDs and occurrence frequencies.</li>
               <li><strong>Dynamic Ranking Strategies (Strategy Pattern)</strong>: Support switching algorithms (TF-IDF vs Simple term occurrence counts) dynamically.</li>
-              <li><strong>AND Intersection Queries</strong>: Perform sorted posting lists intersections in O(N+M) complexity.</li>
+              <li><strong>Multi-Term OR Queries</strong>: Split a query on whitespace, rank every document that contains at least one term, and sum the per-term scores so documents matching more terms rise higher.</li>
             </ul>
           </section>
           <section>
@@ -600,7 +600,7 @@ Search Engine with Trie  ·  UML Class Diagram
   └───────────────────────┘        └──────────────────┘
 
   AHA: cache a top-k suggestion list at EACH TrieNode on insert. Autocomplete is then
-  O(prefix) walk + O(1) read. Posting lists kept in doc order -> AND query is O(N+M) merge.
+  O(prefix) walk + O(1) read. Multi-term search is OR: per-term scores are summed per document.
 
   Legend:   ◆── owns    ──▶ ranks    △── implements interface    ⟲ self-nesting (trie)
 `} />
@@ -626,7 +626,7 @@ Search Engine with Trie  ·  UML Class Diagram
               Decoupling term storage indexes from search executors conforms to SOLID principles, enabling engineers to swap posting lists formats with memory efficient structures.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>Trie</code> manages character mappings. <code>InvertedIndex</code> manages document indices. <code>Ranker</code> calculates TF-IDF scores.
+              <code>Trie</code> manages character mappings and prefix suggestions. The <code>invertedIndex</code> map in <code>SearchEngine</code> holds the <code>Posting</code> lists per term. <code>TFIDFRankingStrategy</code> and <code>SimpleFrequencyRankingStrategy</code> calculate the scores.
             </li>
           </ul>
         </div>
@@ -641,10 +641,10 @@ Search Engine with Trie  ·  UML Class Diagram
           <p>Three classic information-retrieval algorithms combine here: prefix autocomplete over a trie, keyword lookup over an inverted index, and relevance scoring with TF-IDF.</p>
           <h3>Trie Autocomplete</h3>
           <p>Each inserted word walks the trie character by character, and at every node along the way it records the word as a candidate suggestion. The aha moment is caching a small top-k list at each node during insertion: autocomplete then becomes an O(length of prefix) walk to the prefix node followed by an O(1) read of its pre-computed suggestions, instead of a subtree traversal at query time.</p>
-          <h3>Inverted Index and AND Queries</h3>
+          <h3>Inverted Index and Multi-Term Queries</h3>
           <ol>
             <li>Indexing tokenises each document and, for every term, appends a posting of document id and term frequency to that term&rsquo;s list.</li>
-            <li>A multi-term query fetches one posting list per term. Because posting lists are kept in document order, an AND query is a linear merge that advances the smaller cursor, intersecting in O(N+M) rather than nested scanning.</li>
+            <li>A multi-term query is split on whitespace and one posting list is fetched per term. The ranker walks each list and adds that term&rsquo;s score into a per-document total, so a document that contains any query term appears in the results (an OR query) and a document that contains several terms accumulates a higher score. The cost is proportional to the combined length of the fetched posting lists. A strict AND query would need an extra step that keeps only documents present in every list, which is listed as an extension.</li>
           </ol>
           <h3>TF-IDF Scoring</h3>
           <p>Relevance multiplies term frequency by inverse document frequency. A term that appears often in a document scores higher, but a term that appears in nearly every document is down-weighted by the IDF logarithm. Summing TF-IDF across query terms gives each document a score, and sorting descending yields the ranking. Because this maths lives behind the strategy interface, a simpler frequency-count ranker is a drop-in alternative.</p>
@@ -659,15 +659,15 @@ Search Engine with Trie  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Inverted Index Lookup Sequence</h3>
           <ol>
-            <li>Rider calls search query: <code>search("database AND performance")</code>.</li>
-            <li>Split phrase using boolean tokens.</li>
-            <li>Query posting lists per term from <code>InvertedIndex</code>.</li>
-            <li>Intersect posting arrays (since document IDs are naturally sorted, execute O(N+M) scan):
+            <li>The caller runs a multi-term query: <code>search("database performance")</code>.</li>
+            <li>The engine lowercases the query and splits it on whitespace into terms. There are no boolean operator tokens, so a word such as "and" would be looked up as an ordinary term.</li>
+            <li>The active <code>RankingStrategy</code> looks up the posting list for each term in <code>invertedIndex</code>. A term with no postings contributes nothing.
               <ol type="a">
-                <li>Keep matches present across all target posting lists.</li>
+                <li>For TF-IDF, each term gets <code>idf = ln(1 + totalDocs / documentFrequency)</code> and every posting adds <code>termFrequency * idf</code> to its document&rsquo;s running score.</li>
+                <li>A document that appears in several terms&rsquo; lists accumulates the sum, and a document that appears in only one list is still included (OR semantics).</li>
               </ol>
             </li>
-            <li>Compute TF-IDF ranking scores, sorting documents with the highest relevancy first.</li>
+            <li>The strategy sorts the documents by score, highest relevancy first, and returns them as <code>SearchResult</code> objects.</li>
           </ol>
         </div>
       ),
@@ -683,7 +683,7 @@ Search Engine with Trie  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Concurrent Collections</strong>: Utilize Java's <code>ConcurrentHashMap</code> for trie child links and list collections.</li>
-            <li><strong>Optimistic Updates</strong>: Guard suggestion lists during append phases with isolated synchronization locks per branch node.</li>
+            <li><strong>Per-Node Read-Write Locks</strong>: Each <code>TrieNode</code> guards its suggestion list with a <code>ReentrantReadWriteLock</code>, as described on the <Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link> page. <code>getSuggestions()</code> takes the read lock and returns a copy, so an autocomplete caller never iterates a list that an indexing thread is changing, and <code>addSuggestion()</code> takes the write lock. This is ordinary pessimistic locking, scoped to one node so different branches do not contend.</li>
           </ul>
         </div>
       ),

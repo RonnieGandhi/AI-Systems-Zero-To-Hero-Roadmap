@@ -10,14 +10,14 @@ export const title = "Git Version Control";
 export const summary = "Design an in-memory version control system simulating Git. Implement Objects (Blob, Tree, Commit), hashing, branches, index (staging area), and commit history.";
 export const category = "Infrastructure";
 export const difficulty = 4;
-export const keyFocus = "Composite Pattern, Hashing, Directed Acyclic Graph (DAG)";
+export const keyFocus = "Facade Pattern, Hashing, Directed Acyclic Graph (DAG)";
 
 const javaCode = `// ─── JAVA BLUEPRINT ──────────────────────────────────────────────────────────
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
 
-// 1. Core Git Objects (Composite Pattern)
+// 1. Core Git Objects (immutable and content-addressed)
 abstract class GitObject {
     protected String hash;
     public String getHash() { return hash; }
@@ -181,7 +181,7 @@ public class GitRunner {
 const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ────────────────────────────────────────────────────
 import { createHash } from "crypto";
 
-// 1. Core Git Objects (Composite Pattern)
+// 1. Core Git Objects (immutable and content-addressed)
 abstract class GitObject {
   protected hash: string = "";
   public getHash(): string { return this.hash; }
@@ -487,7 +487,7 @@ export const content: ProblemContent = {
       "Commit",
     ],
     patterns: [
-      { pattern: "Composite", where: "`Tree` holds `Blob`s and other `Tree`s, giving a recursive directory snapshot." },
+      { pattern: "Facade", where: "`Repository` is the one entry point. `add`, `commit` and `log` hide the `ObjectDatabase`, the staging index and the branch map." },
       { pattern: "Content-addressable storage", where: "Every object is keyed by the SHA-1 of its serialized form, so identical content collapses to one object." },
       { pattern: "Directed acyclic graph", where: "`Commit` objects link through `parentHash`, and a branch is a mutable pointer to one commit hash." },
     ],
@@ -598,7 +598,7 @@ Git Version Control  ·  UML Class Diagram
           <h3>Content-Addressable Hashing</h3>
           <p>Every object is serialized and its SHA-1 becomes its key in the object database. The aha moment is that identity equals content: two files with the same bytes produce the same hash and therefore occupy one slot, and any corruption changes the hash and is instantly detectable. Objects are immutable, so the store is append-only and safe to read without locks.</p>
           <h3>Tree Snapshots and Staging</h3>
-          <p>Adding a file creates a blob, stores it, and records the path to blob-hash mapping in the index. Committing turns that index into a tree object, a directory listing of name-to-hash entries, which is itself hashed and stored. Because a tree references blobs by hash and can reference sub-trees, it captures a whole directory as one recursive, content-addressed snapshot.</p>
+          <p>Adding a file creates a blob, stores it, and records the path to blob-hash mapping in the index. Committing turns that index into a tree object, a directory listing of name-to-hash entries, which is itself hashed and stored. Because a tree references its blobs by hash, one tree hash names the whole staged snapshot. The blueprint keeps this tree flat, with one entry per staged path and the full path as the entry name. Real Git nests one tree per directory, so changing one file rewrites only the trees on its path. That nested form is the first extension to try.</p>
           <h3>The Commit DAG</h3>
           <p>A commit points to one tree (the snapshot) and to its parent commit, forming a directed acyclic graph of history. Branches are just mutable pointers to a commit hash, and committing advances the current branch to the new commit. Walking parent links replays history, and the immutable hashes make branching and later merging cheap because shared history is literally shared objects.</p>
           <ol>
@@ -617,8 +617,8 @@ Git Version Control  ·  UML Class Diagram
       content: (
         <div className="stack-md">
           <ul>
-            <li><strong>Composite Pattern</strong>: The Git Object model follows a composite pattern where a <code>Tree</code> contains references to <code>Blob</code>s and other <code>Tree</code>s, forming a recursive file system directory structure.</li>
-            <li><strong>Content-Addressable Storage (Flyweight)</strong>: Objects are uniquely identified by their content's SHA-1 hash. Identical file contents naturally deduplicate and resolve to the exact same hash, saving massive amounts of storage space.</li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/facade" className="content-internal-link">Facade Pattern</Link> (Repository)</strong>: <code>Repository</code> is the single entry point. <code>add</code>, <code>commit</code> and <code>log</code> hide the <code>ObjectDatabase</code>, the staging index and the branch map, so a caller never builds a <code>Blob</code>, <code>Tree</code> or <code>Commit</code> by hand.</li>
+            <li><strong>Content-Addressable Storage (<Link prefetch={false} href="/machine-coding/design-patterns/flyweight" className="content-internal-link">Flyweight</Link>)</strong>: Objects are uniquely identified by their content's SHA-1 hash. Identical file contents naturally deduplicate and resolve to the exact same hash, saving massive amounts of storage space.</li>
             <li><strong>Directed Acyclic Graph (DAG)</strong>: <code>Commit</code> objects form a DAG via parent hash references. This immutable graph structure elegantly enables branching, merging, and prevents infinite loops in history traversal.</li>
           </ul>
         </div>
@@ -704,7 +704,7 @@ Git Version Control  ·  UML Class Diagram
           </ul>
           <h3>Design Patterns &amp; Concepts</h3>
           <ul>
-            <li><Link prefetch={false} href="/machine-coding/design-patterns/composite" className="content-internal-link">Composite</Link> models trees that nest blobs and sub-trees recursively.</li>
+            <li><Link prefetch={false} href="/machine-coding/design-patterns/facade" className="content-internal-link">Facade Pattern</Link> is the role <code>Repository</code> plays over the object database, the index and the branch map.</li>
             <li><Link prefetch={false} href="/machine-coding/design-patterns/flyweight" className="content-internal-link">Flyweight</Link> deduplicates identical content under one shared hash.</li>
           </ul>
         </div>

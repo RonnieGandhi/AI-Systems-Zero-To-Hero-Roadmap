@@ -1469,8 +1469,11 @@ Names follow the Java blueprint. TypeScript and Python keep the same classes and
             <li><strong>Observer Pattern (Phase Notifications)</strong>:
               <code>SignalController</code> keeps a list of <code>SignalListener</code> objects and calls <code>phaseChanged(atMs, snapshot)</code> after every phase change. <code>ConsoleLogger</code> is the demo listener, and a monitoring uplink or a pedestrian display would be others.
             </li>
-            <li><strong>Dependency Inversion (Clock)</strong>:
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/dependencyinversion" className="content-internal-link">Dependency Inversion Principle (DIP)</Link> (Clock)</strong>:
               The controller depends on the <code>Clock</code> interface rather than the system time. The driver passes a <code>ManualClock</code> and advances it one second at a time, which makes every run reproducible and removes the need to sleep.
+            </li>
+            <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/interfacesegregation" className="content-internal-link">Interface Segregation Principle (ISP)</Link> (Narrow Contracts)</strong>:
+              Each collaborator sees only the one method it needs. <code>Clock</code> exposes only <code>nowMs</code>, <code>TimingPlan</code> exposes only <code>greenMs</code>, and <code>SignalListener</code> receives only <code>phaseChanged</code> with an immutable <code>Snapshot</code> instead of the mutable <code>Intersection</code>. A monitoring uplink therefore cannot change a lamp, and a new timing plan never has to implement anything unrelated to timing.
             </li>
             <li><strong>Single Responsibility (Safety Rule)</strong>:
               <code>Intersection</code> alone knows which approaches conflict and which pictures are legal. States do not validate themselves, and the controller does not know the rule, so a mistake in a phase can only produce a rejected picture and never a conflicting green.

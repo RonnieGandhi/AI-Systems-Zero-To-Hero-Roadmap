@@ -371,6 +371,7 @@ recommended_hybrid:
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "44-top-k-shared-articles",
+  variantOf: { slug: "14-top-k-rankings", baseTitle: "Design Top K Rankings System (App Store / Amazon Bestsellers)", relation: "variant", same: "Both fold a high-volume event stream through Kafka and Flink into precomputed Redis sorted sets, so top-K reads never sort at query time.", changes: ["Per pane Space-Saving summaries of 1,000 candidates are the main counter, where the base pairs a Count-Min Sketch with a size-K heap.", "Fixed 5 minute panes are summed into 1h, 24h, 7d and 30d windows, which avoids the cliff effect of tumbling windows.", "Share URLs are canonicalized by dropping utm_* and fbclid then hashing, so one article is not split across counter keys.", "A viral article hammers one key, so updates coalesce for 1 second and sustained hot spots shard the counter across 8 sub-keys."] },
   quickCard: {
     kind: "hld",
     archetype: "A write-heavy share stream turned into precomputed leaderboards, where bounded sketches over 5 minute panes keep memory small and reads trivial.",

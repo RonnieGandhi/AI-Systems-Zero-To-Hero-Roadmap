@@ -477,6 +477,7 @@ Important:
 
 export const content: ProblemContent = {
   slug: "32-distributed-message-broker",
+  variantOf: { slug: "31-distributed-worker-queue", baseTitle: "Design a Distributed Worker Queue (RabbitMQ / SQS)", relation: "variant", same: "Both are durable brokers that decouple producers from consumers and replicate before acknowledging, and consumers must handle redelivery idempotently.", changes: ["Messages stay in an append-only log for a retention window and are replayed by seeking offsets, not removed once acknowledged.", "Consumers pull and commit a per-group offset instead of acking each message under a lease or visibility timeout.", "Order holds only within a partition and each partition has one consumer per group, so partition count caps parallelism.", "Durability comes from ISR replication with acks=all and min.insync.replicas=2, sized for 1M messages per second and 7 days of retention."] },
   quickCard: {
     kind: "hld",
     archetype: "A Kafka-style partitioned append-only log where consumers pull at their own offsets, and ISR replication with `acks=all` sets the durability trade.",

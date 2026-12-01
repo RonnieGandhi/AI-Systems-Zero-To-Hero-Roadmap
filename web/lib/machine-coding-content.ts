@@ -118,6 +118,8 @@ function inferPatternCategory(baseName: string): string {
     "visitor",
   ]);
   const additional = new Set(["mvc", "nullobject"]);
+  const concurrency = new Set(["threadpool", "blockingqueue", "readwritelock", "deadlockavoidance"]);
+  const framework = new Set(["lldinterviewframework"]);
 
   if (solid.has(baseName)) {
     return "SOLID Principles";
@@ -133,6 +135,12 @@ function inferPatternCategory(baseName: string): string {
   }
   if (additional.has(baseName)) {
     return "Additional Patterns";
+  }
+  if (concurrency.has(baseName)) {
+    return "Concurrency Primitives";
+  }
+  if (framework.has(baseName)) {
+    return "Interview Framework";
   }
 
   return "Other";

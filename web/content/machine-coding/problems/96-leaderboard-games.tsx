@@ -603,6 +603,46 @@ Game Leaderboard  ·  UML Class Diagram
       ),
     },
     {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <h3>Shared State And Who Touches It</h3>
+          <p>
+            The leaderboard owns two pieces of mutable state that must always agree. <code>playerMap</code> maps a player id to a <code>PlayerScore</code>, and <code>sortedScores</code> holds the <code>ScoreKey</code> values that define rank order. <code>updateScore()</code> writes both, and it also mutates the existing <code>PlayerScore</code> in place through <code>setScore()</code>. <code>getRank()</code>, <code>getTopK()</code> and <code>getWindow()</code> only read. The Java blueprint stores the two indexes in <code>ConcurrentHashMap</code> and <code>ConcurrentSkipListSet</code>, while the TypeScript and Python blueprints use a plain <code>Map</code> or <code>dict</code> plus a plain sorted array or list.
+          </p>
+          <h3>Races The Design Must Prevent</h3>
+          <ul>
+            <li><strong>Ghost key from a double update</strong>: two request threads post a new score for <code>CyberPunk</code> at the same moment. Both find the same old key, both remove it, and each inserts its own new key. The sorted set now holds two keys for one player, so the player appears twice in the top K while the map remembers only the last score.</li>
+            <li><strong>Double first insert</strong>: two threads see no record for a brand new player. Each builds a <code>PlayerScore</code>, the second <code>put</code> overwrites the first, and both keys are still added, which leaves one key that no map entry can ever remove.</li>
+            <li><strong>Stale position in the Python list</strong>: one thread finds the old key at some index while another thread inserts a key ahead of it. The first thread then pops that index and removes the wrong player, or a concurrent <code>insort</code> lands at a stale position and breaks the sort order.</li>
+          </ul>
+          <h3>The Guard Each Blueprint Uses</h3>
+          <p>
+            In Java, <code>updateScore()</code> and <code>getRank()</code> are declared <code>synchronized</code>, so they take the monitor of the leaderboard object and run one at a time. That turns remove old key, change score, and add new key into one critical section, which is exactly what stops the ghost key race. The concurrent collections are not what protects the pair of indexes. Each of their calls is thread safe on its own, but two safe calls in a row are still not atomic together, and the monitor is what makes them atomic. The cost is that every writer queues behind a single lock, so write throughput does not grow with core count.
+          </p>
+          <p>
+            In TypeScript there is no lock because the code runs on one event loop thread and none of the methods contains an <code>await</code>, so each call finishes before the next one starts. The guard is free, but it is fragile. Making <code>updateScore()</code> async, or yielding between the <code>filter</code> and the <code>splice</code>, would let a reader see the half updated state. It also covers one process only, because Worker threads and extra Node processes each hold their own copy of the board.
+          </p>
+          <p>
+            The Python blueprint has no lock at all. The GIL makes a single bytecode atomic, but <code>update_score()</code> is a scan, a <code>pop</code>, a dict write and an <code>insort</code> that calls the Python level <code>__lt__</code>, and the interpreter can switch threads between any of those steps. As written it is safe for one thread only. A production port wraps all four public methods in one <code>threading.RLock</code>, which is the Python equivalent of the Java <code>synchronized</code>.
+          </p>
+          <h3>What The Blueprint Does Not Guard</h3>
+          <ul>
+            <li><strong>Unlocked reads in Java</strong>: <code>getTopK()</code> and <code>getWindow()</code> take no lock, and the skip list iterator is weakly consistent. An update removes the old key before it adds the new one, so a concurrent top K can briefly miss the player, or see the player at both the old and the new position. <code>getWindow()</code> copies the set into a list and then searches it, so it can return an empty list or ranks that are off by one. A <code>getRank()</code> result and a <code>getTopK()</code> result are also separate snapshots and need not agree. The fix is to take the same lock on reads, use a read write lock so readers share it, or publish an immutable snapshot.</li>
+            <li><strong>Absolute score overwrite</strong>: <code>updateScore()</code> stores whatever score it is given and the last writer wins. If a caller reads a total and sends back total plus points, two such callers lose one of the updates. A production system uses an atomic increment such as Redis <code>ZINCRBY</code>, or a version check that rejects a stale write.</li>
+            <li><strong>One process only</strong>: two game servers each holding their own leaderboard will disagree. The production answer is a shared store such as a Redis sorted set, where <code>ZADD</code> and <code>ZINCRBY</code> are atomic on the server.</li>
+            <li><strong>Timestamp precision</strong>: the tie-break timestamp is read inside the update from a millisecond wall clock. Two updates in the same millisecond tie and fall back to player id, and a clock adjustment can make a later update look earlier. A monotonic sequence number from the store is a safer tie-break.</li>
+          </ul>
+          <h3>A Test That Exposes A Broken Guard</h3>
+          <p>
+            Start eight threads that each call <code>updateScore()</code> a thousand times across the same ten player ids, join them, and assert that <code>getTopK()</code> returns exactly ten entries with ten distinct ids. With <code>synchronized</code> removed from <code>updateScore()</code>, ghost keys leave more than ten entries. The same shape works in Python by asserting <code>len(sorted_keys) == len(player_map)</code> and that the list is still sorted, and shrinking <code>sys.setswitchinterval</code> to a tiny value makes the unguarded blueprint fail quickly.
+          </p>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Clean Code Blueprint",
       icon: "›",

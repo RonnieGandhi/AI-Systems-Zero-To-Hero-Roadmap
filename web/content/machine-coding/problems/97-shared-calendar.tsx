@@ -688,6 +688,46 @@ Shared Calendar  ·  UML Class Diagram
       ),
     },
     {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <h3>Shared State And Who Touches It</h3>
+          <p>
+            The service holds two shared structures. <code>events</code> is the list of every <code>CalendarEvent</code>, and <code>inviteResponses</code> maps an event id to a per attendee map of <code>ResponseStatus</code>. Writers are <code>createEvent()</code>, <code>respondToInvite()</code>, and the two small mutators <code>CalendarEvent.addAttendee()</code> and <code>RecurrenceRule.addException()</code>. Readers are <code>getSchedule()</code>, which scans the list, and <code>hasConflict()</code> in Java, which is built on top of it. The blueprint never edits or deletes an event, and <code>expand()</code> only reads its own rule, so occurrences are recomputed on every query and no cached derived data can go stale.
+          </p>
+          <h3>Races The Design Must Prevent</h3>
+          <ul>
+            <li><strong>Lost append</strong>: two threads create events at the same moment on a plain list and one write overwrites the other, so an event silently disappears from every schedule.</li>
+            <li><strong>Crash during a scan</strong>: Bob opens his schedule while Alice creates a new event. With a plain list the scan can throw a concurrent modification error, and plain hash sets for attendees or exception dates have the same unsafe read against write problem.</li>
+            <li><strong>Lost invite response</strong>: <code>createEvent()</code> adds the event to the list first and registers its response map second. If Bob declines in between, <code>respondToInvite()</code> creates the map and stores the decline, and then <code>createEvent()</code> replaces that map with an empty one, so the decline is lost.</li>
+          </ul>
+          <h3>The Guard Each Blueprint Uses</h3>
+          <p>
+            Java relies on thread safe collections instead of locks. <code>events</code> is a <code>CopyOnWriteArrayList</code>, so a scan iterates a snapshot and never throws, and every <code>add</code> copies the array, which suits a read heavy calendar and costs O(n) per create. <code>inviteResponses</code> is a <code>ConcurrentHashMap</code> of <code>ConcurrentHashMap</code>, and <code>respondToInvite()</code> uses <code>computeIfAbsent</code> so creating the inner map is atomic. Attendees and exception dates use <code>ConcurrentHashMap.newKeySet()</code>, and every other field is final, so an event is safely published once it is in the list. A reader may or may not see a write that lands during its scan, but it always sees a consistent element.
+          </p>
+          <p>
+            TypeScript needs no lock because it runs on one event loop thread and no method contains an <code>await</code>. Each call finishes before the next starts, so even the two step <code>createEvent()</code> cannot be observed half done. That guarantee disappears as soon as a method becomes async, and it does not cover several Node processes.
+          </p>
+          <p>
+            Python has no lock and leans on the GIL, which makes a single <code>list.append</code> or dict assignment atomic. The scan only tests membership in sets and never iterates a set that another thread may be changing, so it does not crash. The compound steps are not protected. <code>respond_to_invite()</code> checks for the inner dict and then creates it, and <code>create_event()</code> appends and then sets the inner dict, which gives the same lost decline race as Java. A production port wraps the service methods in one <code>threading.RLock</code>.
+          </p>
+          <h3>What The Blueprint Does Not Guard</h3>
+          <ul>
+            <li><strong>Check then act on conflicts</strong>: <code>hasConflict()</code> reads the schedule and the caller then calls <code>createEvent()</code>, and nothing joins the two. If Alice and Dave both check Bob for 10:30 at the same moment, both see no conflict and both create their event, which double books Bob. The TypeScript and Python blueprints have no <code>hasConflict()</code>, but a caller who composes <code>getSchedule()</code> with <code>createEvent()</code> has the same gap. Production serializes booking per attendee, either with a lock per calendar acquired in sorted order to avoid deadlock, or with a serializable database transaction. A database exclusion constraint only works for single instances because recurring occurrences are not stored as rows.</li>
+            <li><strong>Non atomic creation</strong>: the lost decline race above exists in Java and Python. Registering the response map first, or using <code>putIfAbsent</code> in <code>createEvent()</code>, closes it.</li>
+            <li><strong>Retries are not idempotent</strong>: calling <code>createEvent()</code> twice with the same event, for example after a client timeout, adds it to the list twice, so every occurrence shows up twice, and it resets the invite responses. Production accepts an idempotency key or rejects a duplicate event id.</li>
+            <li><strong>One process only</strong>: the data lives in memory in a single process, so several servers would each hold a different calendar. A shared database with a version column on the event gives optimistic concurrency for edits.</li>
+          </ul>
+          <h3>A Test That Exposes A Broken Guard</h3>
+          <p>
+            Release two threads together with a <code>CountDownLatch</code>. Each calls <code>hasConflict()</code> for Bob on the same slot and, if it sees none, calls <code>createEvent()</code> with an overlapping event. Assert that Bob's schedule for the slot holds exactly one event. The current blueprint fails this intermittently, which documents the gap, and a version with a per attendee lock passes every run. To test the collections themselves, swap <code>CopyOnWriteArrayList</code> for <code>ArrayList</code>, create events from eight threads, and check that <code>getSchedule()</code> still returns every one of them.
+          </p>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Clean Code Blueprint",
       icon: "›",

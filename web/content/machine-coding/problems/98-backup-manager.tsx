@@ -607,6 +607,43 @@ Backup Manager  ·  UML Class Diagram
       ),
     },
     {
+      type: "concurrency-strategy",
+      title: "Concurrency & Thread Safety Strategy",
+      icon: "⛨",
+      content: (
+        <div className="stack-md">
+          <h3>Shared State And Who Touches It</h3>
+          <p>
+            Two structures are shared. <code>backupRegistry</code> maps a backup id to its <code>BackupManifest</code>, and <code>backupHistory</code> keeps every manifest in creation order across all sources. <code>performBackup()</code> reads the history to find the latest backup of a source, builds a new manifest, and then writes it to both structures. <code>resolveState()</code> walks parent links through the registry, <code>getRpoStatusMs()</code> reads the latest manifest, and the Java <code>applyRetention()</code> removes manifests from both structures. A manifest is built privately by one thread and only then published, and nothing mutates it afterwards, so the manifests themselves need no lock.
+          </p>
+          <h3>Races The Design Must Prevent</h3>
+          <ul>
+            <li><strong>Forked chain</strong>: two incremental backups of the same source start together. Both read the same latest id, so both name the same parent. The history now lists them one after the other, but the second does not descend from the first, so history order no longer matches parent order.</li>
+            <li><strong>Half written pair</strong>: a reader that finds a manifest in the history but not in the registry fails, because the two structures are updated in separate steps.</li>
+            <li><strong>Retention against a live backup</strong>: <code>applyRetention()</code> deletes a manifest while another thread is about to use it as the parent of a new incremental.</li>
+          </ul>
+          <h3>The Guard Each Blueprint Uses</h3>
+          <p>
+            In Java, <code>performBackup()</code> is <code>synchronized</code>, so reading the latest id, building the manifest, and appending it happen as one critical section. Two incrementals of one source can never share a parent, and the chain stays a line. Inside it, <code>performBackup()</code> writes the registry before the history, so any id a reader finds in the history already has a registry entry. The registry is a <code>ConcurrentHashMap</code> and the history is a <code>ConcurrentLinkedQueue</code>, so readers such as <code>resolveState()</code> need no lock. The cost is that the single monitor serializes backups of every source, although chains never cross sources, and it is held while the diff is computed.
+          </p>
+          <p>
+            TypeScript has no lock because it runs on one event loop thread and <code>performBackup()</code> contains no <code>await</code>, so the read latest, diff, and append steps cannot interleave. Python has no lock either. A thread switch can land between <code>_get_latest_id()</code> and the two writes at the end of <code>perform_backup()</code>, so the Python blueprint is safe for one thread only, and a production port wraps <code>perform_backup()</code> in a <code>threading.Lock</code>. The TypeScript manifest id is a short random string, not a UUID, so uniqueness is only probable, and a collision would overwrite a registry entry.
+          </p>
+          <h3>What The Blueprint Does Not Guard</h3>
+          <ul>
+            <li><strong>Retention takes no lock</strong>: <code>applyRetention()</code> is not synchronized, and it removes a manifest from the registry first and from the history second. Retention counts the last N backups across all sources, so a quiet source can lose its latest backup. In the gap, an incremental <code>performBackup()</code> finds that id in the history, then <code>resolveState()</code> throws <code>Backup not found</code>, and <code>getRpoStatusMs()</code> hits a null registry entry and throws a <code>NullPointerException</code>. Taking the same lock in retention, counting per source, and deleting from the history before the registry all narrow this.</li>
+            <li><strong>Silent partial restore</strong>: <code>resolveState()</code> stops when a parent lookup returns nothing and does not check that the chain began with a FULL. If retention removes an ancestor during a restore of an old backup, the method returns an incomplete state instead of failing. Production pins the backups a restore is using, so retention skips them, and verifies the chain before returning.</li>
+            <li><strong>The input snapshot</strong>: <code>performBackup()</code> trusts the file map it is given. If the caller changes that map while it is read, the manifest can mix old and new files. Real systems back up a filesystem snapshot so files cannot change mid run.</li>
+            <li><strong>One process only</strong>: the lock protects one JVM. Two backup workers for one source need a distributed lock or a compare and set on the latest manifest id in a database, and manifests should be written before the pointer to them moves.</li>
+          </ul>
+          <h3>A Test That Exposes A Broken Guard</h3>
+          <p>
+            Take one FULL backup, then start eight threads that each run <code>performBackup()</code> with an INCREMENTAL on the same source. Afterwards walk the history in order and assert that each manifest names the previous one as its parent. With <code>synchronized</code> removed, two manifests share a parent and the assertion fails. To expose the retention gap, run <code>applyRetention()</code> in a loop on one thread while a second thread keeps calling <code>performBackup()</code> and <code>getRpoStatusMs()</code>, and assert that no <code>NullPointerException</code> and no <code>Backup not found</code> error ever appears.
+          </p>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Clean Code Blueprint",
       icon: "›",

@@ -12,48 +12,49 @@ export const architectureAscii = `
 │  │ Engine       │        │               │        │              │     │
 │  │ - validate   │        │ - real-time   │        │ - date range │     │
 │  │   entries    │        │   balance     │        │   query      │     │
-│  │   sum = 0    │        │   from cache  │        │ - PDF/CSV    │     │
-│  │ - check      │        │   or PG       │        │   generation │     │
-│  │   idempotency│        │               │        │ - async via  │     │
-│  │ - execute in │        │               │        │   S3         │     │
-│  │   ACID txn   │        │               │        │              │     │
+│  │   sum = 0    │        │   from Redis  │        │ - PDF/CSV    │     │
+│  │ - check      │        │   cache or    │        │   generation │     │
+│  │   idempotency│        │   account_    │        │ - async via  │     │
+│  │ - execute in │        │   balances    │        │   S3         │     │
+│  │   ACID txn   │        │   (PG)        │        │              │     │
 │  └──────┬───────┘        └───────┬───────┘        └───────┬──────┘     │
 │         │                        │                        │            │
 │  ┌──────▼────────────────────────┴────────────────────────▼──────┐     │
 │  │                    PostgreSQL (Primary)                       │     │
 │  │ ledger_entries (partitioned monthly)                          │     │
 │  │ account_balances (running balance)                            │     │
-│  │ transactions (idempotency key UNIQUE)                         │     │
+│  │ processed_requests (idempotency key UNIQUE)                   │     │
 │  │ accounts (checking, savings, loan, revenue, expense)          │     │
-│  └──────┬────────────────────────┬───────────────────────────────┘     │
-│         │                        │                                     │
-│  ┌──────▼───────┐           ┌────▼──────────┐                          │
-│  │ PostgreSQL   │           │    Redis      │                          │
-│  │ (Sync        │           │ - balance     │                          │
-│  │  Replica     │           │   cache       │                          │
-│  │  for reads   │           │ - idempotency │                          │
-│  │  + standby)  │           │   keys        │                          │
-│  └──────────────┘           │ - rate limits │                          │ 
-│                             └───────────────┘                          │
-│                                                                        │
-│  ┌──────▼───────┐     ┌────────────────┐     ┌───────────────────┐     │
-│  │    Kafka     │     │ Notification   │     │ ClickHouse        │     │
-│  │ (ledger-     │────>│ Service        │     │ (analytics:       │     │
-│  │  events)     │     │ (txn receipts, │     │  daily volumes,   │     │
-│  │              │────>│  low balance   │     │  account trends,  │     │
-│  │              │     │  alerts)       │     │  anomaly detect)  │     │
-│  └──────────────┘     └────────────────┘     └───────────────────┘     │
-│                                                                        │
-│  BATCH PROCESSING (nightly):                                           │
-│  ┌──────────────────┐     ┌────────────────────┐     ┌──────────────┐  │
-│  │ Reconciliation   │     │ Interest           │     │ Archival     │  │
-│  │ Service          │     │ Accrual Engine     │     │ Service      │  │
-│  │ (recompute all   │     │ (compute daily     │     │ (move old    │  │
-│  │  balances from   │     │  interest for      │     │  partitions  │  │
-│  │  entries;        │     │  savings accounts; │     │  to S3       │  │
-│  │  compare with    │     │  post interest     │     │  Glacier)    │  │
-│  │  running balance;│     │  entries to ledger)│     │              │  │
-│  │  alert on diff)  │     │                    │     │              │  │
-│  └──────────────────┘     └────────────────────┘     └──────────────┘  │
+│  └──────┬────────────────────────┬──────────────────────────┬────┘     │
+│         │                        │ transactional outbox     │          │
+│  ┌──────▼───────┐                │                  ┌───────▼───────┐  │
+│  │ PostgreSQL   │                │                  │    Redis      │  │
+│  │ (Sync        │                │                  │ - balance     │  │
+│  │  Replica     │                │                  │   cache       │  │
+│  │  for reads   │                │                  │ - hot-account │  │
+│  │  + standby)  │                │                  │   batches     │  │
+│  └──────────────┘                │                  │   (5s flush)  │  │
+│                                  │                  │ - rate limits │  │
+│                                  │                  └───────────────┘  │
+│                                  │                                     │
+│  ┌─────────────────┐     ┌───────▼───────┐     ┌────────────────────┐  │
+│  │ Notification    │     │     Kafka     │     │ ClickHouse         │  │
+│  │ Service         │     │ ledger-events │     │ (analytics: daily  │  │
+│  │ (txn receipts,  │<────│ 128 partitions│────>│  volumes, account  │  │
+│  │  low balance    │     │ key=account_id│     │  trends, anomaly   │  │
+│  │  alerts)        │     │               │     │  detection)        │  │
+│  └─────────────────┘     └───────┬───────┘     └────────────────────┘  │
+│                                  │ reconciliation consumer group       │
+│  BATCH PROCESSING (nightly):     │                                     │
+│  ┌─────────────────────┐  ┌──────▼───────────────┐  ┌───────────────┐  │
+│  │ Interest Accrual    │  │ Reconciliation       │  │ Archival      │  │
+│  │ Engine              │  │ Service              │  │ Service       │  │
+│  │ (compute daily      │  │ (recompute all       │  │ (move old     │  │
+│  │  interest for       │  │  balances from       │  │  partitions   │  │
+│  │  savings accounts,  │  │  entries, compare    │  │  to S3        │  │
+│  │  post interest      │  │  with running        │  │  Glacier)     │  │
+│  │  entries to ledger) │  │  balance, alert      │  │               │  │
+│  │                     │  │  on diff)            │  │               │  │
+│  └─────────────────────┘  └──────────────────────┘  └───────────────┘  │
 └────────────────────────────────────────────────────────────────────────┘
 `;

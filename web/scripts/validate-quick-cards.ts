@@ -105,16 +105,20 @@ function checkHld(slug: string, card: HldQuickCard, source: string) {
   if (total > HLD.words) fail(slug, `card is ${total} words, budget ${HLD.words} for a 60-second read`);
 }
 
-function checkLld(slug: string, card: LldQuickCard) {
+function checkLld(slug: string, card: LldQuickCard, source: string) {
   const all: string[] = [];
   const text = (field: string, value: unknown, max: number) => {
     if (checkText(slug, field, value, max)) all.push(value);
     return typeof value === "string" ? value : "";
   };
 
-  if (checkCount(slug, "entities", card.entities, 4, 8)) {
+  if (checkCount(slug, "entities", card.entities, 2, 8)) {
     card.entities.forEach((e, i) => {
       if (!/^[A-Za-z][A-Za-z0-9_<>]*$/.test(text(`entities[${i}]`, e, LLD.entity))) fail(slug, `entities[${i}] "${e}" should be a bare class or interface name`);
+      if (e === "Main") fail(slug, `entities[${i}] "Main" is the demo driver, not part of the design`);
+      if (source && !new RegExp(`\\b(?:class|interface|enum|struct|record|type)\\s+${e}\\b`).test(source)) {
+        fail(slug, `entities[${i}] "${e}" is not declared in the problem's code blueprint (list only real classes, even if there are only two or three)`);
+      }
     });
     checkUnique(slug, "entities", card.entities);
   }
@@ -137,7 +141,7 @@ function checkLld(slug: string, card: LldQuickCard) {
 function checkCard(slug: string, area: "hld" | "lld", card: QuickCard, source: string) {
   if (card.kind !== area) return fail(slug, `kind is "${card.kind}" but this is a ${area} problem`);
   if (card.kind === "hld") checkHld(slug, card, source);
-  else checkLld(slug, card);
+  else checkLld(slug, card, source);
 }
 
 const missing: Counts = {};
@@ -162,7 +166,7 @@ function scanRegistries() {
       continue;
     }
     cards++;
-    checkCard(problem.slug, "lld", content.quickCard, "");
+    checkCard(problem.slug, "lld", content.quickCard, fs.readFileSync(path.join(ROOT, "content/machine-coding/problems", `${problem.slug}.tsx`), "utf8"));
   }
 }
 

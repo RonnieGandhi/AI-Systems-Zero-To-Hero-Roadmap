@@ -14,6 +14,7 @@
  *   - prose-arrow            arrow chains in rendered prose
  *   - raw-number-ref         "#18" style references instead of descriptive Link elements
  *   - coaching-filler        "Next we walk through each box on the diagram." style openers that add no information
+ *   - preview-paragraph      paragraphs that only list the headings beneath them ("Walk through each component in the architecture")
  *
  * Run: bun run validate:content-quality [--links-only] [--strict] [--no-baseline] [--update-baseline [--allow-grow]]
  *
@@ -116,6 +117,7 @@ for (const file of walk(CONTENT)) {
   }
 
   const prose = textNodes(src).join("\n");
+  bump("preview-paragraph", rel, (prose.match(/Walk through each (?:component|layer) (?:in|of) the/g) ?? []).length);
   bump("coaching-filler", rel, (prose.match(/Next we walk through each (?:box|component) on the diagram/g) ?? []).length);
   bump("prose-em-dash", rel, (prose.match(/—/g) ?? []).length);
   bump("prose-arrow", rel, (prose.match(/→/g) ?? []).length);

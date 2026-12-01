@@ -81,6 +81,34 @@ DLQ: raw-price-events-dlq; alert when Flink lag > 5 min`;
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "71-price-comparison-engine",
+  quickCard: {
+    kind: "hld",
+    archetype: "A crawl-and-serve pipeline where tiered refresh and cross-retailer product matching decide quality, and ingestion never blocks the read API.",
+    decisions: [
+      { choice: "Affiliate APIs first, bulk feeds second, scraping last", why: "APIs give the best data, so Playwright workers behind rotating proxies only fill catalog gaps." },
+      { choice: "Tiered crawl by popularity", why: "Top 1% hourly, top 10% every 6 hours, tail every 24 to 48 hours. Uniform crawling wastes proxies on dead listings." },
+      { choice: "Entity resolution by UPC, then fuzzy title", why: "UPC or GTIN is an exact match. Fuzzy title and brand covers items without barcodes, with low-confidence matches sent to human review." },
+      { choice: "Sort by landed cost, not sticker price", why: "`total_cost = price + shipping + estimated_tax` can flip the winner, for example $179.99 becoming $204.38." },
+      { choice: "Kafka, then Flink, then PostgreSQL and ClickHouse", why: "Flink dedupes and validates, PostgreSQL holds current offers, and ClickHouse keeps history for charts and 90-day medians." },
+      { choice: "Alert matching in 1-minute Flink windows", why: "One `IN` query per window on the `(product_id, active, target_price)` index beats a query for every price update." },
+    ],
+    numbers: [
+      { label: "products tracked", value: "100M" },
+      { label: "price data points ingested per day", value: "500M" },
+      { label: "search queries per second", value: "10K" },
+      { label: "search p99 latency", value: "< 200ms" },
+    ],
+    failures: [
+      { what: "Retailer blocks the scraper IP range", fix: "Rotate the residential proxy pool, fall back to the affiliate API, and serve last-known prices with a staleness badge." },
+      { what: "Wrong product match spikes user reports", fix: "Raise the fuzzy-match confidence threshold, send low-confidence matches to the review queue, and disable auto-match in that category." },
+      { what: "Flink consumer lag on price events", fix: "Scale Flink task managers and Kafka partitions, and pause long-tail crawls until the backlog clears." },
+    ],
+    followUps: [
+      "How do you spot a retailer inflating the original price to fake a 50% off sale?",
+      "How do you stop the same price drop from notifying a user twice?",
+      "How do you compare prices across retailers that list in different currencies?",
+    ],
+  },
   category: "commerce-marketplace",
   difficulty: "medium",
   companies: ["Google", "Amazon", "PayPal"],

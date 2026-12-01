@@ -86,6 +86,33 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "52-follower-following-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A directed follow graph taking 500K is-following checks a second, where a key-lookup table and a 100K follower fan-out cutoff keep celebrities from breaking it.",
+    decisions: [
+      { choice: "Cassandra tables for following, followers and `is_following`", why: "Each list scans one partition, and `is_following` gives an O(1) key lookup for the check that runs on every render." },
+      { choice: "Cassandra BATCH first, then Redis, then Kafka", why: "Cassandra is the durable truth, so lost Redis state is repairable, and `follow-events` drive fan-out and notifications async." },
+      { choice: "Bucket celebrity followers into 100 sub-partitions", why: "`hash(follower_id) % 100` splits 100M edges into 1M-row partitions, and counts use Redis INCR rather than `COUNT(*)`." },
+      { choice: "Fan-out-on-read above 100K followers", why: "Pushing one celebrity post to 100M inboxes means 100M Redis writes and about 6.4 GB, so those posts are pulled at timeline load." },
+      { choice: "Idempotency key and block check before every follow", why: "`SET NX EX 86400` returns the cached response on retries, and a blocked actor gets a 403 before anything is written." },
+    ],
+    numbers: [
+      { label: "is-following checks per second", value: "500K" },
+      { label: "follow events per second", value: "~2.3K (peak 50K)" },
+      { label: "edge storage at 24 bytes each", value: "~4.8 TB" },
+      { label: "is-following p99 target", value: "< 2ms" },
+    ],
+    failures: [
+      { what: "A celebrity follow hot-spots one partition", fix: "Verify bucket distribution, rate limit follows to that account, and switch that user to fan-out-on-read." },
+      { what: "A follower badge shows 0 for an active user", fix: "Check Redis INCR and DECR logs, run Spark reconciliation, and find the root cause before any overwrite from edge scans." },
+      { what: "Redis goes down during a follow", fix: "The Cassandra BATCH is already durable, checks fall back to `is_following` at about 3ms, and workers rebuild the cache." },
+    ],
+    followUps: [
+      "How would you detect and throttle follow bot farms?",
+      "How do you show mutual followers on a profile with 100M followers?",
+      "Feed fan-out lags behind `follow-events`. What alerts and what protects notifications?",
+    ],
+  },
   category: "social",
   difficulty: "medium",
   companies: ["Meta", "Twitter", "LinkedIn", "Pinterest"],

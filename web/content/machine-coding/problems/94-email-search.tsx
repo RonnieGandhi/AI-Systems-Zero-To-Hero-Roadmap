@@ -618,6 +618,29 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "94-email-search",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "QueryPlanner",
+      "InvertedIndex",
+      "Posting",
+      "EmailDocument",
+      "SearchQuery",
+      "SearchResult",
+    ],
+    patterns: [
+      { pattern: "Inverted index", where: "`InvertedIndex` maps each term to `Posting` entries with term frequency, positions and a subject flag." },
+      { pattern: "Strategy", where: "Scoring swaps between plain TF-IDF, positional relevance and recency weighting at runtime." },
+      { pattern: "Builder", where: "`SearchQuery` is assembled with mixed filters such as sender, dates, attachments and phrases." },
+    ],
+    keyIdea: "Invert the scan. Ask each term which emails contain it, not each email whether it matches. Score is TF times IDF with a 3x subject boost. Sender and attachment filters run after scoring, and thread folding keeps the top email per `threadId`.",
+    hazard: "Two emails ingested at once could interleave the find, remove and re-add of a `Posting`. `recordToken()` is `synchronized` and the term map is a `ConcurrentHashMap`, so each update lands whole.",
+    extensions: [
+      "Support quoted phrase queries by checking that stored `Posting.positions` are adjacent across terms.",
+      "Shard the index per mailbox so a search never touches other users' postings.",
+      "Add prefix or fuzzy matching with a sorted term dictionary kept beside the posting map.",
+    ],
+  },
   title: "Email Search Engine",
   order: 94,
   sections: [

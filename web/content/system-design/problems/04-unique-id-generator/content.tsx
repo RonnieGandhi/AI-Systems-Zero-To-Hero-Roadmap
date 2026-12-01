@@ -238,6 +238,33 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "04-unique-id-generator",
+  quickCard: {
+    kind: "hld",
+    archetype: "A 64-bit time-ordered ID minted in process memory. Coordination happens once at worker startup, never per ID, and clock rollback is the main risk.",
+    decisions: [
+      { choice: "Snowflake 64-bit IDs over UUID v4", why: "8-byte k-sortable keys append to the rightmost B-tree leaf. Random 128-bit UUIDs split pages and double index size." },
+      { choice: "Layout of 1 sign, 41 timestamp, 5 DC, 5 worker, 12 sequence bits", why: "Time sits in the high bits, so order is strict per worker and approximate across workers." },
+      { choice: "Worker IDs leased from ZooKeeper or etcd at startup", why: "Every process needs a unique `(datacenter_id, worker_id)`. Kubernetes StatefulSet pod ordinals avoid the coordinator." },
+      { choice: "Spin-wait on small clock rollback, fail closed on large", why: "Up to 5ms the generator waits for `lastTimestamp` to pass. Beyond that it throws rather than risk duplicate IDs." },
+      { choice: "Serialize IDs as JSON strings for web clients", why: "`Number.MAX_SAFE_INTEGER` is 2^53 - 1, so raw 64-bit values lose their low digits in browsers." },
+    ],
+    numbers: [
+      { label: "cluster-wide generation target", value: "1M IDs/sec" },
+      { label: "IDs per worker per millisecond", value: "4,096" },
+      { label: "maximum worker instances", value: "1,024" },
+      { label: "lifespan of 41 timestamp bits", value: "69.73 years" },
+    ],
+    failures: [
+      { what: "Clock steps backward after an NTP step or VM migration", fix: "Track `lastTimestamp`, spin-wait up to 5ms, then throw. Run Chrony in slew mode so time never steps backward." },
+      { what: "A paused worker keeps minting after its lease expired", fix: "A watchdog freezes generation when remaining TTL drops below one third, and a generation epoch lets stores reject the zombie." },
+      { what: "A crashed worker restarts with the same identity and a reset sequence", fix: "Take a fresh worker identity or incremented epoch on restart, or wait past a persisted high-water timestamp." },
+    ],
+    followUps: [
+      "A worker bursts past 4,096 IDs in one millisecond. What are your options?",
+      "Range sharding on Snowflake IDs creates a write hotspot. How do you fix it?",
+      "How do you go past 1,024 workers, and how would you make it multi-region?",
+    ],
+  },
   stars: 3,
   category: "infrastructure",
   difficulty: "easy",

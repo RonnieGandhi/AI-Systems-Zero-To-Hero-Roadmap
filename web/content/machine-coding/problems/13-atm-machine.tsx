@@ -730,6 +730,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "13-atm-machine",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "ATMMachine",
+      "ATMState",
+      "CashDispenser",
+      "CashDispenseChain",
+      "NoteDispenser",
+      "Account",
+    ],
+    patterns: [
+      { pattern: "State", where: "Idle, CardInserted, PinVerified and Dispensing states reject out-of-order calls such as withdraw before PIN." },
+      { pattern: "Chain of Responsibility", where: "`NoteDispenser` handlers for 100, 50 and 20 notes each take what fits and pass the remainder down." },
+    ],
+    keyIdea: "Debit first, then dispense. `Account.debit()` checks and subtracts in one lock, then `CashDispenser.dispense()` runs the chain from the highest note down. Stock is only reduced if the remainder reaches zero, otherwise the balance is credited back.",
+    hazard: "Overselling a balance or the note stock under concurrent withdrawals, or charging for cash never given. `Account` and `CashDispenser` each hold their own `ReentrantLock`, and a failed dispense calls `credit()`.",
+    extensions: [
+      "Add a 500 note by inserting one more `NoteDispenser` into the chain, with no edits to the others.",
+      "Lock the card after three wrong PINs by counting attempts in `CardInsertedState`.",
+      "Replace the greedy pass with a bounded change-making search when awkward stock makes greedy fail.",
+    ],
+  },
   title: "ATM Machine",
   order: 13,
   sections: [

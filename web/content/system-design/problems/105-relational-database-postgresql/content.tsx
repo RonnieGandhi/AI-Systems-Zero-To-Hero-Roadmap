@@ -87,6 +87,33 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "105-relational-database-postgresql",
+  quickCard: {
+    kind: "hld",
+    archetype: "A single node OLTP engine where WAL before data gives durability, MVCC tuple versions give non-blocking reads, and VACUUM pays the bill.",
+    decisions: [
+      { choice: "Flush WAL at commit and write dirty pages later", why: "Sequential log appends are cheap, while flushing 8 KB pages per transaction means random I/O. WAL must hit disk before its data page." },
+      { choice: "Group commit to share one WAL fsync", why: "Batching roughly 10 to 50 transactions per fsync is what keeps commit p99 under 5ms at 50K TPS." },
+      { choice: "MVCC that writes a new tuple version on UPDATE", why: "Readers use a snapshot over `xmin` and `xmax`, so they take no conflicting row locks, though writers can still block writers." },
+      { choice: "B tree indexes over 8 KB pages and a clock sweep buffer pool", why: "A depth 3 to 4 lookup touches 3 to 4 pages, and a cache hit costs about 0.1ms against 1 to 5ms for an NVMe miss." },
+      { choice: "PgBouncer in front of PostgreSQL", why: "Each client connection is a backend process, so 500K client connections multiplex onto 500 pooled backends." },
+    ],
+    numbers: [
+      { label: "peak transactions per second", value: "50K TPS" },
+      { label: "buffer pool (shared_buffers)", value: "256 GB" },
+      { label: "peak WAL write rate", value: "~25 MB/s" },
+      { label: "commit latency target", value: "99% < 5ms" },
+    ],
+    failures: [
+      { what: "Long running transaction holds back the MVCC horizon", fix: "Terminate the offender, tune autovacuum and use `pg_repack` or `VACUUM FULL` for heavy bloat." },
+      { what: "Transaction ID wraparound", fix: "Alert as XID age nears the 32-bit boundary, and let autovacuum or a targeted `VACUUM` freeze old tuples." },
+      { what: "Checkpoint I/O spikes at 10x write load", fix: "Spread flushes with `checkpoint_completion_target`, size `wal_buffers`, put `pg_wal` on dedicated NVMe and alert past 30s checkpoints." },
+    ],
+    followUps: [
+      "How do Read Committed, Repeatable Read and Serializable differ in PostgreSQL?",
+      "A read right after a write hits a lagging replica. How do you keep it fresh?",
+      "When would you shard with Citus, and what gets harder?",
+    ],
+  },
   stars: 5,
   category: "storage",
   difficulty: "hard",

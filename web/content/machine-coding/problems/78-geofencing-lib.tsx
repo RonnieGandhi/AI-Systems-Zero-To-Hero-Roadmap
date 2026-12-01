@@ -600,6 +600,31 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "78-geofencing-lib",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "GeofenceMonitor",
+      "SpatialIndex",
+      "GeoZone",
+      "PointInPolygonTester",
+      "BoundingBox",
+      "Point",
+      "GeofenceEvent",
+      "EventType",
+    ],
+    patterns: [
+      { pattern: "Bounding Box Proxy", where: "`SpatialIndex.getCandidates()` rejects far zones with min and max lat and lng checks before any polygon math runs." },
+      { pattern: "State Transition Observer", where: "`GeofenceMonitor` turns raw location updates into ENTER and EXIT events per user." },
+      { pattern: "Single Responsibility", where: "Coordinates, bounding boxes, crossing geometry, index lookups and transition state each live in their own class." },
+    ],
+    keyIdea: "Layer the work. A bounding box rejects most zones for free, ray casting with the even-odd rule decides exact containment for the few candidates, and ENTER and EXIT fall out of a set difference between a user's previous and current zones.",
+    hazard: "A zone added mid-query corrupting the index, or two updates for one user producing wrong transitions. `SpatialIndex` methods and `updateLocation()` are `synchronized`, and active zones sit in a `ConcurrentHashMap`.",
+    extensions: [
+      "Replace the linear zone scan in `getCandidates()` with a grid or R-tree so lookup is sublinear in zone count.",
+      "Dwell time: fire ENTER only after a user stays inside a zone for N seconds, which absorbs GPS jitter at the boundary.",
+      "Circular zones with a radius via another containment test behind the same `contains()` signature.",
+    ],
+  },
   title: "Geofencing Library",
   order: 78,
   sections: [

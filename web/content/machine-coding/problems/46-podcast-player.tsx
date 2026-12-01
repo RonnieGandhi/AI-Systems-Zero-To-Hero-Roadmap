@@ -730,6 +730,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "46-podcast-player",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "PlayerContext",
+      "PlayerStateController",
+      "IdleState",
+      "PlayingState",
+      "PausedState",
+      "PlaybackProgress",
+      "DownloadManager",
+      "Episode",
+    ],
+    patterns: [
+      { pattern: "State", where: "`IdleState`, `PlayingState` and `PausedState` implement `PlayerStateController`, so pause while idle is a no-op by design, not an if-check." },
+      { pattern: "Single Responsibility", where: "`PlayerContext` runs playback, `DownloadManager` fetches offline copies on a worker pool, `PlaybackProgress` records listen metrics." },
+    ],
+    keyIdea: "`PlayerContext` hands play, pause and seek to its current state object, which acts and swaps in the next state. Every position write also updates `PlaybackProgress`, so resume is a lookup and 90% or more flags the episode complete.",
+    hazard: "Commands from several devices leave the player half-transitioned. `play()`, `pause()` and `seek()` all run under one `ReentrantLock`, and `listenHistory` is a `ConcurrentHashMap` for parallel reads and writes.",
+    extensions: [
+      "Add a buffering state that holds play and seek until the stream is ready, since the enum already has BUFFERING.",
+      "Autoplay: when an episode completes, `PlayingState` loads the next unplayed `Episode` from its `Podcast`.",
+      "Retry episodes marked `FAILED` by resubmitting them to the `DownloadManager` pool with backoff.",
+    ],
+  },
   title: "Podcast Player",
   order: 46,
   sections: [

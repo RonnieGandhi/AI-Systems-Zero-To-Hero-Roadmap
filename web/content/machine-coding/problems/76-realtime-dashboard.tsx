@@ -541,6 +541,29 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "76-realtime-dashboard",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "RealtimeDashboardService",
+      "DashboardSession",
+      "MaterializedViewCache",
+      "MetricValue",
+      "ClientConnection",
+      "MockClientConnection",
+    ],
+    patterns: [
+      { pattern: "Observer", where: "`metricSubscriptions` maps each metric to its subscribed sessions and `ingestMetric()` pushes to every one of them." },
+      { pattern: "Materialized View Cache", where: "`MaterializedViewCache` holds the latest value per metric and replays it on subscribe so a joiner renders at once." },
+      { pattern: "Single Responsibility", where: "Streaming, subscription tracking, the socket model and the throttle scheduler are decoupled." },
+    ],
+    keyIdea: "Throttle by coalescing, not dropping. A too-soon update overwrites the single pending value for that metric and a periodic flush delivers it when the window elapses, so push rate stays bounded and the client always converges to the latest value.",
+    hazard: "Ingest and the background flush racing on one session, plus leaked subscribers. The throttle check, push and pending write all run inside `synchronized (session)`, and `disconnectSession()` removes the session from every metric set.",
+    extensions: [
+      "Per-metric throttle intervals instead of one `throttleIntervalMs`, so a slow gauge and a fast counter can differ.",
+      "Real WebSocket behind `ClientConnection` with a bounded send queue that drops or closes slow consumers.",
+      "Batch all pending metrics for a session into one message per flush to cut socket writes.",
+    ],
+  },
   title: "Real-time Dashboard",
   order: 76,
   sections: [

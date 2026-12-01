@@ -493,6 +493,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "25-search-engine-trie",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "SearchEngine",
+      "Trie",
+      "TrieNode",
+      "Posting",
+      "RankingStrategy",
+      "SearchResult",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`TFIDFRankingStrategy` and `SimpleFrequencyRankingStrategy` implement `RankingStrategy`, swapped with `setRankingStrategy()`." },
+      { pattern: "Data structure encapsulation", where: "`Trie` owns character paths, the inverted index owns `Posting` lists, and the ranker owns scoring, so each can change alone." },
+    ],
+    keyIdea: "Cache a top-5 suggestion list at every `TrieNode` on insert, so autocomplete is an O(length of prefix) walk plus an O(1) read. Keep posting lists in document order so an AND query is a linear O(N+M) merge.",
+    hazard: "Indexing documents while users autocomplete. `TrieNode.addSuggestion()` takes the node's write lock, `getSuggestions()` returns a copy under the read lock, and child links use `ConcurrentHashMap.computeIfAbsent`.",
+    extensions: [
+      "Rank suggestions by query frequency instead of word length, keeping the top 5 per node with a small min-heap.",
+      "Add a `BM25RankingStrategy` as one more `RankingStrategy` without touching `SearchEngine`.",
+      "Support OR and NOT queries with a union merge and a set difference over the sorted posting lists.",
+    ],
+  },
   title: "Search Engine with Trie",
   order: 25,
   sections: [

@@ -43,6 +43,33 @@ DLQ: auth-events-dlq`;
 
 export const content: ProblemContent = {
   slug: "76-auth-system-oauth-sso",
+  quickCard: {
+    kind: "hld",
+    archetype: "A federation hub where the gateway validates signed JWTs statelessly at 500K per second, while the costly login and refresh paths stay on the auth service.",
+    decisions: [
+      { choice: "Authorization code with PKCE, never implicit", why: "An intercepted code cannot be exchanged without the `code_verifier`, and no client secret sits in a mobile binary." },
+      { choice: "RS256 JWT checked at the gateway against a cached JWKS", why: "Validation needs no call to the auth service, and any service can verify without a shared secret." },
+      { choice: "15 minute access tokens with rotating refresh tokens", why: "Reuse of an invalidated refresh token signals theft and revokes every token for that user." },
+      { choice: "Redis blocklist keyed by `jti` with TTL equal to remaining life", why: "It allows emergency revoke before expiry and cleans itself up as tokens expire." },
+      { choice: "Argon2id for password hashing", why: "At 64MB and about 200ms per hash, GPU attacks become infeasible, but login becomes the CPU-bound path." },
+    ],
+    numbers: [
+      { label: "token validations per second", value: "500K" },
+      { label: "login requests per second", value: "50K" },
+      { label: "total users", value: "1B" },
+      { label: "token validation latency target", value: "< 5 ms" },
+    ],
+    failures: [
+      { what: "Signing key compromised", fix: "Pull the bad `kid` from JWKS, bump `token_version` for all users, force re-login and audit tokens signed with that key." },
+      { what: "Credential stuffing attack", fix: "Limit 5 failures per email per 15 minutes and 50 per IP per hour, add CAPTCHA after 3 and check passwords against HaveIBeenPwned." },
+      { what: "Redis revocation store goes down", fix: "Gateway falls back to JWT-only validation, accepting revoked tokens briefly. Shorten access TTL meanwhile and restore Redis from a replica." },
+    ],
+    followUps: [
+      "How do you enforce RBAC at 500K checks per second without a policy call on each one?",
+      "What breaks first at 10x traffic, and why is it not the gateway?",
+      "How does a revoked token reach every region when a user logs out everywhere?",
+    ],
+  },
   category: "security-trust",
   difficulty: "hard",
   companies: ["Okta", "Microsoft", "Google", "Auth0"],
@@ -287,7 +314,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>SAML 2.0 vs OIDC: When to Use Each</h3>
-            <p>Next we walk through each component on the diagram. Evaluating SAML vs OIDC is the primary architectural fork when designing modern single sign-on systems.</p>
+            <p>Evaluating SAML vs OIDC is the primary architectural fork when designing modern single sign-on systems.</p>
             <p>OIDC is the modern default for SaaS and mobile; SAML persists for enterprise IdP integrations; state which you would pick for this use case.</p>
             <CodeBlock language="text" code={`OIDC (OpenID Connect) (Recommended) - Modern default:
   - JSON/JWT tokens, REST-friendly, mobile-native

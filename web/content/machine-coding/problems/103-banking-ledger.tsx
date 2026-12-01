@@ -612,6 +612,27 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "103-banking-ledger",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "BankingLedgerSystem",
+      "JournalEntry",
+      "Account",
+      "AccountType",
+    ],
+    patterns: [
+      { pattern: "Append-only journal", where: "`journal` is never edited, and balances are derived by replaying it up to an as-of time." },
+      { pattern: "Idempotency key", where: "`processedReferenceIds` rejects a repeated `referenceId` before `postTransaction()` writes anything." },
+      { pattern: "Compensating entry", where: "`postReversal()` appends an entry with debit and credit swapped instead of changing history." },
+    ],
+    keyIdea: "Each event is one immutable `JournalEntry` debiting one account and crediting another by the same integer cents, so conservation of money is part of the data model. Balances are never stored, only derived by replay.",
+    hazard: "Retries or concurrent posts double-posting. `postTransaction()` checks `referenceId` and appends in one `synchronized` block. In a database use a unique index on `referenceId` and `SELECT FOR UPDATE` in sorted account order.",
+    extensions: [
+      "Snapshot balances periodically so `getBalance()` replays only entries after the last snapshot.",
+      "Support multi-currency transfers by routing through a clearing account so each pair still matches currency.",
+      "Add per-account overdraft limits, checked under the account row lock before the entry is appended.",
+    ],
+  },
   title: "Banking Ledger",
   order: 103,
   sections: [

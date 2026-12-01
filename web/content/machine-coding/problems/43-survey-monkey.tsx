@@ -795,6 +795,29 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "43-survey-monkey",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "Survey",
+      "Question",
+      "SkipRule",
+      "SurveyResponse",
+      "SurveyResponseValidator",
+      "QuestionVisitor",
+      "AnalyticsAggregator",
+    ],
+    patterns: [
+      { pattern: "Visitor", where: "`AnalyticsAggregator` implements `QuestionVisitor`, so choice counts, scale averages and text lists stay out of the `Question` classes." },
+      { pattern: "Strategy", where: "Each `Question` subclass owns its `validateResponse()`, so a new question type never touches `Survey` or the validator." },
+    ],
+    keyIdea: "Routing is a pure function of the current answer. `Survey.getNextQuestionId()` checks that question's `SkipRule` list, else falls to the next question in order, so one traversal drives both live navigation and final validation.",
+    hazard: "A client submits an answer for a question its branch skipped. `SurveyResponseValidator` replays the path from the first question, demands a valid answer at each step and rejects any answer off that path.",
+    extensions: [
+      "Add a ranking question type by subclassing `Question` and adding one `visit()` overload to `QuestionVisitor`.",
+      "Compound skip conditions: swap the single `expectedAnswer` match in `SkipRule` for a predicate over several answers.",
+      "Save and resume a partial `SurveyResponse` by persisting its answers map, then replay the path on return.",
+    ],
+  },
   title: "Survey Monkey (Survey System)",
   order: 43,
   sections: [

@@ -734,6 +734,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "07-vending-machine",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "VendingMachine",
+      "State",
+      "IdleState",
+      "HasMoneyState",
+      "DispensingState",
+      "OutOfStockState",
+      "Product",
+      "Coin",
+    ],
+    patterns: [
+      { pattern: "State", where: "`VendingMachine` forwards insert, select, dispense and cancel to `currentState`, and each state picks the next one, so no nested if-else." },
+      { pattern: "Greedy change strategy", where: "`returnChange()` walks `Coin` from dollar to nickel, taking `min(needed, inStock)` of each denomination." },
+    ],
+    keyIdea: "The machine is the state context. Change is planned against real coin stock first and committed only if the remainder reaches zero, otherwise the dispense is refused and refunded and `DispensingState` rolls the product count back.",
+    hazard: "Parallel coin inserts and selections corrupt state. Every public entry point takes the machine lock, and locked methods call internal helpers such as `_dispense_internal()` so a non-reentrant lock never deadlocks on itself.",
+    extensions: [
+      "A maintenance state is one new `State` class and needs no edits to the existing four.",
+      "Odd coin sets like 1, 3 and 4 break greedy, so exact change needs a dynamic programming pass over the amount.",
+      "An exact-change-only mode when `coinInventory` runs low, refusing purchases that need change.",
+    ],
+  },
   title: "Vending Machine",
   order: 7,
   sections: [

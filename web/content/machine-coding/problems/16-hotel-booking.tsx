@@ -433,6 +433,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "16-hotel-booking",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "HotelBookingService",
+      "Room",
+      "Reservation",
+      "RoomType",
+      "CancellationStrategy",
+      "FlexibleCancellationStrategy",
+      "NonRefundableCancellationStrategy",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`CancellationStrategy` swaps flexible and non-refundable refund rules without touching the service." },
+      { pattern: "Interval evaluation", where: "`Reservation.overlaps` hides the half-open overlap test, which keeps the service loop trivial." },
+      { pattern: "Per-room fine-grained lock", where: "A `ReentrantLock` lives on each `Room`, so bookings for different rooms run in parallel." },
+    ],
+    keyIdea: "Treat each stay as the half-open range `[checkIn, checkOut)`. Overlap means `existingCheckIn < newCheckOut && newCheckIn < existingCheckOut`, so a same-day checkout and check-in is not a conflict.",
+    hazard: "Two guests both see the last room free, then both book it. `bookRoom` takes the room's lock and re-scans for overlap inside it before adding the `Reservation`. `cancelled` is `volatile` and cancel runs under that lock.",
+    extensions: [
+      "Add a new refund tier such as a 7-day window as one more `CancellationStrategy`, with no change to the service.",
+      "Index reservations per room in a sorted structure so overlap checks stop scanning the whole ledger.",
+      "Multi-room bookings: lock the rooms in sorted id order to avoid deadlock, as the wallet design does.",
+    ],
+  },
   title: "Hotel Booking System",
   order: 16,
   sections: [

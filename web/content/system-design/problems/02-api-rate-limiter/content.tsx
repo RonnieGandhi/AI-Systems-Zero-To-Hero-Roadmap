@@ -263,6 +263,33 @@ execution_paths:
 
 export const content: ProblemContent = {
   slug: "02-api-rate-limiter",
+  quickCard: {
+    kind: "hld",
+    archetype: "A check on every API request at 1M RPS where the unlock is an atomic Redis Lua check-and-update plus a fail-open or fail-closed policy.",
+    decisions: [
+      { choice: "Token bucket as the default algorithm", why: "It allows bursts up to capacity B and holds the average at refill rate R. Sliding window log is exact but costs O(N)." },
+      { choice: "Redis Lua script called with `EVALSHA`", why: "Separate GET and INCR race, so two gateways both read 99 and admit 101. Lua runs atomically on one shard in one round trip." },
+      { choice: "Hash tags such as `{client_id}` in key names", why: "Multi-key scripts need every key in one Redis Cluster hash slot, which keeps them shard-local without locks." },
+      { choice: "Endpoint-tier degradation when Redis is down", why: "Auth and payment fail closed. General reads fail open under a local ceiling of 100 RPS per gateway node." },
+      { choice: "Rules cached in gateway memory, pushed over Kafka", why: "The rules DB stays off the hot path and 429 audit events go async." },
+    ],
+    numbers: [
+      { label: "peak aggregate requests per second", value: "1,000,000 RPS" },
+      { label: "p99 rate check latency", value: "< 1ms" },
+      { label: "Redis memory per token bucket key", value: "~120 bytes" },
+      { label: "limiter decision layer availability", value: "99.999%" },
+    ],
+    failures: [
+      { what: "Redis primary dies during a traffic surge", fix: "Breakers switch to bounded local counters for 15 seconds while a replica is promoted, then gateways reconnect." },
+      { what: "One viral API key overloads a single shard", fix: "Gateways lease 20-token batches from the global bucket and spend them locally, stranding unused tokens if one crashes." },
+      { what: "Gateway clock skew shifts window boundaries", fix: "Have the Lua script call Redis `TIME` as the one authoritative clock, not caller timestamps." },
+    ],
+    followUps: [
+      "A client limited to 100 per minute hits both US and EU datacenters. How do you stop it getting 200?",
+      "How do you charge an expensive endpoint 10 tokens and a health check 0?",
+      "An attacker rotates IPs to dodge per-IP limits. What do you enforce instead?",
+    ],
+  },
   stars: 3,
   category: "infrastructure",
   difficulty: "easy",

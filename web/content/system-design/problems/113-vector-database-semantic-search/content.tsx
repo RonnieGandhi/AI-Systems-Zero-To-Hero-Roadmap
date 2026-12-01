@@ -264,6 +264,32 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "113-vector-database-semantic-search",
+  quickCard: {
+    kind: "hld",
+    archetype: "Retrieval infrastructure, not the RAG app. Shard HNSW indexes by namespace, buffer writes through Kafka, and pre-filter so ANN traversal never leaves the tenant.",
+    decisions: [
+      { choice: "HNSW rather than flat or IVF indexes", why: "Brute force is O(n) and impossible at this scale. HNSW gives strong recall and latency but costs about 1.5x raw vector memory." },
+      { choice: "Pre filtering on namespace and metadata", why: "Post filtering returns too few or zero results when the top K belongs to other tenants. Authorization is enforced regardless of planner." },
+      { choice: "Kafka ingest with 100ms batch windows", why: "Synchronous graph inserts cap near 1K vectors/sec per shard. Buffered batch updates reach the target with visibility inside 5 seconds." },
+      { choice: "Consistent hash on namespace ID plus dedicated shards", why: "Keeps a tenant on one shard. Oversized namespaces use multi shard placement with a k way Top K merge, and big tenants get their own shard." },
+    ],
+    numbers: [
+      { label: "vectors indexed", value: "10B" },
+      { label: "peak ingest rate", value: "50K vectors/sec" },
+      { label: "peak query rate", value: "20K queries/sec" },
+      { label: "p99 query latency target", value: "< 50ms (ANN only)" },
+    ],
+    failures: [
+      { what: "Hot namespace saturates a shared shard", fix: "Rate limit it, move it to a dedicated shard, add read replicas, and alert the tenant that its quota was exceeded." },
+      { what: "Delayed retry resurrects a deleted vector", fix: "Compare the incoming version to the durable tombstone, reject older writes, and keep tombstones until replay sources pass the delete." },
+      { what: "Replica lags behind a read your writes request", fix: "Route to a replica at the requested index version or wait a bounded time, then return an explicit visibility timeout." },
+    ],
+    followUps: [
+      "A user searches an exact SKU and dense ANN misses it. What do you change and what does it cost?",
+      "A node crashes and its HNSW segment is corrupt. How do you recover the shard?",
+      "How do you change M or the embedding dimension on a live index without downtime?",
+    ],
+  },
   stars: 4,
   category: "machine-learning",
   difficulty: "hard",

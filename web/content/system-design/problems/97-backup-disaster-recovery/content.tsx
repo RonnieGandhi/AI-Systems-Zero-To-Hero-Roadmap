@@ -154,6 +154,33 @@ When active-passive is better:
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "97-backup-disaster-recovery",
+  quickCard: {
+    kind: "hld",
+    archetype: "A 500 TB data-protection problem where per-tier RPO and RTO set the cost, and tested restores plus fencing the old primary make recovery trustworthy.",
+    decisions: [
+      { choice: "Weekly full, hourly incremental, PITR via WAL archiving", why: "`pg_basebackup` plus continuous WAL shipped to S3 lets a restore replay to an exact transaction timestamp." },
+      { choice: "Replication mode chosen per service tier", why: "Sync gives RPO 0 but adds 20-100ms per write, so only payments pay it. Orders use async plus WAL shipping every minute." },
+      { choice: "Fence the old primary, then promote the DR replica", why: "A returning primary means split-brain and corruption. Epoch numbers on writes let the new primary reject stale ones." },
+      { choice: "S3 Object Lock in COMPLIANCE mode, cross-account", why: "Nobody can delete for 30 days, so ransomware on live systems cannot erase backups." },
+      { choice: "Per-user encryption keys for crypto-shredding", why: "Deleting a user's KMS key makes their data in 90 days of immutable backups unreadable without rewriting any files." },
+    ],
+    numbers: [
+      { label: "daily incremental change", value: "25 TB/day" },
+      { label: "total backup storage with dedup", value: "~5 PB" },
+      { label: "restore throughput for the RTO", value: "556 GB/sec" },
+      { label: "RTO for critical services", value: "< 15 minutes" },
+    ],
+    failures: [
+      { what: "Old primary comes back during a failover", fix: "Revoke its IAM writes and block traffic before `pg_promote()`, and reject any write carrying an older epoch." },
+      { what: "A corrupt backup is found only during a real disaster", fix: "Restore into an isolated VPC, check row counts within 0.1% and table checksums, and time it against the RTO." },
+      { what: "Ransomware encrypts live systems and the backups", fix: "Object Lock COMPLIANCE mode, backups in a separate AWS account, MFA delete, and backup keys held in another account." },
+    ],
+    followUps: [
+      "Change volume grows 10x and the hourly job overruns its interval. What do you change?",
+      "How do you fail back to the primary without losing writes accepted on the DR site?",
+      "When would you choose active-active over active-passive, and how do you resolve write conflicts?",
+    ],
+  },
   category: "infrastructure",
   difficulty: "medium",
   companies: ["AWS", "Google", "Microsoft", "Dropbox"],

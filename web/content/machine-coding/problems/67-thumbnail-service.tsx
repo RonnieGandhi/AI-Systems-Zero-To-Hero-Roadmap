@@ -646,6 +646,29 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "67-thumbnail-service",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "ThumbnailService",
+      "ThumbnailJob",
+      "ImageProcessor",
+      "HighQualityImageProcessor",
+      "FastImageProcessor",
+      "Resolution",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`ImageProcessor` swaps Lanczos `HighQualityImageProcessor` and `FastImageProcessor` without touching queue code." },
+      { pattern: "Producer-Consumer", where: "`submitJob()` enqueues job ids on a `BlockingQueue` and a fixed worker pool takes them off." },
+      { pattern: "Idempotent Consumer", where: "A job id built from the image and sorted resolutions collapses duplicate requests onto one job." },
+    ],
+    keyIdea: "Derive the job id from content, not time. Hash the image id plus the sorted resolution list so identical requests share one job, and re-queue transient failures after a growing delay instead of retrying hot.",
+    hazard: "A flaky transcoder hammered by tight retries, or a bad image cycling forever. `processJob()` reschedules after `2^retries * baseline` and past the max retry count marks the job `FAILED` and fires callbacks once.",
+    extensions: [
+      "Make `submitJob()` atomic with `putIfAbsent` so two concurrent callers can never create two jobs.",
+      "Swap the `LinkedBlockingQueue` for a `PriorityBlockingQueue` so small requests are not stuck behind large batches.",
+      "Replace the console log in `triggerCallbacks()` with signed webhook delivery that has its own retry.",
+    ],
+  },
   title: "Thumbnail Service",
   order: 67,
   sections: [

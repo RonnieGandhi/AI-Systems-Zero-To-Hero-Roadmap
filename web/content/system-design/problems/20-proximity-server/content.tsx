@@ -286,6 +286,32 @@ Async path: CDC event updates the in memory GeoHash index and invalidates the Re
 const commonApiErrors = buildApiErrors(["search", "realtime"], []);
 export const content: ProblemContent = {
   slug: "20-proximity-server",
+  quickCard: {
+    kind: "hld",
+    archetype: "Two geo workloads in one prompt: a read-heavy radius search over static businesses on a GeoHash index, and a write-heavy Nearby Friends stream on Redis GEO.",
+    decisions: [
+      { choice: "In-memory GeoHash index for the static business catalog", why: "A 5 km search reads the home cell plus 8 neighbors at precision 5, then a Haversine pass trims the rectangular corners." },
+      { choice: "Redis GEO sharded by city and GeoHash prefix for friends", why: "Each ping overwrites one position, and the bounded nearby candidate set is intersected with the friend set." },
+      { choice: "Debezium CDC through Kafka to update index cells", why: "A moved business leaves its old cell and joins the new one, and `biz:{id}` is invalidated, so no full rebuild is needed." },
+      { choice: "15 second expiry index on friend locations", why: "A sweeper drops stale members using a sorted set of expiry times, so a vanished phone never appears as a phantom nearby user." },
+    ],
+    numbers: [
+      { label: "businesses in the catalog", value: "200M" },
+      { label: "search queries per second", value: "100K" },
+      { label: "Nearby Friends location updates per second", value: "2.5M" },
+      { label: "business search p99 target", value: "< 100 ms" },
+    ],
+    failures: [
+      { what: "Businesses at GeoHash cell edges go missing from results", fix: "Query the home cell plus 8 neighbors for 5 km, use the full covering set for larger radii, then verify with Haversine and border tests." },
+      { what: "A Redis GEO shard saturates in a dense city", fix: "Split the city into 10 or more keys by GeoHash prefix, add replicas, and stretch client update intervals to 10 seconds at peak." },
+      { what: "CDC lag leaves new listings missing from search", fix: "Scale consumers, apply single-cell updates, and read MySQL directly for listings changed in the last 30 seconds." },
+    ],
+    followUps: [
+      "How do you keep a friend's exact home location from reaching other users?",
+      "Why GeoHash over a QuadTree or S2 here, and when would you switch?",
+      "How do you rank a 5-star place 500m away above a 2-star place 100m away?",
+    ],
+  },
   stars: 3,
   category: "geo-location",
   difficulty: "easy",

@@ -975,6 +975,29 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "102-auth-oauth-sso",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "AuthService",
+      "AuthorizationCode",
+      "OAuthClient",
+      "TokenPair",
+      "RefreshTokenMetadata",
+      "User",
+    ],
+    patterns: [
+      { pattern: "Chain of Responsibility", where: "Layered checks on code, client and PKCE verifier must all pass before `exchangeCode()` issues tokens." },
+      { pattern: "Cascade revocation chain", where: "`parentToken` links form a refresh family, and `revokeFamilyTree()` flags every descendant." },
+      { pattern: "Stateless JWT verification", where: "HMAC-signed access token is read at the edge for RBAC roles, then ABAC attributes, with no central lookup." },
+    ],
+    keyIdea: "The authorization code is useless to an interceptor without the PKCE verifier that never left the real client. Reuse of an already rotated refresh token is a theft signal that revokes its whole family.",
+    hazard: "Parallel exchanges of one code. `exchangeCode()` calls `codeDb.remove(code)` inside a `synchronized` method so one caller wins. At scale use a CAS update `WHERE consumed = false` or a Redis mutex.",
+    extensions: [
+      "Add a 500ms to 2000ms grace window so benign duplicate refreshes get the cached new pair instead of revoking the family.",
+      "Swap HMAC-SHA256 for RS256 so resource servers verify with a public key and never hold the signing secret.",
+      "Rate limit the login and token endpoints per client to blunt credential stuffing and code guessing.",
+    ],
+  },
   title: "Auth Service (OAuth / SSO)",
   order: 102,
   sections: [

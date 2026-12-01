@@ -48,6 +48,32 @@ Serve path: feature lookup (Redis < 2ms) → LightGBM inference (< 5ms) → log 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "98-ad-click-prediction",
+  quickCard: {
+    kind: "hld",
+    archetype: "A millisecond-budget predict path inside an RTB auction, fed by an async click feedback loop, where calibrated probabilities matter more than raw ranking quality.",
+    decisions: [
+      { choice: "Two-stage model, LightGBM then DCN on the top 50", why: "LightGBM scores 200 candidates in about 1ms and the slower DCN re-ranks only 50, keeping the pair near 6ms total." },
+      { choice: "Precomputed features in a Redis cluster", why: "Parallel `HGETALL` calls on user and ad hashes fit the 2ms budget. Computing 200 features at serving time would not." },
+      { choice: "Isotonic regression calibration, monitored by ECE", why: "Predicting 0.05 when the true rate is 0.03 overbids by 67%, so good offline ranking alone still loses money." },
+      { choice: "Train with position as a feature, serve with position set to 1", why: "The model absorbs slot bias in training, then predicts click if shown in slot 1. IPW weighting by 1/P(position) is the alternative." },
+    ],
+    numbers: [
+      { label: "predictions per second", value: "50M" },
+      { label: "feature lookup latency budget", value: "< 2ms" },
+      { label: "model inference latency budget", value: "< 5ms" },
+      { label: "online feature store size", value: "~2 TB" },
+    ],
+    failures: [
+      { what: "Model AUC drops after a nightly retrain", fix: "An offline AUC gate and PSI above 0.2 trigger rollback. Champion and challenger stay warm, so the config flip takes under 60 seconds." },
+      { what: "Redis feature store fails over or goes down", fix: "Serve population-median defaults, trading accuracy for availability, while a 60s local cache on inference servers rides out the gap." },
+      { what: "Calibration drifts after a traffic shift", fix: "ECE above 0.01 triggers recalibration on recent clicks and a temporary bid adjustment while the new traffic source is investigated." },
+    ],
+    followUps: [
+      "Traffic grows 10x and feature store reads become the bottleneck. What do you add?",
+      "How do you score a new ad that has no click history?",
+      "Two Flink workers update the same user's features at once. How do you avoid the race?",
+    ],
+  },
   category: "machine-learning",
   difficulty: "hard",
   companies: ["Google", "Meta", "TradeDesk", "ByteDance"],

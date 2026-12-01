@@ -554,6 +554,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "33-deck-of-cards-poker",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "Deck",
+      "Card",
+      "Rank",
+      "Suit",
+      "PokerHand",
+      "HandRank",
+    ],
+    patterns: [
+      { pattern: "Value Object", where: "`Card` holds an immutable `Rank` and `Suit`, so it is safe to share across hands and threads." },
+      { pattern: "Strategy (rule engine)", where: "Flush, straight and rank-frequency checks are isolated rules inside `PokerHand.evaluate()`, avoiding one giant conditional chain." },
+    ],
+    keyIdea: "Reduce a hand to a flush flag and a rank-frequency table sorted by count, then rank. Every hand becomes a tier plus a tie-breaker vector, so comparing same-tier hands element by element resolves kickers with no special cases.",
+    hazard: "The ace-low straight `A,2,3,4,5` would otherwise rank ace-high. `checkStraight` special-cases it and `evaluate` overrides the tie-breakers to `5,4,3,2,1`. `Deck` methods are `synchronized` so two deals never draw one card.",
+    extensions: [
+      "Texas Hold'em: pick the best five of seven cards by building a `PokerHand` per combination.",
+      "Rank many players by sorting their `PokerHand` values with `compareTo` and report equal hands as a split.",
+      "Inject a seeded `Random` into `Deck.shuffle()` for reproducible tests.",
+    ],
+  },
   title: "Deck of Cards / Poker",
   order: 33,
   sections: [

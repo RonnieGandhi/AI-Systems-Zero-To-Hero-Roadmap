@@ -496,6 +496,33 @@ Each microservice container pod runs a dedicated Envoy sidecar handling:
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "30-load-balancer",
+  quickCard: {
+    kind: "hld",
+    archetype: "A regional ingress tier. Pick L4 forwarding or L7 routing, keep backends honest with health checks and draining, and remove the LB as a single point of failure.",
+    decisions: [
+      { choice: "L4 NLB tier in front of an autoscaled L7 ALB fleet", why: "L4 forwards by IP and port at millions of connections. L7 adds path routing, TLS termination and cookies at more CPU cost." },
+      { choice: "Least connections, weighted by capacity", why: "It picks the lowest `active_connections / weight`, which handles long-lived connections and uneven request cost better than round robin." },
+      { choice: "Consistent hashing or Maglev for stateful backends", why: "Only about 1/N of keys move when a server joins or leaves, so cache locality and affinity survive." },
+      { choice: "Active probes plus passive outlier detection", why: "A 5s probe with 3 failures marks a node UNHEALTHY in 15s. Over 50% 5xx within 30 seconds trips it sooner." },
+      { choice: "DRAINING state before deregistering a backend", why: "New requests stop at once while in-flight ones finish within a 30 to 300 second drain timeout." },
+    ],
+    numbers: [
+      { label: "baseline peak requests per second", value: "100K" },
+      { label: "baseline concurrent connections", value: "500K" },
+      { label: "unhealthy backend detection target", value: "< 15s" },
+      { label: "load balancer availability", value: "99.999%" },
+    ],
+    failures: [
+      { what: "The active load balancer node dies", fix: "A Keepalived VRRP standby claims the VIP by gratuitous ARP after 3 missed heartbeats. Unsynced NAT flows still reset." },
+      { what: "A backend flaps between healthy and unhealthy", fix: "Raise the failure threshold from 3 to 5, probe every 10s, and look for GC pauses or pool exhaustion behind slow probes." },
+      { what: "Sticky sessions pile a corporate NAT onto one backend", fix: "Switch from L4 IP hashing to L7 cookie injection, or move state to Redis so nodes are stateless." },
+    ],
+    followUps: [
+      "When would you use Direct Server Return, and what does it cost you?",
+      "The load balancer tier is the bottleneck. How do you scale it?",
+      "How do you drain a backend holding long-lived WebSockets during a deploy?",
+    ],
+  },
   stars: 3,
   category: "infrastructure",
   difficulty: "easy",

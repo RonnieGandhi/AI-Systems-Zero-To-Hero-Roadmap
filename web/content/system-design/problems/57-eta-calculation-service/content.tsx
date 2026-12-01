@@ -99,6 +99,32 @@ DLQ: gps-traces-dlq after 3 retries; alert when consumer lag > 60s`;
 const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "57-eta-calculation-service",
+  quickCard: {
+    kind: "hld",
+    archetype: "A latency-bound estimate service at 500K ETA requests/sec where a fast graph router, live segment speeds and an ML correction stack up to ±10% accuracy.",
+    decisions: [
+      { choice: "Three layers: Contraction Hierarchies, Redis traffic, XGBoost correction", why: "CH routes in under 1 ms, Redis adds live speed per segment, and the model fixes human biases the physics misses." },
+      { choice: "Reverse Dijkstra from the destination for batch ETA", why: "One backward traversal reaches all 20 driver origins instead of running 20 separate searches." },
+      { choice: "Precomputed H3 cell-to-cell ETA matrix for matching", why: "About 2 GB per city gives an O(1) lookup within 2 to 3 minutes. Only the top 3 drivers get full routing." },
+      { choice: "Flink map-matching into 60 second median speeds in Redis", why: "`traffic:{segment_id}` expires after 120 seconds, so stale data falls back to historical speeds, then 70% of the speed limit." },
+    ],
+    numbers: [
+      { label: "peak ETA requests per second", value: "500K peak" },
+      { label: "single ETA latency target", value: "< 100 ms" },
+      { label: "batch of 20 latency target", value: "< 500 ms" },
+      { label: "ETA cache hit rate", value: "~30%" },
+    ],
+    failures: [
+      { what: "Flink lag during a highway closure", fix: "Inject the edge closure by hand, fall back to historical speeds and push `route_changed` to active sessions." },
+      { what: "ML model regression after a deploy", fix: "The A/B test shows error up 3%, so auto-rollback the model version and serve physics-only ETAs until a fix ships." },
+      { what: "Road graph fails to load on a regional cluster", fix: "Fail over to the standby graph snapshot and serve coarse H3 matrix ETAs until the cluster recovers." },
+    ],
+    followUps: [
+      "Only about 30% of requests hit the ETA cache. Which keys do you use and which routes do you pre-warm?",
+      "A trip starts at 5:30 PM and ends in worse rush hour traffic. How do you predict speeds along the route?",
+      "GPS jitter makes the rider's ETA flicker between 17 and 18 minutes. How do you stabilize the display?",
+    ],
+  },
   category: "geo-location",
   difficulty: "hard",
   companies: ["Uber", "Lyft", "Google", "Grab"],

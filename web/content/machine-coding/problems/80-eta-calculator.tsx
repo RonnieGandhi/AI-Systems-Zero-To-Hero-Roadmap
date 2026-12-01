@@ -722,6 +722,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "80-eta-calculator",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "TransportMode",
+      "GeoPoint",
+      "RoadNode",
+      "RoadEdge",
+      "RoadGraph",
+      "Route",
+      "ETAEngine",
+      "RouteMonitor",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`TransportMode` speed factors CAR 1.0, BIKE 2.0 and WALKING 6.0 plug into the same edge relaxation." },
+      { pattern: "State Machine", where: "`RouteMonitor` moves through On-Route, Deviated-Warning and Rerouting, driven by `deviationStartMs`." },
+    ],
+    keyIdea: "Keep one graph for every mode. `RoadEdge.getWeight(mode)` computes base time times live multiplier times mode factor on demand and returns infinity for a disallowed mode, so Dijkstra skips it and traffic changes need no rebuild.",
+    hazard: "One noisy GPS reading must not trigger a re-route. `RouteMonitor` starts a timer once the user is over 50m off the route, resets it on return, and re-routes only after 10 seconds. `liveMultiplier` is `volatile`.",
+    extensions: [
+      "Use A* with a Haversine lower bound from `GeoPoint.distanceTo` to expand fewer nodes on large graphs.",
+      "Feed a rush-hour schedule into `liveMultiplier` so weights change by time of day.",
+      "Add a transit mode as one more `TransportMode` factor plus allowed-mode entries on edges.",
+    ],
+  },
   title: "ETA Calculator",
   order: 80,
   sections: [

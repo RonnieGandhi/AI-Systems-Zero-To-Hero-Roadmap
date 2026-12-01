@@ -78,6 +78,33 @@ reliability:
 const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "19-ride-hailing-uber",
+  quickCard: {
+    kind: "hld",
+    archetype: "A location stream feeding a geo-indexed matching loop. H3 cell sets in Redis find candidates and a PostgreSQL compare and set owns assignment.",
+    decisions: [
+      { choice: "H3 hexagonal cells at resolution 9 held in Redis sets", why: "Hexagons give uniform neighbors, so a k-ring around the pickup cell bounds the search. Each ping moves the driver between cell sets." },
+      { choice: "Redis NX lock as a gate, PostgreSQL compare and set as authority", why: "Redis cuts contention, but a conditional update plus a unique active-driver index stops any driver owning two trips." },
+      { choice: "WebSocket location stream with session ID and sequence number", why: "A Lua script rejects stale sessions and older sequences, so delayed packets cannot move a driver backward." },
+      { choice: "Rank candidates by routing ETA, not straight-line distance", why: "OSRM or Valhalla on a road graph with Flink traffic multipliers, cached per cell pair for 60 seconds." },
+      { choice: "Batch min-cost bipartite matching as the fallback", why: "After three failed k-ring expansions, hold requests for a 5 second window and match globally instead of greedy nearest." },
+    ],
+    numbers: [
+      { label: "online drivers", value: "2M" },
+      { label: "location updates per second", value: "500K" },
+      { label: "completed rides per day", value: "20M" },
+      { label: "initial dispatch offer p99", value: "< 5 sec" },
+    ],
+    failures: [
+      { what: "GPS spoofing floods a surge zone with fake drivers", fix: "Velocity sanity checks, on-device IMU cross-validation, shadow-banning spoofed accounts, and excluding them from surge calculations." },
+      { what: "Drivers stay BUSY after a matching deadlock", fix: "Reaper jobs reset drivers stuck BUSY beyond 2 hours with no active trip, with ops dashboards for manual lock release." },
+      { what: "Surge multiplier stays at 3x after the event ends", fix: "A 5 minute TTL on surge keys expires them unrefreshed, plus a manual zone reset and a Flink lag fix." },
+    ],
+    followUps: [
+      "How do you stop one driver being offered two trips across app servers?",
+      "How does matching change when 5K requests arrive at once?",
+      "How would you shard by city and keep trip data inside its region?",
+    ],
+  },
   stars: 4,
   category: "geo-location",
   difficulty: "medium",

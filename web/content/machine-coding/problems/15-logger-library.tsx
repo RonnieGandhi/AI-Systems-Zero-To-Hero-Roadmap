@@ -442,6 +442,31 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "15-logger-library",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "Logger",
+      "AsyncLogManager",
+      "LogRecord",
+      "LogSink",
+      "LogFormatter",
+      "ConsoleSink",
+      "FileSink",
+      "JsonFormatter",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`LogFormatter` makes `TextFormatter` and `JsonFormatter` interchangeable and independent of the target sink." },
+      { pattern: "Observer fan-out", where: "`AsyncLogManager` holds a `List<LogSink>` and writes each record to every registered sink in order." },
+      { pattern: "Producer-consumer", where: "Callers `offer` into a bounded `BlockingQueue` and one worker thread drains it." },
+    ],
+    keyIdea: "Callers only enqueue an immutable `LogRecord` onto a bounded queue, so slow disk or network never blocks app threads. One consumer drains it, which keeps sink writes ordered with no per-write lock.",
+    hazard: "Losing buffered logs at shutdown. `shutdown()` sets `running` false, but the worker loop runs `while (running || !queue.isEmpty())` and polls with a 100 ms timeout, so the queue drains before exit.",
+    extensions: [
+      "Replace drop-on-full with a policy: block, drop oldest, or spill to a backup stream when the queue hits its 1000 limit.",
+      "Per-sink minimum level, so `ConsoleSink` shows WARN and above while `FileSink` keeps DEBUG.",
+      "Add a `RemoteSink` that batches records before sending, still behind the `LogSink` interface.",
+    ],
+  },
   title: "Logger Library",
   order: 15,
   sections: [

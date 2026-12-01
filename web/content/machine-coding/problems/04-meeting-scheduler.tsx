@@ -538,6 +538,30 @@ if __name__ == "__main__":
 `;
 export const content: ProblemContent = {
   slug: "04-meeting-scheduler",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "MeetingScheduler",
+      "Room",
+      "Booking",
+      "TimeSlot",
+      "RoomSelectionStrategy",
+      "BestFitRoomSelectionStrategy",
+      "FirstFitRoomSelectionStrategy",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`RoomSelectionStrategy` swaps best-fit and first-fit room choice in one line at construction, keeping `MeetingScheduler` closed to change." },
+      { pattern: "Value object", where: "`TimeSlot` owns the overlap test, so `Room` and `Booking` share one definition of a clash." },
+      { pattern: "Fine-grained locking", where: "Each `Room` holds its own `ReentrantLock`, so different rooms book in parallel." },
+    ],
+    keyIdea: "The clash test is one expression in `TimeSlot`, `a.start < b.end && b.start < a.end`, so back-to-back meetings never collide. Best-fit sorts eligible rooms by capacity and takes the smallest free one, saving big rooms for big meetings.",
+    hazard: "Two threads booking the same room for overlapping slots can both pass the check. `Room.book()` runs the overlap check and the insert inside that room's lock, and releases it at once on a clash.",
+    extensions: [
+      "Replace a room's flat booking list with an interval tree for O(log k) overlap queries once it holds thousands of meetings.",
+      "Recurring meetings by expanding a rule into many `TimeSlot`s and booking all of them or none.",
+      "Equipment filters such as projectors as an extra eligibility check inside `RoomSelectionStrategy`.",
+    ],
+  },
   title: "Meeting Scheduler",
   order: 4,
   sections: [

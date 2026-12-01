@@ -582,6 +582,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "89-price-compare",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "BestPriceService",
+      "PriceIndex",
+      "Normalizer",
+      "EntityMatcher",
+      "RetailerProduct",
+      "NormalizedProduct",
+      "RetailerPrice",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`EntityMatcher.match()` tries an exact barcode lookup first, then a fuzzy Jaccard title comparison as the fallback." },
+      { pattern: "Factory", where: "`Normalizer.normalize()` builds a cleaned `NormalizedProduct` with brand and model from a raw title and barcode." },
+      { pattern: "Single Responsibility", where: "Normalizing, matching and indexing live in separate classes, so each can change alone." },
+    ],
+    keyIdea: "Match the cheapest and most certain way first. Lowercase and strip marketing tokens so titles become word sets, resolve by exact barcode, and only then accept Jaccard above 0.65. Filter by TTL before sorting so the winner is a price a shopper can still get.",
+    hazard: "A cheap but expired price winning the query. `BestPriceService.getBestPrices()` drops entries failing `isStale(maxAgeMs)` before sorting ascending. For concurrent feeds the article adds a skip list map and brand-scoped locks.",
+    extensions: [
+      "Convert `RetailerPrice` values to one currency before sorting so mixed-currency offers compare fairly.",
+      "Swap `calculateJaccard` for Levenshtein or embeddings behind the same match call.",
+      "Keep a price history per canonical id to drive trend charts and price-drop alerts.",
+    ],
+  },
   title: "Price Comparison Engine",
   order: 89,
   sections: [

@@ -453,6 +453,25 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "69-user-presence",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "PresenceSystem",
+      "UserPresence",
+      "PresenceStatus",
+    ],
+    patterns: [
+      { pattern: "Observer", where: "`subscriberMap` maps a watched user to the subscribers who receive each status change." },
+      { pattern: "State", where: "`PresenceStatus` models `ONLINE`, `AWAY` and `OFFLINE`, with idle-time thresholds driving the transitions." },
+    ],
+    keyIdea: "Presence is inferred from silence, not announced. The sweeper maps the gap since `lastHeartbeatMs` onto `ONLINE`, `AWAY` (over 500ms) or `OFFLINE` (over 1.5s), so a crashed client is handled like a graceful one.",
+    hazard: "A broadcast flood from a frequent sweeper. It compares the computed status to the stored one and fans out only on a change. `status` and `lastHeartbeatMs` are `volatile`, and any live device heartbeat restores `ONLINE`.",
+    extensions: [
+      "Carry per-device presence in the payload, not just the merged status.",
+      "Replace the per-user scan with a min-heap of next deadlines so each sweep is not O(users).",
+      "Move `presenceStore` to Redis keys with TTLs so several nodes share one view.",
+    ],
+  },
   title: "User Presence System",
   order: 69,
   sections: [

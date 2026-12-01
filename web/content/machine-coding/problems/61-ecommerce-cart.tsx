@@ -775,6 +775,31 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "61-ecommerce-cart",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "OrderService",
+      "Cart",
+      "CartItem",
+      "Promotion",
+      "PercentagePromo",
+      "BulkDiscountPromo",
+      "TaxCalculator",
+      "ShippingEstimator",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`PercentagePromo` and `BulkDiscountPromo` implement `Promotion`, so new discounts and tax models plug in without touching checkout." },
+      { pattern: "Command", where: "Cart updates and coupon additions are discrete operations, which lets a failed checkout pipeline roll back." },
+      { pattern: "Single Responsibility", where: "`ShippingEstimator` weight math stays apart from `TaxCalculator` jurisdiction rules." },
+    ],
+    keyIdea: "Freeze `CartItem.snapshotPrice` at add time and apply promotions in priority order because discounts do not commute. Then split a cart-wide discount across items proportionally so each share is taxed at its own category rate.",
+    hazard: "Two shoppers locking the same products in opposite order deadlock. `OrderService.placeOrder()` sorts product ids, takes each `ReentrantLock` in that order, then re-checks stock and deducts before releasing.",
+    extensions: [
+      "Roll back the stock deduction when payment fails by undoing the checkout operations in reverse order.",
+      "Add a stacking rule or coupon cap as one more `Promotion` with its own priority.",
+      "Hold stock for a few minutes while the shopper pays instead of deducting at checkout.",
+    ],
+  },
   title: "E-commerce Cart & Checkout",
   order: 61,
   sections: [

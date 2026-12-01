@@ -515,6 +515,29 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "48-ab-testing-library",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "ABTestingEngine",
+      "Experiment",
+      "Variant",
+      "HashStrategy",
+      "MD5HashStrategy",
+      "ExposureLogger",
+      "ExperimentStatus",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`HashStrategy` hides the hash function, so `MD5HashStrategy` can give way to SHA-256 without touching allocation logic." },
+      { pattern: "Single Responsibility", where: "`Experiment` stores config, `ExposureLogger` drops duplicate hits and `ABTestingEngine` does the matching." },
+    ],
+    keyIdea: "Store nothing per user. Hash `userId:experimentId` modulo 100 for a bucket, then walk variant weights (which sum to 100) and take the first whose cumulative weight exceeds it. Same user, same variant, on any server.",
+    hazard: "Repeat or racing evaluations inflate exposure counts. `ExposureLogger` logs only when `add()` on a `ConcurrentHashMap.newKeySet()` returns true. `Experiment.start()` rejects weights that do not total 100.",
+    extensions: [
+      "Mutually exclusive experiments: add a layer id to the hash key so each layer carves its own bucket ranges.",
+      "Gradual rollout: only buckets below a configurable percentage enter the experiment, widened over time.",
+      "Attribute targeting such as country or plan, checked before hashing so only eligible users get bucketed.",
+    ],
+  },
   title: "A/B Testing Library",
   order: 48,
   sections: [

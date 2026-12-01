@@ -844,6 +844,31 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "81-bike-sharing",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "BikeStatus",
+      "Bike",
+      "Dock",
+      "ParkingZone",
+      "Trip",
+      "BillingEngine",
+      "LockController",
+      "BikeSharingService",
+    ],
+    patterns: [
+      { pattern: "State Machine", where: "`BikeStatus` moves AVAILABLE, IN_USE and MAINTENANCE only through guarded transitions, which blocks double booking." },
+      { pattern: "Proxy", where: "`LockController` stands in for the IoT hardware, so `BikeSharingService` stays testable without devices." },
+      { pattern: "Single Responsibility", where: "Fare math, geofence checks, IoT commands and trip storage each live in their own class." },
+    ],
+    keyIdea: "Win the bike with one atomic compare-and-set from AVAILABLE to IN_USE in `Bike.compareAndSetStatus`, not a lock around `unlockBike`. Roll back if the hardware unlock fails. On return, try docks first, then geofence circles.",
+    hazard: "Two riders scanning one bike, or two returns at one dock. The compare-and-set lets exactly one rider reach IN_USE, and `Dock.incrementOccupied()` is synchronized and refuses when full, so a dock never overfills.",
+    extensions: [
+      "Add a RESERVED status with an expiry timer, entered through the same compare-and-set transition.",
+      "Turn `BillingEngine` into a strategy so subscriptions or free-minute plans swap in without touching trips.",
+      "Charge the out-of-zone surcharge into the fare, since a bad return is only flagged today.",
+    ],
+  },
   title: "Bike Sharing System",
   order: 81,
   sections: [

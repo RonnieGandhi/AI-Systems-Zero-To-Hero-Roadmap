@@ -55,5 +55,8 @@ jobs:
       - name: Validate content quality (links hard-fail, style ratchets)
         run: bunx tsx scripts/validate-content-quality.ts --strict
 
+      - name: Validate quick recall cards
+        run: bunx tsx scripts/validate-quick-cards.ts --strict
+
       - name: Compile and run LLD code blueprints
         run: bunx tsx scripts/validate-code-blueprints.ts --strict

@@ -103,6 +103,34 @@ DLQ: location-updates-dlq; alert when evaluator lag > 30s`;
 const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "55-geofencing-service",
+  quickCard: {
+    kind: "hld",
+    archetype: "Match a stream of GPS points against 100M fences. A coarse R-tree filter plus ray casting finds the hits, and per-device state in Redis fires each transition once.",
+    decisions: [
+      { choice: "Two-phase check with an R-tree, then ray casting", why: "The R-tree cuts 100M fences to 10 to 50 candidates, and point-in-polygon on 6 vertices takes microseconds." },
+      { choice: "Kafka and Flink instead of evaluating in the API handler", why: "Per-request PostGIS calls would exhaust connections, so the API returns 202 and Flink evaluates asynchronously." },
+      { choice: "Inside or outside state in Redis per device and fence", why: "Comparing against `device_fence:{device_id}:{fence_id}` emits only on a transition, so most updates are no-ops." },
+      { choice: "Hysteresis with a 10m dead zone", why: "Enter needs 10m inside and exit needs 10m outside, so a phone on the boundary cannot flap." },
+      { choice: "Dwell timer as a Redis key with a TTL", why: "`dwell_timer:{device}:{fence}` is set on enter and deleted on exit, so a drive-through never fires DWELL." },
+      { choice: "Regional R-tree sidecars partitioned by geohash", why: "Each Flink worker loads only its own region's fences, and Kafka fence updates refresh the index within 30 seconds." },
+    ],
+    numbers: [
+      { label: "active geofences", value: "100M" },
+      { label: "location updates per second", value: "5M peak" },
+      { label: "trigger events per second", value: "~50K" },
+      { label: "trigger delivery target", value: "< 5 seconds" },
+    ],
+    failures: [
+      { what: "GPS jitter storm near store boundaries", fix: "Widen hysteresis to 15m, lengthen the dwell timer and add a 5 minute re-enter cooldown." },
+      { what: "Flink consumer lag at rush hour", fix: "Auto-scale task managers, shed low-priority app evaluations and extend webhook retries." },
+      { what: "R-tree index goes stale after a bulk fence import", fix: "Force an index refresh on every worker, roll back the import and verify with a canary device." },
+    ],
+    followUps: [
+      "One dense city cell holds 500K fences. How do you stop candidate sets from saturating Flink?",
+      "How do you deliver webhooks at-least-once without flooding customers with duplicates?",
+      "How do you cut battery drain and still catch a fence with a 50m radius?",
+    ],
+  },
   category: "geo-location",
   difficulty: "medium",
   companies: ["Uber", "Lyft", "DoorDash", "Google"],

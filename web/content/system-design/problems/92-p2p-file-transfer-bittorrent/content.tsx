@@ -114,6 +114,33 @@ Industry standard: 256 KB to 2 MB, dynamically selected based on overall file si
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "92-p2p-file-transfer-bittorrent",
+  quickCard: {
+    kind: "hld",
+    archetype: "A swarm where every downloader also uploads, so capacity grows with demand. Rarest-first pieces, tit-for-tat choking and DHT discovery make it hold together.",
+    decisions: [
+      { choice: "2 MB pieces, each verified with SHA-1", why: "A 4 GB file becomes 2,000 pieces. Corrupt ones are discarded and re-requested elsewhere, and repeat offenders are blacklisted." },
+      { choice: "Rarest-first piece selection", why: "Fetching pieces held by the fewest peers keeps the last pieces from vanishing when their only seeder leaves." },
+      { choice: "Tit-for-tat choking with optimistic unchoke", why: "Unchoke the top 4 uploaders every 10 seconds and 1 random peer every 30, so free-riders starve and newcomers bootstrap." },
+      { choice: "Tracker to bootstrap, Kademlia DHT to scale", why: "XOR routing resolves in 4 to 8 hops in practice and removes the tracker as a single point of failure." },
+      { choice: "STUN hole punching with TURN relay fallback", why: "About 60% of consumer peers sit behind NAT. TURN covers the symmetric NAT cases where punching fails." },
+    ],
+    numbers: [
+      { label: "pieces for 4 GB at 2 MB each", value: "2,000" },
+      { label: "aggregate swarm upload", value: "10 Gbps" },
+      { label: "download time, one peer at 10 Mbps", value: "~53 min" },
+      { label: "download time, full swarm", value: "~5 min at equilibrium" },
+    ],
+    failures: [
+      { what: "Swarm dies when every seeder leaves", fix: "Run super-seeding on the original seeds, add incentive bonuses, or fall back to HTTP web seeds." },
+      { what: "Free-riders soak up swarm bandwidth", fix: "Enforce strict choking, cut unchoke slots, and drop leechers that upload nothing after 5 minutes." },
+      { what: "NAT traversal failures spike TURN relay load", fix: "Add TURN relay nodes, require uTP transport, and prefer IPv6 peering where available." },
+    ],
+    followUps: [
+      "A swarm grows to 100K peers and tracker queries saturate. How do you move discovery off the tracker?",
+      "How does a magnet link find peers and metadata when no `.torrent` file exists?",
+      "Why is a 4 MB piece size worse than 256 KB for early swarm health, and what size do you pick?",
+    ],
+  },
   category: "infrastructure",
   difficulty: "hard",
   companies: ["BitTorrent", "Netflix", "Spotify", "Valve"],

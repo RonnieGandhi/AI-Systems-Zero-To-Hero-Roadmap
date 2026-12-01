@@ -162,6 +162,33 @@ DLQ: stock-changes-dlq; alert when consumer lag > 30s`;
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "66-inventory-management-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A correctness-first stock ledger where overselling is unacceptable, so checkout holds stock in PostgreSQL and hot flash-sale SKUs divert to Redis counters.",
+    decisions: [
+      { choice: "Track available, reserved and sellable separately", why: "Sellable is available minus reserved, and `CHECK (reserved <= available)` stops a negative count at the database." },
+      { choice: "Two-phase reserve then confirm with a 600s TTL", why: "Reserve holds stock during checkout and confirm decrements on order placement. A cron every minute frees expired holds." },
+      { choice: "PostgreSQL as truth sharded by `sku_id`, Redis as cache", why: "ACID keeps reserve to confirm atomic. Redis serves `stock:{sku}:{wh}` reads on a 60 second TTL so browsing never touches locks." },
+      { choice: "Redis Lua `DECR` path for flash sales", why: "Row locks on one hot SKU collapse at 500K ops/sec. PostgreSQL is written asynchronously and reconciled after the sale." },
+      { choice: "`Idempotency-Key` on every reserve and confirm", why: "The response is stored 24 hours in `idempotency:{key}`, so a retry returns the original `reservation_id` with no second hold." },
+    ],
+    numbers: [
+      { label: "stock check queries per second", value: "200K" },
+      { label: "flash sale peak on hot SKUs", value: "500K" },
+      { label: "stock check latency target", value: "< 10 ms" },
+      { label: "total stock data", value: "100 GB" },
+    ],
+    failures: [
+      { what: "Reservations leak and sellable trends to 0 with no sales", fix: "TTL expiry plus a cron job every minute returns unconfirmed holds to available, with manual release as backup." },
+      { what: "Redis and PostgreSQL counts drift apart", fix: "Reconcile every 5 minutes and treat PostgreSQL as truth. Alert on post-sale flash mismatches." },
+      { what: "Flash sale oversells and PostgreSQL goes negative after sync", fix: "Halt the sale, honor orders up to the PostgreSQL count and refund the rest." },
+    ],
+    followUps: [
+      "An order needs a SKU held in three warehouses. How do you allocate and split shipments?",
+      "How do you stop Amazon and eBay listings selling the last units during sync lag?",
+      "Why PostgreSQL over DynamoDB for the ledger, and when would you switch?",
+    ],
+  },
   category: "commerce-marketplace",
   difficulty: "hard",
   companies: ["Amazon", "Walmart", "Shopify", "Target"],

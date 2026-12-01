@@ -250,6 +250,34 @@ const commonApiErrors = buildApiErrors(["realtime"], []);
 
 export const content: ProblemContent = {
   slug: "07-real-time-chat",
+  quickCard: {
+    kind: "hld",
+    archetype: "Ten million stateful WebSockets where a per-conversation sequence and write-before-ACK in Cassandra make delivery ordered, durable and recoverable on reconnect.",
+    decisions: [
+      { choice: "WebSocket gateways plus a Redis session registry", why: "Each gateway holds about 100,000 sockets, and `sessions:{user_id}` maps every device to its `server_id` with a 5-minute TTL." },
+      { choice: "Persist to Cassandra with local quorum before the ACK", why: "An ACK means durable, so a gateway crash or dropped signal never loses an acknowledged message." },
+      { choice: "Server-assigned `conversation_seq` from a per-conversation sequencer", why: "Only per-conversation order matters, and `clientMessageId` makes client resends idempotent." },
+      { choice: "Redis Pub/Sub fast path with Cassandra as the source of truth", why: "Cross-pod routing takes sub-5 ms, and any lost signal is repaired by sync on `conversation_seq` at reconnect." },
+      { choice: "Partition key `(conversation_id, bucket)`", why: "`bucket` is `conversation_seq / 100000`, which bounds partition size even for very active groups." },
+      { choice: "Write fan-out up to 256 members, read fan-out for 1,000+", why: "Pushing to every member of a huge channel causes quadratic write amplification." },
+    ],
+    numbers: [
+      { label: "peak concurrent WebSockets", value: "10 million" },
+      { label: "sockets per gateway instance", value: "100,000" },
+      { label: "peak message throughput per second", value: "58,000" },
+      { label: "online delivery latency", value: "p99 < 100 ms" },
+    ],
+    failures: [
+      { what: "A gateway crashes and all its sockets drop", fix: "Clients reconnect with backoff to another pod, which re-registers `server_id` and syncs from `last_synced_conversation_seq`." },
+      { what: "The Redis session registry partitions", fix: "Drain affected gateways, let clients reconnect with jitter, and fall back to durable Cassandra history sync." },
+      { what: "A viral group creates a hot Cassandra partition", fix: "Bucket by sequence range, apply temporary per-user rate limits in the group, and pre-warm coordinators." },
+    ],
+    followUps: [
+      "How do read receipts work in a large group without an N-squared event storm?",
+      "How does the design change for a channel with thousands of members?",
+      "What changes on the server if end-to-end encryption is required?",
+    ],
+  },
   stars: 4,
   category: "messaging",
   difficulty: "medium",

@@ -682,6 +682,29 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "47-workflow-engine",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "DAGScheduler",
+      "Step",
+      "StepStatus",
+      "OrderStep",
+      "PaymentStep",
+      "InventoryStep",
+      "ShipmentStep",
+    ],
+    patterns: [
+      { pattern: "Saga", where: "Every `Step` pairs `execute()` with `compensate()`, and on failure the scheduler undoes completed steps in reverse completion order." },
+      { pattern: "Command", where: "A `Step` packages its forward and undo actions as an object the scheduler can run on a thread pool and retry up to `maxRetries`." },
+    ],
+    keyIdea: "Lazy topological sort. Each step tracks its in-degree, roots go to the pool first, and a finishing step decrements its children and submits any that reach zero. Parallelism emerges with no precomputed order.",
+    hazard: "Parents finishing together could submit a child twice or roll back twice. In-degrees are `AtomicInteger`s so only the thread that hits zero submits, and `schedulerLock` lets only the first failure set `workflowFailed`.",
+    extensions: [
+      "Persist `StepStatus` per run so a crashed engine resumes after the last completed step instead of restarting.",
+      "Add exponential backoff between retries and a per-step timeout alongside `maxRetries`.",
+      "Reject cycles in `addDependency()` by running Kahn's algorithm before execution starts.",
+    ],
+  },
   title: "Workflow Engine",
   order: 47,
   sections: [

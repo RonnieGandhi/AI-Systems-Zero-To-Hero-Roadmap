@@ -693,6 +693,27 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "75-metrics-aggregator",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "MetricsAggregator",
+      "MetricSample",
+      "RollupBucket",
+      "PercentileCalculator",
+    ],
+    patterns: [
+      { pattern: "Pyramidal Tiered Aggregation", where: "1-minute buckets merge into 5-minute ones and those into 1-hour ones, so a raw sample is touched only once." },
+      { pattern: "Strategy", where: "`PercentileCalculator` isolates histogram interpolation so DDSketch or t-digest could replace it." },
+      { pattern: "Single Responsibility", where: "Collection, rollup, interpolation arithmetic and range querying each have their own place." },
+    ],
+    keyIdea: "Store only mergeable statistics. Sum, count, min, max and histogram bins all combine by addition, so coarser tiers come from merging finer buckets with no raw rescan, and a fixed histogram keeps percentile memory constant at any volume.",
+    hazard: "Samples lost or torn while a rollup sweep runs. The aggregated raw slice is evicted atomically so fresh samples survive, and `RollupBucket.recordValue()` and `merge()` are `synchronized` so concurrent updates cannot corrupt counts.",
+    extensions: [
+      "Group buckets by `MetricSample` tags such as host or region, keeping one bucket series per tag combination.",
+      "Replace linear interpolation with DDSketch or t-digest when wide histogram bins make p99 too coarse.",
+      "Retention policy that drops 1-minute buckets once the covering 1-hour bucket exists, so memory stays bounded.",
+    ],
+  },
   title: "Metrics Aggregator",
   order: 75,
   sections: [

@@ -386,6 +386,27 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "08-api-rate-limiter",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "RateLimiterService",
+      "RateLimiter",
+      "TokenBucketLimiter",
+      "SlidingWindowLogLimiter",
+      "LeakyBucketLimiter",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "All three limiters implement `RateLimiter.allow()`, so the service never branches on algorithm per request." },
+      { pattern: "Lazy evaluation", where: "Tokens and water level are recomputed from elapsed time on each call, so no refill timer threads exist." },
+    ],
+    keyIdea: "Refill lazily. Each call adds `elapsed * refillRatePerMs` tokens capped at capacity, so bursts pass while the long-run average holds and nothing runs in the background. `RateLimiterService` maps each client to one limiter.",
+    hazard: "Concurrent requests from one client both spending the last token. Each limiter wraps refill and decrement in its own `ReentrantLock`, so one client serialises without blocking others, and the map is a `ConcurrentHashMap`.",
+    extensions: [
+      "Cut sliding window log memory with a counting approximation as one more `RateLimiter` implementation.",
+      "Layer limits per endpoint by registering several limiters for a client and requiring all of them to allow.",
+      "Run across many servers by moving each client's counters into a shared store with an atomic check and decrement.",
+    ],
+  },
   title: "API Rate Limiter",
   order: 8,
   sections: [

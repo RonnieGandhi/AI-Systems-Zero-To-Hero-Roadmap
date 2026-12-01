@@ -371,6 +371,33 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "34-event-sourcing-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "An append-only event log is the source of truth. Per-stream version checks guard writes, while async projections and snapshots keep reads and replays fast.",
+    decisions: [
+      { choice: "Primary key on stream ID and stream version", why: "A stale expected version hits the unique constraint. The client reloads and retries, so no long held locks are needed." },
+      { choice: "Kafka as the delivery bus, not the event store", why: "Kafka has no per-stream optimistic concurrency check, so it only distributes events already committed in PostgreSQL." },
+      { choice: "Snapshot every 100 events", why: "Load the version 9,900 snapshot and replay 9,901 to 10,000 instead of 10,000 events, hydrating in under 5 milliseconds." },
+      { choice: "One consumer group per CQRS projection", why: "Each read model in PostgreSQL, ClickHouse or Redis tracks its own offset and can be rebuilt without touching the others." },
+      { choice: "`processed_commands` keyed by actor and command ID", why: "A retried command returns the original result. Reusing an ID with a different `payload_hash` is rejected." },
+    ],
+    numbers: [
+      { label: "events per day", value: "5 Billion" },
+      { label: "peak events per second", value: "200K" },
+      { label: "raw storage per day", value: "2.5 TB" },
+      { label: "event append p99 target", value: "< 20ms" },
+    ],
+    failures: [
+      { what: "A projection bug corrupts a read model", fix: "Halt the consumer, ship the fixed handler, replay from offset zero on a new consumer group, then swap the alias atomically." },
+      { what: "A commit succeeds but the Kafka publish is lost", fix: "Write an outbox row in the same transaction and relay it, or stream the WAL to Kafka with Debezium CDC." },
+      { what: "A hot partition builds severe consumer lag", fix: "Improve aggregate key hashing and keep each stream on one partition. Use aggregate decomposition or backpressure for a hot aggregate." },
+    ],
+    followUps: [
+      "A user reads their order right after writing and the projection is stale. What do you do?",
+      "How do you answer what an order looked like at 10:03 yesterday?",
+      "How do payment, inventory and order streams finish one workflow without a distributed lock?",
+    ],
+  },
   category: "infrastructure",
   difficulty: "medium",
   companies: ["Stripe", "Square", "Uber", "Netflix"],

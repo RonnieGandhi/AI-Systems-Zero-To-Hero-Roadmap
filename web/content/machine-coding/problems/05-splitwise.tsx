@@ -890,6 +890,29 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "05-splitwise",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "SplitwiseService",
+      "Expense",
+      "Split",
+      "ExpenseSplitStrategy",
+      "ExpenseSplitStrategyFactory",
+      "User",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`EqualSplitStrategy`, `ExactSplitStrategy` and `PercentSplitStrategy` each validate and compute shares, keeping the service closed." },
+      { pattern: "Factory", where: "`ExpenseSplitStrategyFactory` resolves one strategy per `SplitType` and hands it to `SplitwiseService`." },
+      { pattern: "Greedy settle solver", where: "`settleUp()` pairs the largest debtor with the largest creditor using two heaps, at most N minus 1 transfers." },
+    ],
+    keyIdea: "Keep one consolidated `balanceSheet` of who owes whom instead of a row per expense. `settleUp()` nets each person to a single figure, which sums to zero across everyone, then greedily settles `min(debt, credit)` each round.",
+    hazard: "Rounding drift. Ten dollars split three ways leaves one cent, so each strategy floors shares to cents and pushes the remainder onto the first participant. Comparisons use an epsilon so no phantom one-cent debt survives.",
+    extensions: [
+      "A new split type such as shares-based is one strategy class plus one `SplitType` entry in the factory.",
+      "Run `settleUp()` on a point-in-time immutable clone of the balance graph so concurrent expenses cannot disturb the plan.",
+      "Provably minimum transfers is NP-hard, so offer brute-force subset search only for tiny groups.",
+    ],
+  },
   title: "Splitwise",
   order: 5,
   sections: [

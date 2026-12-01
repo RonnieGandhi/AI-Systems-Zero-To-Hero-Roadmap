@@ -753,6 +753,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "88-review-system",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "ReviewManager",
+      "Review",
+      "ReviewStatus",
+      "SpamFilter",
+      "ContentDuplicationFilter",
+      "VelocityAbuseFilter",
+      "RatingAggregator",
+      "ReviewRanker",
+    ],
+    patterns: [
+      { pattern: "Chain of Responsibility", where: "`ReviewManager.submitReview()` runs ordered `SpamFilter`s and the first one to flag a review stops the chain." },
+      { pattern: "Strategy", where: "`ReviewRanker` orders reviews by helpful fraction then recency, and a chronological ordering can swap in." },
+    ],
+    keyIdea: "Three small independent rules. Spam checks short-circuit in a chain. The headline score is `(1.5*sumVerified + sumUnverified) / (1.5*cntVerified + cntUnverified)`. Ranking sorts by upvotes over total votes, then recency.",
+    hazard: "Lost helpful votes and aggregate recomputes that stall writes. `upvotes` and `downvotes` are `AtomicInteger`, workers recompute the average off the write path, and only `ReviewStatus.ACTIVE` reviews count so spam cannot skew it.",
+    extensions: [
+      "Add a profanity or bot `SpamFilter` by appending it to the list, with no edit to existing filters.",
+      "Rank by a Wilson lower bound so one vote out of one does not outrank 90 out of 100.",
+      "Update the stored aggregate incrementally on each accepted review instead of rescanning the list.",
+    ],
+  },
   title: "Review & Rating System",
   order: 88,
   sections: [

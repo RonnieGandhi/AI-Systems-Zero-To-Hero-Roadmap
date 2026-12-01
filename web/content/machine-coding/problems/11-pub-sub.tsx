@@ -392,6 +392,27 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "11-pub-sub",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "PubSubBroker",
+      "Topic",
+      "Partition",
+      "Message",
+      "ConsumerGroup",
+    ],
+    patterns: [
+      { pattern: "Observer", where: "Producers only call `publish` and never know which `ConsumerGroup` later polls the topic." },
+      { pattern: "Copy-on-write iterator", where: "`Partition` stores messages in a `CopyOnWriteArrayList`, so readers poll without blocking writers." },
+    ],
+    keyIdea: "Separate storage from consumption. A `Partition` is an append-only log with monotonic offsets and nothing is deleted on read. Each `ConsumerGroup` stores one next-offset per partition, so many groups share one log and a rewind is just writing a smaller offset.",
+    hazard: "Concurrent producers creating duplicate or skipped offsets. `Partition.append` is `synchronized` and draws from an `AtomicInteger`, so offsets stay gap-free. Delivery is at-least-once, so consumers must be idempotent.",
+    extensions: [
+      "Route by key: hash a message key to a partition so one entity's events stay ordered.",
+      "Split a partition's work inside a group by assigning each partition to exactly one consumer member.",
+      "Add retention by trimming messages once every group has committed past them, keeping offsets stable.",
+    ],
+  },
   title: "Pub-Sub System (Kafka-lite)",
   order: 11,
   sections: [

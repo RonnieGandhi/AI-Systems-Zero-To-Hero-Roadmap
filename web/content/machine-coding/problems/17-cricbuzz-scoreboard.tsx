@@ -463,6 +463,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "17-cricbuzz-scoreboard",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "MatchScorecard",
+      "Delivery",
+      "OutcomeType",
+      "ScoreObserver",
+      "ProjectionStrategy",
+      "CurrentRunRateProjector",
+      "DefensiveMatchProjector",
+      "WebDashboardObserver",
+    ],
+    patterns: [
+      { pattern: "Observer", where: "`MatchScorecard` pushes a full snapshot to every `ScoreObserver`, so dashboards never poll." },
+      { pattern: "Strategy", where: "`ProjectionStrategy` swaps `CurrentRunRateProjector` and `DefensiveMatchProjector` at runtime via `setProjectionStrategy`." },
+    ],
+    keyIdea: "Track runs and legal balls as two independent counters. A wide or no-ball adds a run but is not a legal delivery, so `ballsBowled` stays put and the over count and run rate stay honest.",
+    hazard: "Readers seeing runs updated without the matching ball count. `recordBall` updates runs, wickets, `ballsBowled`, the delivery list and the projection under the write lock of a `ReentrantReadWriteLock`.",
+    extensions: [
+      "Add a bowler and batsman stats observer that aggregates from each `Delivery`.",
+      "Notify observers outside the write lock, so a slow dashboard cannot hold up the next `recordBall`.",
+      "Support a second innings with a target and a required-run-rate projection as a new `ProjectionStrategy`.",
+    ],
+  },
   title: "Cricbuzz Scoreboard",
   order: 17,
   sections: [

@@ -557,6 +557,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "23-cab-sharing",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "CabSharingService",
+      "Trip",
+      "Driver",
+      "PricingStrategy",
+      "TripObserver",
+      "DriverStatus",
+      "TripStatus",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`StandardPricingStrategy` and `SurgePricingStrategy` implement `PricingStrategy`, swapped with `setPricingStrategy()`." },
+      { pattern: "Observer", where: "`RiderNotifier` and `DriverNotifier` receive `onTripStatusChanged` on each `Trip` transition." },
+      { pattern: "Compare-and-swap register", where: "`Driver.status` is an `AtomicReference<DriverStatus>` flipped with `compareAndSetStatus()`, so no lock guards the driver pool." },
+    ],
+    keyIdea: "Pick the closest available driver with a read-only scan, then claim it with one compare-and-swap from AVAILABLE to ON_TRIP. Check-then-act becomes a single atomic step, far cheaper than locking the whole list.",
+    hazard: "A request stampede choosing the same nearest driver. `compareAndSetStatus(AVAILABLE, ON_TRIP)` succeeds for exactly one caller and the rest report no match. Driver location is `volatile` so updates are seen immediately.",
+    extensions: [
+      "On a lost compare-and-swap, rescan and try the next closest driver instead of returning no match.",
+      "Replace the full driver scan with a grid or geohash bucket lookup so matching only inspects drivers near the pickup.",
+      "Add a tiered surge as another `PricingStrategy`, scaling the multiplier with the demand to available driver ratio.",
+    ],
+  },
   title: "Cab Sharing (Uber-lite)",
   order: 23,
   sections: [

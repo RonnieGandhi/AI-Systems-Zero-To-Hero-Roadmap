@@ -126,6 +126,33 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "01-url-shortener",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-heavy key-to-URL lookup at 100:1 where the real work is collision-free key allocation and a cache-first redirect path.",
+    decisions: [
+      { choice: "Key Generation Service over hashing", why: "Pre-generated 7-character Base62 keys remove collision checks from the write path." },
+      { choice: "302 when you need analytics, 301 for static links", why: "A 301 is cached by browsers and CDNs, which hides repeat clicks from you." },
+      { choice: "Redis cache-aside with LRU and a 24-hour TTL plus jitter", why: "It absorbs most redirects before they reach Cassandra." },
+      { choice: "Cassandra for the mapping store", why: "Pure key lookups scale horizontally, and INSERT IF NOT EXISTS settles custom alias races." },
+      { choice: "Clicks flow through Kafka to Flink and ClickHouse", why: "Analytics never sit on the redirect path." },
+    ],
+    numbers: [
+      { label: "peak redirect reads per second", value: "190,000" },
+      { label: "URL creations per second", value: "380" },
+      { label: "keys in a 7-character Base62 space", value: "3.5 trillion" },
+      { label: "redirect latency target", value: "< 10ms" },
+    ],
+    failures: [
+      { what: "Redis fails over during a viral link", fix: "A per-node L1 cache absorbs traffic while replicas scale and top keys are rewarmed." },
+      { what: "The KGS key pool runs dry", fix: "Alert below 1M unused keys, run an emergency batch job, fall back to 8-character codes." },
+      { what: "A phishing link goes live", fix: "Tombstone it in Cassandra, purge Redis, then suspend the API key." },
+    ],
+    followUps: [
+      "Two users claim the same custom alias at once. How do you stop both winning?",
+      "What breaks first at 10x traffic, and what do you add?",
+      "How do you delete a URL and guarantee no stale redirect is served?",
+    ],
+  },
   stars: 3,
   category: "web-services",
   difficulty: "easy",
@@ -387,9 +414,6 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>
-            Walk through each component in the architecture systematically. Start at the edge and follow the read path inward, then examine the write workflow and asynchronous analytics pipeline.
-          </p>
 
           <section>
             <h3>API Gateway</h3>

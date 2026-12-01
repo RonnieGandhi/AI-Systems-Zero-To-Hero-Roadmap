@@ -604,6 +604,26 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "55-unit-testing-framework",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "TestRunner",
+      "TestResult",
+      "TestStatus",
+      "Assert",
+    ],
+    patterns: [
+      { pattern: "Command", where: "Each discovered test method is invoked uniformly by `TestRunner` as one unit of work." },
+      { pattern: "Template Method", where: "Setup, execute and tear down form a fixed skeleton around every test while the test body varies." },
+    ],
+    keyIdea: "The runner finds methods by reflection (a decorator registry in TypeScript and Python) and never hard-codes a test name. It runs `BeforeAll` once, then per test a fresh instance, `Before`, the body and `After`. An escaped `AssertionError` is FAIL, any other throwable is ERROR.",
+    hazard: "A throwing test must still tear down. `After` hooks run in a `finally` block, and an `After` hook that throws downgrades the result to ERROR. A fresh instance per test keeps parallel runs from sharing fields.",
+    extensions: [
+      "Add `@Ignore` and `@Timeout` annotations as extra buckets, with a timeout reported as ERROR.",
+      "Split reporting out so console and XML reporters consume the same `List<TestResult>`.",
+      "Add `assertNotEquals` and `assertNull` to `Assert`, throwing `AssertionError` so classification is unchanged.",
+    ],
+  },
   title: "Unit Testing Framework",
   order: 55,
   sections: [

@@ -212,6 +212,33 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "109-ai-coding-assistant-cursor",
+  quickCard: {
+    kind: "hld",
+    archetype: "A local first IDE agent where retrieval, policy and edits run on the developer machine and the cloud LLM reasons over a budgeted context slice.",
+    decisions: [
+      { choice: "Hybrid BM25 plus vector search with LSP expansion", why: "A 10K file repo cannot be sent whole, so top chunks plus LSP types fit in about 80% of the model window." },
+      { choice: "SEARCH/REPLACE diffs with local fuzzy matching", why: "It avoids rewriting a whole file for a one line fix, applies in under 100ms, and rejects ambiguous matches." },
+      { choice: "Bind every patch to a base content hash", why: "A changed revision is rejected or regenerated and the write is atomic, so newer user edits are never overwritten." },
+      { choice: "Shadow workspace with at most 3 auto fix retries", why: "Compiler errors feed back before the user sees a diff, trading a few seconds for no hallucinated imports." },
+      { choice: "Explicit approval for terminal and network actions", why: "A local extension has no hardware isolation, so repository and model output stay untrusted and cannot widen access." },
+    ],
+    numbers: [
+      { label: "active developers", value: "10M" },
+      { label: "peak agent chat requests per second", value: "~12K req/s" },
+      { label: "peak cloud LLM tokens per second", value: "~96M tokens/s" },
+      { label: "local Fast Apply latency p99", value: "< 100ms" },
+    ],
+    failures: [
+      { what: "Fuzzy apply patches the wrong region of a file", fix: "Require unique SEARCH context of at least 3 lines, keep an undo stack, and offer a dry-run preview mode." },
+      { what: "A build script exfiltrates data during shadow validation", fix: "Validate in a restricted process with limited filesystem and network, no production credentials, resource caps, and command logging." },
+      { what: "Secrets from a committed `.env` reach cloud prompts", fix: "Hard exclude `.env` files, strip secrets before LLM calls, and offer a local embedding option." },
+    ],
+    followUps: [
+      "A repository comment tells the agent to curl an unknown URL. What stops it?",
+      "The cloud LLM goes down mid task. What keeps working?",
+      "When would you move to a cloud sandbox agent, and what do you lose?",
+    ],
+  },
   stars: 5,
   category: "ai-applied-systems",
   difficulty: "hard",

@@ -348,6 +348,32 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "49-ephemeral-stories",
+  quickCard: {
+    kind: "hld",
+    archetype: "A 24-hour media feed with 10B views a day where `expires_at` is checked on every read and TTLs only reclaim space later.",
+    decisions: [
+      { choice: "Enforce `expires_at` on every serving path", why: "Cassandra TTL and S3 lifecycle rules delete late, so reads reject any story at or after expiry and stale caches cannot extend it." },
+      { choice: "Kafka by viewer ID into 256 bucketed viewer partitions", why: "`story_id` + `viewer_id` is the idempotency key, and buckets stop a viral story becoming one hot Cassandra partition." },
+      { choice: "Hybrid tray fan-out around a 10,000 follower cutoff", why: "Normal authors push invalidations into follower trays, while celebrities are pulled at tray load to avoid write amplification." },
+      { choice: "Publish `story-ready` only after processing and moderation", why: "CDN warm-up and tray fan-out start only for approved media, and Cassandra CDC emits events so there is no dual write." },
+    ],
+    numbers: [
+      { label: "story views per day", value: "10B" },
+      { label: "average view events per second", value: "~115.7K events/sec" },
+      { label: "daily rotating story media", value: "1 PB" },
+      { label: "story tray load p99", value: "< 300ms" },
+    ],
+    failures: [
+      { what: "A celebrity story overloads the CDN origin", fix: "Pre-warm edge PoPs on publish, route fetches through an origin shield, and rate limit concurrent origin fetches per media key." },
+      { what: "The tray shows an expired story from a stale Redis entry", fix: "Publish `story-expired` to invalidate `tray:{user_id}`, cut the tray TTL to 2 minutes, and rebuild from Cassandra." },
+      { what: "Cassandra compaction lags behind TTL expiry", fix: "Check TTL and TWCS window alignment, inspect the compaction backlog, and run manual major compaction only as a careful operator step." },
+    ],
+    followUps: [
+      "How does a Highlight survive when the original story expires at 24 hours?",
+      "An author deletes a story early. How does it vanish from every follower tray?",
+      "How would you rank the tray using close friends, unviewed state and affinity?",
+    ],
+  },
   category: "social",
   difficulty: "medium",
   companies: ["Meta", "Snap", "LinkedIn", "WhatsApp"],

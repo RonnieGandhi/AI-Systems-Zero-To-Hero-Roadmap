@@ -515,6 +515,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "59-food-recipe-app",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "RecipeService",
+      "Recipe",
+      "Ingredient",
+      "UnitConverter",
+      "Unit",
+      "DietaryTag",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`UnitConverter` keeps same-family ratio conversion apart from cross-family density conversion." },
+      { pattern: "Open/Closed", where: "A new `Unit` needs one `baseFactor`, never a new pairwise rule, and new dietary tags extend the filter without edits." },
+    ],
+    keyIdea: "Route every conversion through one base unit per family. Crossing weight and volume needs the ingredient's density, since weight divided by density gives volume and volume times density gives weight. A cup of flour and a cup of lead differ.",
+    hazard: "A big recipe that merely shares staples outranking a small makeable one. `getMatchScore()` divides matched by total ingredients after the dietary filter. `scaleRecipe()` returns fresh `Ingredient` objects, never mutating the shared recipe.",
+    extensions: [
+      "Add ingredient substitutions, such as a vegan swap, that lift a recipe's match score.",
+      "Weight the pantry score by ingredient importance instead of a flat fraction.",
+      "Report unknown ingredient densities instead of silently converting with a default.",
+    ],
+  },
   title: "Food Recipe App",
   order: 59,
   sections: [

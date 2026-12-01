@@ -456,6 +456,28 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "72-live-reactions",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "LiveReactionsService",
+      "StreamReactionBuffer",
+      "CounterShard",
+      "ReactionEvent",
+      "EmojiType",
+    ],
+    patterns: [
+      { pattern: "Sharded counter", where: "`StreamReactionBuffer` routes each reaction to a random `CounterShard` of atomic counters." },
+      { pattern: "Aggregator", where: "A scheduled job flushes every shard each 100ms into cumulative totals and a time-series window." },
+      { pattern: "Observer", where: "`broadcastDeltaSnapshot()` pushes only the per-window delta to viewers." },
+    ],
+    keyIdea: "A count is associative, so a hot counter can be split. Each reaction bumps a random shard, and every 100ms the aggregator sums the shards into a delta and broadcasts only that delta, skipping empty windows.",
+    hazard: "Losing or double counting reactions during a flush. `CounterShard.flushAndGet()` does an atomic `getAndSet(0)` per emoji, so increments arriving mid-flush land in the zeroed counter and appear in the next window.",
+    extensions: [
+      "Rate limit per user before `submitReaction()` so one client cannot dominate a stream.",
+      "Choose shard count per stream from its write rate instead of a fixed `defaultShardCount`.",
+      "Trim `timeSeriesStore` to a rolling window or move history to a time-series database.",
+    ],
+  },
   title: "Live Reactions System",
   order: 72,
   sections: [

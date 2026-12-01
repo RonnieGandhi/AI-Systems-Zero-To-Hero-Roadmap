@@ -181,6 +181,33 @@ const commonApiErrors = buildApiErrors(["queue"], []);
 
 export const content: ProblemContent = {
   slug: "06-news-feed-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-heavy feed with Redis timelines precomputed for normal authors and celebrities pulled at read time, so no single post causes a write storm.",
+    decisions: [
+      { choice: "Hybrid fan-out with an adaptive celebrity threshold", why: "Push for normal authors keeps reads fast, while pull for celebrities avoids 50 million writes from a single post." },
+      { choice: "Transactional outbox from MySQL to Kafka", why: "The post row and outbox event commit in one transaction, so a crash before publishing cannot lose the event." },
+      { choice: "Redis sorted set `feed:{user_id}` capped at 500 entries", why: "Unique members make retried `ZADD` idempotent, and `ZREMRANGEBYRANK` trims each timeline to about 8 KB." },
+      { choice: "Lazy invalidation during feed hydration", why: "Timeline membership is not authorization to show a post, so deletes and blocks avoid millions of `ZREM` calls." },
+      { choice: "Two-stage ranking with a 50 ms timeout", why: "About 500 candidates are ML scored, and a timeout falls back to reverse-chronological Redis order." },
+    ],
+    numbers: [
+      { label: "peak feed reads per second", value: "175,000" },
+      { label: "timeline writes per day under pure push", value: "20 billion" },
+      { label: "home feed read p99 latency", value: "< 200 ms" },
+      { label: "timeline cache per active user", value: "8 KB" },
+    ],
+    failures: [
+      { what: "A viral event backs up fan-out consumers", fix: "Scale fan-out workers, lower the celebrity threshold to divert more creators to pull mode, and prioritize active user feeds." },
+      { what: "The Redis timeline cluster runs out of memory", fix: "Trim timelines from 1,000 to 500 entries, move inactive users to the on-read pull model, and rebalance across more nodes." },
+      { what: "The ranking service times out or goes down", fix: "A circuit breaker bypasses ML scoring and the Feed Service serves reverse-chronological feeds from the sorted sets." },
+    ],
+    followUps: [
+      "How do you paginate a ranked feed without duplicate or skipped posts between pages?",
+      "A user returns after months and their timeline was evicted. How do you rebuild it?",
+      "How do you classify an account as a celebrity, and what happens when that threshold moves?",
+    ],
+  },
   stars: 4,
   category: "social",
   difficulty: "medium",

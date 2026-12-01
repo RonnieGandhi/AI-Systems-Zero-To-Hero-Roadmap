@@ -1,0 +1,4 @@
+{
+  "note": "Problems that do not have a quick card yet. Entries may only be removed. Regenerate with: bun run validate:quick-cards --update-baseline",
+  "entries": {}
+}

@@ -3284,6 +3284,146 @@ html:not([data-theme="dark"]) .token.inserted {
   border-radius: 12px;
 }
 
+/* Quick recall card: always visible above the collapsible sections */
+.quick-card {
+  position: relative;
+  margin: 0 0 1.5rem;
+  padding: 1.1rem 1.35rem 1.2rem;
+  border: 1px solid color-mix(in srgb, var(--accent), var(--line) 70%);
+  border-left: 3px solid var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-panel), var(--accent) 4%);
+}
+
+.quick-card-badge {
+  display: inline-block;
+  margin-bottom: 0.6rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent), transparent 85%);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.quick-card-lead {
+  margin: 0 0 1rem;
+  font-size: 1.02rem;
+  line-height: 1.55;
+  font-weight: 600;
+}
+
+.quick-card-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 1.25rem 2rem;
+}
+
+.quick-card-label {
+  margin: 0 0 0.45rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.quick-card-list {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.quick-card-list > li {
+  position: relative;
+  margin: 0 0 0.4rem;
+  padding-left: 1rem;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.quick-card-list > li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.62em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.quick-card-list strong {
+  font-weight: 700;
+}
+
+.quick-card-list strong::after {
+  content: ".";
+}
+
+.quick-card-followups {
+  margin-bottom: 0;
+}
+
+.quick-card-numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.quick-card-numbers > div {
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-panel);
+}
+
+.quick-card-numbers dd {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--accent);
+}
+
+.quick-card-numbers dt {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.quick-card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.quick-card-chips code {
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  font-size: 0.82rem;
+}
+
+.quick-card-text {
+  margin: 0 0 1rem;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 768px) {
+  .quick-card-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .senior-section-lead {
   color: var(--muted);
   font-size: 0.92rem;

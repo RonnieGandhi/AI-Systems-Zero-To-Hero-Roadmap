@@ -542,6 +542,28 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "97-shared-calendar",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "SharedCalendarService",
+      "CalendarEvent",
+      "RecurrenceRule",
+      "EventOccurrence",
+      "Frequency",
+      "ResponseStatus",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "DAILY and WEEKLY recurrences each get their own step logic behind one `RecurrenceRule.expand()` call." },
+      { pattern: "Flyweight", where: "Occurrences are built on demand as `EventOccurrence` objects, never stored as thousands of rows." },
+    ],
+    keyIdea: "Store one `CalendarEvent` plus a compact `RecurrenceRule`, and expand instances lazily inside the queried window only. Cancelling a single instance adds its date to the exception set, so the series is never split or rewritten.",
+    hazard: "Daylight-saving shifts and mixed offsets put one meeting at different absolute times. Store and compare every instant in UTC and convert only for display. Overlap is the strict test `a.start < b.end` and `a.end > b.start`.",
+    extensions: [
+      "Weekly rules on chosen weekdays by extending `RecurrenceRule.expand()` toward full RRULE.",
+      "Find a free slot for all attendees by merging their expanded schedules and scanning the gaps.",
+      "Edit 'this and following' by capping the old rule with `until` and creating a new `CalendarEvent`.",
+    ],
+  },
   title: "Shared Calendar",
   order: 97,
   sections: [

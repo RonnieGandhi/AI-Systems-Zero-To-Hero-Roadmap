@@ -196,6 +196,33 @@ PUT  /connectors/{name}/resume`;
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "102-cdc-pipeline",
+  quickCard: {
+    kind: "hld",
+    archetype: "Log based change capture where Debezium tails each source WAL into per-table Kafka topics, and replay safe sinks turn at least once delivery into effectively once.",
+    decisions: [
+      { choice: "Debezium on the transaction log, not polling or dual writes", why: "Polling misses deletes and adds query load. Dual writes diverge when Kafka fails after the DB commit." },
+      { choice: "One Kafka topic per table, partitioned by primary key", why: "Per key ordering holds while the key is stable. A primary key update arrives as a delete plus a create." },
+      { choice: "Avro with a schema registry compatibility policy", why: "Nullable column adds flow through, while renames and type changes need a coordinated multi phase rollout." },
+      { choice: "Idempotent sink upserts guarded by source LSN", why: "An older replay cannot overwrite newer state, so each sink is effectively once without a global transaction." },
+      { choice: "Transactional outbox for domain events", why: "The outbox row commits with the business write, so an `OrderShipped` event exists if and only if the transaction commits." },
+    ],
+    numbers: [
+      { label: "changes per second, all sources", value: "500K" },
+      { label: "Kafka throughput", value: "250 MB/sec" },
+      { label: "Kafka logical retention for 7 days", value: "~150 TB" },
+      { label: "ongoing CDC latency target", value: "< 5 seconds p99" },
+    ],
+    failures: [
+      { what: "Connector down for hours and WAL fills the source disk", fix: "Alert on slot lag, cap with `max_slot_wal_keep_size`, send heartbeats, and re-snapshot if the slot is invalidated." },
+      { what: "Connector stalls after a database failover", fix: "Verify slot and WAL continuity, use a synchronized failover slot, else take a fresh consistent snapshot and reconcile sinks." },
+      { what: "A schema change breaks a downstream consumer", fix: "Halt the rollout, ship consumers that read both versions, then revalidate the registry policy before continuing." },
+    ],
+    followUps: [
+      "How do you backfill a new sink without disturbing live consumer groups?",
+      "Traffic grows 10x and one hot table dominates. What breaks first?",
+      "How do you bootstrap a table with billions of rows without a long blocking snapshot?",
+    ],
+  },
   category: "data-analytics",
   difficulty: "hard",
   companies: ["Netflix", "Stripe", "LinkedIn", "Uber"],

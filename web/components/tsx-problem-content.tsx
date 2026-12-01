@@ -15,6 +15,7 @@ import { InternalLinkProvider, type LinkSection } from "@/lib/internal-links";
 import { normalizeProblemSections, type NormalizedSection } from "@/lib/normalize-problem-sections";
 import { RichText } from "@/components/rich-text";
 import { ProblemCtas } from "./problem-ctas";
+import { QuickCardView } from "./quick-card";
 import { PageFeedback } from "./page-feedback";
 import { CommentsSection } from "./comments-section";
 
@@ -93,6 +94,7 @@ function ProblemContentInner({
         <div className="prose-layout problem-content-layout flex-1 min-w-0">
           {isHldProblem && <DepthToggle />}
           <ProblemCtas />
+          {content.quickCard && <QuickCardView card={content.quickCard} />}
           {sections.map((sec, i) => (
             <ContentSection
               key={`${sec.type}-${i}`}

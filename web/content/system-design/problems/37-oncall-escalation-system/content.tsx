@@ -842,6 +842,33 @@ const silenceApiResponse = `{
 
 export const content: ProblemContent = {
   slug: "37-oncall-escalation-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A durable timer and state machine where an accepted alert must never be dropped, and storm control through dedup and grouping matters as much as delivery.",
+    decisions: [
+      { choice: "Redis sorted set as the escalation timer index", why: "Score is the due time, polled about every 100ms with short leases. PostgreSQL holds durable state, so timers rebuild after Redis loss." },
+      { choice: "Transactional outbox with CDC into Kafka", why: "Alert state and event commit atomically, so ingest returns 202 without waiting on grouping or telecom latency." },
+      { choice: "Compare-and-swap on `version` for acknowledge", why: "Two simultaneous ACKs yield one row updated and one 409, and the winner cancels pending timers with `ZREM`." },
+      { choice: "PostgreSQL unique index as the dedup authority", why: "The Redis fingerprint key with a 5 minute TTL only speeds the lookup and never suppresses a page alone." },
+      { choice: "5 minute sliding grouping window with a P0 and P1 bypass", why: "A cascade collapses into one consolidated page while urgent alerts skip the grouping delay." },
+    ],
+    numbers: [
+      { label: "alerts per day, normal operation", value: "10,000" },
+      { label: "cascade peak ingestion", value: "100K alerts/min" },
+      { label: "paging path availability", value: "99.999%" },
+      { label: "first provider dispatch target", value: "< 30 sec p99" },
+    ],
+    failures: [
+      { what: "Redis timer index is lost", fix: "Rebuild due timers from `next_action_at` in PostgreSQL and resume with the same leases and idempotency keys." },
+      { what: "A shift handoff leaves nobody on call", fix: "A daily cron scans all 50,000 schedules 7 days ahead. At runtime the alert falls to secondary, then manager, then VP." },
+      { what: "Provider accepts a page but the delivery webhook is lost", fix: "Mark the attempt UNKNOWN, reconcile by provider message ID, and retry under the same idempotency key rather than switching providers blindly." },
+    ],
+    followUps: [
+      "A responder acks while a timer worker is mid-dispatch. How do you avoid paging the next level?",
+      "Alice swaps Tuesday 14:00 to 16:00 UTC with Bob. How does the schedule lookup resolve it?",
+      "What changes to reach five nines across regions?",
+    ],
+  },
   category: "observability-devops",
   difficulty: "medium",
   companies: ["PagerDuty", "Atlassian", "Microsoft", "Google"],

@@ -743,6 +743,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "01-parking-lot",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "ParkingLot",
+      "ParkingFloor",
+      "ParkingSpot",
+      "Vehicle",
+      "Ticket",
+      "PricingStrategy",
+      "PaymentFactory",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`PricingStrategy` swaps hourly and flat-rate fees without touching exit-gate logic." },
+      { pattern: "Singleton", where: "One `ParkingLot` is the source of truth across every gate." },
+      { pattern: "Factory", where: "`PaymentFactory` resolves Cash, Card or UPI at checkout." },
+    ],
+    keyIdea: "Keep one queue of free spots per spot type so allocation is O(1) instead of scanning every floor, and put pricing and payment behind interfaces so extensions never touch the orchestrator.",
+    hazard: "Two gates racing for the last spot. `ParkingSpot.reserve()` checks `isFree` and flips it inside one synchronized block, so only one entry wins.",
+    extensions: [
+      "Nearest spot to an entry gate: swap each queue for a min-heap keyed by walking distance, giving O(log S).",
+      "Add EV charging spots with a new spot type and a compatibility entry.",
+      "Surge or time-of-day pricing as one more `PricingStrategy`.",
+    ],
+  },
   title: "Parking Lot",
   order: 1,
   sections: [

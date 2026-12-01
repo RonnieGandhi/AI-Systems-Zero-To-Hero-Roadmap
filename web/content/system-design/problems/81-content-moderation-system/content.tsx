@@ -52,6 +52,32 @@ Sync path: content hidden pending review; auto-allow < 0.3 score immediately
 DLQ: moderation-requests-dlq; CSAM hits bypass queue -> immediate auto-remove`;
 export const content: ProblemContent = {
   slug: "81-content-moderation-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A tiered cascade where cost scales with uncertainty. Cheap hash and keyword checks run first, GPU models next, and only about 1% of items reach human reviewers.",
+    decisions: [
+      { choice: "PhotoDNA hash match before any image ML", why: "A known CSAM hit takes under 10 ms, triggers immediate removal and an NCMEC report, and spends none of the ML latency budget." },
+      { choice: "Four text layers with the LLM only on scores of 0.3 to 0.7", why: "Bloom filter plus Aho-Corasick, then DistilBERT, clear most traffic. The LLM costs about $0.01 per text, so it sees only borderline cases." },
+      { choice: "Pre-publish for new users, post-publish for trusted ones", why: "A trust score above 0.8 buys zero publish latency. New or low-trust accounts pay the extra latency for safety." },
+      { choice: "Redis sorted set ranked by severity x reach x time_sensitivity", why: "5M flagged items a day cannot go FIFO. `ZPOPMAX review_queue` gives each reviewer the fastest-spreading harm first." },
+    ],
+    numbers: [
+      { label: "items moderated per day", value: "610M" },
+      { label: "text items scored per second", value: "~6K" },
+      { label: "human review cases per day", value: "5M" },
+      { label: "human reviewers", value: "~15K" },
+    ],
+    failures: [
+      { what: "Model precision drops after a retrain", fix: "A 3x spike in auto-remove rate trips a circuit breaker that sends every decision to review, and the previous model version is rolled back." },
+      { what: "Review backlog passes 48 hours", fix: "Raise ML thresholds to shrink the borderline set, activate a surge reviewer pool, and temporarily cut the video sampling rate." },
+      { what: "The PhotoDNA hash database is unreachable", fix: "Continue ML-only with a local hash cache replica, and fail-close image uploads for new accounts." },
+    ],
+    followUps: [
+      "A terror video is going viral and being re-encoded by uploaders. How do you stop every copy?",
+      "Review volume grows 10x while the 15K reviewers stay fixed. What do you change first?",
+      "The same hate speech score is legal in the US but illegal in Germany. How does the policy engine handle it?",
+    ],
+  },
   category: "security-trust",
   difficulty: "hard",
   companies: ["Meta", "ByteDance", "Google", "Twitter"],
@@ -306,7 +332,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>
-            Next we walk through each component on the diagram. Moderation is not a single monolithic model; it is a cascade of increasingly thorough checks gated by confidence scores.
+            Moderation is not a single monolithic model; it is a cascade of increasingly thorough checks gated by confidence scores.
             Text blocks publish; images and video go live first and get reviewed within SLA. The pipelines below share
             a policy engine and audit trail but route to separate GPU pools and human queues because each modality has a
             different latency budget and failure mode.

@@ -473,6 +473,29 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "29-stock-brokerage",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "BrokerageSystem",
+      "OrderBook",
+      "Order",
+      "TradeObserver",
+      "TransactionLogger",
+      "OrderCommand",
+      "PlaceOrderCommand",
+    ],
+    patterns: [
+      { pattern: "Command", where: "`PlaceOrderCommand` wraps order actions behind `execute()` and `undo()` for one audit and undo path." },
+      { pattern: "Observer", where: "`TransactionLogger` implements `TradeObserver`, so `onTradeExecuted` fires without logging code inside the matcher." },
+    ],
+    keyIdea: "Each ticker owns an `OrderBook` with a max-priority queue of bids and a min-priority queue of asks, ties broken by timestamp. The sweep matches while best bid meets best ask and fills at the standing order's price, rewarding resting liquidity.",
+    hazard: "Threads placing, crossing and cancelling on one ticker corrupting the heaps. `OrderBook` holds `bookLock` across `addOrder`, `cancelOrder` and `matchOrders`, and the lock is per symbol so a busy ticker never blocks others.",
+    extensions: [
+      "Support market orders by matching against the best opposite price until filled.",
+      "Add a `ModifyOrderCommand` that reuses the same audit trail as place and cancel.",
+      "Add a `Portfolio` updated by a `TradeObserver` on each fill.",
+    ],
+  },
   title: "Stock Brokerage System",
   order: 29,
   sections: [

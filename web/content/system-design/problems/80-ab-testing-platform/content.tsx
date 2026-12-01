@@ -45,6 +45,32 @@ DLQ: experiment-events-dlq; alert when consumer lag > 60s`;
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "80-ab-testing-platform",
+  quickCard: {
+    kind: "hld",
+    archetype: "Two split paths: a pure-CPU sticky hash on the page-load read path, and an async Kafka, Flink and ClickHouse pipeline that turns raw events into trustworthy p-values.",
+    decisions: [
+      { choice: "MurmurHash3 on `experiment_id:user_id` for assignment", why: "It is deterministic and uniform, so a user always sees the same variant with no database lookup and no per-request randomness." },
+      { choice: "Experiment layers for mutual exclusion", why: "Hashing `user_id` with a layer id puts each user in at most one experiment per layer, so overlapping UI tests cannot corrupt attribution." },
+      { choice: "Kafka keyed by `user_id`, then Flink, then ClickHouse", why: "One user's events share a partition, so Flink can dedupe in tumbling windows and pre-aggregate before the OLAP store sees them." },
+      { choice: "Hourly two-proportion z-test with Bonferroni or Benjamini-Hochberg correction", why: "It turns ClickHouse aggregates into lift, p-values and confidence intervals while correcting for multiple comparisons." },
+    ],
+    numbers: [
+      { label: "variant assignment calls per second", value: "500K" },
+      { label: "experiment events per day", value: "50B" },
+      { label: "event data storage per day", value: "5 TB" },
+      { label: "assignment latency target", value: "< 5ms" },
+    ],
+    failures: [
+      { what: "Sample ratio mismatch on a 50/50 split", fix: "Run a chi-squared test on assignment counts and alert past 2% deviation. Treat results as invalid, find the cause, and re-run." },
+      { what: "A treatment variant degrades revenue or crash rate", fix: "The guardrail consumer auto-pauses it past 2σ, with a manual kill switch as backup. Users revert to control within the SDK cache TTL of about 60s." },
+      { what: "Kafka consumer lag leaves ClickHouse results stale", fix: "Scale Flink workers, add partitions, sample 1:10 for non-critical experiments, and backfill from the 7-day Kafka replay." },
+    ],
+    followUps: [
+      "Two experiments both change checkout. How do you stop them contaminating each other?",
+      "A PM checks the p-value daily and stops at p < 0.05. What goes wrong, and what do you use instead?",
+      "How would you randomize an experiment on a social feature where users influence one another?",
+    ],
+  },
   category: "machine-learning",
   difficulty: "hard",
   companies: ["Netflix", "Meta", "Optimizely", "Google"],

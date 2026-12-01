@@ -39,6 +39,33 @@ Media path is WebRTC/SRTP: Kafka is analytics only, never on media hot path
 DLQ: call-quality-events-dlq`;
 export const content: ProblemContent = {
   slug: "83-video-conferencing-zoom",
+  quickCard: {
+    kind: "hld",
+    archetype: "Two planes. WebSocket signaling sets up sessions, while UDP/SRTP media flows through SFUs that forward streams without transcoding and pick a layer per receiver.",
+    decisions: [
+      { choice: "SFU over MCU and mesh", why: "An SFU forwards packets without decoding. An MCU needs N decoders and N encoders per meeting, and mesh grows as N squared." },
+      { choice: "Simulcast with 180p, 720p and 1080p layers", why: "The SFU picks a layer per subscriber from bandwidth feedback, so no per-stream server transcoding is needed." },
+      { choice: "UDP with FEC and PLC for media, TCP WebSocket for signaling", why: "TCP head-of-line blocking causes 100-300ms freezes under loss. Only join, SDP and ICE traffic needs reliable delivery." },
+      { choice: "ICE with STUN first and TURN as the fallback", why: "Symmetric NAT breaks direct paths. TURN relays are bandwidth heavy, so they sit at edge PoPs." },
+      { choice: "Webinar tiering for 1,000 participants", why: "About 10 speakers stay on WebRTC and about 990 viewers watch a CDN HLS stream with a 5 to 10 second delay." },
+    ],
+    numbers: [
+      { label: "concurrent meetings", value: "10M" },
+      { label: "concurrent media streams", value: "50M" },
+      { label: "aggregate edge bandwidth", value: "175 Tbps" },
+      { label: "glass-to-glass latency target", value: "< 150ms" },
+    ],
+    failures: [
+      { what: "TURN relay exhaustion", fix: "If 30% of participants need relays, about 52 Tbps flows through TURN. Scale the pool, use edge PoPs, and degrade to audio-only if needed." },
+      { what: "SFU node dies mid-meeting", fix: "Signaling sees the missed heartbeat in under 3 sec and clients ICE-restart onto the hot standby in about 1 to 2 sec." },
+      { what: "Recording pipeline backlog", fix: "Scale recording workers, prioritize paid-tier recordings, and temporarily disable recording for the free tier." },
+    ],
+    followUps: [
+      "Participants sit in US-East, EU-West and APAC. How do they share one meeting without N squared links?",
+      "Why not carry media over TCP, and what do FEC and NACK do on a lossy link?",
+      "How does a phone caller join through PSTN, and where does the transcoding happen?",
+    ],
+  },
   category: "realtime-systems",
   difficulty: "hard",
   companies: ["Zoom", "Microsoft", "Google", "Cisco"],

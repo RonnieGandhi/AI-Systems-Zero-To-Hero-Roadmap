@@ -247,6 +247,33 @@ const commonApiErrors = buildApiErrors(["search"], []);
 
 export const content: ProblemContent = {
   slug: "33-distributed-tracing",
+  quickCard: {
+    kind: "hld",
+    archetype: "A write-heavy span firehose where sampling is mandatory. Kafka and a 30 to 60 second tail-sampling window keep every error trace while cutting storage.",
+    decisions: [
+      { choice: "Tail sampling behind Kafka as the canonical path", why: "Buffering each trace lets the sampler keep all eligible errors and p99 outliers. Head sampling stays a cheaper mode." },
+      { choice: "Partition `spans-raw` by `trace_id`", why: "All spans of one trace reach the same tail-sampling consumer partition, so the decision sees the complete trace." },
+      { choice: "W3C `traceparent` propagation", why: "The SDK injects trace ID and parent span ID into HTTP, gRPC and message headers so child spans share one trace." },
+      { choice: "Cassandra by `trace_id` plus ClickHouse for analytics", why: "Cassandra gives bounded trace lookups, while ClickHouse columnar compression handles duration and service scans." },
+      { choice: "Index only low-cardinality tags", why: "Allowlist service, operation, environment and status. User IDs stay in the raw payload and PII is scrubbed in the collector." },
+    ],
+    numbers: [
+      { label: "raw spans per second", value: "5M" },
+      { label: "retained trace rate", value: "10%" },
+      { label: "tail-sampling buffer window", value: "30 to 60 seconds" },
+      { label: "trace search latency SLO", value: "< 1s p99" },
+    ],
+    failures: [
+      { what: "Collector out-of-memory crash during a traffic spike", fix: "Scale collector pods out, raise memory, throttle head sampling and gracefully shed non-sampled spans on queue overflow." },
+      { what: "Orphan span rate above 20% after a service migration", fix: "Check that gateways and meshes forward `traceparent`, confirm gRPC metadata propagation and roll back incomplete instrumentation." },
+      { what: "Storage cost doubles in one billing cycle", fix: "Find the unparameterized tag from a recent deploy, strip it with a collector attribute processor, then tune sampling and retention." },
+    ],
+    followUps: [
+      "How do you find slow checkout requests in the last hour without scanning all span storage?",
+      "Spans arrive out of order and some are lost. How is a trace assembled and flagged incomplete?",
+      "How do you keep tail sampling correct at 10M spans per second across many collectors?",
+    ],
+  },
   category: "observability-devops",
   difficulty: "medium",
   companies: ["Uber", "Google", "Netflix", "Microsoft"],

@@ -573,6 +573,32 @@ Recommended Hybrid Architecture:
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "42-like-count-high-profile",
+  quickCard: {
+    kind: "hld",
+    archetype: "A write-hot counter where a viral post sends 1M+ likes per second at one key, so exact per-user state is split from a sharded, repairable count.",
+    decisions: [
+      { choice: "Exact like state on a user-scoped Redis shard", why: "A `user_id` hash tag puts the write and the next read on one shard, so the liker sees their heart at once while the count lags." },
+      { choice: "Velocity-based promotion at 1,000 likes per minute", why: "Hot posts move to 8 counter shards and demote only after velocity stays below 100 per minute, which avoids flapping." },
+      { choice: "8 counter sub-keys picked by `hash(user_id) % 8`", why: "Writes spread across keys. Reads sum all 8 in parallel and cache the total for 1 to 2 seconds." },
+      { choice: "Durable Kafka enqueue before acknowledging the like", why: "A Redis change alone is not durable. Consumers dedupe by `operation_id` and apply deltas in `operation_seq` order." },
+    ],
+    numbers: [
+      { label: "peak likes per second on a viral post", value: "1M+" },
+      { label: "average likes per second", value: "~58K" },
+      { label: "total likes per day", value: "5B" },
+      { label: "like action p99 latency", value: "< 100ms" },
+    ],
+    failures: [
+      { what: "Naive row counter takes 1M writes per second", fix: "Row locks serialize updates and exhaust the thread pool, so count in 8 Redis shards and batch Cassandra writes every 5 seconds." },
+      { what: "Redis accepts the state change but the Kafka enqueue fails", fix: "Do not return success. Keep the op pending with its sequence, retry the same event, and clear the gate only after durable enqueue." },
+      { what: "Redis shard dies during a viral event", fix: "Fail over, rebuild user state and counts from Cassandra plus retained Kafka events, and dedupe the replay by `operation_id`." },
+    ],
+    followUps: [
+      "How do you promote a post to 8 shards without losing or double counting likes mid-flight?",
+      "How would you detect and repair drift between the Redis count and Cassandra state?",
+      "How do you stop a celebrity post from sending a push notification for every like?",
+    ],
+  },
   category: "data-analytics",
   difficulty: "hard",
   companies: ["Twitter", "Meta", "ByteDance", "LinkedIn"],

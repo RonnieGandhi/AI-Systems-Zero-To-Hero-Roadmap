@@ -605,6 +605,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "49-fraud-detection-rules",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "RulesEngine",
+      "Rule",
+      "RuleWeight",
+      "Decision",
+      "RuleEvaluationResult",
+      "FraudAction",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`HighAmountRule`, `LocationAnomalyRule` and `VelocityAnomalyRule` are interchangeable `Rule` checks that the engine runs uniformly." },
+      { pattern: "Dependency Inversion", where: "`RulesEngine` depends only on the `Rule` interface, so a new signal is one new class and no engine edit." },
+    ],
+    keyIdea: "Treat rules as data. Each `Rule` returns a raw score, the engine takes the weighted average bounded to 0 to 100, and two thresholds map it to action: below 35 allows, 35 up to 75 challenges, 75 and above blocks. Analysts retune by changing weights.",
+    hazard: "A rule reload landing mid-evaluation. `updateRules()` swaps in a fresh unmodifiable list through an `AtomicReference`, and `evaluateTransaction()` reads it once, so every `Decision` is computed from one coherent rule snapshot.",
+    extensions: [
+      "Add a device-reuse `Rule` on the `deviceId` already carried by `Transaction`, with its own weight and no engine change.",
+      "Give each customer segment its own `RulesEngine` with different `setThresholds()` values.",
+      "Shadow mode: score a candidate rule set beside the live one and log its `Decision` before promoting it with `updateRules()`.",
+    ],
+  },
   title: "Fraud Detection Rules Engine",
   order: 49,
   sections: [

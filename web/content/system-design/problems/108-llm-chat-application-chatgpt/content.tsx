@@ -83,6 +83,33 @@ const capacityRows = [
 
 export const content: ProblemContent = {
   slug: "108-llm-chat-application-chatgpt",
+  quickCard: {
+    kind: "hld",
+    archetype: "A stateless LLM behind an SSE token stream, where the server rebuilds each prompt from stored history and the GPU tier wins on batching and prefix aware routing.",
+    decisions: [
+      { choice: "SSE for token streaming", why: "The stream is mostly server to client over ordinary HTTP, and event IDs with a short replay buffer let `Last-Event-ID` resume it." },
+      { choice: "Context Manager rebuilds the prompt every turn", why: "The model keeps no memory, so it fetches the recent slice plus a summary and keeps prompt and output tokens under the context limit." },
+      { choice: "NoSQL history partitioned by `conversation_id`", why: "Bounded range reads by `message_seq` fetch the context slice, and writes keyed by `generation_id` stay idempotent under retries." },
+      { choice: "Continuous batching with paged KV cache in vLLM", why: "Finished requests leave at the token iteration they end, and PagedAttention reduces VRAM fragmentation." },
+      { choice: "Prefix aware routing to the worker holding the KV prefix", why: "It cuts prefill work by up to 60% on favorable follow ups, with load aware fallback so a hot prefix cannot swamp one worker." },
+    ],
+    numbers: [
+      { label: "daily active users", value: "100M" },
+      { label: "peak messages per second", value: "~8K msg/s" },
+      { label: "peak total token throughput", value: "~20M tokens/s" },
+      { label: "TTFT SLO", value: "99% < 1.5s" },
+    ],
+    failures: [
+      { what: "GPU out of memory from KV cache growth", fix: "Admission control on KV cache allocation queues or rejects requests before VRAM runs out, and failed nodes leave routing." },
+      { what: "Client drops mid generation", fix: "Detect the disconnect, cancel GPU work when safe, and keep a replay buffer keyed by stream event ID so a reconnect recovers chunks." },
+      { what: "Traffic spike while scale out takes minutes", fix: "Model weights are large, so use dynamic queues, admission control, prewarmed standby capacity and visible wait states." },
+    ],
+    followUps: [
+      "A conversation outgrows the context window. Compare sliding window, summarization and retrieval.",
+      "Why size decode and prefill separately, and what sets the batch size cap?",
+      "After a reconnect, how do you avoid a duplicate assistant turn?",
+    ],
+  },
   stars: 5,
   category: "ai-applied-systems",
   difficulty: "hard",

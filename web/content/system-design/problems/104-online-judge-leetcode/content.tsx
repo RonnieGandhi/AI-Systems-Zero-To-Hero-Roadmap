@@ -190,6 +190,33 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "104-online-judge-leetcode",
+  quickCard: {
+    kind: "hld",
+    archetype: "Malicious code arrives in contest bursts, so the API only accepts and queues while an isolated sandbox fleet executes and pushes results back over SSE.",
+    decisions: [
+      { choice: "202 Accepted with a transactional outbox into Kafka", why: "The submission and outbox rows commit together, so a Kafka outage cannot drop an accepted submission." },
+      { choice: "Firecracker MicroVMs or gVisor over plain Docker", why: "Docker shares the host kernel, so a kernel zero day can escape. MicroVMs start in about 120ms versus 50ms." },
+      { choice: "cgroups v2, namespaces, seccomp and a supervisor timer", why: "PID, memory and CPU limits stop fork bombs, SIGKILL ends infinite loops, and capped stdout stops log floods." },
+      { choice: "One sandbox per submission running every test case", why: "Booting a sandbox per test case, up to 150, would make contest latency unacceptable." },
+      { choice: "SSE with a sequence number on each status event", why: "Push avoids 200K polling reads per second, and only a newer sequence is applied so stale events never overwrite a result." },
+    ],
+    numbers: [
+      { label: "peak submissions per second", value: "~1,600 submissions/s" },
+      { label: "concurrent sandbox slots at 2s runtime", value: "~3,200 concurrent slots" },
+      { label: "problem reads per second", value: "~16,000 reads/s" },
+      { label: "execution queue time SLO", value: "99% < 5 seconds" },
+    ],
+    failures: [
+      { what: "Kafka queue backs up during a major contest", fix: "Autoscale workers on queue depth, show a queue ETA, prioritize contest submissions and apply admission control." },
+      { what: "Worker dies before committing its Kafka offset", fix: "The job is redelivered and may run twice, so results are keyed by `submission_id` and written idempotently." },
+      { what: "Redis goes down and status polling hits PostgreSQL", fix: "Allow only a tightly rate limited database fallback, one poll every 2 seconds per submission, and keep SSE push running." },
+    ],
+    followUps: [
+      "How do you tell a malicious infinite loop from a legitimately slow algorithm?",
+      "How would you build the live contest leaderboard and rebuild it after a cache loss?",
+      "A user reuses an idempotency key with different code. What happens?",
+    ],
+  },
   stars: 4,
   category: "web-services",
   difficulty: "hard",

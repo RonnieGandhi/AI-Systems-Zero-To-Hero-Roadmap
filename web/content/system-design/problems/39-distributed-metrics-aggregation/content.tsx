@@ -186,6 +186,33 @@ pipeline_topology:
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "39-distributed-metrics-aggregation",
+  quickCard: {
+    kind: "hld",
+    archetype: "A cardinality-bound time series ingest where edge pre-aggregation, series quotas and mergeable histograms matter more than raw write speed.",
+    decisions: [
+      { choice: "Push from host agents every 10 seconds", why: "Ephemeral pods lack stable addresses for scrape discovery. Agents buffer in memory and accept minor drops over stalling the app." },
+      { choice: "Type-aware pre-aggregation at the agent", why: "It cuts points about 10x. Counters emit rate or increase, gauges emit min, max, average and count, histograms keep bucket counts." },
+      { choice: "Kafka only as a burst buffer", why: "Steady state goes distributor to ingester to object storage. Kafka absorbs spikes when storage write queues saturate." },
+      { choice: "Ingester WAL on local NVMe with 2-hour blocks flushed to S3", why: "A replacement replays the WAL in about 30 seconds, and replicas cover host or disk loss." },
+      { choice: "Mergeable histogram buckets for percentiles", why: "Averaging per-host p99 values is invalid, while bucket counts sum across hosts. T-Digest handles flexible quantiles." },
+    ],
+    numbers: [
+      { label: "total active time series", value: "100M" },
+      { label: "data points per second", value: "10M" },
+      { label: "logical ingestion throughput", value: "160 MB/s" },
+      { label: "dashboard query latency target", value: "< 500 ms p99" },
+    ],
+    failures: [
+      { what: "A release attaches `user_id` as a label", fix: "Gateway caps of 100,000 active series per metric name and a label allowlist drop new series. Roll back and remove the unbounded label." },
+      { what: "Downsampling compaction stalls", fix: "30-day queries fall back to raw tables at 30x latency. Run an emergency compaction backfill and route to the newest rollup tier." },
+      { what: "Kafka consumer lag grows during storage degradation", fix: "Scale consumer workers, shed low priority debug metrics, and process fresh data ahead of the stale backlog." },
+    ],
+    followUps: [
+      "Which rollup tier serves a 90-day dashboard, and why never raw?",
+      "How do you stop one noisy tenant from starving the others?",
+      "Why does a client-side summary fail for fleet-wide p99?",
+    ],
+  },
   category: "observability-devops",
   difficulty: "medium",
   companies: ["Datadog", "Uber", "Netflix", "Google"],

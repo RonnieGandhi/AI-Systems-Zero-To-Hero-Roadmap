@@ -100,6 +100,33 @@ const commonApiErrors = buildApiErrors(["search"], []);
 
 export const content: ProblemContent = {
   slug: "101-search-ranking-learning-to-rank",
+  quickCard: {
+    kind: "hld",
+    archetype: "A funnel that cuts 100B documents to 10 results in 200ms, where cheap recall stages feed ever costlier rankers and clicks are debiased before training.",
+    decisions: [
+      { choice: "Hybrid BM25 plus ANN retrieval into a 10K candidate pool", why: "BM25 keeps exact matches on rare terms, ANN recovers paraphrases, and results are deduplicated by document ID." },
+      { choice: "LambdaMART for coarse rank, cross encoder only on the top 500", why: "A cross encoder over 100B documents is infeasible, so every stage gets an explicit, bounded workload." },
+      { choice: "Inverse Propensity Scoring on click logs", why: "Position 1 wins on visibility, so propensities come from randomized or interleaved traffic and extreme weights are clipped." },
+      { choice: "Shadow, Team Draft interleaving, then a 1% canary", why: "Each gate catches a different regression before ramping, and rollback runs through dynamic config in under 60 seconds." },
+      { choice: "Redis online features with S3 Parquet offline", why: "Point in time joins prevent leakage, and pinned feature schema versions prevent training and serving skew." },
+    ],
+    numbers: [
+      { label: "queries per second", value: "100K" },
+      { label: "indexed documents", value: "100B documents" },
+      { label: "retrieval candidates", value: "10K per query" },
+      { label: "full pipeline latency budget", value: "< 200ms" },
+    ],
+    failures: [
+      { what: "A new ranker ships and CTR@1 drops 3% in canary", fix: "Auto rollback within 60s to the previous model, then check feature skew between online values and offline snapshots." },
+      { what: "The feature store goes down", fix: "Serve precomputed default vectors or fall back to BM25, and skip the cross encoder rather than fail the query." },
+      { what: "Index replica lag surfaces stale documents", fix: "Route to a caught-up replica, raise refresh frequency, and temporarily boost the freshness weight." },
+    ],
+    followUps: [
+      "Offline NDCG improved but online CTR@1 fell. What do you check first?",
+      "A new document has zero clicks. How does it ever reach the top results?",
+      "How do you size the fine ranking stage when GPU saturation raises tail latency?",
+    ],
+  },
   category: "machine-learning",
   difficulty: "hard",
   companies: ["Google", "Microsoft", "Amazon", "Netflix"],

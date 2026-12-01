@@ -579,6 +579,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "22-food-delivery",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "FoodDeliveryService",
+      "Order",
+      "Driver",
+      "DeliveryAssignmentStrategy",
+      "OrderObserver",
+      "OrderStatus",
+      "Location",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`NearestDriverStrategy` and `HighestRatedDriverStrategy` implement `DeliveryAssignmentStrategy`, swapped at runtime with `setStrategy()`." },
+      { pattern: "Observer", where: "`CustomerNotifier` and `RestaurantNotifier` receive `onOrderStatusChanged` on every valid `Order` status change." },
+      { pattern: "Forward-only status guard", where: "`Order.updateStatus()` accepts only the next ordinal, so skips and regressions are rejected." },
+    ],
+    keyIdea: "Separate selecting a driver from claiming one. The strategy scan is read-only and lock-free, so it may offer one driver to two orders. An atomic `Driver.acquire()` picks the winner and the loser retries or falls back.",
+    hazard: "Double-booking one driver across concurrent orders. `Driver.acquire()` flips `isAvailable` under that driver's own `ReentrantLock` and returns false to every loser. `Order.updateStatus()` runs under a per-order lock.",
+    extensions: [
+      "Score drivers by distance and rating together in a third `DeliveryAssignmentStrategy` with a weighted formula.",
+      "On a failed `acquire()`, queue the order and retry it when `Driver.release()` frees someone, instead of reporting no driver.",
+      "Add a cancel path that releases the driver with `Driver.release()`, outside the forward-only status guard.",
+    ],
+  },
   title: "Food Delivery (Zomato-lite)",
   order: 22,
   sections: [

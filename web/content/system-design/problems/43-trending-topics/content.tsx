@@ -589,6 +589,33 @@ const commonApiErrors = buildApiErrors(["search"], []);
 
 export const content: ProblemContent = {
   slug: "43-trending-topics",
+  quickCard: {
+    kind: "hld",
+    archetype: "A streaming top-K problem where ranking by velocity against a seasonal baseline, not raw volume, surfaces real spikes out of 500K events per second.",
+    decisions: [
+      { choice: "Rank by velocity over a seasonal baseline", why: "A jump from 10 to 5,000 mentions scores 499 while a steady 100,000 to 200,000 doubling scores 1.0, so surprises beat evergreen topics." },
+      { choice: "5-minute sliding window with a 1-minute slide in Flink", why: "A tumbling window splits a 10:04 to 10:06 spike across two buckets. Sliding costs 5x more RocksDB state." },
+      { choice: "Count-Min Sketch with heavy-hitter promotion", why: "A 200 KB sketch counts every topic and only about 10,000 candidates get exact counters, cutting 2 GB to 2.2 MB." },
+      { choice: "Weekly Spark baseline by day of week and hour", why: "Averaging the prior 4 weeks stops recurring spikes like #MondayMotivation trending. Unseen topics get a floor of 10." },
+      { choice: "Redis sorted set per region written with ZADD", why: "The score is velocity and the top 50 refresh every 60 seconds. Replayed scores overwrite, never accumulate." },
+    ],
+    numbers: [
+      { label: "events ingested per second", value: "500K" },
+      { label: "unique topics per hour", value: "10M" },
+      { label: "GET /trends p99 latency", value: "< 50ms" },
+      { label: "leaderboard publication interval", value: "<= 60 seconds" },
+    ],
+    failures: [
+      { what: "Weekly Spark baseline job fails silently", fix: "Warn at 7 days of baseline age, fail hard at 14, then fall back to a baseline of at least half the current volume." },
+      { what: "Flink crash replays events and doubles topic counts", fix: "Checkpoint offsets with state to S3 every 60 seconds, use Kafka transactions, and write Redis scores idempotently." },
+      { what: "Super Bowl surge overloads one regional partition", fix: "Salt hot topics with `event_hash % 100`, then merge partial counts by region and topic_id in a second Flink stage." },
+    ],
+    followUps: [
+      "How would you personalize the board without a second counting pipeline?",
+      "How do you merge #WorldCup and #CopaDelMundo into a single trend?",
+      "What happens to windows when one idle Kafka partition stalls the watermark?",
+    ],
+  },
   category: "data-analytics",
   difficulty: "medium",
   companies: ["Twitter", "ByteDance", "Meta", "Google"],

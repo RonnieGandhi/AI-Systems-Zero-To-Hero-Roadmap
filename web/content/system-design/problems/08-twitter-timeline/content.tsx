@@ -279,6 +279,33 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "08-twitter-timeline",
+  quickCard: {
+    kind: "hld",
+    archetype: "A 20:1 read-heavy home feed where push fan-out is cheap until celebrities show up, so one follower threshold decides push versus pull.",
+    decisions: [
+      { choice: "Hybrid fan-out at a 10,000 follower threshold", why: "Below it, `ZADD` the tweet ID into follower Redis timelines. Above it, pull at read time so one post never costs 100M writes." },
+      { choice: "Cassandra CommitLog CDC into Kafka", why: "The tweet commits to Cassandra first and a CDC connector publishes `tweet-events`, which removes the dual-write ghost tweet." },
+      { choice: "Seven-stage read pipeline over about 300 candidates", why: "Filter, merge celebrities, dedupe retweets and rank first, then hydrate only the top 20 tweets." },
+      { choice: "Redis sorted sets capped at 800 IDs with a 48-hour TTL", why: "Scoring by timestamp makes `ZADD` idempotent, so Kafka at-least-once replays are harmless." },
+      { choice: "List timelines keyed by list ID with a creator-to-list index", why: "Fan-out runs once per list, so millions of subscribers add no write amplification." },
+    ],
+    numbers: [
+      { label: "tweets created per day", value: "500M" },
+      { label: "read-to-write ratio", value: "20:1" },
+      { label: "fan-out Redis writes at 200 avg followers", value: "~1.2M writes/sec" },
+      { label: "home timeline read latency target", value: "p99 < 200 ms" },
+    ],
+    failures: [
+      { what: "Misclassified celebrity enqueues millions of push writes", fix: "Trip the kill switch for that author ID, drain the backlog, refresh the follower count cache and route later tweets through the pull path." },
+      { what: "Redis timeline cluster hits memory pressure and evictions", fix: "Cut cached length from 800 to 400 entries, compress, add shards and move inactive users to pull-on-read." },
+      { what: "Fan-out backlog leaves feeds stale during breaking news", fix: "The Timeline Service sees the lag and falls back to fan-out on read across followees and celebrity caches until queues clear." },
+    ],
+    followUps: [
+      "An account with 100 million followers tweets. Walk through the write path and what it costs on read.",
+      "How do you handle unfollow, refollow and blocks without rewriting every cached timeline?",
+      "How do native retweets and quote tweets differ in storage, fan-out and deduplication?",
+    ],
+  },
   stars: 3,
   category: "social",
   difficulty: "easy",

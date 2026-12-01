@@ -50,6 +50,33 @@ Publication rule:
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "87-blob-storage-s3",
+  quickCard: {
+    kind: "hld",
+    archetype: "A linearizable metadata store split from append-only data nodes. Replicate and checksum the bytes first, commit metadata last, so a visible object is always durable.",
+    decisions: [
+      { choice: "Commit metadata only after 3 replicas and checksums are verified", why: "This gives strong read after write, and a failed commit leaves only orphan bytes for GC to reclaim." },
+      { choice: "Metadata keyed by `(bucket_name, object_key, version_id)`", why: "A current-version pointer or conditional ETag write orders concurrent writers, and `If-Match` stops lost updates." },
+      { choice: "3x cross-AZ replication for hot data, erasure coding for cold", why: "Replication recovers fast. An illustrative 6+3 Reed-Solomon profile costs 1.5x storage but needs more reconstruction I/O." },
+      { choice: "Multipart upload completed by metadata only", why: "Failed parts retry alone and no bytes are copied. A 10,000 part cap means a 5 TB object needs parts near 500 MB." },
+      { choice: "HMAC-SHA256 pre-signed URLs to a regional data endpoint", why: "Bulk payload bytes skip the API control plane, while the data plane still validates signature, expiry and key." },
+    ],
+    numbers: [
+      { label: "stored objects", value: "100+ trillion" },
+      { label: "requests per second, global", value: "100M+" },
+      { label: "object write throughput", value: "10M objects/sec" },
+      { label: "durability target", value: "99.999999999%" },
+    ],
+    failures: [
+      { what: "Data node dies and chunks drop below 3 replicas", fix: "Placement Service heartbeats detect it, re-replicate from survivors with rebuild throttled per node, and alert if RF falls below 2." },
+      { what: "A viral bucket overloads one metadata shard", fix: "Auto-split the shard, scatter keys with a hash prefix and cache metadata for hot objects." },
+      { what: "Orphan data piles up from failed metadata commits", fix: "Lazy GC compares metadata with data node blocks, reclaims after a 48-hour grace period, and a reconciliation job finds the failing write pattern." },
+    ],
+    followUps: [
+      "Two clients overwrite the same key at once. How do you stop a lost update?",
+      "Metadata commits but Kafka is down. How do lifecycle events still get published?",
+      "Why is the LIST index range partitioned while point lookups are hashed?",
+    ],
+  },
   category: "storage",
   difficulty: "hard",
   companies: ["AWS", "Google", "Microsoft", "Backblaze"],

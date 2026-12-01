@@ -593,6 +593,29 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "58-health-tracker",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "HealthTrackerService",
+      "UserTracker",
+      "Measurement",
+      "AlertRule",
+      "AggregatedStats",
+      "AlertCallback",
+      "VitalType",
+    ],
+    patterns: [
+      { pattern: "Observer", where: "`AlertCallback` decouples ingestion from paging and notification when a rule breaches." },
+      { pattern: "Strategy", where: "`AlertRule` swaps the threshold comparison, such as greater than or less than." },
+    ],
+    keyIdea: "Shard state per user in `UserTracker` and pay a small cost at write time. Dedupe on `deviceId` plus `timestamp`, and binary-search the insertion point so each series stays sorted. A range query is then a contiguous slice folded into min, max, sum and count in one pass.",
+    hazard: "Retried wearable packets double-counting steps. Under the per-user write lock, `recordMeasurement()` checks for an existing `deviceId` and `timestamp` before the array write, so simultaneous duplicate uploads cannot both insert.",
+    extensions: [
+      "Add rolling-average rules evaluated over a window sliced from the sorted series.",
+      "Downsample measurements past a retention horizon into hourly `AggregatedStats`.",
+      "Add a `BETWEEN` comparison to `AlertRule` for safe-range checks.",
+    ],
+  },
   title: "Health Tracker",
   order: 58,
   sections: [

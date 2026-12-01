@@ -479,6 +479,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "24-inventory-management",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "InventoryService",
+      "Product",
+      "Reservation",
+      "InventoryObserver",
+      "RestockAlertSystem",
+    ],
+    patterns: [
+      { pattern: "Two-phase soft hold", where: "`Product.reserve()` moves units from `availableQty` to `reservedQty`, then `confirm()` drains reserved or `release()` returns it." },
+      { pattern: "Observer", where: "`Product.checkThreshold()` fires `onLowStock` to each `InventoryObserver`, such as `RestockAlertSystem`." },
+      { pattern: "Scheduled TTL sweeper", where: "A `ScheduledExecutorService` runs `cleanExpiredReservations()` so checkout stays free of cleanup work." },
+    ],
+    keyIdea: "Split stock into `availableQty` and `reservedQty` under one lock so a hold is reversible. The decrement and threshold check are atomic, so two buyers cannot both win the last unit, and a TTL sweeper reclaims abandoned holds.",
+    hazard: "Overselling the last unit. `Product.reserve()` checks and moves the count inside the per-product `ReentrantLock`. Expiry racing confirm is settled by `ConcurrentHashMap.remove()` on the reservation, so a hold is never sold and released.",
+    extensions: [
+      "Add a `cancelReservation()` that calls `Product.release()` at once on checkout failure instead of waiting for the TTL.",
+      "Fire `onLowStock` only when stock crosses the threshold, so alerts do not repeat on every reserve below it.",
+      "Replace the fixed-interval scan with a `DelayQueue` ordered by `expiryTime`, so reclaim wakes only when a hold is due.",
+    ],
+  },
   title: "Inventory Management",
   order: 24,
   sections: [

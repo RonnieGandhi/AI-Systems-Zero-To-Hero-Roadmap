@@ -462,6 +462,26 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "98-backup-manager",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "BackupManager",
+      "BackupManifest",
+      "FileMetadata",
+      "BackupType",
+    ],
+    patterns: [
+      { pattern: "Memento", where: "`BackupManifest` freezes a file snapshot at a timestamp so any point can be restored." },
+      { pattern: "Chain of Responsibility", where: "`parentBackupId` links form the chain that `resolveState()` walks back to a FULL and replays forward." },
+    ],
+    keyIdea: "An incremental keeps only files whose checksum differs from the resolved parent state, so size follows churn rather than total data. Restore walks the parent links to the nearest FULL, then replays forward with the latest write winning.",
+    hazard: "Retention deleting a parent that a kept incremental still needs. `applyRetention()` marks the last N backups plus every ancestor up to the FULL and prunes only manifests outside that set.",
+    extensions: [
+      "Record deleted files as tombstones in an incremental so a restore does not bring them back.",
+      "Force a new FULL after a set number of incrementals to bound the chain length and restore time.",
+      "Raise an alarm when `getRpoStatusMs()` passes `rpoThresholdMs` and trigger an incremental.",
+    ],
+  },
   title: "Backup Manager",
   order: 98,
   sections: [

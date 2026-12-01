@@ -117,6 +117,33 @@ GET    /api/messages/search?q=from:alice+subject:meeting  -> Search messages via
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "93-email-service-gmail",
+  quickCard: {
+    kind: "hld",
+    archetype: "A store-and-forward mail pipeline where SMTP 250 OK means the message is durable. Bodies sit in blob storage, metadata in a user-sharded wide-column store.",
+    decisions: [
+      { choice: "Wide-column rows keyed `user_id:reverse_timestamp:email_id`", why: "One prefix scan returns a user's inbox newest first, and storage scales to exabytes with no real-time sorting." },
+      { choice: "Bodies and attachments in blob storage, not the index", why: "Inbox loads never scan message text, and Elasticsearch can be rebuilt from blob pointers and metadata." },
+      { choice: "Persist to Kafka with RF=3 before the 250 OK", why: "Once the gateway accepts a message it owns delivery or a bounce, so the acknowledgment must follow durable storage." },
+      { choice: "Three-layer spam filter ordered by cost", why: "Connection checks under 1ms catch about 70% of spam, so the 100 to 300ms ML layer handles only what remains." },
+      { choice: "SHA-256 content-addressed attachments", why: "Identical files map to one blob under reference counting, so 50,000 recipients of one 10 MB PDF cost a single copy." },
+    ],
+    numbers: [
+      { label: "inbound emails per second", value: "3.5M" },
+      { label: "search queries per second", value: "100K" },
+      { label: "total mailbox storage", value: "15 EB" },
+      { label: "email durability target", value: "99.999999999%" },
+    ],
+    failures: [
+      { what: "Spam model regression floods inboxes", fix: "Roll back model weights, fall back to rule-based Bayesian filtering, and quarantine borderline messages for review." },
+      { what: "Mailbox shard passes 95% disk and returns 452", fix: "Split shard ranges, rebalance users onto new nodes, and enforce storage quotas." },
+      { what: "Kafka ingest consumer lag passes 5 minutes", fix: "Autoscale consumer workers, add partitions, and defer search indexing so inbox delivery goes first." },
+    ],
+    followUps: [
+      "Sender and recipient are both on your service. How do you skip external SMTP and what latency do you expect?",
+      "How do you thread replies when `In-Reply-To` and `References` headers are missing?",
+      "How do you delete a deduplicated attachment without breaking other emails that point at it?",
+    ],
+  },
   category: "messaging",
   difficulty: "hard",
   companies: ["Google", "Microsoft", "Yahoo", "Fastmail"],

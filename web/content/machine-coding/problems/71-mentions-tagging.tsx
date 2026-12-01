@@ -452,6 +452,25 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "71-mentions-tagging",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "MentionsTaggingService",
+      "Post",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "Token extraction is pluggable so mentions and hashtags can use different parsing rules." },
+      { pattern: "Inverted index", where: "`hashtagIndex` maps each tag to its post ids, so a trend query only touches posts under tags." },
+      { pattern: "Observer", where: "Mention alerts go out of band so delivery latency never blocks `createPost()`." },
+    ],
+    keyIdea: "Do the expensive work at write time. One regex pass collects `@` and `#` tokens, resolved ids land in a `Set` so repeats notify once, and each tag is appended to the index so trending reads stay cheap.",
+    hazard: "Duplicate alerts and corrupted shared tables. A `Set` collects ids so three `@alice` mentions notify once, unknown usernames drop out, and concurrent maps and queues absorb simultaneous sign-ups and tag indexing.",
+    extensions: [
+      "Time-bucketed counts so `getTrendingHashtags()` stops scanning every post id under each tag.",
+      "Cap mentions per post to blunt notification spam.",
+      "Honor block and mute settings before calling `triggerNotification()`.",
+    ],
+  },
   title: "Mentions & Tagging System",
   order: 71,
   sections: [

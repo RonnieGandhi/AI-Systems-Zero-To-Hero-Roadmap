@@ -229,6 +229,34 @@ const commonApiErrors = buildApiErrors(["search"], []);
 
 export const content: ProblemContent = {
   slug: "12-search-engine",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-only scatter-gather over a document-sharded inverted index where cheap BM25 retrieval narrows to 1,000 candidates before ML reranking, inside 200 ms.",
+    decisions: [
+      { choice: "Inverted index with delta-encoded posting lists", why: "Sorted doc ID lists intersect in O(n + m), and compression cuts index storage by 5x to 10x." },
+      { choice: "Shard by document, not by term", why: "Updates touch one shard and load is uniform, though every query fans out to all 100 shards in the tier." },
+      { choice: "BM25 retrieval, then LambdaMART on the top 1,000", why: "BM25 saturates term frequency against keyword stuffing, and ML scoring runs on only 1,000 candidates." },
+      { choice: "Tiered index with 1B hot pages in Tier 0", why: "Tier 0 answers most queries, and Tiers 1 and 2 are searched only when candidates or relevance fall short." },
+      { choice: "Global IDF precomputed offline into every shard", why: "Local IDF would make BM25 scores incomparable across shards and break the K-way merge." },
+      { choice: "Kafka `index-events` gated by `doc_version`", why: "Indexers ignore events with an older version, so at-least-once replays stay idempotent." },
+    ],
+    numbers: [
+      { label: "peak queries per second", value: "~10K" },
+      { label: "search p99 latency target", value: "< 200 ms" },
+      { label: "logical inverted index size", value: "1 PB" },
+      { label: "physical index servers at 3x replication", value: "~3,000" },
+    ],
+    failures: [
+      { what: "A hot term surges during a live event", fix: "Pre-warm in-memory hot-term postings, cache posting fragments on coordinators, and cache exact-query results." },
+      { what: "One slow shard stalls every scatter-gather query", fix: "Hedge to a second replica after 30 ms, and optionally return partial results from 95 of 100 shards." },
+      { what: "A segment merge corrupts an index shard", fix: "Take the shard offline, restore from a replica, replay Kafka events from the last checkpoint, and disable auto-merge." },
+    ],
+    followUps: [
+      "How do you make a newly crawled page searchable within an hour without a full rebuild?",
+      "How do you support exact phrase queries and a `site:` filter?",
+      "How does result caching affect index freshness, and how do you invalidate it?",
+    ],
+  },
   stars: 4,
   category: "search",
   difficulty: "medium",
@@ -499,9 +527,6 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>
-            Walk through each component in the architecture systematically, starting with query understanding on the read path, continuing through index storage structures, and concluding with the offline ingestion pipeline.
-          </p>
           <section>
             <h3>Query Service (Query Understanding)</h3>
             <p>

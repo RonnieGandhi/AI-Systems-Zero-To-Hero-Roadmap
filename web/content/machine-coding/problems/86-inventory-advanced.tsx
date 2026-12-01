@@ -669,6 +669,29 @@ interface SimWarehouse {
 
 export const content: ProblemContent = {
   slug: "86-inventory-advanced",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "InventoryManager",
+      "Warehouse",
+      "SKUStock",
+      "AllocationResult",
+      "AllocationSegment",
+      "StockAlertListener",
+    ],
+    patterns: [
+      { pattern: "Two-Phase Commit", where: "`InventoryManager.allocate()` reserves hubs nearest-first, records each locked segment, and releases them all if any quantity is left over." },
+      { pattern: "Observer", where: "`StockAlertListener.onLowStock()` fires when global stock for a SKU drops below its configured threshold." },
+      { pattern: "Single Responsibility", where: "`Warehouse` and `SKUStock` hold stock while `InventoryManager` alone decides routing." },
+    ],
+    keyIdea: "Treat a multi-warehouse order as a small two-phase commit. Sort hubs by distance, reserve greedily, remember every locked segment, and roll all of them back on any shortfall. Availability is physical minus reserved minus damaged plus an overbooking buffer.",
+    hazard: "Two orders grabbing the last unit. `SKUStock.reserve()` recomputes effective availability and calls `reservedQty.compareAndSet` in a loop, so a lost race retries instead of overselling. A failed split releases every locked segment.",
+    extensions: [
+      "Make the overbooking buffer per SKU instead of the single `globalOverbookingBufferPercent`.",
+      "Expire reservations that never ship with a TTL sweeper that calls `release()`.",
+      "Sort hubs by shipping cost or delivery SLA instead of raw coordinate distance.",
+    ],
+  },
   title: "Inventory Management (Advanced)",
   order: 86,
   sections: [

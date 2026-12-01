@@ -387,6 +387,33 @@ topics:
 
 export const content: ProblemContent = {
   slug: "25-dropbox-google-drive",
+  quickCard: {
+    kind: "hld",
+    archetype: "Keep relational metadata in PostgreSQL apart from content-addressed S3 chunks, and let content-defined chunking make a small edit upload only its changed chunk.",
+    decisions: [
+      { choice: "Content-defined chunking with a Rabin fingerprint, 4 MB target", why: "Boundaries follow content, so an insertion disturbs a local region. Fixed-size blocks would shift every later hash." },
+      { choice: "Presigned S3 uploads for missing chunks only", why: "The client sends ordered SHA-256 hashes and gets URLs for unknown chunks, so app servers never proxy file payloads." },
+      { choice: "PostgreSQL metadata sharded by `owner_id`", why: "Trees need ACID and sibling-name uniqueness. One transaction writes the version, chunk reference counts and outbox row." },
+      { choice: "Commit with `base_version` and keep conflicted copies", why: "A stale version is rejected and saved under a conflicted copy name, since binary files cannot be merged automatically." },
+      { choice: "Reference-counted chunks with delayed garbage collection", why: "GC removes an S3 object only at count zero, after a grace period, with no legal hold on any version." },
+    ],
+    numbers: [
+      { label: "storage with 3x replication", value: "150 PB" },
+      { label: "file sync events per second", value: "~12K" },
+      { label: "chunk durability target", value: "99.999999999%" },
+      { label: "propagation to online devices", value: "< 5 seconds" },
+    ],
+    failures: [
+      { what: "Chunk reference counts drift from reality", fix: "An hourly reconciliation job compares `reference_count` against actual `file_versions` references before garbage collection runs." },
+      { what: "An upload dies partway through a large file", fix: "The client resumes from the last confirmed chunk hash and retries only missing chunks. A cleaner drops orphaned parts after 24 hours." },
+      { what: "The metadata database fails over during active sync", fix: "Promote the standby, serve folder listings read-only, and buffer change events in Kafka until writes resume." },
+    ],
+    followUps: [
+      "What do you tell a privacy reviewer about dedup leaking whether another user stores a file?",
+      "How does a device offline for weeks catch up after Kafka events have expired?",
+      "How do you delete a shared folder while honoring the 30 day purge and legal holds?",
+    ],
+  },
   stars: 4,
   category: "storage",
   difficulty: "medium",

@@ -105,6 +105,33 @@ const failureTrinityRows = [
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "27-distributed-cache",
+  quickCard: {
+    kind: "hld",
+    archetype: "A sharded in-memory tier, cache-aside by default. The work is key placement, eviction, and shielding the database from stampedes and hot keys.",
+    decisions: [
+      { choice: "Cache-aside as the default write strategy", why: "A cache outage only slows reads, and losing entries is fine because the database backfills them." },
+      { choice: "Consistent hashing with vnodes, or 16,384 Redis Cluster slots", why: "Modulo remaps nearly every key on a resize. A ring moves about 1/N, and slots move by range with `MOVED` redirects." },
+      { choice: "In-process L1 cache in front of Redis", why: "A 10 to 30 second TTL absorbs hot reads with no network hop, at the cost of brief staleness per instance." },
+      { choice: "LRU by default, W-TinyLFU for skewed traffic", why: "LRU is O(1) but a one-time scan pollutes it. LFU protects hot keys under 80/20 access." },
+      { choice: "Asynchronous primary-replica replication", why: "Writes ack at once to stay sub-millisecond, so a crash can lose an acknowledged write, which a cache tolerates." },
+    ],
+    numbers: [
+      { label: "peak operations per second", value: "100M" },
+      { label: "primary nodes (64 GB RAM, 70% usable)", value: "~224 nodes" },
+      { label: "target hit ratio", value: "> 95%" },
+      { label: "get p99 latency target", value: "< 2ms" },
+    ],
+    failures: [
+      { what: "A hot key expires and stampedes the database", fix: "Singleflight coalesces misses in-process and a `SETNX` lock coordinates instances. Add TTL jitter and background refresh." },
+      { what: "Cluster failover drops hit ratio from 95% to 20%", fix: "Extend L1 TTLs to 5 minutes, rate-limit database queries, pre-warm the top 10,000 keys, and add database read replicas." },
+      { what: "One key saturates a single shard at 100K QPS", fix: "Promote it to L1, split it across sub-keys, and attach read replicas. Detect it with sliding-window counters." },
+    ],
+    followUps: [
+      "Requests for nonexistent keys keep reaching the database. How do you stop that?",
+      "How do you stop stale data returning after a database update?",
+      "What happens to hit ratio when you add a node, and how do you soften it?",
+    ],
+  },
   stars: 4,
   category: "infrastructure",
   difficulty: "medium",
@@ -356,9 +383,6 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>
-            Walk through each component in the distributed cache hierarchy systematically, examining the in-process L1 tier, the client routing library, sharded data placement, in-memory allocators, and replication failover mechanics.
-          </p>
 
           <section>
             <h3>L1: In-Process Cache (Caffeine / Guava)</h3>

@@ -482,6 +482,29 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "40-expense-tracker",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "ExpenseService",
+      "Transaction",
+      "Budget",
+      "Category",
+      "CategorizationStrategy",
+      "MerchantKeywordStrategy",
+      "BudgetObserver",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`CategorizationStrategy` lets a regex or model classifier replace `MerchantKeywordStrategy` without touching `ExpenseService`." },
+      { pattern: "Observer", where: "`BudgetObserver` hears warnings at 85% and critical alerts at 100%, keeping alerting off the posting path." },
+    ],
+    keyIdea: "Each `Budget` keeps a running `spent` total that grows with every expense, so the budget check is O(1) instead of re-summing all transactions. Full aggregation runs only in `getCategorySummaries()` on demand.",
+    hazard: "Parallel expenses in one category losing updates to `spent`. `Budget.addExpense()` adds under a `ReentrantLock` and returns the new total, and the percentage is computed from that returned value.",
+    extensions: [
+      "Chain regex and keyword strategies, falling back to `Category.OTHERS` when none match.",
+      "Fire each threshold once per period by storing the last alerted band on `Budget`.",
+      "Monthly rollover: key budgets by month so `spent` restarts when the month changes.",
+    ],
+  },
   title: "Expense Tracker",
   order: 40,
   sections: [

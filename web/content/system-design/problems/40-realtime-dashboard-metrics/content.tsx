@@ -457,6 +457,33 @@ const ftTableRows = [
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "40-realtime-dashboard-metrics",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-heavy fan-in where hundreds of viewers repeat the same panel queries, so a caching Query Proxy and push refresh shield the time series backends.",
+    decisions: [
+      { choice: "Stateless Query Proxy in front of Prometheus and ClickHouse", why: "It validates, caches and coalesces queries so 100 engineers opening one dashboard do not become 100 backend queries." },
+      { choice: "Redis cache keyed by tenant, auth scope and aligned time range", why: "The TTL equals the panel refresh interval, and the auth scope in the key stops one tenant reading another's cached series." },
+      { choice: "In-process singleflight plus a Redis inflight lock", why: "Singleflight covers one proxy instance. The lock with a 35 second TTL coalesces cold misses across instances." },
+      { choice: "WebSocket delta push with a full snapshot on reconnect", why: "One backend fetch serves every viewer sharing the same authorized context, and heartbeats prune stale connections." },
+      { choice: "LTTB downsampling to about 1,000 points per panel", why: "Sending 86,400 raw points for a 24-hour window wastes bandwidth and stalls browser charting." },
+    ],
+    numbers: [
+      { label: "peak panel queries per second", value: "50K" },
+      { label: "single panel query p99", value: "< 500ms" },
+      { label: "full dashboard render p99", value: "< 3 sec" },
+      { label: "cache hit ratio during incidents", value: "> 80% during incidents" },
+    ],
+    failures: [
+      { what: "Cache stampede on a newly published incident dashboard", fix: "Turn on singleflight deduplication, warm the cache at publication, and temporarily lengthen the TTL." },
+      { what: "Primary time series database unreachable mid-incident", fix: "Serve stale cached data under a timestamp banner, fail reads over to replicas, and render surviving panels independently." },
+      { what: "Runaway panel query scans 90 days of raw metrics", fix: "Hard 30-second per-panel timeout, an injected coarse step for wide ranges, and a cap on query complexity." },
+    ],
+    followUps: [
+      "How do you stop one slow data source from blocking the rest of the dashboard render?",
+      "What happens when 10,000 engineers reconnect their WebSockets after a gateway failure?",
+      "How would alert evaluation share this query path without flapping on noisy metrics?",
+    ],
+  },
   category: "observability-devops",
   difficulty: "medium",
   companies: ["Datadog", "Uber", "Grafana", "AWS"],

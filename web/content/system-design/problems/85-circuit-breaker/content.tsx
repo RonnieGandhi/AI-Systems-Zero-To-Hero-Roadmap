@@ -18,6 +18,32 @@ const capacityRows = [
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "85-circuit-breaker",
+  quickCard: {
+    kind: "hld",
+    archetype: "A per-endpoint, in-process state machine over a sliding window. It fails fast so a dying dependency cannot exhaust the caller's threads.",
+    decisions: [
+      { choice: "In-process ring buffer, not a network check", why: "O(1) per call with fixed memory keeps the check under 1µs, which is negligible at 10M RPC per second." },
+      { choice: "Trip on failure rate with a minimum call count", why: "For example 50% over the window with at least 20 calls, so a cold start cannot cause a false open. Slow calls count as failures too." },
+      { choice: "Exponential backoff on the OPEN wait", why: "A failed HALF-OPEN probe restarts the wait at 30s, then 60s, 120s and up to 300s, so a recovering service is not hammered." },
+      { choice: "Wrap retries inside the breaker", why: "`circuit_breaker(retry(3, call))` fires no retries while OPEN. The reverse order wastes attempts on a known-dead dependency." },
+    ],
+    numbers: [
+      { label: "inter-service RPC calls per second", value: "10M" },
+      { label: "circuit breakers (service x endpoint)", value: "~5,000" },
+      { label: "breaker overhead per call", value: "< 1µs" },
+      { label: "time to OPEN after a failure spike", value: "< 5 seconds" },
+    ],
+    failures: [
+      { what: "Circuit flaps between OPEN and CLOSED", fix: "Lengthen the recovery timeout from 30s to 120s, raise the failure threshold temporarily, and fix the upstream root cause." },
+      { what: "Every circuit opens at once after a DNS failure", fix: "Page on correlated OPEN events, fail over DNS, and use a global kill switch to bypass breakers for the known infra issue." },
+      { what: "Bulkhead pool exhausted while the circuit stays CLOSED", fix: "Make the breaker track slow-call rate too, shrink pools for non-critical dependencies, and shed load." },
+    ],
+    followUps: [
+      "How would you set thresholds differently for a payment endpoint and a recommendations endpoint?",
+      "Library or Istio and Envoy outlier detection, and why might you run both?",
+      "Metric cardinality explodes at 10x. What do you aggregate and what stays per endpoint?",
+    ],
+  },
   category: "infrastructure",
   difficulty: "medium",
   companies: ["Netflix", "Microsoft", "Google", "AWS"],
@@ -161,7 +187,7 @@ export const content: ProblemContent = {
             <p className="text-sm text-muted">In the room: draw the CLOSED → OPEN → HALF-OPEN state machine before any boxes: transitions and thresholds are the whole answer.</p>
           </div>
 
-          <p>Next we walk through each box on the diagram. I start with the state machine because CLOSED → OPEN → HALF-OPEN transitions are the entire interview answer.</p>
+          <p>I start with the state machine because CLOSED → OPEN → HALF-OPEN transitions are the entire interview answer.</p>
           <section>
             <h3>State Machine Deep Dive</h3>
             <p>Walk through each transition trigger (failure rate threshold, wait duration, and probe success criteria) before your interviewer asks about false positives.</p>

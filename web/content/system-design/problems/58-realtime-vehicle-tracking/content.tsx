@@ -48,6 +48,32 @@ Recovery: replay Kafka to rebuild Redis latest state after cache loss`;
 const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "58-realtime-vehicle-tracking",
+  quickCard: {
+    kind: "hld",
+    archetype: "A write-heavy GPS telemetry pipeline at 2M updates/sec where Kafka absorbs bursts, Redis serves the latest position and trails are written in batches.",
+    decisions: [
+      { choice: "MQTT instead of HTTP for vehicle reporting", why: "Persistent connections send 120 bytes per update, about 21 TB per day, against roughly 690 TB per day of HTTP header overhead." },
+      { choice: "Kafka partitioned by `vehicle_id`, not fleet", why: "A fleet sending 50K updates/sec would hash to one partition and saturate a single Flink subtask while others sit idle." },
+      { choice: "Flink micro-batches 5 seconds into bulk TimescaleDB inserts", why: "10M-row batches over 4 shards keep trail writes off the ingest path, and Kafka replays the range after a failure." },
+      { choice: "Dashboards subscribe to geohash scoped Redis Pub/Sub channels", why: "Viewport channels avoid global fan out. A reconnecting client refreshes current state over REST." },
+    ],
+    numbers: [
+      { label: "location updates per second", value: "~2M" },
+      { label: "active vehicles", value: "10M" },
+      { label: "raw trail data per day", value: "~17 TB" },
+      { label: "device report to map update", value: "< 3 s" },
+    ],
+    failures: [
+      { what: "Redis Pub/Sub subscriber storm", fix: "Redis CPU hits 100% and sockets drop. Shard Pub/Sub by geohash viewport and throttle map updates to 1/sec per vehicle." },
+      { what: "TimescaleDB bulk insert lag", fix: "Flink checkpoints exceed 60s. Scale ingestion, widen the batch window to 10s for now and drain Kafka lag after recovery." },
+      { what: "A vehicle drives through a tunnel and loses GPS", fix: "The tracker buffers points and uploads them with a gap flag. Past 5 minutes the server sets `GPS_LOST` while MQTT stays up." },
+    ],
+    followUps: [
+      "How do you tell a vehicle that is offline from one that is connected but has lost GPS?",
+      "How do you serve a 4-hour route replay, and what changes for trails older than 90 days?",
+      "Raw storage is 17 TB per day. How do you cut that cost without losing compliance trails?",
+    ],
+  },
   category: "geo-location",
   difficulty: "medium",
   companies: ["Uber", "Lyft", "Grab", "DoorDash"],

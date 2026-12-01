@@ -427,6 +427,28 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "74-like-count-sharded",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "ShardedLikeService",
+      "ShardedCounter",
+      "PostStats",
+      "LikeEvent",
+      "LikeAction",
+    ],
+    patterns: [
+      { pattern: "Sharded Counter", where: "`ShardedCounter` holds an `AtomicLong[]` so parallel likes on a hot post land on different atomics instead of one." },
+      { pattern: "Cache Proxy", where: "A rollup job every 10 seconds sums shards into `PostStats`, so `getLikeCountFast()` is O(1) and eventually consistent." },
+      { pattern: "Single Responsibility", where: "Write sharding, liker deduplication and the scheduled rollup are separate pieces." },
+    ],
+    keyIdea: "Choose the shard deterministically from the user, `abs(hash(userId)) % N`, so an unlike decrements the exact shard the like incremented. Contention spreads across shards, the total stays exact, and a per-post liker set owns correctness.",
+    hazard: "One user liking twice and being counted twice. `postLikesMap` holds a concurrent set whose `add()` reports whether the user was new, so only a first like reaches `increment()`. Each shard is an `AtomicLong`, so no update is lost.",
+    extensions: [
+      "Give hot posts more shards than the default of 4, accepting that `getLikeCountExact()` then costs O(shards).",
+      "Swap the liker set for a Bloom filter to save memory, with an exact check behind it to absorb false positives.",
+      "Publish each `LikeEvent` to a queue so durable storage and notifications consume likes asynchronously.",
+    ],
+  },
   title: "Like Count System (Sharded)",
   order: 74,
   sections: [

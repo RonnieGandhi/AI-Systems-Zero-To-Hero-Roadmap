@@ -664,6 +664,31 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "77-oncall-pager",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "EscalationManager",
+      "Alert",
+      "AlertStatus",
+      "EscalationPolicy",
+      "EscalationLevel",
+      "OnCallSchedule",
+      "NotificationDispatcher",
+      "ConsoleNotificationDispatcher",
+    ],
+    patterns: [
+      { pattern: "State", where: "`AlertStatus` is FIRING, ACKNOWLEDGED or RESOLVED, and `Alert` changes it only through an atomic compare-and-set." },
+      { pattern: "Command", where: "Each escalation step is a scheduled task kept in `pendingTasks` so an acknowledgment can cancel it." },
+      { pattern: "Single Responsibility", where: "Rotation math, alert transitions, routing and the `NotificationDispatcher` are isolated from each other." },
+    ],
+    keyIdea: "Run the policy as a self-rescheduling timer chain, not a blocking loop. Each tier pages its target and schedules one timeout that bumps the tier index and re-enters, so no thread waits per alert. The on-call engineer is computed from elapsed time, never stored.",
+    hazard: "An acknowledge landing as the timeout fires, paging the next tier for an answered alert. `compareAndSetStatus(FIRING, ACKNOWLEDGED)` lets one side win. The winner cancels the timer and a late escalation step sees it is not FIRING and exits.",
+    extensions: [
+      "Holiday or override layer on `OnCallSchedule` that takes priority over the rotation for a given time range.",
+      "Real SMS, email and phone gateways as new `NotificationDispatcher` implementations, with retry when delivery fails.",
+      "Persist alerts and their pending timers so a restart can rebuild each escalation chain from the stored tier index.",
+    ],
+  },
   title: "On-Call Pager / Escalation System",
   order: 77,
   sections: [

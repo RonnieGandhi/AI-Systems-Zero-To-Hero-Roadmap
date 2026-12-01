@@ -33,6 +33,33 @@ Registration path: instance POST /register → Raft write → push watch to subs
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "88-service-discovery",
+  quickCard: {
+    kind: "hld",
+    archetype: "A Consul-like registry where client caches absorb most lookups, Raft guards registrations, and clients keep routing on stale data when the registry is down.",
+    decisions: [
+      { choice: "Client-side discovery over a load balancer or mesh", why: "No extra hop and locality-aware picks, at the cost of a discovery library per language." },
+      { choice: "Raft-backed registry on 5 servers", why: "It tolerates 2 failures, and a minority partition goes read-only instead of splitting the brain." },
+      { choice: "Local agents run shallow `/healthz` checks and gossip status", why: "Checks stay off the servers. Deep dependency checks at this cadence let one DB blip deregister every healthy instance." },
+      { choice: "Layered client cache refresh", why: "Blocking-query watch for fast updates, a poll as backup, refresh on request failure, and a disk copy to survive a registry outage." },
+      { choice: "DNS SRV for legacy clients, API with watch for SDKs", why: "DNS is universal but TTL-stale and carries no tags or weights, which canary routing needs." },
+    ],
+    numbers: [
+      { label: "registered instances", value: "100,000" },
+      { label: "lookup rate, mostly from cache", value: "1M lookups/sec" },
+      { label: "health checks per second", value: "10K/sec" },
+      { label: "availability target", value: "99.999%" },
+    ],
+    failures: [
+      { what: "Network partition triggers a Raft leader election", fix: "The 3 of 5 majority elects a new leader, the minority stays read-only, and clients keep routing on cached data until it heals." },
+      { what: "Synchronized cache expiry causes a lookup spike", fix: "Add ±10% jitter to the TTL, stagger client refreshes and coalesce identical requests on the server." },
+      { what: "Ghost instances stay registered after an unclean node death", fix: "TTL-based auto-deregister removes them, and a connection failure makes the client refresh that service immediately." },
+    ],
+    followUps: [
+      "Watch subscribers grow from 50K to 500K. What breaks first and what do you change?",
+      "How do you roll out a canary or blue-green deploy without dropping in-flight requests?",
+      "How do you federate discovery across datacenters while preferring local instances?",
+    ],
+  },
   category: "infrastructure",
   difficulty: "medium",
   companies: ["HashiCorp", "Netflix", "AWS", "Google"],
@@ -175,7 +202,7 @@ export const content: ProblemContent = {
             <p className="text-sm text-muted">In the room: client-side vs server-side discovery is the first fork — Consul/Eureka vs load-balancer fronting changes latency and failover.</p>
           </div>
 
-          <p>Next we walk through each box on the diagram. I start with server-side vs client-side discovery because it determines whether clients talk to a load balancer or pick instances directly.</p>
+          <p>I start with server-side vs client-side discovery because it determines whether clients talk to a load balancer or pick instances directly.</p>
           <section>
             <p>Client-side discovery with Consul or Eureka is the interview default — no extra hop and locality-aware routing.</p>
             <h3>Server-Side vs Client-Side Discovery</h3>

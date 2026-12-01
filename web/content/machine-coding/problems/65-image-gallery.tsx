@@ -733,6 +733,27 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "65-image-gallery",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "GalleryService",
+      "Folder",
+      "Image",
+      "ExifMetadata",
+    ],
+    patterns: [
+      { pattern: "Composite", where: "`Folder` holds subfolder ids and image ids, so nested albums and files are walked the same way." },
+      { pattern: "Inverted index", where: "`tagIndex` maps each tag to a set of image ids, so tag search never scans the whole library." },
+      { pattern: "Single Responsibility", where: "Image storage, tag indexing and link signing stay separate concerns inside `GalleryService`." },
+    ],
+    keyIdea: "Multi-tag AND is the intersection of per-tag id sets in `tagIndex`. An empty set returns empty at once and smallest-first keeps work bound by the rarest tag. Share links sign album id plus expiry with HMAC, so no session is stored.",
+    hazard: "Tampered or forged share links. The expiry sits inside the HMAC-SHA256 payload, and `validateShareLink()` recomputes the signature and compares in constant time, so a changed expiry or timing probing fails.",
+    extensions: [
+      "Revoke a link before expiry with a small deny-list checked in `validateShareLink()`.",
+      "Search by `ExifMetadata` fields such as camera model or a GPS bounding box using extra indexes.",
+      "Delete a folder by walking subfolder and image ids and removing each image from `tagIndex`.",
+    ],
+  },
   title: "Image Gallery",
   order: 65,
   sections: [

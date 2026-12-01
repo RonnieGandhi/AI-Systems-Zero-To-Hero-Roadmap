@@ -180,6 +180,33 @@ HTTP/1.1 504 Gateway Timeout
 
 export const content: ProblemContent = {
   slug: "110-api-gateway-kong",
+  quickCard: {
+    kind: "hld",
+    archetype: "An event loop data plane adding under 5ms p99 at 5M RPS, split from a config pushing control plane, where rate limiting and hot reload are the hard parts.",
+    decisions: [
+      { choice: "Control plane and data plane split over xDS snapshots", why: "Validated versioned snapshots are swapped atomically in memory, so route changes never restart the proxy or drop keep-alive sessions." },
+      { choice: "Event loop proxy core on epoll", why: "One worker thread serves thousands of connections, where thread per connection burns CPU on context switching." },
+      { choice: "Redis Lua token bucket for strict limits", why: "Check and refill are atomic, but each call adds 1 to 2 ms, so tolerant endpoints use local buckets with async reconciliation." },
+      { choice: "Stateless JWT verification with cached JWKS keys", why: "Offline signature checks skip a User Service call per request, and client identity headers are stripped first." },
+      { choice: "Per upstream circuit breaker", why: "Opening at 50% failures in 10 seconds returns 503 instantly, so a dead Order Service cannot exhaust the connection pool." },
+    ],
+    numbers: [
+      { label: "global peak requests per second", value: "5M RPS" },
+      { label: "data plane gateway nodes", value: "2,000" },
+      { label: "added gateway latency target", value: "p99 < 5ms" },
+      { label: "Redis checks per second at 10% sampling", value: "~500K ops/s" },
+    ],
+    failures: [
+      { what: "Bad configuration pushed to every gateway", fix: "Canary new versions, reject out-of-order snapshots and keep the last validated snapshot for instant rollback." },
+      { what: "Redis rate limiter goes down", fix: "Fail open on availability-oriented endpoints with a bounded local bucket, and fail closed on security-sensitive ones." },
+      { what: "Slow or failing upstream service", fix: "Strict timeouts, a breaker that returns 503, and bounded retries only for idempotent requests before a response is committed." },
+    ],
+    followUps: [
+      "How do you enforce a per user limit across 2,000 nodes without a Redis call on every request?",
+      "How do you stop a custom Lua or Wasm plugin from stalling the event loop?",
+      "How does an API gateway differ from a service mesh like Istio?",
+    ],
+  },
   stars: 4,
   category: "infrastructure",
   difficulty: "hard",

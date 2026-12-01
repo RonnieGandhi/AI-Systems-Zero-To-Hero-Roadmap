@@ -609,6 +609,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "27-online-judge",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "JudgeEngine",
+      "Problem",
+      "Submission",
+      "CodeRunner",
+      "ExecutionResult",
+      "SubmissionObserver",
+      "LeaderboardUpdater",
+      "UserStatManager",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`CodeRunner` with `PythonRunner` and `JavaRunner` makes a new language one runner class and a map entry." },
+      { pattern: "Observer", where: "`SubmissionObserver` pushes judged results to `LeaderboardUpdater` and `UserStatManager` without the judge loop knowing them." },
+    ],
+    keyIdea: "The verdict is the first failing test case, not an aggregate, so evaluation short-circuits on AC, WA, TLE or RE. `submit()` only enqueues onto a bounded thread pool and returns, and the pool size caps concurrent sandboxes.",
+    hazard: "A contest submission storm or an infinite loop starving the machine. A fixed thread pool applies back-pressure, each run is aborted as TLE at `timeLimitMs`, and code runs in isolated containers or secure runtimes.",
+    extensions: [
+      "Add a language as one more `CodeRunner` registered in the `runners` map.",
+      "Enforce a memory limit per run so the existing MLE verdict is actually produced.",
+      "Add a contest ranking board as another observer without touching `evaluate()`.",
+    ],
+  },
   title: "Online Judge (LeetCode-lite)",
   order: 27,
   sections: [

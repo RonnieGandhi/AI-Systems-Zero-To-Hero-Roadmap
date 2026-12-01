@@ -42,6 +42,32 @@ Lag alert: consumer lag > 300s → scale GPU pool`;
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "60-video-transcoding-pipeline",
+  quickCard: {
+    kind: "hld",
+    archetype: "An async, compute-bound pipeline at 10,000 videos/hour where GOP-aligned segmenting turns one long encode into hundreds of small retryable tasks.",
+    decisions: [
+      { choice: "Split at GOP boundaries into 10 second segments", why: "`ffmpeg -c copy` cuts at I-frames without re-encoding. 360 tasks of about 3 seconds finish in about 30 seconds on 40 workers." },
+      { choice: "Temporal DAG orchestrator, not bare Kafka consumers", why: "Kafka cannot express DAG dependencies. Temporal adds per-step retries with backoff, persisted state and heartbeat timeouts." },
+      { choice: "H.264 on a CPU pool, H.265 and AV1 on a GPU pool", why: "Pools autoscale on queue depth and cost about 2 CPU-hours versus 0.5 GPU-hours per video. 20% of GPU is reserved for priority." },
+      { choice: "Deterministic S3 output path per video, segment and variant", why: "A retry overwrites the same object, so re-running a failed task yields identical output and no duplicates." },
+    ],
+    numbers: [
+      { label: "videos uploaded per hour", value: "10,000" },
+      { label: "transcoded storage per day", value: "720 TB" },
+      { label: "CPU compute per day", value: "~480K CPU-hours" },
+      { label: "standard video ready time", value: "< 30 min" },
+    ],
+    failures: [
+      { what: "A viral upload spike outruns autoscaling", fix: "GPU runs out first. Ship 1080p H.264 only, scale CPU spot 10x and extend the SLA notice. Originals stay safe in S3." },
+      { what: "A corrupt file crashes FFmpeg on segment 0", fix: "After 3 retries the job goes to the DLQ, status becomes failed and the uploader is notified without blocking the main queue." },
+      { what: "An orchestrator bug double-packages a video", fix: "Duplicate HLS manifests and CDN hash mismatches reveal it. Make the package step idempotent and roll back the orchestrator version." },
+    ],
+    followUps: [
+      "How do you decide which videos earn H.265 or AV1 encodes given their higher GPU cost?",
+      "What automated checks confirm a transcode is good before the video is marked ready?",
+      "How do priority queues keep premium creators ahead of a long-tail backlog?",
+    ],
+  },
   category: "media-streaming",
   difficulty: "hard",
   companies: ["Netflix", "Google", "Twitch", "AWS"],

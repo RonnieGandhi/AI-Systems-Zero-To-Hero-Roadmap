@@ -153,6 +153,33 @@ const commonApiErrors = buildApiErrors(["queue"], [
 
 export const content: ProblemContent = {
   slug: "118-cicd-platform-gitlab-github-actions",
+  quickCard: {
+    kind: "hld",
+    archetype: "A webhook-to-DAG pipeline sized by Little's Law on the runner fleet, where at-least-once dispatch is made safe by leases and idempotent deploys.",
+    decisions: [
+      { choice: "PostgreSQL state with a transactional outbox to Kafka", why: "Pipeline, jobs, webhook dedup record and outbox events commit together, so a retried delivery cannot create a second pipeline." },
+      { choice: "Redis `SET NX EX` lease plus a conditional attempt update", why: "Each attempt carries its own lease token, so an expired runner cannot overwrite a newer attempt." },
+      { choice: "Redis dependency counters as a derived fast path", why: "`DECR` on parent completion readies children, and a repair job rebuilds counters from PostgreSQL after Redis loss." },
+      { choice: "Three Kafka priority lanes with weighted fair share", why: "P0 reserves 20% of runners, tenants cap at 500 concurrent jobs, and aging promotes P2 after 2 hours." },
+      { choice: "Ephemeral runners with a 10% warm pool", why: "One sandbox per job stops cross-job leakage, the warm pool hides cold starts, and Kafka lag drives autoscaling." },
+    ],
+    numbers: [
+      { label: "pipelines triggered per day", value: "5M" },
+      { label: "peak concurrent jobs", value: "500K" },
+      { label: "peak dispatch rate at 3x average", value: "~870 jobs/sec" },
+      { label: "webhook to first job queued", value: "< 5s p99" },
+    ],
+    failures: [
+      { what: "Runner crashes mid-job", fix: "Without 60s heartbeats the lease expires, the reaper starts a new attempt, and stale attempts are rejected by token." },
+      { what: "Duplicate production deploy from a retried job", fix: "Halt the deploy queue and enforce the idempotency key in the deploy step, since queue delivery is only at least once." },
+      { what: "Secrets leaked in a fork pull request build log", fix: "Rotate every secret in scope, purge the log from S3, and disable secrets on fork pull requests globally." },
+    ],
+    followUps: [
+      "Why can runner execution not be exactly once, and how do you still avoid a double deploy?",
+      "One tenant submits a huge matrix and floods the queue. What protects other tenants?",
+      "Redis loses the dependency counters. How do you recover without rerunning finished jobs?",
+    ],
+  },
   stars: 5,
   category: "observability-devops",
   difficulty: "hard",

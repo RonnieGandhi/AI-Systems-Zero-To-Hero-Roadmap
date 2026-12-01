@@ -590,6 +590,25 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "50-blockchain-basic",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "Blockchain",
+      "Block",
+      "Transaction",
+    ],
+    patterns: [
+      { pattern: "Chain of Responsibility", where: "Each `Block` validates its own hash and hands the link check forward, mirrored by the single pass in `isChainValid()`." },
+      { pattern: "Strategy", where: "Difficulty target computation can be swapped so PoW difficulty changes dynamically instead of staying a fixed `difficulty` int." },
+    ],
+    keyIdea: "A block hash covers its contents plus `previousHash`, so editing old history breaks every later link and one linear pass catches it. `mineBlock()` searches a nonce for N leading zeros, which makes rewriting history expensive.",
+    hazard: "A reader validating while a miner appends or a fork replaces the chain. `rwLock` write-locks `addBlock()` and `resolveFork()`, read-locks `isChainValid()`, and `getChain()` returns a defensive copy. A fork wins only if longer and valid.",
+    extensions: [
+      "Mine outside the write lock and lock only to append after re-checking `previousHash` against the tip, so readers are not stalled during PoW.",
+      "Pick the winning fork by accumulated work instead of raw length once difficulty can vary between blocks.",
+      "Replace the stub in `verifySignature()` with real public-key signature verification.",
+    ],
+  },
   title: "Basic Blockchain",
   order: 50,
   sections: [

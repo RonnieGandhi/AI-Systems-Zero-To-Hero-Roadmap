@@ -277,6 +277,32 @@ SADD moderation_tombstones:live-123 "881239589218311"`;
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "36-live-comments-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A 100K comments/sec fan-in against a 10M-viewer fan-out, solved by sampling to about 50/sec before a Redis Pub/Sub and WebSocket gateway hierarchy.",
+    decisions: [
+      { choice: "Server-side sampling with a priority bypass lane", why: "A uniform sample of about 50/sec per 500ms micro-batch keeps chat readable. Host, moderator, pinned and verified comments are never dropped." },
+      { choice: "Redis Pub/Sub for live fan-out, Kafka for durability", why: "Pub/Sub is sub-millisecond but fire and forget, so every comment also goes to Kafka for Cassandra, ML moderation and analytics." },
+      { choice: "100 gateways, each holding up to 100,000 sockets", why: "Each gateway subscribes once and loops over its local sockets, so there is no cross-server coordination or distributed lock." },
+      { choice: "Snowflake IDs for approximate ordering", why: "A single sequencer cannot take 100K writes/sec, and viewers cannot see 50 to 100ms skew. Cassandra clusters by `comment_id DESC` for replay." },
+    ],
+    numbers: [
+      { label: "peak viewers on one stream", value: "10,000,000" },
+      { label: "comments per second on one hot stream", value: "100,000" },
+      { label: "fan-out WebSocket messages per second", value: "500,000,000" },
+      { label: "sampled comment delivery target", value: "< 200ms" },
+    ],
+    failures: [
+      { what: "A gateway with 100K sockets crashes", fix: "Clients reconnect with 0 to 500ms jitter and send `last_seen_comment_id`. The new gateway subscribes first, then replays the Redis gap or Cassandra." },
+      { what: "A toxic comment is broadcast before ML flags it", fix: "A sub-millisecond dictionary filter catches obvious cases. Flagged ones get a Redis tombstone and a `delete_comment` frame, gone in about 2 seconds." },
+      { what: "A client retry posts the same comment twice", fix: "`client_message_id` maps to the original ID in a Redis key, with Cassandra `comment_idempotency` as the 24-hour backstop." },
+    ],
+    followUps: [
+      "Why not push every comment to every viewer? Show the math.",
+      "What breaks first at 10x comment traffic, and what do you scale?",
+      "Where do reply threads live if live chat stays flat?",
+    ],
+  },
   category: "realtime-systems",
   difficulty: "hard",
   companies: ["Meta", "Google", "Twitch", "ByteDance"],

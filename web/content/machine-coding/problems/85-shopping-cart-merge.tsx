@@ -583,6 +583,29 @@ enum MergePolicy {
 
 export const content: ProblemContent = {
   slug: "85-shopping-cart-merge",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "CartMergeService",
+      "Cart",
+      "CartItem",
+      "InventoryService",
+      "MergeResult",
+      "MergePolicy",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`MergePolicy` picks KEEP_GUEST, KEEP_USER, SUM_QUANTITIES or PREFER_HIGHER_QTY only where a product sits in both carts." },
+      { pattern: "Facade", where: "`CartMergeService.merge()` hides the stock check, quantity trim, notifications and guest cleanup behind one call." },
+      { pattern: "Dependency Inversion", where: "`CartMergeService` asks `InventoryService.getAvailableStock()` for stock, so the backing store can change freely." },
+    ],
+    keyIdea: "Both carts are maps keyed by `productId`, so merge is one linear pass over guest items with no cross-join. The policy only settles the quantity of a duplicate, then live stock clamps every resolved quantity before the guest cart is dropped.",
+    hazard: "Logging in twice must not double-apply guest items. `merge()` discards the guest cart after reconciling, so it is a move and not a copy. The article adds pessimistic inventory locks so two concurrent merges cannot claim the same last units.",
+    extensions: [
+      "Add a `MergePolicy` that keeps the newer line by comparing `CartItem.addedAt`.",
+      "Reserve stock during the merge instead of only reading availability, so a later checkout cannot lose the units.",
+      "Expire abandoned guest carts with a sweeper keyed on `Cart.lastUpdated`.",
+    ],
+  },
   title: "Shopping Cart (Guest Merge)",
   order: 85,
   sections: [

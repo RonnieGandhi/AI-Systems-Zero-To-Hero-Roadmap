@@ -160,6 +160,33 @@ deps:{child_job_id}:
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "28-distributed-job-scheduler",
+  quickCard: {
+    kind: "hld",
+    archetype: "A time-indexed dispatcher. Redis timer buckets find due jobs fast, and dedup keys, leases and fencing tokens turn at-least-once delivery into effectively once.",
+    decisions: [
+      { choice: "Redis ZSET timer buckets scored by exact second", why: "The scanner reads one minute bucket, and only jobs due within 24 hours are loaded from PostgreSQL." },
+      { choice: "Atomic `ZREM` claim before every dispatch", why: "When split-brain schedulers scan the same bucket, only the one whose `ZREM` succeeds publishes." },
+      { choice: "Dedup key `hash(recurring_id, scheduled_fire_time)`", why: "A unique index with `ON CONFLICT DO NOTHING` creates each occurrence once, even on retried submissions." },
+      { choice: "Execution lease with a fencing token", why: "A crashed worker's lease expires so another retries, and stale workers are rejected by the monotonic token." },
+      { choice: "Priority Kafka topics with reserved worker capacity", why: "About 70% of capacity is held for P0 and P1, so batch jobs cannot starve interactive ones." },
+    ],
+    numbers: [
+      { label: "active scheduled jobs", value: "1M" },
+      { label: "peak job executions", value: "10K executions/sec" },
+      { label: "scheduler failover target", value: "< 60s" },
+      { label: "P0 queue wait SLO", value: "< 30s p99" },
+    ],
+    failures: [
+      { what: "Cron dispatch storm after a long scheduler outage", fix: "Coalesce past-due runs into one trigger, rate-limit worker dispatch and prioritize the critical queues." },
+      { what: "Kafka publish fails after the job was claimed", fix: "PostgreSQL keeps `status=dispatched` with `dispatched_at`, and a reconciliation loop republishes stale jobs idempotently with backoff." },
+      { what: "Duplicate execution on a payment job", fix: "Halt the queue, audit lock TTLs, enforce monotonic fencing tokens and add unique constraints on side-effect records." },
+    ],
+    followUps: [
+      "Job C depends on A and B. How is C released exactly once, and what if the Redis counter is lost?",
+      "How do you handle DST gaps and repeats in cron, and what is the catch-up policy after downtime?",
+      "Why Redis sorted sets over timing wheels, and how do you shard timer buckets past one Redis node?",
+    ],
+  },
   stars: 4,
   category: "infrastructure",
   difficulty: "medium",

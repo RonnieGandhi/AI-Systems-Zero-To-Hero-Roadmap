@@ -113,6 +113,33 @@ const commonApiErrors = buildApiErrors(["auth"], []);
 
 export const content: ProblemContent = {
   slug: "116-secrets-manager-kms",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-heavy secret store where envelope encryption keeps the HSM to key wrapping, rotation uses grace-period versions, and audit events must never be lost.",
+    decisions: [
+      { choice: "Envelope encryption with a per-version AES-256-GCM key", why: "The HSM only unwraps DEKs, and CMK rotation re-wraps them without touching any secret payload." },
+      { choice: "Regional Redis cache of unwrapped DEKs with a 60-second TTL", why: "An HSM decrypt takes 5 to 15ms, so cached DEKs absorb most reads. Values are app-encrypted and keys are scoped by tenant." },
+      { choice: "Rotation as a smoke-tested compare-and-set promotion", why: "A PENDING version is verified first, then CURRENT swaps atomically while the old one stays DEPRECATED for a grace window." },
+      { choice: "Dynamic database credentials with one lease per workload", why: "A leak is limited to one lease with a 1h TTL, and a revoker daemon drops the database user after expiry." },
+      { choice: "Stage the audit event durably, then publish to Kafka", why: "Kafka stays off the read path, yet the request fails if staging fails because audit loss is a P0 incident." },
+    ],
+    numbers: [
+      { label: "peak secret reads per second", value: "50K" },
+      { label: "secret versions stored", value: "10M" },
+      { label: "read path availability target", value: "99.99%" },
+      { label: "HSM decrypt latency", value: "5 to 15ms" },
+    ],
+    failures: [
+      { what: "KMS or HSM degraded during reads", fix: "Serve only unexpired cached DEKs and fail closed on misses while the secondary HSM AZ takes over." },
+      { what: "Rotation cutover breaks production DB connections", fix: "Re-enable the DEPRECATED version, extend the grace period, then enforce the skipped smoke-test gate." },
+      { what: "Audit pipeline lags 30 minutes behind", fix: "Scale audit indexer consumers, never drop events, and replay from Kafka after recovery." },
+    ],
+    followUps: [
+      "Why not encrypt every secret directly with the CMK, and what happens when the CMK rotates?",
+      "A read right after a write in another region returns the old version. How do you give read-your-writes?",
+      "How does an on-call engineer get emergency access without bypassing the audit trail?",
+    ],
+  },
   stars: 4,
   category: "security-trust",
   difficulty: "hard",

@@ -179,6 +179,33 @@ const commonApiErrors = buildApiErrors(["search"], []);
 
 export const content: ProblemContent = {
   slug: "117-elasticsearch-search-cluster",
+  quickCard: {
+    kind: "hld",
+    archetype: "A sharded Lucene cluster at 50 TB where shard size, routing and node roles set query fan out, and ILM tiers keep storage cost bounded.",
+    decisions: [
+      { choice: "Target about 40 GB per primary shard", why: "It gives roughly 1,250 primaries for 50 TB, and every extra shard raises fan out because each one runs the query." },
+      { choice: "Custom `_routing` by `tenant_id`", why: "Tenant queries touch one shard per targeted index, but routing is for locality and is not an authorization boundary." },
+      { choice: "3 dedicated master-eligible nodes", why: "Data node GC pauses cannot trigger elections, and `cluster.initial_master_nodes` is set only at first bootstrap." },
+      { choice: "Dedicated ingest and coordinating tiers", why: "Ingest nodes take grok and GeoIP work, and 10 to 15 stateless coordinating nodes merge results at 20K QPS." },
+      { choice: "ILM hot, warm, cold and frozen with searchable snapshots", why: "Rollover at 50 GB or 1 day, then frozen on S3 at 90 days trades query latency for local disk cost." },
+    ],
+    numbers: [
+      { label: "total indexed data", value: "50 TB" },
+      { label: "peak search queries per second", value: "20K" },
+      { label: "peak document ingest", value: "100K docs/sec" },
+      { label: "primary shards at 40 GB each", value: "~1,250 primaries" },
+    ],
+    failures: [
+      { what: "Red cluster after losing a primary shard", fix: "Wait for replica promotion, otherwise restore from the latest S3 snapshot, and never delete the index." },
+      { what: "Bulk ingest overwhelms the data nodes", fix: "Clients back off exponentially on HTTP 429 instead of adding workers, and `refresh_interval` goes to 30s for the backfill." },
+      { what: "Circuit breaker storm from heavy aggregations", fix: "Cancel via `_tasks`, rewrite to `keyword` with `doc_values`, cut cardinality, and do not raise breaker limits." },
+    ],
+    followUps: [
+      "Why does `from/size` fail for deep pages, and what do you use instead?",
+      "How do you stop one noisy tenant from hurting others without an index per tenant?",
+      "How does this cluster serve the sparse BM25 leg of hybrid search next to a vector database?",
+    ],
+  },
   stars: 4,
   category: "search",
   difficulty: "hard",

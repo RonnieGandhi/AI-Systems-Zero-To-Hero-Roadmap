@@ -104,6 +104,33 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "53-mentions-tagging-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "Parse mentions once at publish, write a reverse index, and let Kafka consumers send notifications so the author never waits. Typeahead is a separate Redis prefix index.",
+    decisions: [
+      { choice: "Separate mentions table keyed by `user_id` and offset", why: "Post text stays untouched, so handle renames do not break old links and removing a tag does not corrupt the caption." },
+      { choice: "Batch-resolve handles through a Redis hash at publish", why: "Invalid or blocked mentions are stored as plain text with no notification, so a bad handle never fails the post." },
+      { choice: "Redis sorted set with `ZRANGEBYLEX` for autocomplete", why: "A database LIKE scan cannot survive this rate. Elasticsearch is only the typo-tolerant fallback." },
+      { choice: "One Kafka event keyed by `mentioned_user_id`", why: "Push, the inbox feed and analytics consume it in parallel while publish returns right after the index write." },
+      { choice: "Diff the mention sets when a post is edited", why: "Only net-new users are notified and removals stay silent. A unique key on `(content_id, mentioned_user)` blocks duplicates." },
+    ],
+    numbers: [
+      { label: "mention events per day", value: "400M" },
+      { label: "autocomplete queries per second", value: "50K" },
+      { label: "autocomplete latency target", value: "< 50 ms" },
+      { label: "publish p99 including mention parse", value: "< 200ms" },
+    ],
+    failures: [
+      { what: "A celebrity receives thousands of mentions in a minute", fix: "Switch to digest mode above 100 mentions per minute, batch the copy, and cap pushes per source thread." },
+      { what: "A Kafka replay sends duplicate push alerts", fix: "Take an idempotency lock keyed by `(mentioned_user, content_id)` and collapse repeats inside the 5-minute buffer." },
+      { what: "A scraper enumerates usernames through autocomplete", fix: "Return 429 past 100 prefix queries per minute and require an authenticated session token for typeahead." },
+    ],
+    followUps: [
+      "How do you handle @everyone in a huge channel without writing one mention row per member?",
+      "A user edits a caption to add one handle and drop another. Who gets notified and why?",
+      "How do photo tags differ from text mentions in storage and recipient control?",
+    ],
+  },
   category: "social",
   difficulty: "medium",
   companies: ["Meta", "Twitter", "Slack", "LinkedIn"],

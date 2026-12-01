@@ -377,6 +377,33 @@ Response: 201 Created
 const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "21-food-delivery",
+  quickCard: {
+    kind: "hld",
+    archetype: "A three-sided marketplace where an order saga drives the lifecycle and one dispatch writer per H3 zone assigns dashers without double booking.",
+    decisions: [
+      { choice: "Authorize at checkout and capture on delivery", why: "A failed restaurant step triggers saga compensation that releases the authorization, and an idempotent capture avoids double charges." },
+      { choice: "One single-writer dispatch worker per H3 zone", why: "Kafka partitions keyed by `zone_id` serialize assignments, which removes lock contention and suits 30-second batch matching." },
+      { choice: "Hungarian matching in 30-second batches", why: "Global assignment beats nearest-dasher greedy. Large metros fall back to greedy plus local search because O(n³) gets too slow." },
+      { choice: "Proactive dispatch before the order is READY", why: "Offering the job when remaining prep time roughly equals dasher travel time lets the courier arrive as the food is boxed." },
+      { choice: "GPS pings via Kafka to WebSocket fan-out, Cassandra trail", why: "Telemetry skips PostgreSQL, Redis GEOADD serves dispatch only, and `delivery_trail` keeps a 30-day history for disputes." },
+    ],
+    numbers: [
+      { label: "orders per day", value: "30M" },
+      { label: "peak orders per second at dinner", value: "1,500" },
+      { label: "dasher location updates per second", value: "125K" },
+      { label: "dispatch assignment p99 SLO", value: "< 30s from READY" },
+    ],
+    failures: [
+      { what: "The restaurant tablet goes offline after confirmation", fix: "Send SMS at 2 minutes, place an IVR call at 5, then auto-cancel at 8 with a full refund and saga compensation." },
+      { what: "Two workers offer the same dasher", fix: "Route each zone to one worker, and keep a database `version` check on the dasher order count as the authoritative guard." },
+      { what: "Payment capture fails after a successful delivery", fix: "Retry 3 times with exponential backoff, then use an async recovery queue, with an idempotency key so nobody is charged twice." },
+    ],
+    followUps: [
+      "How would you bundle two orders from the same restaurant onto one dasher?",
+      "What breaks first in a 10x dinner rush, and what do you shard?",
+      "How do you keep the courier's map position smooth despite noisy GPS?",
+    ],
+  },
   stars: 4,
   category: "commerce-marketplace",
   difficulty: "medium",

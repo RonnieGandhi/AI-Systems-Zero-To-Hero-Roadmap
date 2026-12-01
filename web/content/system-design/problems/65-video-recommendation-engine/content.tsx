@@ -140,6 +140,33 @@ DLQ: watch-events-dlq, with alerts when Flink consumer lag exceeds 300s`;
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "65-video-recommendation-engine",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-heavy funnel where scoring 500M videos per request is impossible, so cheap ANN retrieval shortlists candidates for a heavier ranker.",
+    decisions: [
+      { choice: "Two-tower embeddings with FAISS IVF-PQ retrieval", why: "Vectors are precomputed offline, so ANN returns about 500 candidates in under 10ms. A cross-network cannot be indexed." },
+      { choice: "Cross-network ranker on the shortlist only", why: "It models user-item interactions in under 40ms but needs one forward pass per pair, so it never sees the full catalog." },
+      { choice: "Precompute recs every 5 minutes for active users", why: "A hit on `recs:{user_id}:{context}` with a 300s TTL skips retrieval and ranking and blunts the homepage thundering herd." },
+      { choice: "Flink updates features from Kafka watch-events", why: "Watch history and a light user embedding refresh in Redis within minutes, while two-tower retraining stays nightly." },
+      { choice: "Post-rank diversity and exploration filters", why: "MMR caps 3 videos per channel and 30% per category, and epsilon-greedy adds 10% exploration, trading watch time for discovery." },
+    ],
+    numbers: [
+      { label: "recommendation requests per second", value: "200K" },
+      { label: "videos in the catalog", value: "500M" },
+      { label: "model inference latency budget", value: "< 50 ms" },
+      { label: "pre-computed recs cache", value: "400 GB" },
+    ],
+    failures: [
+      { what: "Ranking model errors or latency spikes", fix: "A circuit breaker skips ranking and serves candidates in retrieval score order, so the feed is never blank." },
+      { what: "FAISS index is unavailable or corrupt", fix: "Skip ANN retrieval and serve precomputed `similar:{video_id}` lists plus trending." },
+      { what: "A new model quietly hurts watch time", fix: "The A/B framework auto-rolls back when treatment cuts average watch time by more than 2%." },
+    ],
+    followUps: [
+      "How do you recommend for a brand new user or a video uploaded minutes ago?",
+      "Why optimize watch time instead of click-through rate?",
+      "What breaks first at 10x requests, and how do you protect the ranker?",
+    ],
+  },
   category: "machine-learning",
   difficulty: "hard",
   companies: ["Netflix", "Google", "ByteDance"],

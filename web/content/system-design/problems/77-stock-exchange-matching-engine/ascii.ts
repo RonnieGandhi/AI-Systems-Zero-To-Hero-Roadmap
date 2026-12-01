@@ -41,9 +41,9 @@ export const architectureAscii = `
 │                    CORE MATCHING LAYER                                      │
 │                                  │                                          │
 │                           ┌──────▼──────┐                                   │
-│                           │  Sequencer  │ (single-threaded per partition)   │
-│                           │             │                                   │
-│                           │  Assign     │                                   │
+│                           │  Sequencer  │ (one thread per partition)        │
+│                           │             │ Each partition has its own WAL,   │
+│                           │  Assign     │ standby and seq_num counter       │
 │                           │  seq_num    │                                   │
 │                           │  (monotonic │                                   │
 │                           │   counter)  │                                   │
@@ -53,7 +53,7 @@ export const architectureAscii = `
 │                           │  + replicate│                                   │
 │                           │  to standby │                                   │
 │                           └──────┬──────┘                                   │
-│                                  │                                          │
+│                                  │  N = 64 partitions of ~156 instruments   │
 │            ┌─────────────────────┼─────────────────────┐                    │
 │            │                     │                     │                    │
 │     ┌──────▼──────┐       ┌──────▼──────┐       ┌──────▼──────┐             │
@@ -66,8 +66,8 @@ export const architectureAscii = `
 │     │             │       │             │       │             │             │
 │     │  Single-    │       │  Single-    │       │  Single-    │             │
 │     │  threaded   │       │  threaded   │       │  threaded   │             │
-│     │  per        │       │  per        │       │  per        │             │ 
-│     │  instrument │       │  instrument │       │  instrument │             │
+│     │  per book   │       │  per book   │       │  per book   │             │ 
+│     │  pinned core│       │  pinned core│       │  pinned core│             │
 │     │             │       │             │       │             │             │
 │     │  Ring Buffer│       │  Ring Buffer│       │  Ring Buffer│             │
 │     │  (LMAX      │       │  (LMAX      │       │   Disruptor)│             │

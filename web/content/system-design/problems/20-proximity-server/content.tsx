@@ -220,7 +220,7 @@ Approach 1: Cell-based (GeoHash / QuadTree)
     Produces more candidates than needed because rectangle corners extend beyond radius
     
   Optimization: use tighter cells (resolution 6: ~1.2 km)
-    More cells to query (25 cells for 5 km radius at res 6 vs 9 at res 5)
+    More cells to query (about 140 cells for a 5 km radius at res 6, a 10 km by 10 km box over 1.2 km by 0.6 km cells, vs 9 at res 5)
     Fewer false positives, resulting in less post-filtering
 
 Approach 2: Sorted distance (brute force in memory)
@@ -317,7 +317,7 @@ export const content: ProblemContent = {
   difficulty: "easy",
   companies: ["Uber", "Lyft", "Google", "Meta", "Airbnb"],
   apiErrorDomains: ["realtime"],
-  relatedConcepts: ["05-consistent-hashing", "06-sql-vs-nosql", "12-caching-patterns-and-invalidation", "31-system-design-interview-patterns"],
+  relatedConcepts: ["05-consistent-hashing", "06-sql-vs-nosql", "12-caching-patterns-and-invalidation", "31-system-design-interview-patterns", "41-geospatial-indexing-geohash-quadtree-and-s2"],
   seniorDepth: {
     "slug": "20-proximity-server",
     "targetLevel": "senior",

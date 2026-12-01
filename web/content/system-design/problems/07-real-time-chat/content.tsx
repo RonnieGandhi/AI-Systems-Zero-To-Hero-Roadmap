@@ -288,6 +288,8 @@ export const content: ProblemContent = {
     "31-system-design-interview-patterns",
     "12-caching-patterns-and-invalidation",
     "17-message-queues-fundamentals",
+    "37-backpressure-and-load-shedding",
+    "39-real-time-delivery-websocket-sse-and-polling",
   ],
   seniorDepth: {
     slug: "07-real-time-chat",
@@ -344,7 +346,7 @@ export const content: ProblemContent = {
       {
         question: "How do you scale WebSocket connections to 10 million concurrent users across chat servers?",
         answer:
-          "WebSocket connections are stateful TCP connections terminated at an edge gateway fleet. Each gateway instance manages approximately 100,000 concurrent sockets using event-driven I/O (such as epoll on Linux or kqueue on BSD), requiring roughly 3 GB of RAM per instance for 64 KB connection buffers. Around 100 chat servers support 10 million active connections. A central Session Service backed by Redis maps each user ID to a collection of active device session descriptors. L4 load balancers distribute long-lived TCP connections across the gateway fleet, while TLS termination occurs at a TLS-aware edge proxy/gateway layer (or L7 ingress), and heartbeats sent every 30 seconds refresh connection leases in Redis.",
+          "WebSocket connections are stateful TCP connections terminated at an edge gateway fleet. Each gateway instance manages approximately 100,000 concurrent sockets using event-driven I/O (such as epoll on Linux or kqueue on BSD), requiring roughly 6.4 GB of RAM per instance for 64 KB connection buffers. Around 100 chat servers support 10 million active connections. A central Session Service backed by Redis maps each user ID to a collection of active device session descriptors. L4 load balancers distribute long-lived TCP connections across the gateway fleet, while TLS termination occurs at a TLS-aware edge proxy/gateway layer (or L7 ingress), and heartbeats sent every 30 seconds refresh connection leases in Redis.",
         level: "senior",
       },
       {

@@ -51,6 +51,7 @@ const rpoVsRto = `RPO 0 (zero data loss):
 RPO 1 minute:
   Requires: async replication + WAL shipping every minute
   Primary writes freely → ships WAL logs to DR every 60 seconds
+  Async replication: no added write latency, but RPO = replication lag at the moment of failure
   Use for: E-commerce orders, user data
 
 RPO 1 hour:
@@ -220,9 +221,9 @@ export const content: ProblemContent = {
       ]
     },
     "probes": [
-      { "question": "How would you design RPO/RTO definitions?", "answer": "Invariant: each service tier has explicit recovery targets. Tier 1 (payments): RPO 0 (sync replication), RTO 5 min. Tier 2 (user data): RPO 1 hour (hourly incremental), RTO 15 min. Tier 3 (analytics): RPO 24 hours, RTO 4 hours. Document in service catalog. 500 TB production data across tiers. DR runbook per tier with automated steps.", "level": "senior" },
-      { "question": "How would you design incremental backups?", "answer": "Invariant: no more than 1 hour of data loss for Tier 2. Full backup weekly (500 TB compressed to ~200 TB). Incremental hourly (25 TB/day change rate = ~1 TB/hour compressed). Block-level dedup reduces storage 3-5x. Retention: 30 days hot, 1 year warm, 7 years cold. Total ~5 PB with dedup. Verify backup integrity via checksum on write.", "level": "senior" },
-      { "question": "How would you design cross-region replication?", "answer": "Invariant: regional disaster doesn't lose data. Async replication to secondary region (RPO ~minutes for Tier 1 with sync, ~1 hour for Tier 2). 3-2-1 rule: 3 copies, 2 media types, 1 offsite. Cross-region backup storage in separate cloud region. Restore throughput: 556 GB/sec needed for 15-min RTO on 500 TB.", "level": "senior" },
+      { "question": "How would you design RPO/RTO definitions?", "answer": "Invariant: each service tier has explicit recovery targets. Tier 1 (payments): RPO 0 (sync replication), RTO 5 min. Tier 2 (orders and user data): RPO about 1 minute with async replication and WAL shipping every minute, and never more than 1 hour because the hourly incrementals are the backstop, RTO 15 min. Tier 3 (analytics): RPO 1 hour from hourly backups with no replication, RTO 4 hours. Document in service catalog. 500 TB production data across tiers. DR runbook per tier with automated steps.", "level": "senior" },
+      { "question": "How would you design incremental backups?", "answer": "Invariant: backups alone never lose more than 1 hour of data for Tier 2 or Tier 3. Full backup weekly (500 TB compressed to ~200 TB). Incremental hourly (25 TB/day change rate = ~1 TB/hour compressed). Block-level dedup reduces storage 3-5x. Retention: 30 days hot, 1 year warm, 7 years cold. Total ~5 PB with dedup. Verify backup integrity via checksum on write.", "level": "senior" },
+      { "question": "How would you design cross-region replication?", "answer": "Invariant: a regional disaster never loses more data than each tier's RPO allows. Tier 1 replicates synchronously to the secondary region, so its RPO is about zero, at the cost of one inter-region round trip (about 20 to 100 ms) on every write. Tier 2 replicates asynchronously, so its RPO equals the replication lag at the moment of failure, up to about a minute with WAL shipping every minute, and the hourly incrementals cap the loss at 1 hour even if the replica is lost too. Tier 3 has no replication and relies on hourly backups copied to the secondary region, so its RPO is 1 hour. Alert when replication lag approaches the RPO. 3-2-1 rule: 3 copies, 2 media types, 1 offsite. Cross-region backup storage in separate cloud region. Restore throughput: 556 GB/sec needed for 15-min RTO on 500 TB.", "level": "senior" },
       { "question": "How would you design failover orchestration?", "answer": "Invariant: failover completes within RTO without manual steps for Tier 1. Automated: health check failure → promote read replica → update DNS (Route 53 failover) → notify on-call. Runbook for Tier 2/3 with manual approval gate. Chaos engineering validates quarterly. DNS TTL 60s for fast cutover. Test failover monthly in staging.", "level": "staff" },
       { "question": "How would you design DR drills?", "answer": "Invariant: backups are verified restorable, not just created. Quarterly full restore drill: pick random backup → restore to isolated environment → run smoke tests → measure actual RTO. Monthly incremental restore test. Document gaps between expected and actual RTO. Game day: simulate regional failure with traffic shift. Alert if drill RTO exceeds SLO.", "level": "staff" },
       { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Backup window exceeds interval: 25 TB/day incremental becomes 250 TB/day, so hourly backup takes > 1 hour, missing RPO. Mitigation: parallelize backup streams, incremental forever (no full after initial), snapshot-based backup (EBS and PD snapshots). Alert on backup duration > 80% of interval.", "level": "senior" }
@@ -236,7 +237,7 @@ export const content: ProblemContent = {
       "slos": [
         { "metric": "Backup success rate", "target": "100% per scheduled run", "rationale": "Failed backup = unknown RPO for affected data" },
         { "metric": "RTO (Tier 1 services)", "target": "< 5 minutes", "rationale": "Automated failover with DNS cutover" },
-        { "metric": "RPO (Tier 2 services)", "target": "< 1 hour", "rationale": "Hourly incremental backup cadence" },
+        { "metric": "RPO (Tier 2 services)", "target": "< 1 hour worst case (about 1 minute with replication)", "rationale": "Hourly incremental backups bound the loss, and WAL shipping every minute normally does better" },
         { "metric": "DR drill success rate", "target": "100% quarterly", "rationale": "Untested backups are liability" }
       ],
       "incidents": [

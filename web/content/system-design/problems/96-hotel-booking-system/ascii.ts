@@ -51,4 +51,13 @@ Booking path: Booking Service → Redis hold (TTL 15m) → Payment Svc →
               Kafka booking-events → Notification Service
 Refresh path: Kafka inventory-updates → bitmap refresh (every 30s and
               on every booking or cancellation)
+
+Load targets (busiest second of a normal day, 5x at the holiday peak):
+  50K searches/s and 5K booking attempts/s, which is 3,125 hold requests
+  plus 1,875 confirmations at a 60% hold-to-confirm rate.
+  Holiday peak: 250K searches/s and 25K attempts/s (15,625 holds + 9,375
+  confirmations). Only confirmations lock room-night rows.
+Daily demand: 50M rooms x 65% occupancy / 3-night stays = ~10.8M confirmed
+  bookings per day, about 125/s on average, so 5K/s is peak headroom (~15x)
+  and not a daily rate.
 `;

@@ -19,7 +19,8 @@ const ftRows = [
   { concern: "Brute force", solution: "Rate limit of 5 failed login attempts per 15 min per email, with CAPTCHA after 3 failures" },
   { concern: "Credential stuffing", solution: "Check passwords against the HaveIBeenPwned API and flag compromised accounts" },
   { concern: "Token theft", solution: "Short access token TTL (15 min), refresh token rotation with reuse detection, and device binding" },
-  { concern: "Routine key rotation", solution: "A new signing key every month, while the old key stays in the JWKS for verification only during a 30-day overlap so no valid token is rejected" },
+  { concern: "Routine key rotation", solution: "A new signing key every month, published in the JWKS before it signs, while the old key stays in the JWKS for verification only during a 30-day overlap so no valid token is rejected" },
+  { concern: "Primary region signing outage", solution: "The standby region's signing key is already published in the JWKS, so the promoted standby can sign at once without a JWKS change or a gateway cache refresh" },
   { concern: "Signing key compromise", solution: "The compromised key is removed from the JWKS at once and the removal is pushed to every gateway, so forged tokens fail verification. It is never kept as verify-only" },
 ];
 
@@ -50,9 +51,9 @@ export const content: ProblemContent = {
     decisions: [
       { choice: "Authorization code with PKCE, never implicit", why: "An intercepted code cannot be exchanged without the `code_verifier`, and no client secret sits in a mobile binary." },
       { choice: "RS256 JWT checked at the gateway against a cached JWKS", why: "Validation needs no call to the auth service, and any service can verify without a shared secret." },
-      { choice: "15 minute access tokens with rotating refresh tokens", why: "Reuse of an invalidated refresh token signals theft and revokes every token for that user." },
+      { choice: "15 minute access tokens with rotating refresh tokens", why: "Reuse of an invalidated refresh token signals theft and revokes the user's refresh tokens. Thirty days is a sliding inactivity window." },
       { choice: "Redis blocklist keyed by `jti` with TTL equal to remaining life", why: "It allows emergency revoke before expiry and cleans itself up as tokens expire." },
-      { choice: "Argon2id for password hashing", why: "At 64MB and about 200ms per hash, GPU attacks become infeasible, but login becomes the CPU-bound path." },
+      { choice: "Argon2id for password hashing", why: "At 64MB and about 200ms per hash, GPU cracking gets far costlier, but login becomes the CPU-bound path." },
     ],
     numbers: [
       { label: "token validations per second", value: "500K" },
@@ -134,25 +135,25 @@ export const content: ProblemContent = {
       {
         question: "Why use the authorization code flow with PKCE instead of the implicit flow for a mobile app or SPA?",
         answer:
-          "A public client cannot keep a secret, and the implicit flow returns the token in the URL fragment where browser history, logs and other apps can read it. With PKCE the client sends code_challenge = SHA256(code_verifier) to /authorize and proves it holds the code_verifier at /token, so an intercepted authorization code is useless on its own. The code lives 60 seconds in Redis and is single use, and the state parameter blocks CSRF on the redirect. The cost is one extra round trip to the token endpoint, which is cheap because logins are 50K per second against 500K validations.",
+          "A public client cannot keep a secret, and the implicit flow returns the access token in the URL fragment, where browser history, page scripts and other apps that see the redirect can read it, which is why RFC 9700 says clients should not use it. With PKCE the client sends code_challenge = BASE64URL(SHA256(code_verifier)) with code_challenge_method=S256 to /authorize and proves it holds the code_verifier at /token, so an intercepted authorization code is useless on its own. The method must be sent explicitly because RFC 7636 defaults to plain when it is omitted. The code lives 60 seconds in Redis and is single use (RFC 6749 allows up to 10 minutes), and the state parameter blocks CSRF on the redirect. The cost is one extra round trip to the token endpoint, which is cheap because logins are 50K per second against 500K validations.",
         level: "senior",
       },
       {
         question: "How does the gateway validate a JWT in under 5 ms without calling the auth service?",
         answer:
-          "The gateway verifies the RS256 signature locally against a cached JWKS keyed by kid, then checks exp, iss and aud and reads the roles from the claims. The signature check takes under 1 ms, and the p99 target of under 5 ms leaves room for the optional Redis lookup of revoked_token:{jti}. The JWKS is cached for 1 hour and force-refreshed once when an unknown kid appears, and RS256 means any service can verify without a shared secret. The trade-off is that claims are readable and frozen for 15 minutes, so no PII goes in the payload and a role change takes up to 15 minutes to reach JWT-based checks.",
+          "The gateway verifies the RS256 signature locally against a cached JWKS keyed by kid, then checks exp, iss and aud and reads the roles from the claims. It pins the algorithm to RS256 and the type to at+jwt instead of trusting the token header, as RFC 8725 and RFC 9068 advise, so a token cannot pick alg none or HS256 and an ID token cannot be replayed as an access token. The signature check takes under 1 ms, and the p99 target of under 5 ms leaves room for the optional Redis lookup of revoked_token:{jti}. The JWKS is cached for 1 hour and force-refreshed once when an unknown kid appears, and RS256 means any service can verify without a shared secret. The trade-off is that claims are readable and frozen for 15 minutes, so no PII goes in the payload and a role change takes up to 15 minutes to reach JWT-based checks.",
         level: "senior",
       },
       {
         question: "How do you rotate signing keys without rejecting valid tokens, and how does that differ from a compromised key?",
         answer:
-          "Routine rotation is monthly. A new kid starts signing and the old kid stays in the JWKS for verification only during a 30 day overlap, far longer than the 15 minute token life plus the 1 hour JWKS cache, so no valid token is rejected. A compromised key is the opposite case because it must never remain trusted for verification. Its kid is removed from the JWKS at once and the removal is pushed to every gateway over the revocation bus, since waiting for the 1 hour cache to expire would keep trusting it. Bumping token_version cannot stop forged tokens because the attacker controls the claims, so removal from the JWKS is the control that matters, and every live access token signed by that kid fails with 401, so clients must obtain new tokens.",
+          "Routine rotation is monthly and follows the order in OpenID Connect Core section 10.1.1. The new public key is published in the JWKS first, the gateways pick it up within the 1 hour cache, and only then does the new kid start signing, so no gateway meets a kid it has never seen. The old kid then stays in the JWKS for verification only during a 30 day overlap. The minimum overlap is the 15 minute token life plus the 1 hour JWKS cache plus about 5 minutes of clock skew, which is 1 hour 20 minutes, so 30 days is a 540x safety margin for slow third-party caches and rollback, and it costs only one extra public key because the old private key stops signing at the switch. A compromised key is the opposite case because it must never remain trusted for verification. Its kid is removed from the JWKS at once and the removal is pushed to every gateway over the revocation bus, since waiting for the 1 hour cache to expire would keep trusting it. Bumping token_version cannot stop forged tokens because the attacker controls the claims, so removal from the JWKS is the control that matters, and every live access token signed by that kid fails with 401, so clients must obtain new tokens.",
         level: "staff",
       },
       {
         question: "A refresh token is stolen. How does rotation detect it, and what is the blast radius?",
         answer:
-          "Every refresh issues a new access and refresh pair and invalidates the old token, but the old row stays in PostgreSQL marked revoked so that reuse can be recognized. Whichever party presents the old token second finds a revoked row, which signals theft, and the service revokes every refresh token for that user. The blast radius is that all of the user's devices must log in again, which is rare and safe. A false positive is possible when a client loses the response and retries, so clients persist the new token before using it, and the refresh endpoint is rate limited to 10 per minute per user.",
+          "Every refresh issues a new access and refresh pair and invalidates the old token, but the old row stays in PostgreSQL marked revoked so that reuse can be recognized. Whichever party presents the old token second finds a revoked row, which signals theft, and the service cannot tell which of the two is the thief. RFC 9700 section 4.14.2 responds by revoking the active refresh token. This design revokes every refresh token of that user, which is one UPDATE on the user's shard because the table is sharded by user_id, and the blast radius is that all of the user's devices must log in again, which is rare and safe. The thief's current access token still works for up to 15 minutes unless its jti is blocklisted. A false positive is possible when a client loses the response and retries, so clients persist the new token before using it, and the refresh endpoint is rate limited to 10 per minute per user. The retained rows have a storage cost, covered under Refresh Token TTL, Reuse Detection and What Revocation Costs.",
         level: "staff",
       },
       {
@@ -170,7 +171,7 @@ export const content: ProblemContent = {
       {
         question: "What do users see if the auth service is down for 20 minutes?",
         answer:
-          "Gateways keep validating JWTs because validation needs only the cached JWKS, so existing sessions work until each 15 minute access token expires. After that clients get 401 and cannot refresh until the service returns, but their 30 day refresh tokens stay valid, so nobody has to log in again once it recovers. The outage the design absorbs is therefore about one access token lifetime. That is why login, refresh and signing run active-passive with a promoted standby, and why the target is 99.999%, which allows about 5 minutes of downtime per year.",
+          "Gateways keep validating JWTs because validation needs only the cached JWKS, so existing sessions work until each 15 minute access token expires. After that clients get 401 and cannot refresh until the service returns, but their 30 day refresh tokens stay valid, so nobody has to log in again once it recovers. The outage the design absorbs is therefore about one access token lifetime. That is why login, refresh and signing run active-passive with a promoted standby whose signing key is already published in the JWKS, and why the target is 99.999%, which allows about 5 minutes of downtime per year.",
         level: "staff",
       },
       {
@@ -212,7 +213,7 @@ export const content: ProblemContent = {
         description:
           "An OIDC provider for third-party apps with a consent screen and client registry, a SAML bridge, per-tenant RBAC and global session revocation over Kafka. Signing keys move into an HSM. Validation runs in every region while login, refresh and signing run active-passive to reach 99.999%.",
         components: ["OIDC consent and client registry", "SAML bridge", "HSM key management", "Global revocation bus", "Active-passive mint path failover"],
-        trigger: "Compliance requires FIPS 140-2 key storage.",
+        trigger: "Compliance requires FIPS 140-3 validated key storage.",
       },
     ],
     operational: {
@@ -273,7 +274,7 @@ export const content: ProblemContent = {
         "Argon2id hashing on the login path, with about 10,000 hashes in flight at 50K logins per second",
         "Redis memory for 500M active sessions plus the revocation blocklist",
         "HSM signing operations for up to 60K access tokens per second (50K logins plus 10K refreshes)",
-        "PostgreSQL refresh_tokens writes (up to 60K inserts per second) and 90 day Kafka retention for audit",
+        "PostgreSQL refresh_tokens writes (up to 60K inserts per second) and about 155B retained rows (roughly 47 TB) that reuse detection keeps for 30 days, plus 90 day Kafka retention for audit",
         "MFA SMS costs (prefer TOTP and WebAuthn)",
       ],
       multiRegion:
@@ -292,7 +293,7 @@ export const content: ProblemContent = {
           <p>Start by asking your interviewer whether you are building an identity provider or integrating one. Confirm OAuth 2.0 flows, enterprise SAML SSO, and whether MFA is in scope for this round.</p>
           <ul>
             <li><strong>User registration and login</strong>: Email and password, plus social login (Google, GitHub, Apple)</li>
-            <li><strong>OAuth 2.0 provider</strong>: Issue access and refresh tokens, and support the authorization code, PKCE and client credentials flows</li>
+            <li><strong>OAuth 2.0 provider</strong>: Issue access and refresh tokens, and support the authorization code flow (with PKCE for public clients) and the client credentials flow</li>
             <li><strong>Single Sign-On (SSO)</strong>: Login once, access multiple applications (SAML 2.0 and OIDC)</li>
             <li><strong>Multi-Factor Authentication (MFA)</strong>: TOTP, SMS OTP, WebAuthn/passkeys</li>
             <li><strong>Role-Based Access Control (RBAC)</strong>: Users have roles, and roles have permissions</li>
@@ -367,7 +368,11 @@ export const content: ProblemContent = {
   - JSON/JWT tokens, REST-friendly, mobile-native
   - Built on OAuth 2.0 authorization code + PKCE
   - Use for: SaaS apps, mobile, SPAs, microservices
-  - Flow: /authorize -> code -> /token -> id_token + access_token
+  - Flow: /authorize (scope includes openid, plus state and nonce) -> code
+          -> /token -> id_token + access_token
+  - The client validates the id_token: signature, iss, aud, exp and nonce
+  - The access token is for APIs and the id_token is for the client, so the
+    gateway rejects an id_token presented as an access token
 
 SAML 2.0, the enterprise legacy option:
   - XML assertions, browser POST binding, heavier
@@ -385,11 +390,29 @@ Hybrid architecture:
           <section>
             <h3>JWKS Rotation and Key Compromise</h3>
             <p>Routine rotation and key compromise are two different procedures, and mixing them up is the classic mistake. In routine rotation the old key is still trustworthy, so it stays in the JWKS for verification only until its tokens have expired. After a compromise the old key is no longer trustworthy, so it must leave the JWKS immediately and must never remain verify-only.</p>
-            <CodeBlock language="text" code={`Routine rotation (monthly):
-  - Publish public keys at /.well-known/jwks.json with a kid header
-  - Add the new key and sign new tokens with the new kid
-  - The old key stays in the JWKS for verification only (30-day overlap),
-    far longer than the 15 min token life plus the 1 hour gateway cache
+            <CodeBlock language="text" code={`Routine rotation (monthly), publish first as OpenID Connect Core section 10.1.1 describes:
+  - Public keys live at /.well-known/jwks.json (the jwks_uri of the discovery document),
+    and every token header carries the kid of its signing key
+  1. Publish the new public key in the JWKS while the old key still signs
+  2. Wait longer than the 1 hour gateway cache, so every gateway already holds the new key
+  3. Switch signing to the new kid, and the old private key stops signing at this moment
+  4. The old public key stays in the JWKS for verification only (30-day overlap)
+  5. After the overlap, remove the old kid
+
+Overlap arithmetic:
+  minimum = 15 min token life + 60 min gateway cache + about 5 min clock skew = 80 min
+  chosen  = 30 days = 43,200 min, which is 540x the minimum
+  It covers slow third-party caches and a rollback, and it costs one extra public key
+  because the old private key no longer signs.
+
+Standby signing key (active-passive regions):
+  - The standby region has its own HSM-backed key and kid, published in the JWKS from the
+    moment it is created and rotated on the same monthly schedule
+  - On failover the promoted standby signs immediately. An unpublished kid would force every
+    gateway to fetch the JWKS from the auth service that may be the thing that failed
+  - Cost: a second private key to protect, and the same remove-at-once procedure on compromise
+  - In steady state the JWKS holds the active kid, the standby kid and, during the overlap,
+    the previous kid
 
 Gateway caches the JWKS for 1 hour. On an unknown kid:
   1. Force refresh the JWKS (don't wait for the TTL)
@@ -409,26 +432,34 @@ Key compromise incident (the compromised kid is never kept as verify-only):
           <section>
             <h3>OAuth 2.0 Authorization Code Flow with PKCE</h3>
             <p>PKCE is mandatory for public clients because a mobile binary or a SPA cannot keep a client secret. The code_verifier stays on the client, so an attacker who intercepts the authorization code cannot exchange it. The flow has six steps.</p>
-            <CodeBlock language="text" code={`1. Client generates code_verifier + code_challenge = SHA256(code_verifier)
-2. Client redirects to auth server: GET /authorize?response_type=code&code_challenge=...
+            <CodeBlock language="text" code={`1. Client creates a random code_verifier (43 to 128 characters from A-Z a-z 0-9 - . _ ~)
+   and code_challenge = BASE64URL(SHA256(ASCII(code_verifier)))
+2. Client redirects to auth server:
+   GET /authorize?response_type=code&client_id=...&redirect_uri=...&scope=openid profile
+       &state=...&nonce=...&code_challenge=...&code_challenge_method=S256
 3. User authenticates (login + MFA if enabled)
-4. Auth server redirects back with authorization code
-5. Client exchanges code for tokens at POST /token
-6. Auth server validates code + verifier, returns tokens
+4. Auth server redirects back to the registered redirect_uri with ?code=...&state=...
+5. Client checks that state matches, then exchanges the code at POST /token:
+   grant_type=authorization_code&code=...&redirect_uri=...&client_id=...&code_verifier=...
+6. Auth server checks the code (unused, unexpired, same client and redirect_uri), recomputes
+   BASE64URL(SHA256(code_verifier)), compares it with the stored code_challenge, and
+   returns access_token, refresh_token and id_token (or invalid_grant on a mismatch)
 
 Why PKCE? Prevents authorization code interception attack.
 Without PKCE: intercepted code can be exchanged for tokens.
 With PKCE: code exchange requires code_verifier that only original client has.
+Always send code_challenge_method=S256, because RFC 7636 defaults to plain when it is omitted.
 
-Code handling: the code lives 60s in Redis (auth_code:{code}) and is single use.
-The state parameter on the redirect prevents CSRF.`} />
+Code handling: the code lives 60s in Redis (auth_code:{code}) and is single use. A code that
+is presented twice is denied and the tokens issued from it are revoked (RFC 6749 section 4.1.2).
+The state parameter on the redirect prevents CSRF. Redirect URIs are compared as exact strings.`} />
           </section>
 
           <section>
             <h3>JWT Token Structure and Validation</h3>
             <p>The gateway validates the access token with nothing but the cached public key, which is what makes 500K validations per second possible. The payload is only base64 encoded, so it carries identifiers and roles but no PII.</p>
             <CodeBlock language="text" code={`Access token (JWT):
-  Header: { "alg": "RS256", "kid": "key-2026-03" }
+  Header: { "alg": "RS256", "typ": "at+jwt", "kid": "key-2026-03" }
   Payload: {
     "sub": "user-uuid", "iss": "https://auth.example.com",
     "aud": "api.example.com", "exp": 1773475200, "jti": "token-uuid",
@@ -437,7 +468,8 @@ The state parameter on the redirect prevents CSRF.`} />
   }
 
 Validation at API Gateway (stateless signature check, < 1ms):
-  1. Decode JWT -> get kid, look up public key from JWKS
+  1. Decode the header and require alg = RS256 and typ = at+jwt (RFC 8725 and RFC 9068,
+     never let the header pick the algorithm, and reject none), then look up the kid in the JWKS
   2. Verify signature, check exp, iss, aud
   3. Optionally look up revoked_token:{jti} in Redis (skipped if Redis is down)
   4. Extract roles/permissions
@@ -518,7 +550,7 @@ GET /api/v1/auth/sessions
         <div className="stack-md">
           <section>
             <h3>PostgreSQL</h3>
-            <p>PostgreSQL holds the durable identity records. Active sessions live in Redis and login history lives in ClickHouse behind Kafka, so neither is a table here. The diagram also shows <code>oauth_clients</code> (client registry with registered redirect URIs and allowed scopes) and <code>social_accounts</code> (provider identity linked to a <code>user_id</code>), which follow the same keying. The <code>refresh_tokens</code> table is sharded by <code>user_id</code>, and rotated rows stay with <code>revoked = TRUE</code> until they expire so that reuse can be detected.</p>
+            <p>PostgreSQL holds the durable identity records. Active sessions live in Redis and login history lives in ClickHouse behind Kafka, so neither is a table here. The diagram also shows <code>oauth_clients</code> (client registry with registered redirect URIs and allowed scopes) and <code>social_accounts</code> (provider identity linked to a <code>user_id</code>), which follow the same keying. The <code>refresh_tokens</code> table is sharded by <code>user_id</code>, and rotated rows stay with <code>revoked = TRUE</code> until they expire so that reuse can be detected, which is the storage cost worked out under Engineering Trade-offs.</p>
             <CodeBlock language="sql" code={`CREATE TABLE users (
     user_id UUID PRIMARY KEY,
     email VARCHAR(255) UNIQUE NOT NULL,
@@ -535,7 +567,7 @@ CREATE TABLE refresh_tokens (
     token_id UUID PRIMARY KEY,
     user_id UUID NOT NULL,               -- shard key
     token_hash VARCHAR(64) NOT NULL,     -- SHA-256 hex of the opaque token
-    expires_at TIMESTAMPTZ NOT NULL,     -- 30 days after issue
+    expires_at TIMESTAMPTZ NOT NULL,     -- 30 days after issue, each rotation starts a new 30 days
     revoked BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -613,7 +645,7 @@ SET auth_code:{code} {client_id, user_id, code_challenge, redirect_uri} EX 60`} 
               </li>
               <li>Start with OAuth 2.0 authorization code flow with PKCE for SPAs instead of implicit flow, and never store tokens in localStorage without rotation.</li>
               <li>Walk through SSO, where a central IdP issues JWT access tokens (15 min) and opaque refresh tokens (30 days) with rotation on every refresh.</li>
-              <li>Explain how refresh token rotation detects reuse, where an invalidated refresh token used again triggers revocation of all sessions as a compromise signal.</li>
+              <li>Explain how refresh token rotation detects reuse, where an invalidated refresh token used again triggers revocation of the user&apos;s refresh tokens as a compromise signal, and explain the cost of keeping the rotated rows for 30 days.</li>
               <li>Cover RBAC with roles in the JWT claims and permissions cached in Redis (5-min TTL), invalidated on role change through pub/sub.</li>
               <li>Mention credential stuffing defenses: rate limits, CAPTCHA after 3 failures, breached-password checks, step-up auth for sensitive actions.</li>
               <li>Discuss token revocation through a Redis blocklist keyed by JWT <code>jti</code> with TTL matching remaining token lifetime.</li>
@@ -641,8 +673,9 @@ SET auth_code:{code} {client_id, user_id, code_challenge, redirect_uri} EX 60`} 
 scrypt: better (memory-hard), but complex to tune.
 Argon2id: winner of Password Hashing Competition.
   Memory-hard + CPU-hard. Configurable: time, memory, parallelism.
-  Recommended: Argon2id with 64MB memory, 3 iterations, 4 threads.
-  Each hash takes ~200ms and 64MB RAM -> GPU attacks infeasible.`} />
+  Recommended: Argon2id with 64MB memory, 3 iterations, 4 threads
+  (the memory-constrained option in RFC 9106, the low-memory alternative to its 2 GiB setting).
+  Tuned so each hash takes ~200ms and 64MB RAM -> GPU cracking becomes far more expensive.`} />
           </section>
           <section>
             <h3>Refresh Token Rotation</h3>
@@ -654,7 +687,13 @@ Argon2id: winner of Password Hashing Competition.
 
 If stolen old refresh_token is used:
   It's already invalidated -> request fails
-  Detection: invalidated token reuse -> compromise detected -> revoke ALL tokens`} />
+  Detection: invalidated token reuse -> compromise detected -> revoke ALL of the user's refresh tokens`} />
+          </section>
+          <section>
+            <h3>Refresh Token TTL, Reuse Detection and What Revocation Costs</h3>
+            <p>The 30 day refresh token is a sliding inactivity window. Every rotation issues a new token with a fresh 30 day expiry, so a user who opens the app at least once a month stays signed in, a user who stays away for 30 days logs in again, and a stolen token that is never used dies within 30 days. RFC 9700 requires public clients to use rotation or sender-constrained refresh tokens but fixes no lifetime, so 30 days is a product choice that trades re-login friction against the exposure window. This design has no absolute cap, and a team that needs one stores the session start time and refuses rotation after it.</p>
+            <p>Reuse detection costs storage. A rotated row must stay until its original expiry, because a thief can replay the old token at any time before then. At up to 60K inserts per second the table gains 60,000 × 86,400 s = 5.2B rows per day, so 30 days holds about 155B rows. At roughly 300B per row (about 150B of heap tuple plus about 150B across its three indexes) that is about 47 TB, spread over the user_id shards and dropped by expiry. A compact variant keeps one row per session with the current and previous token hash and a session id in the token prefix, and it treats any token that matches neither hash as reuse. That variant holds about 500M rows (500M × 300B = 150GB), and this design moves to it if the table cost becomes the problem.</p>
+            <p>Revocation has four costs. Revoking every refresh token of a user is cheap, because it is one UPDATE on that user&apos;s shard. Access tokens cannot be recalled, so a revoked session&apos;s access token works for up to 15 minutes unless its jti is blocklisted, and that blocklist costs a Redis lookup on every request inside the 5 ms budget and makes Redis a fail-open dependency. Every device of the user must log in again, so revocation is reserved for detected reuse, a password reset and a suspected account takeover. Finally, a false positive after a lost response hits a real user, which is why clients persist the new token before using it.</p>
           </section>
           <section>
             <h3>Credential Stuffing Defense</h3>

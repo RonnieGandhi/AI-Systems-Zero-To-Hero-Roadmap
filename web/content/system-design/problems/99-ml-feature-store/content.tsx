@@ -15,9 +15,14 @@ const capacityRows = [
   { metric: "Active entities held in Redis", calculation: "Redis ceiling from the store comparison. The other entities of the 1B stay offline", value: "~100M" },
   { metric: "Online store size (baseline)", calculation: "100M active entities × 200 features × 50 B = 1 TB of raw values, provisioned at 2x for hash overhead and growth", value: "2 TB (fits in Redis cluster)" },
   { metric: "Online store size (stress case: all 1B entities in RAM)", calculation: "1B entities × 50 features × 50 B = 2.5 TB raw, and 1B × 200 features × 50 B = 10 TB raw, before replicas", value: "2.5 TB to 10 TB raw (too much RAM)" },
-  { metric: "Offline store size", calculation: "Given", value: "~100 TB (S3/Parquet)" },
   { metric: "Batch ingestion (daily)", calculation: "Given. 2 TB ÷ 86400 seconds is about 23 MB/s if spread evenly", value: "2 TB" },
   { metric: "Streaming ingestion", calculation: "Given. Each event becomes a feature update. Across 128 Kafka partitions that is about 780 events/sec per partition", value: "100K events/sec" },
+  { metric: "Streaming rows landed offline / day", calculation: "100K events/sec × 86,400 s = 8.64B rows × 32 B (entity_id, timestamp, value and created_at at 8 B each, before Parquet encoding)", value: "~0.28 TB/day" },
+  { metric: "Offline growth / day", calculation: "2 TB batch + 0.28 TB streaming rows", value: "~2.3 TB/day" },
+  { metric: "Offline retention (decision)", calculation: "Full history, deleted by whole date partition, oldest first. Longer horizons keep frozen training sets instead of raw history", value: "45 days" },
+  { metric: "Offline store size", calculation: "45 days × 2.28 TB/day = 102.6 TB, which is the ~100 TB budget. A full year would be 365 × 2.28 = 832 TB, about 8x more", value: "~100 TB (S3/Parquet)" },
+  { metric: "Online key TTL (decision)", calculation: "24 hour batch SLA + 12 hour repair window, renewed on every write", value: "36 h (129,600 s)" },
+  { metric: "Online feature TTL, streaming window", calculation: "3 × the 5 minute window of a feature such as user_clicks_last_5min", value: "15 min" },
 ];
 
 const trainingServingSkew = `What it is: Features computed differently in training vs serving leads to degraded model performance.
@@ -38,12 +43,16 @@ const pointInTimeCorrectness = `Wrong approach:
 
 Correct approach:
   For training example at time T:
-    feature_value = latest(feature WHERE timestamp <= T)
+    feature_value = latest(feature WHERE timestamp <= T AND timestamp > T - ttl)
+    no such row → the registry default, the same value serving returns after expiry
 
 Implementation:
-  1. Store features as (entity_id, timestamp, value) triples
-  2. Training join: AS OF JOIN on timestamp
-  3. Delta Lake / Apache Iceberg support time-travel queries natively`;
+  1. Store features as (entity_id, timestamp, value, created_at) rows
+  2. Training join: as-of join on timestamp, bounded by the feature's ttl
+     (native ASOF JOIN in Snowflake, ClickHouse and DuckDB, a range join in Spark)
+  3. Delete history by whole date partition, never by keeping only the latest row per entity
+  4. Delta Lake / Apache Iceberg time travel reads older table versions, but only while
+     their files are retained, so it helps reproducibility and does not replace the timestamp column`;
 
 const freshness = `Batch (Spark, daily/hourly):
   user_age_bucket, user_avg_purchase_value_30d: recomputed daily
@@ -76,12 +85,12 @@ const onlineStore = `Redis (most common choice):
 
 DynamoDB (AWS managed):
   ✓ Auto-scaling, zero ops overhead
-  ✗ Latency: 5-10ms without DAX (already over the 5ms p99 budget)
+  ✗ Latency: single-digit milliseconds without DAX, so the p99 can already pass the 5ms budget
   Best for: AWS ecosystem, medium scale
 
-Aerospike (Uber, Criteo, Twitter):
-  ✓ NVMe SSD-optimized, < 1ms latency
-  ✓ 10-100x cheaper than Redis for same data volume
+Aerospike (used by ad platforms such as Criteo):
+  ✓ NVMe SSD-optimized, the index in RAM and the data on flash, about 1ms latency
+  ✓ Much cheaper per GB than RAM-only Redis because the values sit on NVMe
   ✗ More complex to operate
   Sizing: 1B entities x 50 features x 50B = 2.5 TB raw (10 TB at 200 features)
   Best for: 1B+ entities where RAM is too expensive`;
@@ -95,7 +104,8 @@ Content-Type: application/json
   "value_type": "FLOAT",
   "description": "Average purchase amount in last 30 days",
   "source": "transactions_table",
-  "freshness_sla": "24h"
+  "freshness_sla": "24h",
+  "ttl": "36h"
 }`;
 
 const onlineRetrievalApi = `GET /api/features/online?entity=user&entity_id=123,456&features=avg_purchase_30d,click_rate_7d HTTP/1.1`;
@@ -156,6 +166,7 @@ const pgSchema = `CREATE TABLE features (
     description   TEXT,
     transformation_code TEXT,
     freshness_sla INTERVAL,
+    ttl           INTERVAL NOT NULL,  -- max age of a value, online expiry and as-of join bound
     owner_team    TEXT,
     deprecated    BOOLEAN DEFAULT FALSE
 );`;
@@ -170,7 +181,7 @@ Mitigations:
    Redis unreachable: the top 10 features are served stale for up to 5 minutes (stale-if-error)
 3. Default values: if Redis unavailable, use population median for each feature
    (degrades accuracy, preserves availability)
-4. Feature importance: top 10 features provide 80% of model accuracy
+4. Feature importance: assume the top 10 features carry about 80% of model accuracy (measure it per model)
    → keep only these critical features in the 5-minute stale-if-error window`;
 
 const materializationFailure = `Daily materialization job fails, batch features stop refreshing
@@ -179,9 +190,10 @@ Handling:
 1. Freshness alert: the age (now minus _updated_at) exceeds the feature's freshness_sla (24h for daily batch features)
 2. Notify the feature owners and trigger the job manually
 3. Keep serving the stale values with an age indicator (_updated_at)
-4. The Redis key TTL is 86400 seconds, the same as the batch cadence, so extend the TTL
-   (EXPIRE) on the affected keys while the job is down, otherwise they expire
-   and retrieval falls back to default values
+4. The batch feature TTL and the key TTL are 36 hours (129,600 seconds), which leaves a 12 hour
+   repair window after the 24 hour SLA breach. If the repair will take longer, extend the TTL
+   (EXPIRE and HEXPIRE) on the affected keys, otherwise they expire and retrieval falls back
+   to default values
 5. Streaming features are unaffected: replay feature-ingestion-stream (24h retention)
    if the materializer itself was the failing part`;
 
@@ -220,7 +232,8 @@ const kafkaEventDesign = `topics:
       - Flink or Spark Streaming jobs
       - Kafka Connect from warehouses
     consumers:
-      - Online store materializer   # Redis HSET updates (or DynamoDB item updates)
+      - Online store materializer   # Redis HSET and HEXPIRE updates (or DynamoDB item updates)
+      - Offline sink                # appends the about 0.28 TB/day of streaming rows to S3 and Parquet
 
   feature-definition-changes:
     partitions: 8              # low volume registry updates
@@ -252,7 +265,7 @@ export const content: ProblemContent = {
     archetype: "A dual-store platform where one registry definition feeds a Redis online path and an S3 offline path, and as-of joins keep training data free of future leakage.",
     decisions: [
       { choice: "One transformation definition for batch and streaming", why: "Sharing code removes skew like pandas float64 versus Java double rounding, which alone can degrade model accuracy." },
-      { choice: "Timestamped triples with an AS OF JOIN for training", why: "A label at time T takes the latest value at or before T, never the current one. Delta Lake or Iceberg supply time travel." },
+      { choice: "As-of join bounded by a per-feature ttl", why: "A label at T takes the latest value within the ttl, never the current one. 45 days at 2.3 TB/day is the 100 TB offline store." },
       { choice: "Freshness tier assigned per feature", why: "Spark daily for 30-day averages, Flink for 5-minute counters, on-demand for cart contents. Streaming costs more infrastructure." },
       { choice: "Log online features at serving time and train on them", why: "Training on the exact served values removes skew. A KS test between serving and training distributions flags drift." },
     ],
@@ -286,7 +299,7 @@ export const content: ProblemContent = {
       arch50:
         "Walk the capacity math. A retrieval reads one entity vector of 2.5 to 10 KB, so 1M retrievals per second is 2.5 to 10 GB/s if every call reaches Redis, which is why a 30 second local cache matters. Add the freshness tier per feature (daily Spark, Flink at 100K events per second, on-demand) and the online store sizing against the 1B entity universe.",
       arch75:
-        "For staff level, cover as-of joins for point-in-time correctness, training on logged serving values to remove skew, versioned feature rollout, and the Redis to Aerospike tiering decision when active entities grow from 100M toward 1B.",
+        "For staff level, cover as-of joins for point-in-time correctness and how the 45 day offline retention and the per-feature ttl bound them, training on logged serving values to remove skew, versioned feature rollout, and the Redis to Aerospike tiering decision when active entities grow from 100M toward 1B.",
     },
     preamble: {
       prompt:
@@ -323,7 +336,8 @@ export const content: ProblemContent = {
       ],
       assumptions: [
         "10,000 feature definitions, 1B registered entities, and 50 to 200 features per entity at about 50 B per value",
-        "About 100M active entities in Redis (1 TB raw, 2 TB provisioned), 1M retrievals per second, 100K streaming events per second, 2 TB of batch output per day, and about 100 TB of offline history",
+        "About 100M active entities in Redis (1 TB raw, 2 TB provisioned), 1M retrievals per second, 100K streaming events per second, 2 TB of batch output per day, and about 100 TB of offline history, which is 45 days at about 2.3 TB per day",
+        "Online TTL is set per feature in the registry, 36 hours for daily batch features and 3 times the window for streaming features, and the same ttl bounds the as-of join in training",
         "Under 5ms p99 per entity retrieval, under 1 minute freshness for streaming features, and daily batch features allowed to be up to 24 hours old",
       ],
     },
@@ -337,14 +351,20 @@ export const content: ProblemContent = {
       {
         question: "There are 1B entities but the online store is only 2 TB. How is that sized?",
         answer:
-          "One entity vector is 50 to 200 features at about 50 B each, so 2.5 KB to 10 KB. Holding all 1B entities in RAM would take 2.5 TB to 10 TB of raw values before replicas, so Redis holds only the active set. 100M active entities at 200 features is 1 TB raw, and the 2 TB provisioned is twice that for hash overhead and growth. Keys carry a 24 hour TTL so idle entities age out, and the trade-off is that an entity returning after expiry has no vector until the next streaming event or daily batch write refreshes it, so it reads registry defaults.",
+          "One entity vector is 50 to 200 features at about 50 B each, so 2.5 KB to 10 KB. Holding all 1B entities in RAM would take 2.5 TB to 10 TB of raw values before replicas, so Redis holds only the active set. 100M active entities at 200 features is 1 TB raw, and the 2 TB provisioned is twice that for hash overhead and growth. Keys carry a 36 hour TTL that every write renews, so idle entities age out within 36 hours of their last write, and the trade-off is that an entity returning after expiry has no vector until the next streaming event or daily batch write refreshes it, so it reads registry defaults.",
         level: "senior",
       },
       {
         question: "How do you guarantee point-in-time correct training data?",
         answer:
-          "The offline store keeps (entity_id, timestamp, value) triples rather than overwriting the latest value. For a label at time T the as-of join takes the latest value with a timestamp at or before T, using an AS OF JOIN in Spark or Delta Lake and Iceberg time travel. A naive join against current values leaks future information, so offline AUC looks good, such as 0.85, while online AUC drops to something like 0.75. The cost is storing every historical version and running a heavier join than a plain lookup.",
+          "The offline store keeps (entity_id, timestamp, value, created_at) rows rather than overwriting the latest value. For a label at time T the as-of join takes the latest value with a timestamp at or before T and no older than the feature's ttl, using a native ASOF JOIN where the engine has one or a range join in Spark. A naive join against current values leaks future information, so offline AUC looks good, such as 0.85, while online AUC drops to something like 0.75. The cost is storing every historical version and running a heavier join than a plain lookup.",
         level: "senior",
+      },
+      {
+        question: "How long do you keep offline history, and how does retention interact with point-in-time joins?",
+        answer:
+          "Offline retention is 45 days of full history. Batch output is 2 TB per day and streaming adds about 0.28 TB per day of rows (100K events per second × 86,400 s × 32 B), so 45 days × 2.28 TB is about 100 TB, and a full year would be about 832 TB. Retention deletes whole date partitions and never compacts history to the latest row per entity, because an as-of join needs a row at or before every label time and any fallback to the latest value leaks the future. The same registry ttl bounds the join and the online expiry, so a value older than its ttl at label time reads as the default in training exactly as it does in serving. The earliest trainable label is about 43.5 days old, which is 45 days minus a 36 hour ttl, and models that need a longer horizon save their joined training sets as versioned datasets instead of keeping more raw history.",
+        level: "staff",
       },
       {
         question: "How do you stop batch and streaming computation from drifting apart, and how do you prove it?",
@@ -361,7 +381,7 @@ export const content: ProblemContent = {
       {
         question: "What breaks first when the system grows 10x?",
         answer:
-          "Online store memory breaks first. At 10x active entities, 1B entities at 200 features is 10 TB of raw values, so the 2 TB tier would become about 20 TB at the same 2x headroom, which is too expensive in RAM. Keep the hot entities and the top features in Redis, move the long tail to Aerospike on NVMe, which is 10 to 100x cheaper for the same volume at under 1ms, and serve fewer features per model. If the 10x is traffic instead, 10M retrievals per second means 25 to 100 GB/s of reads when every call reaches Redis, so the 30 second local cache and more read replicas absorb it. Alert at 80% Redis memory so the move happens before evictions.",
+          "Online store memory breaks first. At 10x active entities, 1B entities at 200 features is 10 TB of raw values, so the 2 TB tier would become about 20 TB at the same 2x headroom, which is too expensive in RAM. Keep the hot entities and the top features in Redis, move the long tail to Aerospike on NVMe, which costs far less per GB than RAM at about 1ms, and serve fewer features per model. If the 10x is traffic instead, 10M retrievals per second means 25 to 100 GB/s of reads when every call reaches Redis, so the 30 second local cache and more read replicas absorb it. Alert at 80% Redis memory so the move happens before evictions.",
         level: "senior",
       },
       {
@@ -373,7 +393,7 @@ export const content: ProblemContent = {
       {
         question: "Redis fails over at peak traffic. What do inference servers see and how are they protected?",
         answer:
-          "Retrievals fail until a replica is promoted, so every master has a replica and the SDK keeps a local LRU cache with a 30 second TTL that rides out a short failover. For the top 10 features, which carry about 80% of model accuracy, the cache serves expired entries for up to 5 minutes as a stale-if-error fallback, and every other feature falls back to its population median. That trades accuracy for availability, and because 5 minutes is far beyond the 1 minute streaming SLA, the freshness alert must fire while the fallback is active.",
+          "Retrievals fail until a replica is promoted, so every master has a replica and the SDK keeps a local LRU cache with a 30 second TTL that rides out a short failover. For the top 10 features, which this design assumes carry about 80% of model accuracy (measure the real share per model), the cache serves expired entries for up to 5 minutes as a stale-if-error fallback, and every other feature falls back to its population median. That trades accuracy for availability, and because 5 minutes is far beyond the 1 minute streaming SLA, the freshness alert must fire while the fallback is active.",
         level: "staff",
       },
       {
@@ -411,7 +431,7 @@ export const content: ProblemContent = {
         {
           metric: "Online feature retrieval p99",
           target: "< 5ms per entity vector",
-          rationale: "Feature fetch sits inside the model inference budget, and DynamoDB without DAX at 5 to 10ms would already miss it",
+          rationale: "Feature fetch sits inside the model inference budget, and DynamoDB without DAX at single-digit milliseconds can already miss it",
         },
         {
           metric: "Streaming feature freshness",
@@ -421,7 +441,7 @@ export const content: ProblemContent = {
         {
           metric: "Batch feature freshness",
           target: "Daily features refreshed within 24 hours",
-          rationale: "The 24 hour limit matches the key TTL of 86400 seconds, so a late job pages before keys expire and retrieval falls back to defaults",
+          rationale: "The key TTL is 36 hours, 12 hours beyond the 24 hour limit, so a late job pages before keys expire and retrieval falls back to defaults",
         },
         {
           metric: "Training-serving mismatch",
@@ -451,7 +471,7 @@ export const content: ProblemContent = {
           scenario: "Daily materialization job fails",
           detection: "Job failure alert plus feature age (now minus _updated_at) exceeding the 24 hour freshness SLA",
           mitigation:
-            "Alert feature owners, serve stale values with an age indicator, extend the key TTL so they do not expire at 86400 seconds, and trigger the job manually.",
+            "Alert feature owners, serve stale values with an age indicator, extend the key TTL if the repair will outlast the 36 hour expiry, and trigger the job manually.",
         },
         {
           scenario: "Materializer consumer lag on the ingestion topic",
@@ -520,7 +540,8 @@ export const content: ProblemContent = {
         <>
           <p>Size the online store for 1M+ lookups/sec and the offline store for point-in-time training joins over billions of rows. Redis memory for hot features and S3/Parquet for historical snapshots are usually separate line items. The arithmetic below follows the method in <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">Back-of-the-Envelope Estimation</Link>.</p>
           <CapacityTable rows={capacityRows} />
-          <p>The online store is the row that needs care. All 1B entities are registered and kept offline, but Redis holds only the active ones. At 50 B per value, one entity vector is 2.5 KB to 10 KB, so putting every one of the 1B entities in RAM would take 2.5 TB to 10 TB of raw values before replicas. The 2 TB baseline is sized for about 100M active entities at 200 features, which is 1 TB raw, with 2x headroom for hash overhead and growth. Keys expire after 24 hours, so entities that go idle drop out of RAM and are still available in the offline store.</p>
+          <p>The online store is the row that needs care. All 1B entities are registered and kept offline, but Redis holds only the active ones. At 50 B per value, one entity vector is 2.5 KB to 10 KB, so putting every one of the 1B entities in RAM would take 2.5 TB to 10 TB of raw values before replicas. The 2 TB baseline is sized for about 100M active entities at 200 features, which is 1 TB raw, with 2x headroom for hash overhead and growth. The 100M figure counts the entities written inside one key TTL window. The materializer writes only entities that were active in the last 24 hours and the key TTL is 36 hours, so an entity that goes idle leaves RAM within 36 hours of its last write and is still available in the offline store.</p>
+          <p>The offline store is sized from a retention decision and not from a given total. Batch output of 2 TB per day plus about 0.28 TB per day of streaming rows grows the store by about 2.3 TB per day, so 45 days of full history is about 100 TB. History older than 45 days is deleted by whole date partition, because a model that needs a longer horizon is better served by frozen training sets (the joined output, kept with the model version) than by 8x more raw history. The point-in-time rules that depend on this retention are covered under Retention, TTL and Point-in-Time Correctness.</p>
         </>
       ),
     },
@@ -561,6 +582,32 @@ export const content: ProblemContent = {
           </section>
 
           <section>
+            <h3>Retention, TTL and Point-in-Time Correctness</h3>
+            <p>Retention decides how far back training can reach, and TTL decides how long a stored value is still trusted. Both need one rule on the offline and the online side, otherwise training and serving see different values for the same feature. The registry holds a <code>ttl</code> per feature next to its freshness SLA, and every number below follows from the capacity table.</p>
+            <ContentTable
+              headers={["Store and scope", "Retention or TTL", "What it implies"]}
+              rows={[
+                { scope: "Offline store (S3, Parquet), every row", retention: "45 days, deleted by whole date partition", implies: "45 days × 2.28 TB/day ≈ 100 TB. A full year would be about 832 TB" },
+                { scope: "Online entity hash, the whole vector", retention: "36 hours, renewed on every write", implies: "Redis holds entities written in the last 36 hours, about 100M × 200 features × 50 B = 1 TB raw and 2 TB provisioned" },
+                { scope: "Online daily batch feature, such as user_avg_purchase_value_30d", retention: "36 hours", implies: "24 hour cadence plus a 12 hour repair window, so one late job does not blank the store" },
+                { scope: "Online streaming window feature, such as user_clicks_last_5min", retention: "15 minutes", implies: "3 × the 5 minute window, so a user who stops clicking reads as the default 0 instead of a stale count" },
+              ]}
+            />
+            <p>A single TTL on the entity hash would keep a 5 minute click count alive for 36 hours, which is why each field carries its own expiry. Redis 7.4 and later support this with <code>HEXPIRE</code> on individual hash fields, while the entity key keeps its own 36 hour <code>EXPIRE</code> as the outer limit. A write that overwrites a field clears that field&apos;s TTL, so the materializer re-issues <code>HEXPIRE</code> after each <code>HSET</code>. On a store with item-level TTL only, the SDK enforces the same <code>ttl</code> at read time by comparing a per-feature update time.</p>
+            <p>These rules keep retention and TTL from reintroducing label leakage or skew.</p>
+            <ul>
+              <li><strong>One ttl on both sides</strong>: the as-of join ignores a value older than the feature&apos;s <code>ttl</code> at label time T and returns the registry default, exactly as serving does after the online field expires. Without that rule, training would see a 3 day old value where serving saw a default.</li>
+              <li><strong>A retention floor</strong>: a label at T is trainable only if retained history reaches back to T minus the feature ttl. With 45 days retained and a 36 hour ttl, the earliest usable label is about 43.5 days old, before subtracting the label&apos;s own maturation delay.</li>
+              <li><strong>Missing history stays missing</strong>: when T is older than the oldest retained row, the join returns the default or drops the example. It never falls back to the latest value, because that fallback is the future leak the as-of join exists to prevent.</li>
+              <li><strong>Retention never rewrites history</strong>: dropping whole date partitions leaves every remaining row untouched. Compacting history down to the latest row per entity would leave no row at or before an old label time, and any fallback to that row hands the model its future.</li>
+              <li><strong>Online expiry does not delete offline rows</strong>: the online TTL only frees RAM, and the offline store keeps the full 45 days for training.</li>
+              <li><strong>Late and corrected data</strong>: each row keeps its event <code>timestamp</code> and its <code>created_at</code>. A backfill keeps an old timestamp and gets a new created_at, so filtering on created_at at or before the build time reproduces an earlier training set exactly, and ignoring it lets corrected history into new sets on purpose.</li>
+              <li><strong>Time travel is not retention</strong>: Delta Lake and Iceberg can read older table versions, but only while their files are retained, which is 7 days by default for Delta deleted files. Correctness comes from the timestamp column, not from table versions.</li>
+              <li><strong>Longer horizons use frozen training sets</strong>: a model that needs more than the retained 45 days saves the output of its as-of join as a versioned Parquet dataset beside the model version. Those datasets are sized per model and sit outside the 100 TB budget.</li>
+            </ul>
+          </section>
+
+          <section>
             <h3>Feature Freshness: Batch vs Streaming vs On-Demand</h3>
             <p>Not every feature needs real-time freshness. Walk through batch, streaming, and on-demand compute, explaining how to assign SLAs per feature based on business impact.</p>
             <CodeBlock language="text" code={freshness} />
@@ -589,7 +636,7 @@ export const content: ProblemContent = {
           <p>Present online retrieval as a batch GET by entity ID, emphasizing one HMGET per entity hash for &lt;5ms p99 and local SDK caching. Offline APIs return historical snapshots keyed by event timestamp so training joins stay leakage-safe.</p>
           <section>
             <h3>Register a Feature Definition</h3>
-            <p>The registry stores one definition per feature, including its source and the freshness SLA that the monitoring layer enforces. This daily batch feature carries a 24 hour SLA, while a streaming feature would carry a 1 minute SLA.</p>
+            <p>The registry stores one definition per feature, including its source, the freshness SLA that the monitoring layer enforces and the <code>ttl</code> that bounds both online expiry and the as-of join. This daily batch feature carries a 24 hour SLA and a 36 hour ttl, while a streaming window feature would carry a 1 minute SLA and a ttl of 3 times its window.</p>
             <CodeBlock language="http" code={registerFeatureApi} />
           </section>
           <section>
@@ -623,17 +670,20 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Online Store (Redis)</h3>
-            <p>Each active entity is one Redis hash holding all of its feature values plus an <code>_updated_at</code> field, so a single HMGET returns the vector. The 24 hour EXPIRE (86400 seconds) removes idle entities and keeps the store at the active set of about 100M entities.</p>
-            <CodeBlock language="redis" code={`HSET user:123 avg_purchase_30d "45.20" click_rate_7d "0.032" last_login_hours "2.5" _updated_at "2026-03-14T10:05:00Z"
-EXPIRE user:123 86400
+            <p>Each active entity is one Redis hash holding all of its feature values plus an <code>_updated_at</code> field, so a single HMGET returns the vector. The key carries a 36 hour EXPIRE (129,600 seconds) that is renewed on every write, which removes idle entities and keeps the store at the active set of about 100M entities. Each feature field also carries its own TTL from the registry, 36 hours for daily batch features and 15 minutes for a 5 minute streaming window, set with <code>HEXPIRE</code> (Redis 7.4 or later).</p>
+            <CodeBlock language="redis" code={`HSET user:123 avg_purchase_30d "45.20" click_rate_7d "0.032" last_login_hours "2.5" clicks_last_5min "7" _updated_at "2026-03-14T10:05:00Z"
+HEXPIRE user:123 129600 FIELDS 3 avg_purchase_30d click_rate_7d last_login_hours
+HEXPIRE user:123 900 FIELDS 1 clicks_last_5min
+EXPIRE user:123 129600
 HMGET user:123 avg_purchase_30d click_rate_7d`} />
           </section>
           <section>
             <h3>Offline Store (S3 / Delta Lake / Parquet)</h3>
-            <p>Each feature has its own folder of timestamped triples, partitioned by date, which is what lets the as-of join find the value that was current at label time.</p>
+            <p>Each feature has its own folder of timestamped rows, partitioned by date, which is what lets the as-of join find the value that was current at label time. Retention deletes whole date partitions once they are 45 days old and never rewrites the rows that remain.</p>
             <CodeBlock language="yaml" code={`path: s3://feature-store/user/avg_purchase_30d/
 partitioned_by_date: date=2026-03-14/part-00000.parquet
-schema: [entity_id, timestamp, value, created_at]`} />
+schema: [entity_id, timestamp, value, created_at]
+retention: 45 days, delete oldest date partition first`} />
           </section>
           <section>
             <h3>Feature Registry (PostgreSQL)</h3>
@@ -651,12 +701,12 @@ schema: [entity_id, timestamp, value, created_at]`} />
         <div className="stack-md">
           <section>
             <h3>Online Store Failure</h3>
-            <p>A Redis failure takes feature retrieval down and, without a fallback, inference with it. The local cache has two TTLs that serve two different scenarios. In normal operation entries live for 30 seconds, which keeps cached values inside the 1 minute streaming freshness SLA. When Redis is unreachable, only the top 10 features are served stale for up to 5 minutes, because they carry about 80% of model accuracy and a 5 minute old value is better than none.</p>
+            <p>A Redis failure takes feature retrieval down and, without a fallback, inference with it. The local cache has two TTLs that serve two different scenarios. In normal operation entries live for 30 seconds, which keeps cached values inside the 1 minute streaming freshness SLA. When Redis is unreachable, only the top 10 features are served stale for up to 5 minutes, because the design assumes they carry about 80% of model accuracy and a 5 minute old value is better than none.</p>
             <CodeBlock language="text" code={onlineFailure} />
           </section>
           <section>
             <h3>Materialization Job Failure</h3>
-            <p>If the daily job fails, batch features go stale rather than missing, as long as their keys do not expire first. The key TTL equals the batch cadence, so the response is to alert, keep serving with an age indicator and extend the TTL while the job is repaired.</p>
+            <p>If the daily job fails, batch features go stale rather than missing, as long as their keys do not expire first. The key TTL is 36 hours, which leaves 12 hours between the 24 hour SLA breach and expiry, so the response is to alert, keep serving with an age indicator and extend the TTL only if the repair will outlast that window.</p>
             <CodeBlock language="text" code={materializationFailure} />
           </section>
         </div>
@@ -672,7 +722,7 @@ schema: [entity_id, timestamp, value, created_at]`} />
             <h3>Popular Feature Store Systems</h3>
             <p>Most teams adopt one of these before building their own, and each one implements the same online and offline split described above.</p>
             <ContentTable headers={["System", "Type", "Key Trait"]} rows={[
-              { system: "Feast", type: "Open source", trait: "Most popular OSS, Redis/DynamoDB + S3/BigQuery" },
+              { system: "Feast", type: "Open source", trait: "Widely used open source, Redis or DynamoDB online with S3 or BigQuery offline" },
               { system: "Tecton", type: "SaaS", trait: "Founded by Uber Michelangelo team" },
               { system: "Hopsworks", type: "Open source", trait: "Feature pipeline as first-class citizen" },
               { system: "Vertex AI", type: "GCP managed", trait: "Integrated with Vertex AI" },
@@ -702,7 +752,7 @@ user_stats = FeatureView(
     entities=[user],
     schema=[Field(name="total_purchases_7d", dtype=Float32)],
     source=FileSource(path="s3://features/user_stats.parquet"),
-    ttl=timedelta(days=1),
+    ttl=timedelta(hours=36),  # 24 h daily cadence + 12 h repair window, bounds the as-of join
 )
 
 # Training (offline: point-in-time join)
@@ -738,6 +788,7 @@ online_features = store.get_online_features(
               <li>Mention the materialization pipeline: running batch computations and pushing feature records to an online key-value store for serving.</li>
               <li>Cover training-serving skew detection as a first-class monitoring concern with drift and stability metrics.</li>
               <li>Size the online store from the active set: about 100M active entities at 200 features and 50 B is 1 TB raw in a 2 TB Redis tier, because all 1B entities would need 2.5 TB to 10 TB raw. Redis hash and TTL patterns are covered in <Link prefetch={false} href="/system-design/core-concepts/13-redis-patterns-for-interview-systems" className="content-internal-link">Redis Patterns for Interview Systems</Link>.</li>
+              <li>State the retention explicitly: 45 days of full offline history is about 100 TB at 2.3 TB per day, online TTLs are set per feature (36 hours for daily batch, 3 times the window for streaming), and the same ttl bounds the as-of join so training and serving agree on what counts as missing.</li>
               <li>Common pitfall: online serving reads the latest feature value while training used historical snapshots, causing silent model degradation.</li>
               <li>Downstream integration: features produced here feed directly into real-time prediction pipelines such as <Link prefetch={false} href="/system-design/problems/98-ad-click-prediction" className="content-internal-link">Ad Click Prediction</Link> and <Link prefetch={false} href="/system-design/problems/90-realtime-bidding-system" className="content-internal-link">Real-Time Bidding System</Link>.</li>
             </ul>
@@ -753,7 +804,7 @@ online_features = store.get_online_features(
         <div className="stack-md">
           <section>
             <h3>Online Store: Redis vs DynamoDB vs Aerospike</h3>
-            <p>Redis suits the active set of up to about 100M entities, which is how a 1B entity universe fits in a 2 TB Redis tier. Holding all 1B entities in RAM would take 2.5 TB to 10 TB of raw values, and that is the point where Aerospike on NVMe becomes the cheaper home for the long tail. DynamoDB at 5 to 10ms without DAX already exceeds the 5ms p99 retrieval budget.</p>
+            <p>Redis suits the active set of up to about 100M entities, which is how a 1B entity universe fits in a 2 TB Redis tier. Holding all 1B entities in RAM would take 2.5 TB to 10 TB of raw values, and that is the point where Aerospike on NVMe becomes the cheaper home for the long tail. DynamoDB without DAX answers in single-digit milliseconds, so its p99 can already exceed the 5ms retrieval budget.</p>
             <CodeBlock language="text" code={onlineStore} />
           </section>
 

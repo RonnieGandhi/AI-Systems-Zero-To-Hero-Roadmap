@@ -28,15 +28,31 @@ const faultToleranceRows = [
 
 const redisCommands = `# {key} = lb:weekly:game1:2026-W12
 ZADD {key} {score} {user_id}              # O(log N) insert or update
-ZREVRANK {key} {user_id}                  # O(log N) get the user's rank
-ZREVRANGE {key} 0 99 WITHSCORES           # O(log N + K) top K
-ZINCRBY {key} {delta} {user_id}           # O(log N) atomic increment
-ZREVRANGE {key} {rank - 5} {rank + 5}     # O(log N + K) neighbors`;
+ZREVRANK {key} {user_id}                  # O(log N) get the user's 0-based rank
+ZREVRANGE {key} 0 99 WITHSCORES           # O(log N + K) top K (deprecated since Redis 6.2 in favor of ZRANGE {key} 0 99 REV WITHSCORES)
+ZINCRBY {key} {delta} {user_id}           # O(log N) atomic increment, for boards without the tie-break composite
+ZREVRANGE {key} {max(0, rank - 5)} {rank + 5}  # O(log N + K) neighbors, clamp at 0 because negative indexes count from the end`;
 
-const skipListNotes = `Internal: Skip List (balanced probabilistic data structure)
-  10M members: ~20 operations per query (log₂(10M) ≈ 23)
-  Each operation: ~1µs → total: ~20µs per query
+const skipListNotes = `Internal: skip list plus a hash table (member -> score)
+  Search cost: about 2 x log₂(N) pointer hops with Redis's promotion probability of 1/4
+  10M members: log₂(10M) ≈ 23, so about 47 hops. 100M members: log₂(100M) ≈ 27, so about 53 hops
+  Each hop is a pointer dereference, so a lookup takes microseconds of server time and the
+  network round trip dominates what a client sees
+  The "27" quoted elsewhere on this page is log₂(100M), a proxy for that O(log N) cost, not a literal step count
   Memory: ~1.5 GB for 10M entries (key + score + overhead)`;
+
+const compositeUpdate = `-- KEYS[1] = board key, ARGV[1] = user_id, ARGV[2] = delta, ARGV[3] = now in whole seconds
+local MAX_TS = 9999999999
+local cur = redis.call('ZSCORE', KEYS[1], ARGV[1])
+local raw = 0
+if cur then
+  local low = math.fmod(tonumber(cur), 1e10)   -- exact, unlike a division
+  raw = (tonumber(cur) - low) / 1e10
+end
+raw = raw + tonumber(ARGV[2])
+local composite = raw * 1e10 + (MAX_TS - tonumber(ARGV[3]))
+redis.call('ZADD', KEYS[1], composite, ARGV[1])
+return { raw, composite }`;
 
 const tieBreaking = `Problem: Two users have score=1000 → who ranks higher?
 Rule: Earlier achievement = higher rank
@@ -45,14 +61,17 @@ Implementation: Encode timestamp into the score
   score_key = score x 10^10 + (MAX_TIMESTAMP - actual_timestamp)
 
 Example (MAX_TIMESTAMP = 9999999999, must be < 10^10 so it never
-         disturbs the score ordering):
+         disturbs the score ordering. Timestamps are toy values here, real epoch
+         seconds are about 1.8 x 10^9 today):
   User A: score=1000 at t=100 → key = 1000_0000000000 + 9999999899 = 10009999999899
   User B: score=1000 at t=200 → key = 1000_0000000000 + 9999999799 = 10009999999799
   User A's key > User B's key → User A ranks higher ✓`;
 
 const tieBreakPrecision = `Redis stores sorted-set scores as float64 (IEEE 754 doubles)
   Integers are exact only up to 2^53 = 9007199254740992
-  score_key = score x 10^10 + low part, so it stays exact while score < 2^53 / 10^10 ≈ 900719
+  score_key = score x 10^10 + low part (up to 9999999999), and 2^53 / 10^10 ≈ 900719.9
+  score = 900718 → at most 9007189999999999, below 2^53, so the safe cap is a raw score of 900718 (about 900K)
+  score = 900719 → can reach 9007199999999999, which is above 2^53, so it is no longer safe
 
   score = 1000     → score_key ≈ 1.0 x 10^13, inside the limit ✓
   score = 1000000  → score_key ≈ 1.0 x 10^16, above 2^53 (spacing is 2), so adjacent seconds can collapse ✗
@@ -63,7 +82,7 @@ Period-relative variant when raw scores can exceed ~900K (weekly board):
 
 const scaling = `Approach 1: Single Redis Sorted Set (recommended up to ~100M)
   100M x 150 bytes = 15 GB → fits in single large Redis instance
-  All operations still O(log N) ≈ O(27)
+  All operations still O(log N), with log₂(100M) ≈ 27
 
 Approach 2: Sharded by Score Range (for > 100M)
   Shard 0: scores 0-999 → Redis instance 0
@@ -73,7 +92,7 @@ Approach 2: Sharded by Score Range (for > 100M)
 
 Approach 3: Fenwick Tree / Binary Indexed Tree (for percentile rank)
   Score range [0, MAX_SCORE] → array of counts
-  rank(score) = prefix_sum(MAX_SCORE) - prefix_sum(score)
+  players_above(score) = prefix_sum(MAX_SCORE) - prefix_sum(score), and rank = players_above + 1
   O(log S) where S = max score range, regardless of user count`;
 
 const leaderboardRotation = `Problem: At midnight, rotate weekly leaderboard
@@ -137,7 +156,7 @@ ZADD lb:weekly:game1:2026-W12 {score_with_tiebreak} {user_id}
 HSET user:display:{user_id} name "Alice" avatar_url "..." level 42`;
 
 const whyRedisRows = [
-  { solution: "MySQL ORDER BY score", topK: "O(N log N)", userRank: "O(N)", update: "O(log N)", memory: "Disk", complexity: "High" },
+  { solution: "MySQL ORDER BY score", topK: "O(N log N) unindexed, O(log N + K) with a score index", userRank: "O(N) COUNT of higher scores", update: "O(log N) with an index", memory: "Disk", complexity: "High" },
   { solution: "Redis Sorted Set (chosen)", topK: "O(log N + K)", userRank: "O(log N)", update: "O(log N)", memory: "RAM", complexity: "Low" },
   { solution: "Fenwick Tree", topK: "O(S)", userRank: "O(log S)", update: "O(log S)", memory: "RAM", complexity: "Medium" },
   { solution: "Pre-computed ranks", topK: "O(1)", userRank: "O(1)", update: "O(N) recompute", memory: "RAM", complexity: "High" },
@@ -155,8 +174,10 @@ Topic: leaderboard-snapshots
   Low volume, emitted on each rotation
   Consumers: History Service → PostgreSQL archive of top 10K
 
-Score update path: validate → Redis ZINCRBY (< 1ms) → publish score-events → 200
-  Rank reads never touch Kafka, Kafka enables rebuild if Redis shard is lost`;
+Score update path: validate → Redis score script (ZSCORE then ZADD in Lua, < 1ms) → publish score-events → 200
+  Rank reads never touch Kafka, Kafka enables rebuild if Redis shard is lost
+  Replay applies the absolute new_score and tiebreak_key with ZADD, which is idempotent,
+  instead of re-applying deltas, which would double count`;
 
 const kafkaPayload = `{
   "lb_id": "weekly:game1",
@@ -175,7 +196,7 @@ export const content: ProblemContent = {
     kind: "hld",
     archetype: "A write-heavy score stream with cheap rank reads. Keep every board in a Redis sorted set so update, rank and top-K all stay logarithmic.",
     decisions: [
-      { choice: "One Redis sorted set per leaderboard", why: "`ZINCRBY` and `ZREVRANK` are O(log N) and `ZREVRANGE` returns top-K in one command, where SQL `ORDER BY` costs O(N log N)." },
+      { choice: "One Redis sorted set per leaderboard", why: "`ZREVRANK` is O(log N) and `ZREVRANGE` is O(log N + K), while an SQL rank is an O(N) `COUNT` of higher scores." },
       { choice: "Encode the timestamp into the score for tie-breaking", why: "`score x 10^10 + (MAX_TIMESTAMP - timestamp)` ranks the earlier achiever higher, exact in float64 below 900K." },
       { choice: "Time-bucketed keys with a current-week pointer", why: "Keys like `lb:weekly:game1:2026-W12` switch atomically with one `SET`, so rotation cannot drop an in-flight score." },
       { choice: "Kafka `score-events` partitioned by `leaderboard_id`", why: "It is the rebuild source if a Redis shard is lost. Rank reads never touch Kafka." },
@@ -208,11 +229,11 @@ export const content: ProblemContent = {
     targetLevel: "staff",
     sheetGuidance: {
       arch25:
-        "Draw one Redis sorted set per board and period, and explain why ZINCRBY, ZREVRANK and ZREVRANGE are O(log N) while SQL ORDER BY is O(N log N). Show the capacity math of 10M members x ~150 bytes = ~1.5 GB per board and ~1,000 boards = ~1.5 TB.",
+        "Draw one Redis sorted set per board and period, and explain why ZADD, ZREVRANK and ZREVRANGE are O(log N) or O(log N + K) while an SQL rank is an O(N) COUNT and an unindexed ORDER BY is O(N log N). Show the capacity math of 10M members x ~150 bytes = ~1.5 GB per board and ~1,000 boards = ~1.5 TB.",
       arch50:
         "Add the tie-break encoding `score x 10^10 + (MAX_TIMESTAMP - timestamp)` together with its float64 limit, the weekly key rotation with the current_lb_week pointer, and the Kafka score-events log that rebuilds a lost shard.",
       arch75:
-        "Cover splitting one 100M-member board across 16 shards with a heap merge, approximate global rank from a 1,000 bucket score histogram, hot board isolation, and what breaks first at 10x traffic.",
+        "Cover splitting one 100M-member board across 16 shards with a heap merge, approximate global rank from a 1,000 bucket score histogram (and why not a Count-Min Sketch), hot board isolation, and what breaks first at 10x traffic.",
     },
     preamble: {
       prompt:
@@ -220,7 +241,7 @@ export const content: ProblemContent = {
       clarifyingQuestions: [
         {
           question: "Do players need their exact global rank, or is an approximate percentile enough?",
-          why: "Exact rank means ZREVRANK on a sorted set of up to 100M members, which is about 27 skip list steps per call at 200K calls per second. A percentile such as the top 5% can come from a 1,000 bucket histogram that fits in 8 KB, so this answer decides whether the global board needs an exact structure at all.",
+          why: "Exact rank means ZREVRANK on a sorted set of up to 100M members, which is O(log N), with log₂(100M) of about 27, per call at 200K calls per second. A percentile such as the top 5% can come from a 1,000 bucket histogram that fits in 8 KB, so this answer decides whether the global board needs an exact structure at all.",
         },
         {
           question: "Which boards exist, and does each one reset or roll?",
@@ -261,19 +282,19 @@ export const content: ProblemContent = {
       {
         question: "Why a Redis sorted set instead of SQL ORDER BY or precomputed ranks?",
         answer:
-          "A sorted set is a skip list plus a hash, so ZINCRBY and ZREVRANK are O(log N) and ZREVRANGE is O(log N + K), which costs about 20 microseconds at 10M members. SQL ORDER BY is O(N log N) for a top-K and O(N) for a single rank, and precomputed ranks turn every update into an O(N) recompute. The price is memory, because each member costs about 150 bytes, so a 10M player board takes ~1.5 GB and a 100M player board takes 15 GB.",
+          "A sorted set is a skip list plus a hash, so ZADD, ZINCRBY and ZREVRANK are O(log N) and ZREVRANGE is O(log N + K), which is a handful of microseconds to a few tens of microseconds of server time at 10M members, far below the network round trip. Without an index on score, SQL ORDER BY with LIMIT costs O(N log N) for a full sort. With an index the top-K is cheap, but a single player's rank is a COUNT of higher scores that walks index entries, O(N) in the worst case, and the index adds write cost at 100K updates per second. Precomputed ranks turn every update into an O(N) recompute. The price is memory, because each member costs about 150 bytes, so a 10M player board takes ~1.5 GB and a 100M player board takes 15 GB.",
         level: "senior",
       },
       {
         question: "How do you break ties so the player who reached a score first ranks higher?",
         answer:
-          "Encode the timestamp into the sorted-set score as `score x 10^10 + (MAX_TIMESTAMP - timestamp)` with MAX_TIMESTAMP = 9999999999. An earlier timestamp leaves a larger low part, so the earlier player gets the larger composite and ranks higher without a second sort pass. I would not use a fractional composite such as `score + (1 - timestamp / MAX) x 0.0001`, because adjacent seconds differ by about 10^-14 while a float64 near 1,000 only resolves about 10^-13, so the tie-break silently disappears. Two players with the same score and the same second still tie, and Redis then orders them by member string, which keeps the order deterministic.",
+          "Encode the timestamp into the sorted-set score as `score x 10^10 + (MAX_TIMESTAMP - timestamp)` with MAX_TIMESTAMP = 9999999999. An earlier timestamp leaves a larger low part, so the earlier player gets the larger composite and ranks higher without a second sort pass. A plain ZINCRBY would add its delta to the whole composite and could not refresh the timestamp, so the Score Writer runs a small Lua script that decodes the raw score, adds the delta and writes a fresh composite, which Redis executes atomically. I would not use a fractional composite such as `score + (1 - timestamp / MAX) x 0.0001`, because adjacent seconds differ by about 10^-14 while a float64 near 1,000 only resolves about 10^-13, so the tie-break silently disappears. Two players with the same score and the same second still tie, and Redis then orders them by member string (descending for ZREVRANK and ZREVRANGE), which keeps the order deterministic. The timestamp comes from the Score Writer's clock in whole seconds, so clocks that disagree by a few seconds across writers or regions can reorder players who reached a score within that gap.",
         level: "senior",
       },
       {
         question: "What limits the tie-break encoding, and what do you change when scores get large?",
         answer:
-          "Redis stores sorted-set scores as float64, which holds integers exactly only up to 2^53 = 9,007,199,254,740,992. Dividing by 10^10 means the raw score must stay below about 900K, otherwise two composites round to the same value and the tie-break is lost without any error. If scores can exceed that, shrink the timestamp field by counting seconds from the start of the board period. A weekly board has 604,800 seconds, so a 10^6 multiplier is enough and raw scores stay exact up to about 9 x 10^9. The cost is that the multiplier becomes part of the board definition and must never change in the middle of a period.",
+          "Redis stores sorted-set scores as float64, which holds integers exactly only up to 2^53 = 9,007,199,254,740,992. Dividing 2^53 by the 10^10 multiplier means the raw score must stay below about 900K, otherwise two composites round to the same value and the tie-break is lost without any error. If scores can exceed that, shrink the timestamp field by counting seconds from the start of the board period. A weekly board has 604,800 seconds, so a 10^6 multiplier is enough and raw scores stay exact up to about 9 x 10^9. The cost is that the multiplier becomes part of the board definition and must never change in the middle of a period.",
         level: "staff",
       },
       {
@@ -285,7 +306,7 @@ export const content: ProblemContent = {
       {
         question: "A Redis shard fails over and loses recent scores. How do you recover?",
         answer:
-          "Replication is asynchronous, so the promoted replica is missing only the writes it had not yet received. The shard is restored from its RDB snapshot and AOF, then the affected boards replay score-events from Kafka, which keeps 7 days and partitions by leaderboard_id so each board replays in order. A reconciliation against the PostgreSQL audit log catches any remaining gap. A board that is older than the 7 day retention restores from RDB and AOF and replays only the tail, so it relies on the snapshots being recent.",
+          "Replication is asynchronous, so the promoted replica is missing only the writes it had not yet received. The shard is restored from its RDB snapshot and AOF, then the affected boards replay score-events from Kafka, which keeps 7 days and partitions by leaderboard_id so each board replays in order. Replay writes the absolute new_score and tiebreak_key with ZADD, so applying an event twice is harmless, whereas re-applying deltas would double count. A reconciliation against the PostgreSQL audit log catches any remaining gap. A board that is older than the 7 day retention restores from RDB and AOF and replays only the tail, so it relies on the snapshots being recent.",
         level: "staff",
       },
       {
@@ -297,19 +318,19 @@ export const content: ProblemContent = {
       {
         question: "Exact rank on a 100M player board is CPU bound. What do you give up to make it cheap?",
         answer:
-          "Memory is not the limit, because 100M x 150 bytes = 15 GB fits on one large instance. The limit is CPU, since 200K ZREVRANK calls per second at about 27 skip list steps each exceeds what one single-threaded Redis can serve. For the global board only, keep a score histogram of 1,000 buckets that takes 8 KB. Each update decrements the old bucket and increments the new one, prefix sums are rebuilt every minute, and a percentile or approximate rank is then an O(1) lookup with about 0.1% error. You give up exact rank on the global board and keep exact rank on every per-board sorted set.",
+          "Memory is not the limit, because 100M x 150 bytes = 15 GB fits on one large instance. The pressure is CPU, since 200K ZREVRANK calls per second, each O(log N) with log₂(100M) of about 27, on top of the write load, can saturate a single-threaded Redis process. Read replicas help, but each one must hold the whole 15 GB board, and splitting the board by player hash makes an exact rank cost 16 counting calls instead of one. For the global board only, keep a score histogram of 1,000 buckets that takes 8 KB. Each update decrements the old bucket and increments the new one, prefix sums are rebuilt every minute, and a percentile or approximate rank is then a bucket lookup plus one array read, off by at most one bucket's share of players (0.1% when buckets are balanced). You give up exact rank on the global board and keep exact rank on every per-board sorted set. The reason it is a histogram and not a Count-Min Sketch is that a sketch only estimates how often one exact score occurs, and it only overestimates, so it cannot answer how many players have a higher score without a distribution structure on top.",
         level: "staff",
       },
       {
         question: "How do you serve global top-K when one board is split across shards?",
         answer:
-          "Split the board by a hash of the player id into 16 sub-sets, one per master, and heap merge the top K from each shard. The merge is O(K x 16), which is about 1.6K entries for K = 100, and it runs every 60 seconds. That trades 60 seconds of staleness for a sub-second read path, which is fine for a display board but not for payout-critical ranks. Splitting by score range avoids the merge because top-K only queries the highest shard, but real score distributions are uneven, so some shards run much hotter than others.",
+          "Split the board by a hash of the player id into 16 sub-sets, one per master, and heap merge the top K from each shard. The merge reads about 1.6K entries for K = 100 (O(K x 16)), and it runs every 60 seconds. It loses nothing, because a player in the global top K must also be in the top K of their own sub-set, otherwise K better players in that sub-set would outrank them. The merge compares full composite scores, not raw scores, and breaks equal composites by member string in descending order to match what a single sorted set would return. That trades 60 seconds of staleness for a sub-second read path, which is fine for a display board but not for payout-critical ranks. Splitting by score range avoids the merge because top-K only queries the highest shard, but real score distributions are uneven, so some shards run much hotter than others.",
         level: "staff",
       },
       {
         question: "How do you build a friends leaderboard without a second data structure?",
         answer:
-          "A friends board is a filtered read of the same sorted set. The service fetches the friend IDs from the social graph, pipelines one ZSCORE per friend, and sorts the results in application memory. The cost is O(F) commands plus an in-memory sort, where F is the friend count, so it suits friend lists but would not suit follower lists with millions of entries.",
+          "A friends board is a filtered read of the same sorted set. The service fetches the friend IDs from the social graph, pipelines one ZSCORE per friend (or sends one ZMSCORE, available since Redis 6.2), and sorts the results in application memory. The cost is O(F) commands plus an in-memory sort, where F is the friend count, so it suits friend lists but would not suit follower lists with millions of entries.",
         level: "senior",
       },
     ],
@@ -341,7 +362,7 @@ export const content: ProblemContent = {
         {
           metric: "Score update latency p99",
           target: "< 5 ms",
-          rationale: "The write path must stay under 5 ms at 100K updates/sec, and ZINCRBY itself uses under 1 ms of that budget",
+          rationale: "The write path must stay under 5 ms at 100K updates/sec, and the Redis score script itself uses under 1 ms of that budget",
         },
         {
           metric: "Top-K query latency p99",
@@ -351,7 +372,7 @@ export const content: ProblemContent = {
         {
           metric: "Rank lookup latency p99",
           target: "< 50 ms",
-          rationale: "ZREVRANK takes about 27 steps even at 100M members, so the budget is spent on the network, replica reads and the display name lookup at 200K lookups/sec",
+          rationale: "ZREVRANK is O(log N), only about 27 on the log₂ scale even at 100M members, so the budget is spent on the network, replica reads and the display name lookup at 200K lookups/sec",
         },
         {
           metric: "Board freshness p99",
@@ -397,7 +418,7 @@ export const content: ProblemContent = {
         "Global board merge compute every 60 seconds",
       ],
       multiRegion:
-        "Boards are regional so players compete within a region and writes stay local. Each region runs its own Redis Cluster, and score-events flow through Kafka for cross-region sync. The global board is built by an asynchronous merge across regions every 60 seconds, so a global rank can be up to 60 seconds stale while a regional rank stays inside the 1 to 2 second budget.",
+        "Boards are regional so players compete within a region and writes stay local. Each region runs its own Redis Cluster, and score-events flow through Kafka for cross-region sync. The global board is built by an asynchronous merge across regions every 60 seconds, so a global rank can be up to 60 seconds stale while a regional rank stays inside the 1 to 2 second budget. This assumes each player has one home region. Then merging the regional top-K lists gives an exact global top K for the same reason as the shard merge, and a player who plays in several regions needs scores combined before merging.",
     },
   },
   title: "Design a Leaderboard System",
@@ -446,7 +467,7 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Redis sorted-set memory scales with player count x boards, so run the math before assuming one global ZSET fits. The baseline is ~1,000 boards at 10M members each, which is an upper bound because it sizes every board as if it were full. The multi-game, multi-region case later in this article grows that to 2,500 boards. Sharding by score range or user_id prefix is the staff-level follow-up when ZREVRANK latency degrades.</p>
+          <p>Redis sorted-set memory scales with player count x boards, so run the math before assuming one global ZSET fits. The baseline is ~1,000 boards at 10M members each, which is an upper bound because it sizes every board as if it were full. The multi-game, multi-region case later in this article grows that to 2,500 boards. The ~150 bytes per entry is an assumption for short member IDs, and the real figure depends on the member string length and Redis version, so verify it with MEMORY USAGE on a sample board. Sharding by score range or user_id prefix is the staff-level follow-up when ZREVRANK latency degrades.</p>
           <CapacityTable rows={capacityRows} />
         </>
       ),
@@ -485,7 +506,10 @@ export const content: ProblemContent = {
             <h3>Tie-Breaking Mechanism</h3>
             <p>Once scores tie, the interviewer will ask who ranks higher. Encoding the achievement timestamp into the score makes ordering deterministic without requiring a secondary sort pass.</p>
             <CodeBlock language="text" code={tieBreaking} />
-            <p>The same second can still produce two identical composites, and Redis then orders equal scores by comparing the member strings, so the user_id acts as the final deterministic tie-break.</p>
+            <p>The same second can still produce two identical composites, and Redis then orders equal scores by comparing the member strings (in descending order for ZREVRANK and ZREVRANGE), so the user_id acts as the final deterministic tie-break. The timestamp comes from the Score Writer&apos;s clock in whole seconds, so writers or regions whose clocks differ by a few seconds can reorder players who reached a score within that gap.</p>
+            <h4>Updating a composite score</h4>
+            <p>A plain ZINCRBY adds its delta to the whole composite. It would bump the low timestamp digits instead of the raw score, and it could never refresh the timestamp to the moment the player reached the new score. On a board that uses the composite, the Score Writer therefore runs a small Lua script. Redis executes a script atomically, so reading the current composite, splitting off the raw score, adding the delta and writing the new composite cannot interleave with another update to the same player. The script costs O(log N), the same as a single ZADD, and boards that do not need tie-breaking can keep using ZINCRBY directly.</p>
+            <CodeBlock language="lua" code={compositeUpdate} />
             <h4>Float64 precision limit</h4>
             <p>Redis stores sorted-set scores as float64, which represents integers exactly only up to 2^53. With a 10^10 multiplier the raw score must therefore stay below about 900K. Beyond that the low digits are rounded away and two players with different timestamps can receive the same composite, so the tie-break is lost without any error. When raw scores can grow past that bound, count seconds from the start of the board period instead of from the epoch, so the timestamp field shrinks to 604,800 values on a weekly board.</p>
             <CodeBlock language="text" code={tieBreakPrecision} />
@@ -496,7 +520,10 @@ export const content: ProblemContent = {
             <p>When a single board outgrows one Redis node or hot-key limits, evaluate sharding strategies such as score-range shards, global heap merge, or Fenwick trees for percentile-only queries. The general options are covered in <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Database Sharding and Partitioning</Link>.</p>
             <CodeBlock language="text" code={scaling} />
             <p>
-              Memory alone does not force a split at 100M players, because 15 GB fits on one large instance. CPU does, since exact global ZREVRANK at 100M is O(log 100M) ≈ 27 steps at 200K lookups/sec, which is more than a single Redis process can serve. The global board is therefore split by a hash of the player id into 16 sub-sets, one per master, and the top-K is a heap merge of the top K from each shard. For K = 100 the merge reads 16 ZREVRANGE results of 100 entries each, which is O(K x 16) ≈ 1.6K entries and takes about 27ms of compute every 60s, compared to 15 GB of RAM if the board were held in one ZSET.
+              Memory alone does not force a split at 100M players, because 15 GB fits on one large instance. CPU is the pressure, since exact global ZREVRANK at 100M is O(log 100M), with log₂ of about 27, at 200K lookups/sec on top of the write load, which can saturate a single Redis process. Read replicas help, but each one must hold the whole 15 GB board. The global board is therefore split by a hash of the player id into 16 sub-sets, one per master, about 0.94 GB each, and the top-K is a heap merge of the top K from each shard. For K = 100 the merge reads 16 ZREVRANGE results of 100 entries each, which is about 1.6K entries (O(K x 16)), and it takes a few milliseconds when the 16 calls are issued in parallel, so a refresh every 60s costs almost nothing. The split does not shrink total memory, which stays 15 GB.
+            </p>
+            <p>
+              The merge is exact, because a player in the global top K must also be in the top K of their own sub-set. Otherwise K better players in that same sub-set would outrank them. The merge has to compare the full composite scores and not the raw scores, and it breaks equal composites by member string in descending order, which matches what a single sorted set would return. An exact rank on a split board would need one ZCOUNT per sub-set, which is 16 calls per lookup, so exact rank stays on the per-board sets and the global board uses the approximate rank described next.
             </p>
             <p>
               For approximate rank on the global board only, use the score histogram described under percentile rank below. The async merge every 60s trades 60s of staleness for a sub-second read path, which is acceptable for display boards though not for payout-critical ranks.
@@ -510,7 +537,9 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Percentile Rank at Scale</h3>
-            <p>Percentile rank (&quot;top 5%&quot;) is a common staff-level follow-up at massive scale. While exact ZREVRANK works up to roughly 100M members, maintaining 1,000 score count buckets yields an O(1) lookup with negligible error. The percentile is the sum of buckets above the user&apos;s score divided by total users, and the prefix sums are refreshed every minute so that each lookup reads a single precomputed value.</p>
+            <p>Percentile rank (&quot;top 5%&quot;) is a common staff-level follow-up at massive scale. While exact ZREVRANK works up to roughly 100M members, keeping 1,000 score count buckets yields a constant-time lookup with a bounded error. Each bucket holds the number of players whose score falls in one score range, and each score update moves one player&apos;s count from the old bucket to the new one. The number of players above a user is the sum of the counts in all higher buckets plus an estimate for the part of the user&apos;s own bucket that sits above them, for example half of it. The percentile is that number divided by total players, and the prefix sums over the buckets are refreshed every minute so that each lookup is a bucket index calculation plus one array read.</p>
+            <p>The error comes only from inside the user&apos;s own bucket, so it is at most that bucket&apos;s share of all players, which is about 0.1% when 1,000 buckets are balanced. Equal-width score ranges are balanced only for an even score distribution, so for a skewed one choose the boundaries from the observed quantiles and recompute them occasionally.</p>
+            <p>The reason this is a histogram and not a Count-Min Sketch is that the two answer different questions. A Count-Min Sketch estimates how many times one specific key occurred, and its estimate can only be too high, never too low, because hash collisions add counts together. Rank asks how many players have a score higher than mine, which is a sum over a whole range of scores. A sketch cannot give that sum without a distribution structure on top of it (such as one sketch per dyadic range of scores), and summing many overestimated point counts would stack their errors. A histogram is that distribution structure in its simplest form. It stores counts per score range, so the sum over the higher ranges is exactly what rank needs.</p>
           </section>
 
           <section>
@@ -647,7 +676,7 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Percentile at 1B+ Players</h3>
-            <p>A score histogram of 1,000 buckets requires only 8 KB of RAM while retaining ±0.1% accuracy when the buckets are balanced. Each score update decrements the old bucket and increments the new bucket. Precomputing prefix sums provides O(1) rank lookups, allowing games like Candy Crush to display percentile rankings without requiring massive 15 GB sorted sets.</p>
+            <p>A score histogram of 1,000 buckets requires only 8 KB of RAM (1,000 counters of 8 bytes) while keeping the error within one bucket, which is about 0.1% of players when the buckets are balanced. Each score update decrements the old bucket and increments the new bucket. Precomputing prefix sums provides constant-time rank lookups, so a game can display percentile rankings without holding a massive 15 GB sorted set for the purpose. A histogram counts players per score range, which is what rank needs, whereas a Count-Min Sketch estimates the count of one exact score and only ever overestimates it.</p>
           </section>
         </div>
       ),

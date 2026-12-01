@@ -22,7 +22,7 @@ export const architectureAscii = `
 │     │ (wallets,    │ │ (balance     │ │ (ledger      │       │          │
 │     │  balances,   │ │  cache,      │ │  entries     │       │          │
 │     │  ledger)     │ │  idempotency,│ │  partitioned │       │          │
-│     │ 64 shards by │ │  daily_spent,│ │  by month,   │       │          │
+│     │ 64 shards by │ │  spend caps, │ │  by month,   │       │          │
 │     │ user_id      │ │  fraud rules)│ │ transactions)│       │          │
 │     └──────────────┘ └──────────────┘ └───────┬──────┘       │          │
 │                                               │              │          │

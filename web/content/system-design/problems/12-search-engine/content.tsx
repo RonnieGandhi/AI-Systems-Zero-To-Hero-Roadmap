@@ -231,7 +231,7 @@ export const content: ProblemContent = {
   slug: "12-search-engine",
   quickCard: {
     kind: "hld",
-    archetype: "A read-only scatter-gather over a document-sharded inverted index where cheap BM25 retrieval narrows to 1,000 candidates before ML reranking, inside 200 ms.",
+    archetype: "A read-only scatter-gather over a document-sharded inverted index where BM25 narrows 10K candidates to 1,000 for ML reranking, inside 200 ms.",
     decisions: [
       { choice: "Inverted index with delta-encoded posting lists", why: "Sorted doc ID lists intersect in O(n + m), and compression cuts index storage by 5x to 10x." },
       { choice: "Shard by document, not by term", why: "Updates touch one shard and load is uniform, though every query fans out to all 100 shards in the tier." },
@@ -326,7 +326,7 @@ export const content: ProblemContent = {
       },
       {
         question: "TF-IDF vs BM25: which approach is preferred and why?",
-        answer: "BM25 represents industry best practice over classical TF-IDF. In standard TF-IDF, score equals tf x log(N/df). The primary flaw is that term frequency grows linearly, meaning a document repeating 'apple' 100 times scores 10 times higher than one mentioning it 10 times. BM25 solves this by saturating term frequency, causing score contributions to plateau after roughly 3 to 5 occurrences, which prevents keyword stuffing. For formula intuition, the inverse document frequency IDF(term) = log((N - df + 0.5)/(df + 0.5)) ensures rare terms carry significantly higher weight. The overall BM25 document score is computed as Σ IDF(term) x (tf x (k1 + 1)) / (tf + k1 x (1 - b + b x docLen/avgDocLen)), using empirically tuned parameters k1 = 1.2 and b = 0.75. The document length normalization factor penalizes excessively long documents that mention query terms only incidentally. In an interview, focus on explaining the saturation intuition rather than deriving the formula. In production systems, BM25 executes stage-1 candidate retrieval to select the top 1,000 documents, while an ML ranker such as LambdaMART performs stage-2 reranking (with optional deep neural cross-encoders refining the top 100 to 200) to produce the final top 10 results.",
+        answer: "BM25 represents industry best practice over classical TF-IDF. In standard TF-IDF, score equals tf x ln(N/df). The primary flaw is that term frequency grows linearly, meaning a document repeating 'apple' 100 times scores 10 times higher than one mentioning it 10 times. BM25 solves this by saturating term frequency, causing score contributions to plateau after roughly 3 to 5 occurrences, which prevents keyword stuffing. For formula intuition, the inverse document frequency IDF(term) = ln(1 + (N - df + 0.5)/(df + 0.5)) ensures rare terms carry significantly higher weight. The +1 inside the log is the form Lucene and Elasticsearch use, and it keeps the weight above zero even for a term found in more than half of the documents, where the original unsmoothed form without the +1 turns negative. The overall BM25 document score is computed as Σ IDF(term) x (tf x (k1 + 1)) / (tf + k1 x (1 - b + b x docLen/avgDocLen)), using empirically tuned parameters k1 = 1.2 and b = 0.75. The document length normalization factor penalizes excessively long documents that mention query terms only incidentally. In an interview, focus on explaining the saturation intuition rather than deriving the formula. In production systems, BM25 executes stage-1 retrieval, gathering about 10,000 candidates from the shards and cutting them to the top 1,000, and those 1,000 are the input to stage-2 reranking by an ML ranker such as LambdaMART (with optional deep neural cross-encoders refining the top 100 to 200) to produce the final top 10 results.",
         level: "senior",
       },
       {
@@ -565,7 +565,7 @@ export const content: ProblemContent = {
               Ranking represents the deepest stage of search interviews, governed by a multi-stage pipeline combining cheap baseline retrieval with expensive machine learning reranking over candidate subsets.
             </p>
             <p>
-              <strong>Stage 1: Initial Retrieval (Coarse Filter)</strong>: Executes candidate generation across inverted index shards. In an interview setting, default boolean AND matching demonstrates posting list mechanics by intersecting doc_id lists to find documents containing all query terms. In production systems, retrieval balances recall and precision using query-dependent algorithms: OR-style candidate retrieval with minimum-should-match thresholds, Block-Max WAND (Weak AND) algorithms to prune low-scoring postings early, phrase position constraints, and query expansion tokens. The candidate retrieval phase caps the candidate set at 10,000 documents for Stage 2 scoring.
+              <strong>Stage 1: Initial Retrieval (Coarse Filter)</strong>: Executes candidate generation across inverted index shards. In an interview setting, default boolean AND matching demonstrates posting list mechanics by intersecting doc_id lists to find documents containing all query terms. In production systems, retrieval balances recall and precision using query-dependent algorithms: OR-style candidate retrieval with minimum-should-match thresholds, Block-Max WAND (Weak AND) algorithms to prune low-scoring postings early, phrase position constraints, and query expansion tokens. The candidate retrieval phase caps the first stage pool at 10,000 documents (each of the 100 shards contributes its local top 100) for Stage 2 scoring.
             </p>
             <p>
               <strong>Stage 2: Scoring (BM25 Text Relevance)</strong>: Evaluates candidate documents using BM25 (Best Matching 25), the industry standard text relevance function that balances term frequency saturation, document length normalization, and inverse document frequency, pruning candidates down to the top 1,000 documents.
@@ -577,7 +577,7 @@ export const content: ProblemContent = {
               </Link>.
             </p>
             <p>
-              <strong>Stage 4: Machine Learning Reranking (Fine-Grained Scoring)</strong>: Evaluates the top 1,000 candidate documents from Stage 1/2 using a Learning-to-Rank model such as LambdaMART across 200+ ranking signals (BM25 score, PageRank, historical CTR, freshness, domain authority, user location). A second, more computationally intensive neural sub-stage (such as BERT cross-encoders) can optionally score the top 100 to 200 candidates to select the final top 10 results for user display.
+              <strong>Stage 4: Machine Learning Reranking (Fine-Grained Scoring)</strong>: Takes the top 1,000 documents that Stage 2 keeps from the 10,000 first stage candidates as its input, and evaluates them using a Learning-to-Rank model such as LambdaMART across 200+ ranking signals (BM25 score, PageRank, historical CTR, freshness, domain authority, user location). A second, more computationally intensive neural sub-stage (such as BERT cross-encoders) can optionally score the top 100 to 200 candidates to select the final top 10 results for user display. The <Link prefetch={false} href="/system-design/problems/101-search-ranking-learning-to-rank" className="content-internal-link">Search Ranking (LTR)</Link> problem uses the same 10K first stage pool but, because it adds ANN retrieval and a cheap learned coarse ranker, it cuts the pool to 500 for its cross encoder, so 1,000 here and 500 there are different cutoffs of one funnel and not a disagreement.
             </p>
           </section>
           <section>
@@ -908,9 +908,9 @@ export const content: ProblemContent = {
               <li>
                 The BM25 formula depends heavily on <strong>Inverse Document Frequency (IDF)</strong>:
                 <br />
-                <code>IDF(q) = log((N - n(q) + 0.5) / (n(q) + 0.5))</code>
+                <code>IDF(q) = ln(1 + (N - n(q) + 0.5) / (n(q) + 0.5))</code>
                 <br />
-                Where <code>N</code> is the total documents in the corpus and <code>n(q)</code> is the count of documents containing the term.
+                Where <code>N</code> is the total documents in the corpus and <code>n(q)</code> is the count of documents containing the term. This is the smoothed form that Lucene and Elasticsearch use. The +1 inside the log keeps IDF positive for a term that appears in more than half of the documents, whereas the original form without it (the log of the bare ratio) goes negative for such terms.
               </li>
               <li>If shards computed IDF using only their local document subsets, the same term would yield divergent IDF weights across shards, rendering local BM25 scores globally incomparable.</li>
               <li>

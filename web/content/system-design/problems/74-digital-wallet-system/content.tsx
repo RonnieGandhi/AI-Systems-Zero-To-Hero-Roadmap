@@ -10,22 +10,38 @@ const capacityRows = [
   { metric: "Active wallets (monthly)", calculation: "Given", value: "30M" },
   { metric: "Transactions / day", calculation: "Given (assumption documented in value)", value: "50M" },
   { metric: "Transactions / sec (average and peak)", calculation: "Average: 50M ÷ 86,400 s ≈ 579, rounded to ~600. Peak of 5K is about 8.6x the average", value: "~600 (peak 5K)" },
-  { metric: "Ledger entries / day", calculation: "50M txns x 2 (double-entry)", value: "100M (double-entry)" },
+  { metric: "Ledger entries / day", calculation: "50M txns x 2 entries each (double-entry). The third entry of a payment with a fee is ignored in this estimate", value: "100M (double-entry)" },
   { metric: "Ledger storage / year", calculation: "Given. 100M entries/day x 365 ≈ 36.5B entries, so ~18 TB implies roughly 490 bytes per entry including indexes", value: "~18 TB" },
-  { metric: "Redis keys (active)", calculation: "Given", value: "~65M" },
+  { metric: "Redis keys (active)", calculation: "Sum of the six key families in the table below: 50M + 10M + 30M + 30M + 1.5M + 0.9M = 122.4M, rounded to ~120M", value: "~120M" },
+];
+
+const redisKeyRows = [
+  { family: "idempotency:{key}", ttl: "24 hours", live: "~50M", derivation: "One entry per transaction, so 50M per day. The TTL equals one day, so every entry of the last 24 hours is still live" },
+  { family: "daily_spent:{user_id}", ttl: "Until the next UTC midnight", live: "~10M", derivation: "One per user who sent money today. Assumption: 10M daily senders, a third of the 30M monthly actives" },
+  { family: "monthly_spent:{user_id}", ttl: "Until the end of the UTC month", live: "up to 30M", derivation: "One per wallet that sent money this month, bounded by the 30M monthly actives and highest on the last day of the month" },
+  { family: "fraud:device:{user_id}", ttl: "35 days, refreshed on use", live: "~30M", derivation: "One SET per monthly active wallet. The TTL drops wallets that have been idle for more than a month, which is why this is 30M and not 100M" },
+  { family: "fraud:velocity:{user_id}", ttl: "5 minutes", live: "up to 1.5M", derivation: "At most one per sender in the last 300 s, so 5K per second at peak x 300 s = 1.5M. The average rate gives only about 0.2M" },
+  { family: "balance:{user_id}:{currency}", ttl: "60 seconds", live: "~0.9M", derivation: "Assumption: 15K balance reads per second at peak, 3x the peak transaction rate, so 15K x 60 s = 0.9M" },
+];
+
+const kycTierRows = [
+  { level: "None (pending_kyc)", verification: "Not verified yet", daily: "$0", monthly: "$0", review: "Cannot send money" },
+  { level: "Level 1 (basic)", verification: "Email and phone", daily: "$500", monthly: "$2,000", review: "$20" },
+  { level: "Level 2 (verified)", verification: "Government ID", daily: "$5,000", monthly: "$20,000", review: "$100" },
+  { level: "Level 3 (enhanced)", verification: "Address and income", daily: "$50,000", monthly: "$200,000", review: "$500" },
 ];
 
 const faultToleranceRows = [
   { concern: "Double-spend", solution: "SELECT FOR UPDATE row lock, with a CHECK(balance >= 0) constraint as the safety net" },
-  { concern: "Duplicate transaction", solution: "Idempotency key with UNIQUE constraint plus a Redis fast-path check" },
-  { concern: "Ledger inconsistency", solution: "Double-entry means SUM(all entries) must equal 0, verified by an hourly automated reconciliation" },
+  { concern: "Duplicate transaction", solution: "The idempotency key is inserted first inside the money-moving transaction, behind a UNIQUE constraint, with a Redis fast-path check in front" },
+  { concern: "Ledger inconsistency", solution: "Double-entry means the entries of every completed transaction must sum to 0, verified by an hourly automated reconciliation" },
   { concern: "DB failover", solution: "Synchronous replication to a standby, so failover loses no data" },
   { concern: "Kafka publish failure", solution: "Transactional outbox pattern, where the event is stored in the DB atomically with the txn" },
-  { concern: "Cross-shard P2P transfer", solution: "Saga with a compensating transaction: debit the sender, then credit the recipient, and if the credit fails then reverse the debit" },
+  { concern: "Cross-shard P2P transfer", solution: "Saga with a compensating transaction: debit the sender, then credit the recipient. Replayed legs are no-ops, and the debit is reversed only after the recipient shard definitively rejects the credit" },
 ];
 
-const doubleEntryLedger = `Every transaction creates TWO ledger entries:
-  Debit from one account, Credit to another. Sum of all entries = 0.
+const doubleEntryLedger = `Every transaction creates at least TWO ledger entries (a payment with a fee leg creates three):
+  Debits and credits balance. Sum of all entries of a transaction = 0.
 
 P2P Transfer: Alice sends $50 to Bob
   Entry 1: Alice's wallet DEBIT  -$50
@@ -43,18 +59,34 @@ Merchant Payment: Alice pays $25 to Merchant M
   Entry 3: Platform fee account CREDIT +$0.75 (3% commission)
   Sum: 0 (Balanced)`;
 
-const atomicUpdate = `-- Critical: two concurrent requests try to spend Alice's last $50.
--- Solution: a PostgreSQL serializable transaction plus a row lock.
+const atomicUpdate = `-- Same-shard transfer of $50 from Alice to Bob, written as pseudo-SQL.
+-- Two concurrent requests try to spend Alice's last $50. One transaction, one commit.
 
 BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE;
-  SELECT balance FROM wallet_balances
-   WHERE wallet_id = :alice_wallet AND currency = 'USD' FOR UPDATE;
-  IF balance >= 50 THEN
+  -- 1. Claim the idempotency key first. A duplicate waits for the first transaction,
+  --    then fails with a unique violation before any balance is touched.
+  --    The row only becomes visible if the whole transaction commits.
+  INSERT INTO transactions (transaction_id, idempotency_key, type, from_wallet_id,
+                            to_wallet_id, amount, currency, status)
+  VALUES (:txn_id, :idem_key, 'transfer', :alice_wallet, :bob_wallet, 50, 'USD', 'completed');
+
+  -- 2. Lock both balance rows in wallet_id order, so opposite transfers cannot deadlock.
+  SELECT wallet_id, balance FROM wallet_balances
+   WHERE wallet_id IN (:alice_wallet, :bob_wallet) AND currency = 'USD'
+   ORDER BY wallet_id FOR UPDATE;
+
+  -- 3. Check the balance, then move the money and write both legs of the ledger.
+  IF alice_balance >= 50 THEN
     UPDATE wallet_balances SET balance = balance - 50
      WHERE wallet_id = :alice_wallet AND currency = 'USD';
-    INSERT INTO ledger_entries (wallet_id, entry_type, amount, ...) VALUES (...);
+    UPDATE wallet_balances SET balance = balance + 50
+     WHERE wallet_id = :bob_wallet AND currency = 'USD';
+    INSERT INTO ledger_entries (transaction_id, wallet_id, currency, entry_type, amount, balance_after)
+    VALUES (:txn_id, :alice_wallet, 'USD', 'debit',  50, :alice_balance_after),
+           (:txn_id, :bob_wallet,   'USD', 'credit', 50, :bob_balance_after);
+    INSERT INTO outbox (aggregate_type, aggregate_id, event_type, payload) VALUES (...);
   ELSE
-    RAISE 'Insufficient funds';
+    RAISE 'Insufficient funds';  -- rolls back everything, including the idempotency key
   END IF;
 COMMIT;`;
 
@@ -66,11 +98,19 @@ Every API call includes an idempotency_key (generated client-side per action):
   { "to_user_id": "bob", "amount": 50.00 }
 
 Server:
-  1. Redis fast path: GET idempotency:{key}. On a hit, return the cached response.
-  2. Check: SELECT * FROM transactions WHERE idempotency_key = 'txn-uuid-abc-123'
-  3. If not exists -> process transfer -> store result with idempotency_key
-     (the UNIQUE constraint rejects a racing duplicate insert)
-  4. Redis: SET idempotency:{key} {result} EX 86400`;
+  1. Fast path: Redis GET idempotency:{key}. On a hit, return the cached response, no money moves.
+     On a miss, SELECT * FROM transactions WHERE idempotency_key = 'txn-uuid-abc-123'
+     to catch a retry that arrives after the Redis entry expired. A saga still in debit_done
+     answers with a pending status, not with a new attempt.
+  2. Nothing found: BEGIN, and make the first statement an INSERT into transactions with the
+     idempotency_key, inside the SAME transaction that moves the money.
+       - Inserted: check the balance, update both balances, write the ledger entries and the outbox row.
+       - Unique violation (a racing duplicate): ROLLBACK, SELECT the stored row, return its result.
+         This attempt debited nothing.
+  3. COMMIT. The key row, the balance changes, the ledger entries and the outbox row
+     become durable together, or none of them do.
+  4. Only after COMMIT: Redis SET idempotency:{key} {result} EX 86400.
+     A crash before this step costs the fast path only, because the transactions row still answers the retry.`;
 
 const walletsSchema = `CREATE TABLE wallets (
     wallet_id       UUID PRIMARY KEY,
@@ -80,9 +120,10 @@ const walletsSchema = `CREATE TABLE wallets (
     -- none = pending_kyc, basic = Level 1, verified = Level 2, enhanced = Level 3
     kyc_level       TEXT NOT NULL DEFAULT 'none'
                     CHECK (kyc_level IN ('none','basic','verified','enhanced')),
-    -- Level 1 cap of $500/day. The KYC webhook rewrites both limits on every level change.
-    daily_limit     DECIMAL(10,2) DEFAULT 500.00,
-    monthly_limit   DECIMAL(12,2) DEFAULT 50000.00,
+    -- Caps come from the KYC tier table. A new wallet is pending_kyc and may not send money,
+    -- so both limits start at 0 and the KYC webhook rewrites them on every level change.
+    daily_limit     DECIMAL(10,2) NOT NULL DEFAULT 0,
+    monthly_limit   DECIMAL(12,2) NOT NULL DEFAULT 0,
     created_at      TIMESTAMPTZ DEFAULT NOW(),
     updated_at      TIMESTAMPTZ DEFAULT NOW()
 );
@@ -122,7 +163,9 @@ CREATE TABLE transactions (
     to_wallet_id    UUID,
     amount          DECIMAL(15,2) NOT NULL,
     currency        CHAR(3) NOT NULL,
-    -- debit_done is the intermediate saga state of a cross-shard transfer
+    -- debit_done is the intermediate saga state of a cross-shard transfer.
+    -- A cross-shard transfer has one row per shard under the same transaction_id, so a replayed leg
+    -- hits the primary key. metadata holds a request fingerprint for rejecting a reused key.
     status          TEXT NOT NULL
                     CHECK (status IN ('pending','debit_done','completed','failed','reversed')),
     metadata        JSONB,
@@ -142,10 +185,11 @@ CREATE TABLE outbox (
 CREATE INDEX idx_unpublished ON outbox (published, created_at) WHERE published = FALSE;`;
 
 const redisKeys = `balance:{user_id}:{currency}  → DECIMAL (cached balance), TTL 60s
-idempotency:{key}             → JSON (cached response), TTL 86400s
-daily_spent:{user_id}         → DECIMAL (INCRBY on each spend), TTL resets at midnight
+idempotency:{key}             → JSON (cached response, written only after COMMIT), TTL 86400s
+daily_spent:{user_id}         → DECIMAL (INCRBY on each spend), TTL until the next UTC midnight
+monthly_spent:{user_id}       → DECIMAL (INCRBY on each spend), TTL until the end of the UTC month
 fraud:velocity:{user_id}      → ZSET (timestamps of recent txns), TTL 300s
-fraud:device:{user_id}        → SET of known device fingerprints`;
+fraud:device:{user_id}        → SET of known device fingerprints, TTL 35 days, refreshed on use`;
 
 const topUpApi = `POST /api/v1/wallet/top-up
 Idempotency-Key: "topup-uuid"
@@ -162,7 +206,7 @@ Response: 200 OK
 
 POST /api/v1/wallet/withdraw
 Idempotency-Key: "withdraw-uuid"
-{ "amount": 200.00, "currency": "USD", "bank_account_id": "ba-uuid" }
+{ "amount": 25.00, "currency": "USD", "bank_account_id": "ba-uuid" }
 Response: 200 OK
 { "transaction_id": "txn-uuid", "new_balance": 75.00, "status": "pending" }
 
@@ -172,21 +216,35 @@ Response: 200 OK
 
 const crossShardSaga = `SAME-SHARD (Alice and Bob on same PostgreSQL shard):
   PostgreSQL transaction wraps BOTH operations:
-    BEGIN; UPDATE alice balance; INSERT ledger; UPDATE bob balance; INSERT ledger; INSERT outbox; COMMIT;
+    BEGIN; INSERT txn (idempotency key); UPDATE alice balance; INSERT ledger; UPDATE bob balance;
+           INSERT ledger; INSERT outbox; COMMIT;
     If any step fails → entire transaction rolls back.
 
 CROSS-SHARD (Alice on shard 1, Bob on shard 2):
-  Cannot use single DB transaction across shards. Use saga pattern:
-  
+  Cannot use single DB transaction across shards. Use saga pattern.
+  Each leg is its own commit and carries the same transaction_id, so replaying a leg changes nothing.
+
   Step 1: Debit Alice (shard 1)
-    BEGIN; UPDATE alice balance -= 50; INSERT ledger; INSERT txn status='debit_done'; COMMIT;
-  
+    BEGIN; INSERT txn status='debit_done' (with the idempotency key); UPDATE alice balance -= 50;
+           INSERT ledger; INSERT outbox; COMMIT;
+
   Step 2: Credit Bob (shard 2)
-    BEGIN; UPDATE bob balance += 50; INSERT ledger; UPDATE txn status='completed'; COMMIT;
-  
-  If Step 2 fails:
-    Compensating transaction on shard 1:
-    BEGIN; UPDATE alice balance += 50; INSERT reversal ledger; UPDATE txn status='reversed'; COMMIT;`;
+    BEGIN; INSERT txn leg status='completed' (PRIMARY KEY transaction_id); UPDATE bob balance += 50;
+           INSERT ledger; INSERT outbox; COMMIT;
+    A replayed credit fails on the transaction_id key, so Bob is never credited twice.
+
+  Step 3: Close the saga (shard 1)
+    UPDATE txn SET status='completed' WHERE transaction_id = ? AND status = 'debit_done';
+    Safe to repeat, because the status guard matches at most once.
+
+  If shard 2 answers with a rejection (for example the wallet is frozen):
+    Shard 2 commits its leg as status='failed' under the same transaction_id, so no later retry can credit Bob.
+    Only then, compensating transaction on shard 1:
+    BEGIN; UPDATE txn SET status='reversed' WHERE transaction_id = ? AND status = 'debit_done';
+           if one row changed: UPDATE alice balance += 50; INSERT reversal ledger; INSERT outbox; COMMIT;
+
+  If shard 2 times out, the answer is ambiguous. Never reverse on a timeout.
+    Retry the credit instead, because the retry is idempotent.`;
 
 const pgVsDynamo = `PostgreSQL (Recommended):
   - ACID with serializable isolation for critical paths
@@ -197,13 +255,14 @@ const pgVsDynamo = `PostgreSQL (Recommended):
 
 DynamoDB:
   - Has transactions (up to 100 items in TransactWriteItems)
-  - No CHECK constraints → application must enforce balance >= 0
+  - No CHECK constraints → every write path must carry a condition expression for balance >= 0
   - No JOINs → reconciliation queries become application-level nightmares
 
-Cassandra (Critically Inappropriate):
-  - No multi-row transactions → CANNOT atomically debit + credit
-  - Eventual consistency → two reads might show different balances
-  → Financial regulators would reject this architecture`;
+Cassandra (Poor fit):
+  - Established releases have no general multi-partition transactions → hard to debit + credit atomically
+    (Cassandra 6.0 adds them with Accord, which is still new)
+  - Consistency is tunable → below QUORUM, two reads might show different balances
+  → Hard to defend in a financial audit`;
 
 const transactionalOutbox = `Direct Kafka publish (naive approach):
   1. BEGIN; UPDATE balance; INSERT ledger; COMMIT;
@@ -219,6 +278,30 @@ Transactional Outbox (Recommended):
   
   ✓ Atomicity: outbox row committed with the transaction
   ✓ At-least-once delivery: poller retries until published = TRUE`;
+
+const balanceCheckSql = `-- Hourly check, run on a replica of every shard.
+-- amount is stored unsigned and entry_type supplies the sign.
+-- Each shard returns partial sums, because the two legs of a cross-shard transfer live on different shards.
+SELECT transaction_id, currency,
+       SUM(CASE WHEN entry_type = 'credit' THEN amount ELSE -amount END) AS partial_sum
+FROM ledger_entries
+WHERE created_at >= NOW() - INTERVAL '65 minutes'
+  AND created_at <  NOW() - INTERVAL '5 minutes'
+GROUP BY transaction_id, currency;
+
+-- The job adds partial_sum per (transaction_id, currency) across all shards.
+-- Any total that is not 0 is re-read by transaction_id before it raises an alert.`;
+
+const retryRows = [
+  { failure: "Crash or error before COMMIT", retry: "Everything rolled back, including the key row, so the retry runs as a first attempt", effect: "Nothing moved, nothing lost, nothing created" },
+  { failure: "Crash after COMMIT, or the response is lost", retry: "The retry finds the Redis entry or the stored transactions row and returns the original result", effect: "Money moved exactly once" },
+  { failure: "Two copies of the request arrive together", retry: "The second INSERT of the key waits for the first transaction, then fails with a unique violation and rolls back before it touches a balance", effect: "One debit and one credit" },
+  { failure: "Redis is down, cold or evicted", retry: "The lookup falls through to the UNIQUE constraint on transactions", effect: "Only latency is lost, because Redis is never the source of truth" },
+  { failure: "Same key with a different body", retry: "The server compares a request fingerprint stored in metadata and rejects a mismatch instead of returning the first result", effect: "The user never sees a success for an amount that did not move" },
+  { failure: "A saga leg is replayed", retry: "The credit hits the primary key on the recipient shard, and the reversal and the closing update are guarded by status = 'debit_done'", effect: "No double credit and no double refund" },
+  { failure: "A top-up or withdrawal webhook is delivered twice", retry: "The handler moves the pending row with UPDATE ... WHERE status = 'pending' and writes the ledger entries in the same transaction only if one row changed", effect: "Credited or refunded once" },
+  { failure: "An outbox event is published twice", retry: "Consumers dedupe on txn_id, and settlement in particular must", effect: "No duplicate bank payout" },
+];
 
 const kafkaEventDesign = `Topic: txn-events
   Partitions: 256
@@ -239,6 +322,7 @@ Consumer groups:
 Sync path: double-entry ledger INSERT + outbox row in single ACID txn < 100ms
   (inside the 200 ms p99 commit SLO, with the ~50 ms cross-shard saga hop on top)
 Async path: outbox poller publishes to Kafka, consumers are at-least-once and idempotent
+  (settlement dedupes on txn_id, because a replayed event would otherwise double a net position)
 DLQ: txn-events-dlq, alert if outbox unpublished rows > 1000`;
 
 const commonApiErrors = buildApiErrors(["payment"], []);
@@ -287,7 +371,7 @@ export const content: ProblemContent = {
       arch50:
         "Add the transactional outbox for Kafka events and the cross-shard P2P saga with a compensating reversal. Explain why 64 shards make the saga the common path, with about 98.4% of transfers crossing shards.",
       arch75:
-        "Shard by user_id, run the hourly SUM(entries) = 0 reconciliation, and enforce the KYC ladder ($500, $5K and $50K per day) at commit time. For staff level, discuss fraud fail-open and fail-closed rules, hot-wallet contention at 10x, and data residency in multi-region.",
+        "Shard by user_id, run the hourly SUM(entries) = 0 reconciliation, and enforce the KYC ladder ($500, $5K and $50K per day, with monthly caps at 4x) at commit time. For staff level, discuss fraud fail-open and fail-closed rules, hot-wallet contention at 10x, and data residency in multi-region.",
     },
     preamble: {
       prompt:
@@ -307,7 +391,7 @@ export const content: ProblemContent = {
         },
         {
           question: "Which KYC levels gate which limits and operations?",
-          why: "Level 1 is capped at $500/day, Level 2 at $5K/day and Level 3 at $50K/day, and withdrawals need a verified wallet. So limits must be checked at commit time against columns that the KYC webhook rewrites, not only at the API edge.",
+          why: "Level 1 is capped at $500/day and $2,000/month, Level 2 at $5K/day and $20K/month and Level 3 at $50K/day and $200K/month, and withdrawals need a verified wallet. So limits must be checked at commit time against columns that the KYC webhook rewrites, not only at the API edge.",
         },
       ],
       inScope: [
@@ -341,7 +425,7 @@ export const content: ProblemContent = {
       {
         question: "A client times out on a $50 transfer and retries. How do you avoid charging twice?",
         answer:
-          "Every request carries an Idempotency-Key, and the server defends in three layers. A Redis lookup of idempotency:{key} answers in under 1 ms, the UNIQUE constraint on transactions.idempotency_key rejects a racing duplicate insert, and the FOR UPDATE lock serializes the remaining race. At 50M transactions per day and a 2% retry rate that is about 1M retries a day, so without the key each one could be a double charge. The Redis entry lives 86400 seconds, and the UNIQUE constraint is the durable guard after it expires.",
+          "Every request carries an Idempotency-Key, and the server defends in three layers. A Redis lookup of idempotency:{key} answers in under 1 ms, the UNIQUE constraint on transactions.idempotency_key rejects a racing duplicate insert, and the FOR UPDATE lock serializes the remaining race. The key is the first insert inside the money-moving transaction, so a duplicate rolls back before it touches a balance, and Redis is written only after the commit. At 50M transactions per day and a 2% retry rate that is about 1M retries a day, so without the key each one could be a double charge. The Redis entry lives 86400 seconds, and the UNIQUE constraint is the durable guard after it expires.",
         level: "senior",
       },
       {
@@ -353,7 +437,7 @@ export const content: ProblemContent = {
       {
         question: "The saga debited Alice and then the orchestrator crashed before crediting Bob. How do you recover without losing or duplicating money?",
         answer:
-          "The transactions row stays in debit_done, which is durable and acts as the saga's recovery state. The saga orchestrator scans for sagas stuck in that state and retries the credit on Bob's shard using the same transaction_id, so a repeated credit is idempotent. If the credit definitively fails, it runs the compensating reversal on the source shard. Anything unresolved after 5 minutes goes to a manual ops queue, and the hourly SUM(entries) = 0 reconciliation catches any leftover imbalance.",
+          "The transactions row stays in debit_done, which is durable and acts as the saga's recovery state. The saga orchestrator scans for sagas stuck in that state and retries the credit on Bob's shard using the same transaction_id, which is the primary key of Bob's leg, so a repeated credit hits the key and changes nothing. It runs the compensating reversal on the source shard only after Bob's shard has answered with a rejection and committed its leg as failed, and never after a mere timeout, because the credit may have landed. The reversal is guarded by status = 'debit_done', so it applies at most once. Anything unresolved after 5 minutes goes to a manual ops queue, and the hourly reconciliation catches any leftover imbalance.",
         level: "staff",
       },
       {
@@ -365,13 +449,13 @@ export const content: ProblemContent = {
       {
         question: "The fraud service is down in the middle of a transfer. Which payments do you allow?",
         answer:
-          "The Redis velocity rules in the request path still run, for example blocking more than 10 transactions in 5 minutes or an impossible geography such as New York then Tokyo within 10 minutes. If the fraud service itself is unreachable, I fail open for transfers under $20 and fail closed above $500, because the loss from a small fraudulent transfer is bounded while a large one is not. The band in between is a product decision I would raise with the interviewer. Every transfer allowed this way is flagged for async review once the service returns.",
+          "The Redis velocity rules in the request path still run, for example blocking more than 10 transactions in 5 minutes or an impossible geography such as New York then Tokyo within 10 minutes. If the fraud service itself is unreachable, I fail open for transfers up to the sender's review threshold, which is $20 at Level 1, $100 at Level 2 and $500 at Level 3, and I fail closed above $500 for everyone, because the loss from a small fraudulent transfer is bounded while a large one is not. Between a tier's threshold and $500 the transfer is allowed but queued for async review, so the $20 to $500 band is the range where trust in the KYC level decides how much scrutiny a transfer gets. The exact thresholds are tunable product values. Every transfer allowed this way is re-scored once the service returns, and the ones in the band also wait in the async review queue.",
         level: "staff",
       },
       {
         question: "How do you enforce daily and monthly KYC limits without slowing every transfer?",
         answer:
-          "Each wallet row carries kyc_level, daily_limit and monthly_limit, and the vendor webhook rewrites them when verification changes. The hot path does an INCRBY on the Redis counter daily_spent:{user_id} and compares it with daily_limit, which is a sub-millisecond memory operation. Because the webhook is asynchronous, transfers in flight are checked against the limit again at commit time. The ladder is $500/day at Level 1, $5K/day at Level 2 and $50K/day at Level 3, and withdrawal needs a verified wallet.",
+          "Each wallet row carries kyc_level, daily_limit and monthly_limit, and the vendor webhook rewrites them when verification changes. The hot path does an INCRBY on the Redis counters daily_spent:{user_id} and monthly_spent:{user_id} and compares them with daily_limit and monthly_limit, which is a sub-millisecond memory operation. Because the webhook is asynchronous, transfers in flight are checked against the limits again at commit time, and a counter missing from Redis is rebuilt from the transactions table. The ladder is $500/day and $2,000/month at Level 1, $5K/day and $20K/month at Level 2 and $50K/day and $200K/month at Level 3, and withdrawal needs a verified wallet.",
         level: "staff",
       },
       {
@@ -383,7 +467,7 @@ export const content: ProblemContent = {
       {
         question: "How do you prove every hour that the ledger is correct?",
         answer:
-          "Every transaction writes entries that sum to zero, so an hourly job checks that SUM of all entries equals 0 and pages on-call on any mismatch. This is the check that catches double-spends, lost compensations and stuck sagas that the row lock alone cannot see. The ledger is append-only, so every balance change keeps an immutable audit trail for the reviewer. The daily settlement then matches bank confirmations against the same ledger.",
+          "Every transaction writes entries that sum to zero, so an hourly job groups the entries by transaction_id and currency, merges the partial sums from all shards, and pages on-call when any transaction does not sum to 0. Checking per transaction matters because one global sum could hide two offsetting errors. This is the check that catches double-spends, lost compensations and stuck sagas that the row lock alone cannot see. The ledger is append-only, so every balance change keeps an immutable audit trail for the reviewer. The daily settlement then matches bank confirmations against the same ledger.",
         level: "staff",
       },
     ],
@@ -441,7 +525,7 @@ export const content: ProblemContent = {
         {
           metric: "Availability (commit path)",
           target: "99.99%",
-          rationale: "Synchronous replication to a standby means failover loses no data, and failover completes in under 30 s",
+          rationale: "Synchronous replication to a standby means failover loses no data, and the design targets failover in under 30 s. 99.99% allows about 4.3 minutes of downtime per month, so a few failovers a month still fit",
         },
         {
           metric: "Duplicate postings per idempotency key",
@@ -479,7 +563,7 @@ export const content: ProblemContent = {
       costDrivers: [
         "PostgreSQL IOPS on ledger appends (100M entries per day)",
         "Ledger storage of about 18 TB per year, controlled by monthly partitions and cold archival",
-        "Redis memory for about 65M active keys",
+        "Redis memory for about 120M active keys, of which the 24 hour idempotency entries are about 50M",
         "Kafka retention of 30 days on txn-events (256 partitions, replication factor 3)",
         "PSP fees on top-up and withdrawal rails",
       ],
@@ -543,6 +627,10 @@ export const content: ProblemContent = {
         <>
           <p>Run this math before you shard the ledger. Transactions per day and double-entry volume tell you the PostgreSQL write pressure, and peak QPS drives SERIALIZABLE contention planning.</p>
           <CapacityTable rows={capacityRows} />
+          <p>
+            The Redis key count is the one figure here that is derived rather than given. Each key family has its own TTL, so the live count of a family is its creation rate multiplied by its TTL, capped by the number of users who can hold one. The 24 hour idempotency entries are the largest family at about 40% of the total, which makes the idempotency TTL the main memory lever.
+          </p>
+          <ContentTable headers={["Key family", "TTL", "Live keys", "How it is derived"]} rows={redisKeyRows} />
         </>
       ),
     },
@@ -563,7 +651,7 @@ export const content: ProblemContent = {
             State the budgets before you draw. A P2P transfer should complete in under 500 ms end to end, covering the gateway, the pre-commit checks and the ledger commit. The transfer commit itself has a p99 SLO under 200 ms, because the synchronous ledger and outbox transaction takes under 100 ms and a cross-shard saga adds about 50 ms. The commit path targets 99.99% availability.
           </p>
           <p>
-            In the diagram, the Transaction Orchestrator runs the pre-commit checks against Redis (the idempotency key, the daily spend counter and the fraud velocity rules) and then commits the double-entry ledger rows and an outbox row to the user's PostgreSQL shard in one transaction. A poller publishes the outbox rows to the Kafka txn-events topic, and the notification, fraud, analytics, KYC and AML, and settlement consumers read from there.
+            In the diagram, the Transaction Orchestrator runs the pre-commit checks against Redis (the idempotency key, the daily and monthly spend counters and the fraud velocity rules) and then commits the double-entry ledger rows and an outbox row to the user's PostgreSQL shard in one transaction. A poller publishes the outbox rows to the Kafka txn-events topic, and the notification, fraud, analytics, KYC and AML, and settlement consumers read from there.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -583,13 +671,16 @@ export const content: ProblemContent = {
             </p>
             <CodeBlock language="text" code={doubleEntryLedger} />
             <p><strong>Why double-entry?</strong> It is self-validating because the entries must sum to zero, it leaves a complete audit trail, it is a regulatory requirement, and it turns reconciliation into a simple sum.</p>
+            <p>The sign in the examples is a reading aid. The <code>ledger_entries</code> table stores <code>amount</code> unsigned and lets <code>entry_type</code> carry the direction, so the stored form of the invariant is that credits equal debits per transaction and currency. The hourly job checks it at transaction granularity, which is stronger than one global sum because a global sum can hide two offsetting errors.</p>
+            <CodeBlock language="sql" code={balanceCheckSql} />
+            <p>A cross-shard transfer writes its two entries on two different shards, so the job adds the partial sums from every shard by <code>transaction_id</code>. A saga that is still in <code>debit_done</code> is money in flight and not an imbalance, so the window ends 5 minutes ago, and a saga that is still unbalanced after that raises the stuck-saga alert described under fault tolerance. Before any alert the job re-reads all legs of the transaction by <code>transaction_id</code>, which removes false alarms from legs that straddle the edge of the window.</p>
           </section>
 
           <section>
             <h3>Atomic Balance Update: Preventing Double-Spend</h3>
             <p>P2P transfers combine SERIALIZABLE isolation with SELECT FOR UPDATE, because interviewers will ask how you prevent double-spend under concurrent requests.</p>
             <CodeBlock language="sql" code={atomicUpdate} />
-            <p>The row lock makes the second request wait until the first one commits, so it reads the already reduced balance and fails the check. If SERIALIZABLE aborts a transaction, the caller retries it under the same idempotency key. The CHECK(balance &gt;= 0) constraint remains the last line of defense.</p>
+            <p>The row lock makes the second request wait until the first one commits, so it reads the already reduced balance and fails the check. Both balance rows are locked in wallet_id order, so two opposite transfers between the same pair of wallets cannot deadlock. If SERIALIZABLE aborts a transaction, the caller retries it under the same idempotency key. The CHECK(balance &gt;= 0) constraint remains the last line of defense.</p>
           </section>
 
           <section>
@@ -597,6 +688,8 @@ export const content: ProblemContent = {
             <p>Idempotency keys are non-negotiable at 50M transactions/day, so walk through the Redis fast path, the UNIQUE constraint, and FOR UPDATE as three defense layers. For the general pattern, see <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>.</p>
             <CodeBlock language="text" code={idempotentTxn} />
             <p><strong>Three layers of defense:</strong> a Redis fast path that answers in under 1 ms, the PostgreSQL UNIQUE constraint on idempotency_key, and the application-level FOR UPDATE lock inside the transaction.</p>
+            <p>The order of the steps is what keeps retries safe. A check followed by a separate insert would let two concurrent copies both pass the check and both move money, so the key is inserted first, in the same transaction as the debit, credit and ledger rows. The rule is that money moves only in the transaction that wins the key, and the table below walks through each place where a retry can occur.</p>
+            <ContentTable headers={["Failure point", "What the retry does", "Money effect"]} rows={retryRows} />
           </section>
 
           <section>
@@ -648,7 +741,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Redis</h3>
-            <p>Redis holds only derived or short-lived state. The balance cache serves display reads, while every spend goes to PostgreSQL.</p>
+            <p>Redis holds only derived or short-lived state. The balance cache serves display reads, while every spend goes to PostgreSQL. A spend counter that is missing, for example after a Redis restart, is rebuilt from the <code>transactions</code> table, so losing Redis cannot reset how much a user has already sent.</p>
             <CodeBlock language="text" code={redisKeys} />
           </section>
         </div>
@@ -700,7 +793,7 @@ export const content: ProblemContent = {
               <li>Clarify scope boundaries: this article covers consumer wallet flows (top-up, P2P, merchant pay), whereas <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link> covers institutional ledger needs such as chart of accounts, trial balance, and 7-year audit logs.</li>
               <li>Walk through P2P transfer as a cross-shard saga: debit the sender on shard 1, credit the recipient on shard 2, and run a compensating reversal on the sender's shard if the credit fails.</li>
               <li>Explain three-layer idempotency: Redis fast-path check, PostgreSQL UNIQUE on idempotency_key, application-level FOR UPDATE lock.</li>
-              <li>Cover KYC tier limits enforced at transfer time: Level 1 ($500/day) through Level 3 ($50K/day) based on verification depth.</li>
+              <li>Cover KYC tier limits enforced at transfer time: Level 1 ($500/day, $2,000/month) through Level 3 ($50K/day, $200K/month) based on verification depth.</li>
               <li>Mention transactional outbox for Kafka events: never publish balance-change notifications outside the DB transaction.</li>
               <li>Discuss the real-time fraud tier (velocity, geo-anomaly) blocking transfers before the ledger write, with batch graph analysis nightly.</li>
               <li>Common pitfall: updating balance with read-modify-write without row locking. Concurrent withdrawals on a $500 balance could both succeed at $400 each.</li>
@@ -708,19 +801,21 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Regulatory Compliance (KYC / AML / CTR)</h3>
-            <p>The KYC ladder decides how much a wallet can move. Its three levels map to the <code>kyc_level</code> values basic, verified and enhanced, while a wallet at none stays in <code>pending_kyc</code> status until the vendor webhook reports back. The webhook rewrites <code>daily_limit</code> and <code>monthly_limit</code> on every level change, and transfers already in flight are checked against the limit again at commit time. Top-up from a bank needs at least basic KYC, and withdrawal needs verified.</p>
+            <p>The KYC ladder decides how much a wallet can move. Its three levels map to the <code>kyc_level</code> values basic, verified and enhanced, while a wallet at none stays in <code>pending_kyc</code> status until the vendor webhook reports back. Top-up from a bank needs at least basic KYC, and withdrawal needs verified.</p>
+            <ContentTable headers={["KYC level", "Verification", "Daily cap", "Monthly cap", "Review threshold"]} rows={kycTierRows} />
+            <p>These caps and thresholds are illustrative values chosen for this design and are not any provider&apos;s real limits. The monthly cap is 4x the daily cap, so a wallet cannot sit at its daily cap every day of the month. The review threshold is the largest transfer a tier may send without review while the fraud service is unreachable, as described under fraud detection below.</p>
+            <p>Enforcement happens in three places. The KYC webhook copies the tier&apos;s caps into <code>daily_limit</code> and <code>monthly_limit</code> on every level change, the orchestrator rejects a transfer when the Redis spend counter plus the amount would exceed either column, and the commit re-reads both limits inside the transaction, so a downgrade also stops transfers that were already in flight.</p>
             <ul>
-              <li>KYC: Level 1 (email and phone: $500/day), Level 2 (government ID: $5K/day), Level 3 (address and income: $50K/day)</li>
               <li>AML: Transaction monitoring, SAR filing, sanctions screening (OFAC/EU), PEP screening</li>
               <li>CTR: Required for cash transactions &gt; $10,000/day</li>
-              <li>Data retention: 7 years minimum (BSA requirement)</li>
+              <li>Data retention: the Bank Secrecy Act requires keeping records for at least 5 years, and this design keeps 7 years as a conservative policy choice</li>
               <li>Money transmitter license required per US state, and an e-money license for the EU (EMD2)</li>
             </ul>
           </section>
 
           <section>
             <h3>Fraud Detection: Real-Time + Batch</h3>
-            <p><strong>Tier 1 (real-time)</strong> runs rule-based checks on velocity, amount anomaly, geo-anomaly, device fingerprint, recipient risk, and time anomaly, backed by Redis sliding window counters. It can block a transfer before the ledger write. If the fraud service is unreachable, transfers under $20 fail open and transfers above $500 fail closed, and the band in between is a product decision.</p>
+            <p><strong>Tier 1 (real-time)</strong> runs rule-based checks on velocity, amount anomaly, geo-anomaly, device fingerprint, recipient risk, and time anomaly, backed by Redis sliding window counters. It can block a transfer before the ledger write. If the fraud service is unreachable, the sender&apos;s review threshold from the KYC table decides what happens. A transfer up to the threshold fails open, a transfer above $500 fails closed for every tier, and a transfer in between is allowed but queued for async review. That makes $20 to $500 the review band: Level 1 enters it at $20, Level 2 at $100, and Level 3 never does because its threshold equals the $500 ceiling. This is the same hybrid fail-open and fail-close shape as in the fraud pipeline linked below, with the KYC level standing in as the trust signal. Every transfer allowed while the service is down is re-scored when it returns.</p>
             <p><strong>Tier 2 (batch)</strong> uses an ML model and graph analysis for network analysis of mule accounts, circular transfer detection, and behavioral profiling, running on Spark, Kafka and ClickHouse. For the full pipeline, see <Link prefetch={false} href="/system-design/problems/75-fraud-detection-system" className="content-internal-link">Fraud Detection System</Link>.</p>
           </section>
         </div>

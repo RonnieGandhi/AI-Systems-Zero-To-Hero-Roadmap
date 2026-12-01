@@ -22,7 +22,8 @@ export const architectureAscii = `
 │  ┌──────▼────────────────────────┴────────────────────────▼──────┐     │
 │  │                    PostgreSQL (Primary)                       │     │
 │  │ ledger_entries (partitioned monthly)                          │     │
-│  │ account_balances (running balance)                            │     │
+│  │ account_balances (running balance, hot-account buckets)       │     │
+│  │ hot-account sweep: 16 buckets into main row every 5 s         │     │
 │  │ processed_requests (idempotency key UNIQUE)                   │     │
 │  │ accounts (checking, savings, loan, revenue, expense)          │     │
 │  └──────┬────────────────────────┬──────────────────────────┬────┘     │
@@ -32,8 +33,8 @@ export const architectureAscii = `
 │  │ (Sync        │                │                  │ - balance     │  │
 │  │  Replica     │                │                  │   cache       │  │
 │  │  for reads   │                │                  │ - hot-account │  │
-│  │  + standby)  │                │                  │   batches     │  │
-│  └──────────────┘                │                  │   (5s flush)  │  │
+│  │  + standby)  │                │                  │   bucket map  │  │
+│  └──────────────┘                │                  │   (cache)     │  │
 │                                  │                  │ - rate limits │  │
 │                                  │                  └───────────────┘  │
 │                                  │                                     │

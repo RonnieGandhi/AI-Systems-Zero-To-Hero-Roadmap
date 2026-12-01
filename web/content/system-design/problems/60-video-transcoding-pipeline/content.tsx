@@ -25,12 +25,14 @@ const capacityRows = [
 
 
 const kafkaEventDesign = `Topic: video-uploaded
-  Partitions: 128 (scale worker pools independently)
+  Partitions: 128 (headroom for orchestrator parallelism, the rate is only about 3 events/sec so a handful would carry even 10x)
   Partition key: video_id (preserves per-video job ordering)
   Retention: 7 days (replay failed transcodes)
   Replication factor: 3, min.insync.replicas: 2
 
-Producer: S3 event notification, enriched by the API with { video_id, s3_key, codec_hint, priority }
+Producer: a small forwarder (Lambda or an SQS consumer) that receives the S3 ObjectCreated notification,
+  since S3 notifications go to SQS, SNS, Lambda or EventBridge and not to Kafka directly,
+  and publishes it enriched with { video_id, s3_key, codec_hint, priority }
 Consumer groups:
   1. orchestrator: start the Temporal DAG (probe, GOP split, parallel transcode, package)
   2. status-updater: UPDATE videos SET status to probing, transcoding, packaging, moderating, ready or failed in MySQL
@@ -41,7 +43,8 @@ Topic: transcode-failed-dlq: poison jobs after 3 retries, then alert ops
 
 Sync path: presigned upload ACK < 200ms, and processing is fully async
 Async path: workers pull segment jobs from the CPU/GPU pools, idempotent by segment_id
-Lag alert: consumer lag > 300s scales the GPU pool`;
+Lag alert: orchestrator consumer lag > 300s pages on-call and scales the orchestrator workers
+Pool autoscaling: transcode queue depth in Redis, not Kafka lag, drives the CPU and GPU pools`;
 
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
@@ -94,7 +97,7 @@ export const content: ProblemContent = {
       clarifyingQuestions: [
         {
           question: "What upload volume and ready-time target should we design for?",
-          why: "10,000 videos per hour with a 30 minute ready time rules out one serial FFmpeg job per video, because 6 resolutions x 20 minutes already uses 20 minutes of the budget before any queue wait.",
+          why: "10,000 videos per hour with a 30 minute ready time rules out one serial FFmpeg job per video, because 6 resolutions x 20 minutes is 2 hours of encode, and even six parallel resolution tasks use 20 of the 30 minutes before any queue wait.",
         },
         {
           question: "How many codec and resolution variants does each video need?",
@@ -140,7 +143,7 @@ export const content: ProblemContent = {
       {
         question: "The SLO budgets about 5 minutes for the transcode phase. How does that relate to the segment math?",
         answer:
-          "The pure encode time is 360 tasks x 20 seconds divided by 40 workers, which is 180 seconds or about 3 minutes, and it drops to a single task of about 20 seconds if all 360 slots are free. The 5 minute budget adds queue wait on the shared fleet, segment transfer to and from S3, and retried tasks. Time grows linearly with duration, so a 2 hour source has 4,320 tasks and would need about 36 minutes on the same 40 workers, which means the allocation per video must scale with length. A 5 minute short video needs only 180 tasks, about 90 seconds on 40 workers, comfortably inside its 5 minute target.",
+          "The pure encode time is 360 tasks x 20 seconds divided by 40 workers, which is 180 seconds or about 3 minutes, and it drops to a single task of about 20 seconds if all 360 slots are free. The 5 minute budget adds queue wait on the shared fleet, segment transfer to and from S3, and retried tasks. Time grows linearly with duration, so a 2 hour source has 4,320 tasks and would need about 36 minutes on the same 40 workers, which means the allocation per video must scale with length. A 5 minute short video needs only 180 tasks, which is 4.5 waves and so about 100 seconds on 40 workers, comfortably inside its 5 minute target.",
         level: "senior",
       },
       {
@@ -152,7 +155,7 @@ export const content: ProblemContent = {
       {
         question: "How do you schedule GPU versus CPU workers?",
         answer:
-          "Jobs are tagged by codec. H.264 runs on a CPU spot fleet at about 2 CPU-hours per 10 minute video, and H.265 and AV1 run on a GPU pool at about 0.5 GPU-hours. At 10,000 videos per hour x 12 variants, queue depth peaks at about 120K variant jobs, which triggers autoscaling on depth rather than on CPU utilization. Reserve 20% of GPU for the priority queue so premium creators never wait behind the long tail, and note that CPU spot saves about 70% compared with on-demand for batch backlog.",
+          "Jobs are tagged by codec. H.264 runs on a CPU spot fleet at about 2 CPU-hours per 10 minute video, and H.265 and AV1 run on a GPU pool at about 0.5 GPU-hours. At 10,000 videos per hour x 12 variants the system receives 120K variant jobs per hour, so even a one hour backlog would hold about 120K of them, which is why autoscaling keys off queue depth rather than CPU utilization. Reserve 20% of GPU for the priority queue so premium creators never wait behind the long tail, and note that CPU spot saves about 70% compared with on-demand for batch backlog. The instance family matters because hardware AV1 encoding needs an Ada generation card such as the L4 (EC2 g6) or L40S (g6e), while the A10G in g5 can only decode AV1 and the A100 in p4d has no NVENC encoder at all.",
         level: "senior",
       },
       {
@@ -188,7 +191,7 @@ export const content: ProblemContent = {
       {
         question: "Which videos earn H.265 or AV1 encodes?",
         answer:
-          "Every upload gets H.264 immediately at about $0.02 per video. An hourly job adds H.265 at about $0.08 per video for videos above 100 views in the first hour, and a daily job adds AV1 at about $0.50 per video for videos above 10K views. AV1 saves 30% more bandwidth than H.265, so at 10K views the return is about 330x. This keeps the GPU pool, which is the dominant cost, for videos where bandwidth savings repay it.",
+          "Every upload gets H.264 immediately at about $0.02 per video. An hourly job adds H.265 at about $0.08 per video for videos above 100 views in the first hour, and a daily job adds AV1 at about $0.50 per video for videos above 10K views. AV1 typically saves on the order of 20% to 30% more bandwidth than H.265 at equal quality, and with the assumptions in the trade-offs section (a view delivers about 150 MB at $0.05 per GB, and AV1 saves 30%) 10K views save about $22 against $0.50 of encoding, a return of about 45x. This keeps the GPU pool, which is the dominant cost, for videos where bandwidth savings repay it.",
         level: "staff",
       },
     ],
@@ -212,7 +215,7 @@ export const content: ProblemContent = {
         description:
           "Run CPU on spot instances with idempotent tasks, separate priority and standard queues, apply S3 lifecycle rules and a tiered codec policy, and transcode in the region of the upload bucket.",
         components: ["Spot fleet", "Priority queues", "Glacier lifecycle", "Regional workers"],
-        trigger: "Per-title encoding saves 20% to 40% of bitrate, which repays its extra test encodes on popular videos",
+        trigger: "Per-title encoding can save roughly 20% of bitrate on suitable content, which repays its extra test encodes on popular videos",
       },
     ],
     operational: {
@@ -226,7 +229,7 @@ export const content: ProblemContent = {
         {
           metric: "Short video ready time",
           target: "< 5 min (< 5 min source)",
-          rationale: "Social clips need fast feedback, and 180 tasks x 20 seconds on 40 workers is only about 90 seconds of encode",
+          rationale: "Social clips need fast feedback, and 180 tasks x 20 seconds on 40 workers is only about 100 seconds of encode (4.5 waves round up to 5)",
         },
         {
           metric: "Original durability",
@@ -241,7 +244,7 @@ export const content: ProblemContent = {
         {
           metric: "video-uploaded consumer lag",
           target: "< 300 s",
-          rationale: "Above this the orchestrator is falling behind and the GPU pool is scaled out before ready times slip",
+          rationale: "Above this the orchestrator is falling behind, so on-call is paged and orchestrator capacity is scaled out before ready times slip. The CPU and GPU worker pools scale on transcode queue depth instead",
         },
       ],
       incidents: [
@@ -293,7 +296,7 @@ export const content: ProblemContent = {
             <li><strong>Ingest videos</strong>: Accept uploaded video files in any format (MP4, AVI, MOV, MKV, WebM)</li>
             <li><strong>Multi-resolution transcoding</strong>: Convert to multiple resolutions (240p, 360p, 480p, 720p, 1080p, 4K)</li>
             <li><strong>Multi-codec support</strong>: Encode in H.264, H.265/HEVC, VP9, and AV1, while the capacity estimate prices two codecs per video (H.264 on CPU plus one GPU codec)</li>
-            <li><strong>Adaptive bitrate packaging</strong>: Package into HLS (.m3u8 and .ts) and DASH (.mpd and .m4s)</li>
+            <li><strong>Adaptive bitrate packaging</strong>: Package into HLS (.m3u8) and DASH (.mpd) manifests that share one set of CMAF fragmented MP4 segments</li>
             <li><strong>Audio processing</strong>: Extract, normalize, and transcode audio (AAC, Opus) at multiple bitrates</li>
             <li><strong>Subtitle extraction</strong>: Auto-generate subtitles via speech-to-text, and support uploaded subtitle files</li>
             <li><strong>Thumbnail generation</strong>: Extract keyframes and generate sprite sheets for seek preview</li>
@@ -319,7 +322,7 @@ export const content: ProblemContent = {
             <li><strong>Fault Tolerance</strong>: When any step fails, retry only that step rather than the entire pipeline</li>
             <li><strong>Cost Efficient</strong>: GPU for H.265 and AV1, CPU for H.264, and spot instances for non-urgent work</li>
             <li><strong>Scalability</strong>: Auto-scale based on queue depth, and handle viral upload spikes</li>
-            <li><strong>Quality</strong>: Output quality comparable to or better than input</li>
+            <li><strong>Quality</strong>: Output visually close to the source at every rung of the ladder, measured with VMAF (a transcode cannot add detail the source lacks)</li>
             <li><strong>Idempotent</strong>: Re-running a failed job produces the same output</li>
           </ul>
         </>
@@ -334,7 +337,7 @@ export const content: ProblemContent = {
           <p>Upload volume, average video length, and rendition count drive worker pool and storage sizing.</p>
           <CapacityTable rows={capacityRows} />
           <h4>Reading the Compute Numbers</h4>
-          <p>The daily compute total is a ceiling that assumes every upload receives all 12 variants. The tiered codec strategy in the trade-offs section lowers the GPU share by adding H.265 and AV1 only for videos that earn them. The 2 CPU-hours per video equals 6 resolutions x 20 minutes of unsplit encoding, and splitting changes the wall-clock time rather than the total work, so each of the 360 segment tasks costs about 20 CPU-seconds (7,200 / 360). Little&apos;s law confirms the fleet size: 10,000 videos/hour x 360 tasks is 3.6M tasks/hour, or 1,000 tasks/second, and at about 20 seconds each that keeps about 20,000 tasks in flight, which matches the ~20,000 busy cores derived from 480K CPU-hours/day.</p>
+          <p>The daily compute total is a ceiling that assumes every upload receives all 12 variants. The tiered codec strategy in the trade-offs section lowers the GPU share by adding H.265 and AV1 only for videos that earn them. The 2 CPU-hours per video equals 6 resolutions x 20 minutes of unsplit encoding, and splitting changes the wall-clock time rather than the total work, so each of the 360 segment tasks costs about 20 CPU-seconds (7,200 / 360). That 20 seconds is an average across the ladder, because encode cost grows roughly with pixel count, so the 1080p and 4K tasks run well above it and the 240p task well below it. A real ladder is also capped at the source resolution, so a 1080p upload never gets a 4K rung and the per-video work is often smaller than the ceiling. Little&apos;s law confirms the fleet size: 10,000 videos/hour x 360 tasks is 3.6M tasks/hour, or 1,000 tasks/second, and at about 20 seconds each that keeps about 20,000 tasks in flight, which matches the ~20,000 busy cores derived from 480K CPU-hours/day.</p>
         </>
       ),
     },
@@ -367,27 +370,28 @@ export const content: ProblemContent = {
                 { scenario: "Unsplit 10-minute source", tasks: "6 (one per resolution)", timepertask: "20 min", workers: "6", wallclock: "20 min" },
                 { scenario: "Segmented 10-minute source", tasks: "360 (60 x 6)", timepertask: "~20 s", workers: "40", wallclock: "9 waves x ~20 s = ~3 min" },
                 { scenario: "Segmented 10-minute source, all slots free", tasks: "360", timepertask: "~20 s", workers: "360", wallclock: "~20 s (one task)" },
-                { scenario: "Segmented 5-minute short video", tasks: "180 (30 x 6)", timepertask: "~20 s", workers: "40", wallclock: "~90 s" },
+                { scenario: "Segmented 5-minute short video", tasks: "180 (30 x 6)", timepertask: "~20 s", workers: "40", wallclock: "4.5 waves, so 5 x ~20 s = ~100 s" },
                 { scenario: "Segmented 2-hour source", tasks: "4,320 (720 x 6)", timepertask: "~20 s", workers: "40", wallclock: "~36 min, so allocate ~290 workers for a 5 min phase" },
               ]}
             />
             <p>The SLO budgets about 5 minutes for the transcode phase of a 10-minute video. That is the ~3 minutes of pure encode on 40 workers plus queue wait on the shared fleet, a segment download and upload to S3 for every task, and retried tasks. The ready-time path is the H.264 ladder, because H.265 and AV1 are added later by the tiered codec policy.</p>
-            <p><strong>GOP-aligned splitting</strong>: Split at GOP boundaries (I-frame positions) with <code>ffmpeg -i input.mp4 -c copy -f segment -segment_time 10 -reset_timestamps 1 segment_%03d.mp4</code>. The <code>-c copy</code> flag ensures no re-encoding during the split, which makes it fast and lossless.</p>
-            <p><strong>Reassembly</strong>: The FFmpeg concat demuxer can rejoin segments, but for HLS the segments are the final output, so no reassembly is needed and the pipeline only generates the .m3u8 playlist.</p>
+            <p><strong>GOP-aligned splitting</strong>: Split at GOP boundaries (I-frame positions) with <code>ffmpeg -i input.mp4 -c copy -f segment -segment_time 10 -reset_timestamps 1 segment_%03d.mp4</code>. The <code>-c copy</code> flag ensures no re-encoding during the split, which makes it fast and lossless. The segment muxer cuts at the first keyframe after each 10 second mark, so every segment is at least 10 seconds and a source with sparse keyframes yields uneven ones. Such a source needs a short keyframe-forcing pass before the split, and the figure of 60 segments for a 10 minute video is therefore approximate.</p>
+            <p><strong>Reassembly</strong>: The FFmpeg concat demuxer can rejoin segments, but the encoded segments are the final output here, so no reassembly is needed. Each task writes its segment as a fragmented MP4 in the CMAF style, so the HLS playlists and the DASH manifest can reference the same files, and the package step only writes the manifests plus one init segment per rendition. H.265 requires this anyway, because Apple&apos;s HLS authoring specification allows MPEG-TS for H.264 but requires fragmented MP4 for HEVC. Because every task encodes independently, each one shifts its output timestamps by its segment start with <code>-output_ts_offset</code>, otherwise every segment would restart at time zero and players would see a discontinuity at each boundary. The playback side of this packaging is covered in <Link prefetch={false} href="/system-design/problems/15-video-streaming-platform" className="content-internal-link">Video Streaming Platform</Link>.</p>
           </section>
 
           <section>
             <h3>FFmpeg Command Breakdown</h3>
-            <p>Each task encodes one segment at one resolution. The fixed GOP length (<code>-g 48</code>) with scene-cut keyframes disabled (<code>-sc_threshold 0</code>) keeps keyframes aligned across renditions, and <code>-an</code> drops audio because audio is processed in its own step.</p>
+            <p>Each task encodes one segment at one resolution. The fixed GOP length (<code>-g 48</code>) with scene-cut keyframes disabled keeps keyframes aligned across renditions, and <code>-an</code> drops audio because audio is processed in its own step. The <code>-f mp4 -movflags</code> flags write a fragmented MP4 segment, and <code>-output_ts_offset 50</code> places segment 005 at its start time of 50 seconds. NVENC ignores <code>-sc_threshold</code>, so the GPU command uses <code>-no-scenecut 1</code> to keep its keyframe grid fixed as well.</p>
             <h4>H.264 (CPU)</h4>
-            <CodeBlock language="bash" code={`ffmpeg -i segment_005.mp4 -vf "scale=1280:720" -c:v libx264 -preset medium -crf 23 -profile:v high -level 4.0 -maxrate 3M -bufsize 6M -g 48 -sc_threshold 0 -an segment_005_720p.ts`} />
+            <CodeBlock language="bash" code={`ffmpeg -i segment_005.mp4 -vf "scale=1280:720" -c:v libx264 -preset medium -crf 23 -profile:v high -level 4.0 -maxrate 3M -bufsize 6M -g 48 -sc_threshold 0 -an -output_ts_offset 50 -f mp4 -movflags +frag_keyframe+empty_moov+default_base_moof segment_005_720p.mp4`} />
             <h4>H.265 (GPU NVENC)</h4>
-            <CodeBlock language="bash" code={`ffmpeg -i segment_005.mp4 -vf "scale=1280:720" -c:v hevc_nvenc -preset p5 -rc:v vbr -cq 28 -maxrate 1.5M -bufsize 3M -g 48 -tag:v hvc1 segment_005_720p_h265.ts`} />
+            <CodeBlock language="bash" code={`ffmpeg -i segment_005.mp4 -vf "scale=1280:720" -c:v hevc_nvenc -preset p5 -rc:v vbr -cq 28 -maxrate 1.5M -bufsize 3M -g 48 -no-scenecut 1 -tag:v hvc1 -an -output_ts_offset 50 -f mp4 -movflags +frag_keyframe+empty_moov+default_base_moof segment_005_720p_h265.mp4`} />
           </section>
 
           <section>
             <h3>Pipeline Orchestrator: Temporal/Step Functions</h3>
             <p>Kafka consumers alone can&apos;t express complex DAG dependencies, such as packaging waiting for all 360 transcode tasks. <strong>Temporal ⭐</strong> provides DAG definition, per-step retries with exponential backoff, workflow state persistence, a visibility dashboard, timeouts, and versioning, and AWS Step Functions is the managed equivalent. Each step has a retry policy with a configurable initial interval, maximum interval, maximum attempts, and non-retryable errors. For a deeper treatment of this style of engine, see <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration Engine</Link>.</p>
+            <p>One Temporal limit shapes the fan out. A workflow&apos;s event history is capped at 51,200 events or 50 MB, with a warning at 10,240 events. Each activity adds a few events, so the 360 activities of a 10 minute source use roughly 1,000 to 2,000 events, but the 4,320 activities of a 2 hour source would need roughly 13,000 to 26,000 and cross the warning level. For long sources the workflow therefore fans out one child workflow per resolution (720 activities each) or batches several segments into one activity.</p>
             <CodeBlock language="typescript" code={`// One workflow run per video. Each await is a separately retried, persisted step.
 async function transcodePipeline(videoId: string, s3Key: string): Promise<void> {
   const probeResult = await probeVideo(s3Key);
@@ -547,9 +551,11 @@ Bucket: video-segments (temporary, auto-delete after 7 days)
   /{video_id}/segments/segment_000.mp4
 
 Bucket: video-transcoded (long-term, lifecycle policies)
-  /{video_id}/h264/720p/segment_000.ts
+  /{video_id}/h264/720p/init.mp4
+  /{video_id}/h264/720p/segment_000.mp4
   /{video_id}/h264/720p/playlist.m3u8
-  /{video_id}/h265/720p/segment_000.ts
+  /{video_id}/h265/720p/init.mp4
+  /{video_id}/h265/720p/segment_000.mp4
   /{video_id}/manifest.m3u8
   /{video_id}/manifest.mpd
   /{video_id}/thumbnails/thumb_001.jpg
@@ -580,7 +586,7 @@ worker:{worker_id}        (Hash) { status, current_task, last_heartbeat }`} />
               { concern: "Original file lost", solution: "S3 cross-region replication with 11 nines durability and versioning enabled" },
               { concern: "Transcode worker crash", solution: "Temporal detects the heartbeat timeout and re-schedules the task on another worker" },
               { concern: "Segment transcode failure", solution: "Retry 3 times with backoff, and after 3 failures send the task to the DLQ and alert ops" },
-              { concern: "S3 upload failure", solution: "Retry with exponential backoff, and use S3 multipart for large segments" },
+              { concern: "S3 upload failure", solution: "Retry with exponential backoff. Large originals use multipart upload so only the failed part is re-sent, and a segment output is small enough to simply rewrite to the same deterministic key" },
               { concern: "Worker pool exhaustion", solution: "Auto-scaling based on queue depth, with an alert if depth stays above 1000 for more than 10 min (a GPU queue above 5000 signals an outage)" },
               { concern: "Corrupt input video", solution: "The probe step detects the invalid file, fails fast and notifies the creator" },
               { concern: "Spot instance preemption", solution: "Segment-level checkpointing, and the preempted task is re-queued automatically" },
@@ -592,7 +598,7 @@ worker:{worker_id}        (Hash) { status, current_task, last_heartbeat }`} />
           </section>
           <section>
             <h3>Quality Verification After Transcoding</h3>
-            <p>Automated checks: duration match (±0.5s), frame count match, VMAF score (&gt; 80 for 720p, &gt; 85 for 1080p), audio-video sync (&lt; 50ms drift), black frame/freeze detection, and bitrate compliance (±20% of target). These checks add ~5 seconds per video but catch 0.1% of errors.</p>
+            <p>Automated checks: duration match (±0.5s), frame count match, VMAF score against the source (example thresholds of &gt; 80 for 720p and &gt; 85 for 1080p, tuned per catalog), audio-video sync (&lt; 50ms drift), black frame/freeze detection, and bitrate compliance (±20% of target). Full-reference VMAF is expensive, so run it on a few sampled segments per rendition, and run the cheap checks (duration, frame count, black frames) on every output.</p>
           </section>
         </div>
       ),
@@ -653,17 +659,17 @@ worker:{worker_id}        (Hash) { status, current_task, last_heartbeat }`} />
               rows={[
                 { strategy: "CBR (Constant Bitrate)", description: "Every second uses the same bitrate, which is predictable but wastes bits on simple scenes.", best: "Live streaming (consistent bandwidth)" },
                 { strategy: "VBR (Variable Bitrate)", description: "Bitrate varies by scene complexity, which gives better perceptual quality.", best: "VOD (pre-recorded)" },
-                { strategy: "CRF ⭐ (Constant Rate Factor)", description: "Target constant QUALITY and let the bitrate vary, which gives the best quality for a given size.", best: "VOD transcoding (YouTube, Netflix). Use CRF together with maxrate to get the best of both worlds." },
+                { strategy: "CRF ⭐ (Constant Rate Factor)", description: "Target constant QUALITY and let the bitrate vary, which gives the best quality for a given size.", best: "VOD transcoding where consistent quality matters. Use CRF together with maxrate and bufsize (capped CRF) so streaming bandwidth stays bounded." },
               ]}
             />
-            <p>Netflix&apos;s per-title encoding encodes a test segment at multiple CRFs, measures VMAF, and picks the optimal CRF per video. For instance, animated content can use CRF 28 whereas an action movie requires CRF 20, yielding 20% to 40% bitrate savings over a fixed CRF.</p>
+            <p>Netflix&apos;s per-title encoding runs trial encodes of each title across several resolutions and bitrates, measures quality for every trial, and builds the bitrate ladder from the best quality per bitrate points. A flat animated title reaches the same quality at a far lower bitrate than a grainy action film, so a fixed ladder either wastes bits on the first or starves the second. In Netflix&apos;s first published example the top 1080p rung dropped from 5800 kbps to 4640 kbps, about 20% less, and the savings vary a lot with the content.</p>
           </section>
 
           <section>
             <h3>Per-Title vs Per-Shot Encoding</h3>
             <p>Per-title tunes encoding once per video, whereas per-shot tunes it for every scene change inside the video.</p>
-            <p><strong>Per-Title</strong>: For each video, run convex hull analysis across CRF values and resolutions, then select the optimal CRF per resolution by maximizing the VMAF/bitrate ratio. This yields up to 40% bandwidth savings.</p>
-            <p><strong>Per-Shot (state of the art)</strong>: Split the video into shots (scene changes) and give each shot its own encoding parameters. For example, dialogue (static) uses CRF 28, a car chase (motion) uses CRF 20, and credits use CRF 30. This adds 10% to 20% savings over per-title.</p>
+            <p><strong>Per-Title</strong>: For each video, encode trial points across a grid of resolutions and CRF or bitrate values, plot quality (VMAF) against bitrate for each resolution, and take the upper envelope of those curves, which is the convex hull. The ladder rungs are then picked along that hull, so each rung uses the resolution that gives the best quality at its bitrate. The cost is many extra trial encodes per title, which is why it pays off for popular videos.</p>
+            <p><strong>Per-Shot (state of the art)</strong>: Split the video into shots (scene changes) and choose encoding parameters for each shot separately, again from trial encodes. A static dialogue shot needs far fewer bits for the same quality than a car chase, so the optimizer spends bits where they raise quality most. Netflix reported about 17% average bitrate savings from this shot-based dynamic optimizer over the best fixed quantizer encode of the whole video, measured with its HVMAF metric, at the price of more encodes and more orchestration.</p>
           </section>
 
           <section>
@@ -671,7 +677,7 @@ worker:{worker_id}        (Hash) { status, current_task, last_heartbeat }`} />
             <p>The capacity table sizes the ceiling where every upload gets all 12 variants, whereas the tiers below price what a video actually earns. The tier costs use a three-rung ladder (480p, 720p and 1080p) as the unit price.</p>
             <p><strong>Tier 1 (all videos)</strong>: H.264 at 480p, 720p, and 1080p, at a cost of ~$0.02/video.</p>
             <p style={{ marginTop: "1rem" }}><strong>Tier 2 (&gt; 100 views in first hour)</strong>: Add H.265 at a cost of ~$0.08/video (GPU).</p>
-            <p style={{ marginTop: "1rem" }}><strong>Tier 3 (&gt; 10K views)</strong>: Add AV1 at a cost of ~$0.50/video, which saves 30% more bandwidth than H.265. At 10K views the ROI is 330x.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Tier 3 (&gt; 10K views)</strong>: Add AV1 at a cost of ~$0.50/video, which typically saves on the order of 20% to 30% more bandwidth than H.265 at equal quality. The return depends on delivered bytes. Assume a view delivers about 150 MB of H.265 (10 minutes at about 2 Mbps), CDN egress costs $0.05 per GB, and AV1 saves 30%. Then each view costs $0.0075 and AV1 saves $0.00225 of it, so 10K views save about $22 against $0.50 of encoding, a return of about 45x. Halve the savings or the price and the return halves too, which is why the threshold is a view count and not a flat rule.</p>
             <p style={{ marginTop: "1rem" }}>Uploads trigger immediate H.264 encoding. An hourly job inspects view counts to schedule H.265 encoding, while a daily job schedules AV1 encoding for highly popular videos.</p>
           </section>
         </div>

@@ -7,13 +7,13 @@ export const architectureAscii = `
 │                │               │                                       │
 │                │    ┌──────────▼───────────┐                           │
 │                │    │ JWKS Cache           │   Routine rotation:       │
-│                │    │ (public keys for     │    old kid verify-only    │
-│                │    │  signature verify)   │    for 30 days            │
+│                │    │ (public keys for     │    publish new kid first, │
+│                │    │  signature verify)   │    old kid verify-only 30d│
 │                │    │ Refreshed every 1h,  │   Compromise:             │
 │                │    │  forced on unknown   │    kid removed at once,   │
 │                │    │  kid                 │    pushed to gateways,    │
 │                │    └──────────┬───────────┘    never verify-only      │
-│                │               │                                       │
+│                │               │   Standby region key: pre-published   │
 │                │    ┌──────────▼───────────┐                           │
 │                │    │ Redis (optional      │                           │
 │                │    │  revocation check:   │                           │

@@ -35,10 +35,10 @@ export const architectureAscii = `
       │ • Compact business_id +          │               │ spatial shards              │
       │   coordinates + searchable data  │               │                             │
       │ • Radius dependent covering      │               │ GEOADD / GEOSEARCH          │
-      │   cells                          │               │ 15s expiry index            │
-      │ • 9 cells for common 5 km case   │               │ stale member cleanup        │
-      │ • Larger radii use full covering │               │                             │
-      │   cell set                       │               │ Candidate locations are     │
+      │   cells: 9 if radius <= the      │               │ 15s expiry index            │
+      │   shorter cell edge, else more   │               │ stale member cleanup        │
+      │ • 5 km at length 5: up to a 5x5  │               │                             │
+      │   block or the covering set      │               │ Candidate locations are     │
       │ • Exact Haversine second pass    │               │ intersected with the user's │
       │ • ~6.4 GB compact entries/full   │               │ friend set                  │
       │   replica for 200M businesses    │               └──────────────┬──────────────┘

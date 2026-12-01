@@ -9,11 +9,21 @@ const capacityRows = [
   { metric: "Hotels", calculation: "Given", value: "1M" },
   { metric: "Rooms (total)", calculation: "Given, about 50 rooms per hotel (50M / 1M)", value: "50M" },
   { metric: "Bookable room-nights (next 365 days)", calculation: "50M rooms x 365 nights", value: "18.25B" },
-  { metric: "Searches / sec", calculation: "Given design target at normal load", value: "50K" },
-  { metric: "Bookings / sec", calculation: "Given design target at normal load", value: "5K" },
+  { metric: "Average occupancy", calculation: "Assumption, fleet-wide average", value: "65%" },
+  { metric: "Average stay", calculation: "Assumption, nights per booking with one room per booking", value: "3 nights" },
+  { metric: "Occupied room-nights / day", calculation: "50M rooms x 65% occupancy", value: "32.5M" },
+  { metric: "Confirmed bookings / day", calculation: "32.5M occupied room-nights / 3 nights per stay", value: "~10.8M" },
+  { metric: "Average confirmed bookings / sec", calculation: "10.8M / 86,400 sec in a day", value: "~125" },
+  { metric: "Searches / sec", calculation: "Given design target for the busiest second of a normal day", value: "50K" },
+  { metric: "Booking attempts / sec (hold requests plus confirmations)", calculation: "Given design target for the busiest second of a normal day", value: "5K" },
+  { metric: "Split of the 5K attempts at the 60% hold-to-confirm floor", calculation: "5K / 1.6 hold requests, and 60% of those holds confirm", value: "3,125 holds + 1,875 confirmations" },
+  { metric: "Search to hold and search to booking at the target", calculation: "3,125 / 50K and 1,875 / 50K", value: "6.25% and 3.75%" },
+  { metric: "Busiest-second headroom over the daily average", calculation: "1,875 confirmations / ~125 per sec", value: "~15x" },
+  { metric: "If 5K attempts / sec lasted all day", calculation: "5K x 86,400 sec", value: "432M attempts / day" },
   { metric: "Peak (holiday season)", calculation: "Given", value: "5x normal" },
   { metric: "Peak searches / sec", calculation: "50K x 5", value: "250K" },
-  { metric: "Peak bookings / sec", calculation: "5K x 5", value: "25K" },
+  { metric: "Peak booking attempts / sec", calculation: "5K x 5", value: "25K" },
+  { metric: "Split of the peak attempts", calculation: "3,125 x 5 holds and 1,875 x 5 confirmations", value: "15,625 holds + 9,375 confirmations" },
   { metric: "Live availability queries / sec if search checked the database", calculation: "50K searches x 50 hotels per result page", value: "2.5M" },
 ];
 
@@ -56,13 +66,14 @@ A stay with first night Dec 20 and last night Dec 23 (checkout Dec 24) requires 
   → Atomic decrement across all 4 dates in one transaction
   → Here the attempt fails because Dec 22 is sold out`;
 
-const overbookingStrategy = `Airlines/Hotels intentionally overbook by 5-10% (data-driven):
+const overbookingStrategy = `Hotels and airlines intentionally overbook. This design caps it at 5-10% per hotel (data-driven):
   10 rooms, sell 11 reservations
-  Historical no-show rate: 15% → expect 1-2 no-shows
+  Historical no-show rate: 15% → expect 1-2 no-shows (11 x 15% = 1.65)
   If all 11 show up → "walk" lowest-priority guest to partner hotel
 
 Implementation:
-  available_count can go negative (to overbooking limit)
+  available_count = total_rooms - booked_rooms, and it can go negative
+  (down to total_rooms - overbooking_limit)
   overbooking_limit = total_rooms x overbooking_factor (e.g., 1.1)
 
   Decision: ML model predicts no-show probability per booking
@@ -85,7 +96,8 @@ const pgSchema = `CREATE TABLE room_inventory (
     booked_rooms      INT,
     overbooking_limit INT,  -- absolute cap, for example total_rooms x 1.1
     price_cents       INT,
-    PRIMARY KEY (hotel_id, room_type, date)
+    PRIMARY KEY (hotel_id, room_type, date),
+    CHECK (booked_rooms >= 0 AND booked_rooms <= overbooking_limit)  -- backstop if a writer skips the lock
 ) PARTITION BY RANGE (date);  -- 1 month per partition
 
 CREATE TABLE reservations (
@@ -303,12 +315,12 @@ export const content: ProblemContent = {
     ],
     numbers: [
       { label: "searches per second", value: "50K" },
-      { label: "bookings per second", value: "5K" },
+      { label: "holds plus confirms per second", value: "5K" },
       { label: "bookable room-nights, next 365 days", value: "18.25B" },
-      { label: "holiday season peak", value: "5x normal" },
+      { label: "confirmed bookings per day", value: "~10.8M" },
     ],
     failures: [
-      { what: "Search shows rooms available but the booking fails", fix: "Refresh the bitmap every 30 seconds, invalidate on booking or cancel, and always run the locked check at booking time." },
+      { what: "Search shows rooms available but the booking fails", fix: "Refresh the bitmap every 30 seconds, invalidate on booking or cancel, and run the locked check at booking time." },
       { what: "Payment is captured but the inventory decrement fails", fix: "A saga refunds the charge, retries are idempotent, and a reconciliation job sweeps the leftovers." },
       { what: "Row locks pile up on a popular hotel at holiday peak", fix: "Partition inventory by hotel and date, retry with optimistic locking, queue requests per hotel, and alert above 5% retries." },
     ],
@@ -330,13 +342,13 @@ export const content: ProblemContent = {
       arch25:
         "Show pooled room-night inventory keyed by hotel, room type and date. Hold the stay in Redis for 15 minutes at checkout, then confirm with SELECT FOR UPDATE on every night in one PostgreSQL transaction. Be ready to explain why a multi-night stay must lock all nights or roll back entirely.",
       arch50:
-        "Cover the capacity math (50M rooms x 365 nights = 18.25B room-nights), sharding by hotel_id across 16 shards, the Redis availability bitmap refreshed every 30 seconds, and why READ COMMITTED with row locks is enough because inventory rows are pre-created.",
+        "Cover the capacity math (50M rooms x 365 nights = 18.25B room-nights, and 50M rooms x 65% occupancy / 3-night stays = about 10.8M confirmed bookings per day against a 5K per second peak-second attempt target), sharding by hotel_id across 16 shards, the Redis availability bitmap refreshed every 30 seconds, and why READ COMMITTED with row locks is enough because inventory rows are pre-created.",
       arch75:
         "For staff level, discuss the overbooking limit and walk policy, cancellation and refund tiers, the saga that refunds a charge when the locked confirm fails, per-hotel lock contention at the 5x holiday peak, and the search staleness trade-off.",
     },
     preamble: {
       prompt:
-        "Design a hotel booking system like Booking.com or Expedia. Guests search hotels by location, dates and party size, hold and book a multi-night stay, and pay. The platform has 1M hotels with 50M rooms (18.25B bookable room-nights over the next 365 days), 50K searches per second and 5K bookings per second, a 5x holiday peak, controlled overbooking and cancellation policies.",
+        "Design a hotel booking system like Booking.com or Expedia. Guests search hotels by location, dates and party size, hold and book a multi-night stay, and pay. The platform has 1M hotels with 50M rooms (18.25B bookable room-nights over the next 365 days), a design target of 50K searches per second and 5K booking attempts per second (hold requests plus confirmations) in the busiest second of a normal day, a 5x holiday peak, controlled overbooking and cancellation policies.",
       clarifyingQuestions: [
         {
           question: "Do guests book a room type or a specific room?",
@@ -371,7 +383,8 @@ export const content: ProblemContent = {
       ],
       assumptions: [
         "1M hotels with 50M rooms in total, which gives 18.25B bookable room-nights over the next 365 days (50M x 365)",
-        "50K searches per second and 5K bookings per second at normal load, with a 5x holiday peak of 250K searches and 25K bookings per second",
+        "50K searches per second and 5K booking attempts per second (3,125 hold requests plus 1,875 confirmations at a 60% hold-to-confirm rate) in the busiest second of a normal day, with a 5x holiday peak of 250K searches and 25K attempts per second",
+        "65% average occupancy and 3-night average stays, which give about 10.8M confirmed bookings per day (about 125 per second), so the 5K target is about 15x headroom over the daily average and not a sustained rate",
         "Each search validates availability for its top 50 hotels, and stale availability may lag by up to 30 seconds",
         "A checkout hold lasts 15 minutes, and hotels may overbook by 5 to 10% based on historical no-show rates",
         "99.99% booking availability, search p99 under 200ms, and booking confirmation p99 under 2 seconds including the card charge",
@@ -411,13 +424,13 @@ export const content: ProblemContent = {
       {
         question: "How does a cancellation release inventory under free and non-refundable policies?",
         answer:
-          "A cancellation takes the same ordered row locks as a booking, decrements booked_rooms on every night of the stay, marks the reservation CANCELLED and publishes inventory-updates so the bitmap refreshes. The cancellation_policy on the reservation decides the refund, so free cancellation until 24 hours before check-in returns the full amount while a non-refundable rate returns nothing, and partial refund tiers live in the policy table. The policy also decides whether the nights return to sale. If 10% of bookings cancelled, 5K bookings per second would mean about 500 releases per second, or 2,500 at the 25K peak, so the release path must stay a shard-local transaction.",
+          "A cancellation takes the same ordered row locks as a booking, decrements booked_rooms on every night of the stay, marks the reservation CANCELLED and publishes inventory-updates so the bitmap refreshes. The cancellation_policy on the reservation decides the refund, so free cancellation until 24 hours before check-in returns the full amount while a non-refundable rate returns nothing, and partial refund tiers live in the policy table. The policy also decides whether the nights return to sale. Only confirmations can be cancelled, and the 5K attempts per second include 1,875 confirmations. If 10% of them were cancelled, that would mean about 190 releases per second, or about 940 at the 25K attempts peak (9,375 confirmations), so the release path must stay a shard-local transaction.",
         level: "senior",
       },
       {
         question: "What breaks first at 10x traffic?",
         answer:
-          "Lock contention on the hottest hotels breaks first. At 10x, 5K bookings per second becomes 50K, which is about 3,100 per shard across 16 shards on average, but demand concentrates on a few hotels and every booking for the same room type and night queues on one row lock, especially at the 5x holiday peak. Searches scale more gracefully because bitmap reads spread across Redis. The fix is to partition inventory by hotel and date, queue booking requests per hotel so they stop fighting over locks, retry with optimistic locking, and alert when the retry rate exceeds 5%. The trade-off is a queue wait that must still fit inside the 2 second booking budget.",
+          "Lock contention on the hottest hotels breaks first. At 10x, 5K booking attempts per second becomes 50K, which is about 3,100 per shard across 16 shards on average and about 1,200 of those are confirmations that take row locks. Demand concentrates on a few hotels, though, and every booking for the same room type and night queues on one row lock, especially at the 5x holiday peak. Searches scale more gracefully because bitmap reads spread across Redis. The fix is to partition inventory by hotel and date, queue booking requests per hotel so they stop fighting over locks, retry with optimistic locking, and alert when the retry rate exceeds 5%. The trade-off is a queue wait that must still fit inside the 2 second booking budget.",
         level: "senior",
       },
       {
@@ -446,7 +459,7 @@ export const content: ProblemContent = {
         description:
           "Elasticsearch takes geo and filter queries, a Redis bitmap answers availability for the top 50 results, and room_inventory is sharded by hotel_id across 16 shards with monthly partitions. Kafka carries booking-events and inventory-updates, the saga refunds failed confirms, and a static overbooking limit and a cancellation service go live.",
         components: ["Elasticsearch", "Redis availability bitmap", "16 PostgreSQL shards by hotel_id", "Kafka booking-events and inventory-updates", "Payment saga", "Cancellation service"],
-        trigger: "The 5x holiday peak (25K bookings per second) pushes the retry rate on hot hotels above 5% because bookings queue on the same row locks",
+        trigger: "The 5x holiday peak (25K booking attempts per second, 9,375 of them confirmations) pushes the retry rate on hot hotels above 5% because bookings queue on the same row locks",
       },
       {
         phase: "Phase 3: Revenue optimization and regional scale",
@@ -518,7 +531,7 @@ export const content: ProblemContent = {
       costDrivers: [
         "Elasticsearch cluster sized for 1M indexed hotels and 50K searches per second, with 250K at the holiday peak",
         "Redis memory for availability bitmaps and the peak number of concurrent 15-minute holds",
-        "PostgreSQL storage for room_inventory, which holds one row per hotel, room type and date (1M hotels x 365 days = 365M rows per room type per hotel) across 16 shards",
+        "PostgreSQL storage for room_inventory, which holds one row per hotel, room type and date (1M hotels x 365 days = 365M rows for every room type offered per hotel, so about 1.5B rows at 4 room types) across 16 shards",
         "Payment processing fees on every booking, plus refunds when the confirm fails after the charge",
         "Walk compensation paid when overbooked hotels relocate guests",
       ],
@@ -560,7 +573,8 @@ export const content: ProblemContent = {
             <li><strong>Consistency</strong>: No double-booking of the same room-night, meaning booked_rooms never exceeds the controlled overbooking limit</li>
             <li><strong>High Availability</strong>: 99.99%, because booking failures mean lost revenue</li>
             <li><strong>Low Latency</strong>: Search &lt; 200ms, booking &lt; 2s</li>
-            <li><strong>Scalability</strong>: 1M+ hotels and 18.25B bookable room-nights of inventory over the next 365 days</li>
+            <li><strong>Throughput</strong>: In the busiest second of a normal day, 50K searches and 5K booking attempts per second, where an attempt is a hold request or a confirmation (3,125 holds and 1,875 confirmations at a 60% hold-to-confirm rate). The holiday peak is 5x that, which is 250K searches and 25K attempts per second</li>
+            <li><strong>Scalability</strong>: 1M+ hotels and 18.25B bookable room-nights of inventory over the next 365 days, with about 10.8M confirmed bookings per day (about 125 per second on average) from 50M rooms at 65% occupancy and 3-night stays</li>
           </ul>
         </>
       ),
@@ -571,10 +585,14 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Room-night inventory is your primary storage driver. The 18.25B figure comes from 50M rooms across 1M hotels, which is about 50 rooms per hotel, multiplied by 365 bookable nights. Search QPS and the booking peak on holiday weekends determine how much you can cache versus validate live.</p>
+          <p>Room-night inventory is your primary storage driver. The 18.25B figure comes from 50M rooms across 1M hotels, which is about 50 rooms per hotel, multiplied by 365 bookable nights. This is a deliberately large scale assumption, because industry estimates of hotel rooms worldwide start at roughly 17.5M and vary with what is counted, so read the 50M as hotels plus other lodging. Search QPS and the booking peak on holiday weekends determine how much you can cache versus validate live. The first rows below derive the daily demand from the fleet, and the later rows are the peak targets that the services are provisioned for.</p>
           <CapacityTable rows={capacityRows} />
+          <h4>What the 5K Per Second Counts</h4>
+          <p>The 5K per second is a peak-second design target for booking attempts, not a daily average of confirmed bookings. The daily average comes from the fleet. 50M rooms at 65% occupancy give 32.5M occupied room-nights per day, which is about 11.9B per year and 65% of the 18.25B bookable. With an average stay of 3 nights, each booking covers 3 of those room-nights, so the platform confirms about 10.8M bookings per day, which is about 125 per second.</p>
+          <p>Sustaining 5K attempts per second for a full day would be 432M attempts, which is about 15x the roughly 29M attempts this fleet generates per day (10.8M confirmations plus about 18M hold requests at a 60% hold-to-confirm rate). So 5K counts every request the booking path must absorb in the busiest second of a normal day, which is hold requests plus confirmations. At the 60% floor that is 3,125 hold requests and 1,875 confirmations, which against 50K searches per second is a 6.25% search-to-hold and a 3.75% search-to-booking funnel. Only the confirmations take PostgreSQL row locks on room-night rows, and 1,875 per second is the 15x headroom over the daily average of about 125 that absorbs promotions, retries and time-zone overlap.</p>
+          <p>The holiday peak multiplies the same count by 5, which gives 25K attempts per second made of 15,625 hold requests and 9,375 confirmations. In the interview, size storage from the derived daily volume, size the Booking Service, the Redis holds and lock contention from the peak targets, and say out loud which of the two each number is.</p>
           <h4>Storage Rows Versus Room-Night Units</h4>
-          <p>Inventory is pooled by room type, so the database does not store one row per physical room-night. The table keeps one row per hotel, room type and date, which is 1M hotels x 365 days = 365M rows multiplied by the average number of room types per hotel. That is far fewer than the 18.25B room-night units those rows represent, because each row holds a count.</p>
+          <p>Inventory is pooled by room type, so the database does not store one row per physical room-night. The table keeps one row per hotel, room type and date, which is 1M hotels x 365 days = 365M rows for every room type offered per hotel. With an assumed 4 room types per hotel that is about 1.5B rows, or about 91M per shard across 16 shards. That is far fewer than the 18.25B room-night units those rows represent, because each row holds a count.</p>
           <h4>Why Search Reads a Cache</h4>
           <p>If every result page validated its top 50 hotels against the database, 50K searches per second would produce 2.5M availability queries per second at normal load. At the 5x holiday peak, 250K searches per second would produce 12.5M queries per second, which is why search reads a Redis bitmap instead and only the booking transaction touches the authoritative rows.</p>
         </>
@@ -614,7 +632,7 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Availability Cache: Redis Bitmap</h3>
-            <p>Each key covers one hotel, one room type and one month, with one bit per day where 1 means available and 0 means booked. A 31-night month is therefore 31 bits, and a result page of 50 hotels costs 50 small reads instead of 50 database queries.</p>
+            <p>Each key covers one hotel, one room type and one month, with one bit per day where 1 means available and 0 means booked. A 31-night month is therefore 31 bits, and a result page of 50 hotels costs 50 small reads (more if the stay crosses a month boundary, because it then reads two keys per hotel) instead of 50 database queries.</p>
             <p>The bitmap is refreshed every 30 seconds and is also invalidated on every booking or cancellation through the inventory-updates topic on Kafka. If an event is lost, a bit stays stale for at most 30 seconds until the next refresh, and the authoritative check at booking time catches whatever slips through.</p>
           </section>
 
@@ -641,7 +659,7 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Overbooking Strategy</h3>
-            <p>Controlled overbooking is industry-standard practice: evaluate historical no-show probabilities and define explicit walk policies to protect guest experience during sold-out nights.</p>
+            <p>Controlled overbooking is common industry practice: evaluate historical no-show probabilities and define explicit walk policies to protect guest experience during sold-out nights.</p>
             <CodeBlock language="text" code={overbookingStrategy} />
             <p>The cap lives in the data, not in application code. Each room_inventory row carries its own overbooking_limit, so the same locked check that enforces availability also enforces the overbooking ceiling, and a hotel with a lower no-show rate simply gets a lower limit.</p>
           </section>
@@ -769,6 +787,7 @@ export const content: ProblemContent = {
                   <li>Row lock on confirm (8 min)</li>
                 </ul>
               </li>
+              <li>State the demand math early: 50M rooms at 65% occupancy with 3-night stays is about 10.8M confirmed bookings per day, or about 125 per second on average. Then name the 5K per second target as peak-second booking attempts (hold requests plus confirmations), which is about 15x headroom and not a sustained rate.</li>
               <li>Pooled inventory model: guests book a room type (such as Deluxe King for 3 nights) rather than a specific room, deferring physical room assignment to check-in.</li>
               <li>Controlled overbooking with no-show prediction: cap the overbooking ratio and reconcile with walk-in and no-show statistics daily.</li>
               <li>Atomic booking via <code>SELECT FOR UPDATE</code> on <code>room_inventory</code> rows across the date range to prevent double-booking under concurrent requests, locking in date order so overlapping stays cannot deadlock.</li>
@@ -822,7 +841,7 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Eager Payment vs Lazy Payment</h3>
-            <p>Hybrid (industry standard): An authorization hold at booking validates the card, a no-show fee charges 1 night if the guest does not cancel within the policy window, and non-refundable rates charge immediately in exchange for a discounted price.</p>
+            <p>A common hybrid is to place an authorization hold at booking that validates the card, charge a no-show fee of 1 night if the guest does not cancel within the policy window, and charge non-refundable rates immediately in exchange for a discounted price.</p>
           </section>
 
           <section>

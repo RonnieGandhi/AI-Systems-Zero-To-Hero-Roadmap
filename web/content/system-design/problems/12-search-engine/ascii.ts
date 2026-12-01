@@ -42,7 +42,7 @@ export const architectureAscii = `
                      └──────────────┬───────────────┘      │     │                     │
                                     │                      │     │                     │
                                     └──────────────┬───────┴─────┘                     │
-                                                   │ Local Top-1,000 merged            │
+                                                   │ Top-100 per shard, merged         │
                                                    ▼                                   │
                                             ┌──────────────┐                           │
                                             │Ranking Serv. │ ← BM25 + PageRank features│
@@ -113,12 +113,12 @@ Step 3: Per-Shard Processing (25 ms per shard, in parallel across 100 shards)
   │   │   Intersection: two-pointer merge on sorted doc_id lists → O(n+m)
   │   │   → Candidate docs evaluated on this shard (~500 to thousands) (18 ms)
   │   ├─ BM25 scoring: evaluate candidate documents using global IDF (5 ms)
-  │   ├─ Local top-K: min-heap priority queue maintains local Top-1,000 (2 ms)
-  │   └─ Return {doc_id, bm25_score, pagerank} x up to 1,000 to coordinator
+  │   ├─ Local top-K: min-heap priority queue maintains local Top-100 (2 ms)
+  │   └─ Return {doc_id, bm25_score, pagerank} x up to 100 to coordinator
   └─ All 100 shards complete in ~25 ms (parallel execution)
 
 Step 4: Gather + Merge (5 ms)
-  ├─ Coordinator receives up to 100 shards x 1,000 = 100,000 candidates
+  ├─ Coordinator receives up to 100 shards x 100 = 10,000 candidates
   ├─ K-way merge using Max-Heap (size 100, one entry per shard) → global Top-1,000
   ├─ BM25 scores are globally comparable (IDF precomputed globally via MapReduce)
   └─ 5 ms for merge (O(K x log(num_shards)) ≈ 7,000 comparisons for K=1,000)
@@ -161,15 +161,15 @@ Broadcast to 100 Logical Shards in Parallel             Query subsequent tier on
     └───► Shard 100 (Docs 990M - 1B) [3 Replicas]               (Cold long-tail sharded storage)
             │
             ▼
-    Each Shard Computes Local Top-1,000 by BM25
+    Each Shard Computes Local Top-100 by BM25
     Returns {doc_id, bm25, pagerank} to Coordinator
 `;
 
 export const resultMergingAscii = `
-  [ Shard 1: Top 1,000 ]   [ Shard 2: Top 1,000 ] ... [ Shard 100: Top 1,000 ]
+  [ Shard 1: Top 100   ]   [ Shard 2: Top 100   ] ... [ Shard 100: Top 100   ]
   (Precomputed Global IDF) (Precomputed Global IDF)   (Precomputed Global IDF)
              │                        │                          │
-             │           (Up to 100,000 total candidates)        │
+             │           (Up to 10,000 total candidates)         │
              └────────────────┐       │       ┌──────────────────┘
                               ▼       ▼       ▼
                        ┌─────────────────────────────┐

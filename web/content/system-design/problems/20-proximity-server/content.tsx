@@ -155,21 +155,24 @@ for candidate_id in candidates:
     if SISMEMBER friends:{user_id} candidate_id:
         add to result`;
 
-const geohashExplain = `GeoHash Precision:
+const geohashExplain = `GeoHash Precision (cell width by height, at the equator):
   Length 1: ~5,000 km cell
-  Length 4: ~39 km cell
-  Length 5: ~4.9 km cell (optimal for nearby search)
-  Length 6: ~1.2 km cell (optimal for walking distance)
-  Length 7: ~150 m cell
+  Length 4: ~39 km by 19.5 km
+  Length 5: ~4.9 km by 4.9 km (only ~3.9 km wide at San Francisco's latitude)
+  Length 6: ~1.2 km by 0.6 km (~1.0 km by 0.6 km at San Francisco), good for walking distance
+  Length 7: ~153 m cell
   Length 8: ~38 m cell
 
 Key property: Nearby locations share a common GeoHash prefix. "9q8yy" and "9q8yz" are adjacent cells.
 
 Search algorithm:
-1. Compute the GeoHash precision from the requested radius
-2. Determine the covering cell set for the search circle
-3. For the common 5 km search at precision 5, query the home cell plus its 8 neighbors: WHERE geohash LIKE '9q8yy%'
-4. For larger radii, expand the covering set beyond 9 cells as needed
+1. Choose the coarsest precision whose shorter cell edge (at your latitude) is at least the radius
+2. Compute the GeoHash of the query point at that precision
+3. Query the home cell plus its 8 neighbors, one prefix lookup per cell (for example WHERE geohash LIKE '9q8yy%').
+   Under the rule in step 1, these 9 cells always cover the search circle
+4. A 5 km search is the borderline case. Precision 5 breaks the rule in step 1 (a cell is 4.9 km tall but only ~3.9 km wide at
+   San Francisco), so 9 cells can miss the edge of the circle. Use a 5 x 5 block (25 cells), the exact covering set of cells
+   that intersect the circle, or precision 4 (far more candidates per cell)
 5. Filter by actual distance because GeoHash cells are rectangular approximations
 6. Sort by the requested ranking mode`;
 
@@ -219,8 +222,8 @@ Approach 1: Cell-based (GeoHash / QuadTree)
     Must post-filter to calculate actual distance for each result
     Produces more candidates than needed because rectangle corners extend beyond radius
     
-  Optimization: use tighter cells (resolution 6: ~1.2 km)
-    More cells to query (about 140 cells for a 5 km radius at res 6, a 10 km by 10 km box over 1.2 km by 0.6 km cells, vs 9 at res 5)
+  Optimization: use tighter cells (precision 6: ~1.2 km by 0.6 km at the equator)
+    More cells to query (about 140 cells for a 5 km radius at precision 6, a 10 km by 10 km box over 1.2 km by 0.6 km cells, vs 9 to 25 at precision 5)
     Fewer false positives, resulting in less post-filtering
 
 Approach 2: Sorted distance (brute force in memory)
@@ -254,7 +257,7 @@ Level 2: Fuzzy location (recommended for Nearby Friends) ⭐:
   Still accurate enough for "Alice is in this neighborhood"
 
 Level 3: GeoHash cell (for approximate zone):
-  Share GeoHash of precision 5 (4.9 km x 4.9 km cells)
+  Share GeoHash of precision 5 (about 4.9 km x 4.9 km cells at the equator)
   "Alice is in this part of downtown", identifying an approximate neighborhood rather than a precise location
   Works for: "Friends in the same neighborhood" features
 
@@ -290,7 +293,7 @@ export const content: ProblemContent = {
     kind: "hld",
     archetype: "Two geo workloads in one prompt: a read-heavy radius search over static businesses on a GeoHash index, and a write-heavy Nearby Friends stream on Redis GEO.",
     decisions: [
-      { choice: "In-memory GeoHash index for the static business catalog", why: "A 5 km search reads the home cell plus 8 neighbors at precision 5, then a Haversine pass trims the rectangular corners." },
+      { choice: "In-memory GeoHash index for the static business catalog", why: "Home cell plus 8 neighbors when the radius fits the shorter edge, else the covering set. Haversine then trims the corners." },
       { choice: "Redis GEO sharded by city and GeoHash prefix for friends", why: "Each ping overwrites one position, and the bounded nearby candidate set is intersected with the friend set." },
       { choice: "Debezium CDC through Kafka to update index cells", why: "A moved business leaves its old cell and joins the new one, and `biz:{id}` is invalidated, so no full rebuild is needed." },
       { choice: "15 second expiry index on friend locations", why: "A sweeper drops stale members using a sorted set of expiry times, so a vanished phone never appears as a phantom nearby user." },
@@ -302,7 +305,7 @@ export const content: ProblemContent = {
       { label: "business search p99 target", value: "< 100 ms" },
     ],
     failures: [
-      { what: "Businesses at GeoHash cell edges go missing from results", fix: "Query the home cell plus 8 neighbors for 5 km, use the full covering set for larger radii, then verify with Haversine and border tests." },
+      { what: "Businesses at GeoHash cell edges go missing from results", fix: "Query the home cell plus 8 neighbors if the radius fits the cell edge, else the covering set, then verify with Haversine and border tests." },
       { what: "A Redis GEO shard saturates in a dense city", fix: "Split the city into 10 or more keys by GeoHash prefix, add replicas, and stretch client update intervals to 10 seconds at peak." },
       { what: "CDC lag leaves new listings missing from search", fix: "Scale consumers, apply single-cell updates, and read MySQL directly for listings changed in the last 30 seconds." },
     ],
@@ -369,7 +372,7 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "Comparing GeoHash, QuadTree, and S2, which spatial index is optimal for 200M businesses?",
-        "answer": "GeoHash divides the world into base-32 cells with shared prefixes for nearby points. At precision 6, cells are roughly 1.2 km across. The occupied cell count depends on geographic distribution, so sizing is based on the actual regional catalog rather than assuming a fixed number of occupied cells. Each cell stores compact business IDs and coordinates for an in memory candidate scan. A QuadTree adapts dynamically to population density through deeper splits in urban centers, but requires tree traversal on every query. Google S2 and Uber H3 excel at globe-scale routing but add unnecessary complexity for localized point of interest discovery. For the common 5 km search, GeoHash with the home cell plus 8 neighboring cells, combined with Haversine second pass filtering, represents the optimal design. Larger radii use the full covering cell set required by the search circle. Redis GEO works effectively for dynamic Nearby Friends with 10M users, but is inefficient for 200M static business records.",
+        "answer": "GeoHash divides the world into base-32 cells with shared prefixes for nearby points. At precision 6, cells are roughly 1.2 km wide by 0.6 km tall at the equator. The occupied cell count depends on geographic distribution, so sizing is based on the actual regional catalog rather than assuming a fixed number of occupied cells. Each cell stores compact business IDs and coordinates for an in memory candidate scan. A QuadTree adapts dynamically to population density through deeper splits in urban centers, but requires tree traversal on every query. Google S2 and Uber H3 excel at globe-scale routing but add unnecessary complexity for localized point of interest discovery. For a radius search, GeoHash picks the coarsest precision whose shorter cell edge is at least the radius and reads the home cell plus its 8 neighboring cells, combined with Haversine second pass filtering, which represents the optimal design. A precision 5 cell is 4.9 km by 4.9 km only at the equator and about 3.9 km wide at San Francisco's latitude, so a 5 km search at precision 5 reads the covering cell set (up to a 5 by 5 block) instead of 9 cells, and any radius larger than the shorter cell edge does the same. Redis GEO works effectively for dynamic Nearby Friends with 10M users, but is inefficient for 200M static business records.",
         "level": "senior"
       },
       {
@@ -379,7 +382,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "How would you design radius search for businesses?",
-        "answer": "Given latitude, longitude, radius in meters, and category, the Proximity Search Service executes five steps: first, compute the GeoHash of the user location at a precision matching the search radius, second, fetch the complete covering set of GeoHash cells for the radius from the in memory index, third, filter candidates by category ID, fourth, execute a Haversine second pass to filter by exact distance, and fifth, sort by the requested ranking mode. The second step yields approximately 3,600 candidates across the 9 cells, the fourth step narrows those down to roughly 200 within the circular radius, and the fifth step returns the top 50. At 100K QPS, the index resides entirely in memory across 10 index servers with 200 GB total capacity. Business metadata including name, operating hours, and photos hydrates from the Redis cache key biz:{id} with MySQL as fallback. Without the Haversine pass, rectangular GeoHash cell corners produce up to 40% false positives along boundaries.",
+        "answer": "Given latitude, longitude, radius in meters, and category, the Proximity Search Service executes five steps: first, compute the GeoHash of the user location at a precision matching the search radius, second, fetch the complete covering set of GeoHash cells for the radius from the in memory index, third, filter candidates by category ID, fourth, execute a Haversine second pass to filter by exact distance, and fifth, sort by the requested ranking mode. The second step yields approximately 3,600 candidates across the covering cells, the fourth step narrows those down to roughly 200 within the circular radius, and the fifth step returns the top 50. At 100K QPS, the index resides entirely in memory across 10 index servers with 200 GB total capacity. Business metadata including name, operating hours, and photos hydrates from the Redis cache key biz:{id} with MySQL as fallback. Without the Haversine pass, rectangular GeoHash cell corners produce up to 40% false positives along boundaries.",
         "level": "senior"
       },
       {
@@ -462,7 +465,7 @@ export const content: ProblemContent = {
         {
           "scenario": "GeoHash boundary false negatives where businesses at cell edges are omitted",
           "detection": "Users report businesses visible on maps but missing from search results, with anomaly alerts detecting coordinate boundary clusters",
-          "mitigation": "For the common 5 km query, search the home cell plus 8 neighbors. For larger radii, search the complete covering cell set, then apply Haversine verification and integration tests across cell borders."
+          "mitigation": "Search the home cell plus 8 neighbors when the radius is no larger than the shorter cell edge. Otherwise, as with 5 km at precision 5, search the complete covering cell set, then apply Haversine verification and integration tests across cell borders."
         },
         {
           "scenario": "Redis GEO shard saturation during high density city gatherings",
@@ -613,7 +616,7 @@ export const content: ProblemContent = {
             <ul>
               <li>Hexagonal grid system rather than square or rectangular cells</li>
               <li>Hexagons have uniform distance to all 6 immediate neighbors, unlike squares where diagonal neighbors are farther</li>
-              <li>Resolution 9 (~174m edge) for precise tracking, and Resolution 7 (~1.2km edge) for surge pricing zones</li>
+              <li>Resolution 9 (~201m edge) for precise tracking, and Resolution 7 (~1.41km edge) for surge pricing zones</li>
               <li>Finding adjacent neighbors is an efficient O(1) mathematical operation</li>
             </ul>
           </section>
@@ -785,7 +788,7 @@ export const content: ProblemContent = {
             <p>Boundary conditions require specific neighbor querying to prevent false negative omissions.</p>
             <ul>
               <li>A user near the edge of a grid cell risks missing businesses located just across the cell boundary.</li>
-              <li><strong>Neighbor expansion</strong>: For the common 5 km search at precision 5, query the home cell plus its 8 neighbors. Larger radii use the full covering cell set required by the search circle.</li>
+              <li><strong>Neighbor expansion</strong>: Choose the coarsest precision whose shorter cell edge is at least the radius, then query the home cell plus its 8 neighbors. A 5 km search at precision 5 is the borderline case, because a cell is about 3.9 km wide at San Francisco's latitude, so it uses a 5 by 5 block or the full covering cell set required by the search circle.</li>
               <li><strong>QuadTree traversal</strong>: Expand boundary searches into sibling quadrant nodes whenever candidate counts near the perimeter are insufficient.</li>
             </ul>
           </section>

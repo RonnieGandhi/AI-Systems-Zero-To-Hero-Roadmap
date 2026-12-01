@@ -70,9 +70,9 @@ export const architectureAscii = `
 │    │  Downsampler (Background Process)        │                        │
 │    │  - Read raw data → compute 1min agg      │                        │
 │    │  - Read 1min data → compute 1hour agg    │                        │
-│    │  - Aggregates: MAX, AVG, MIN, P95        │                        │
-│    │  - Store downsampled data as separate    │                        │
-│    │    time series                           │                        │
+│    │  - Aggregates: count, sum, min, max      │                        │
+│    │  - AVG = sum / count, 16 B per bucket    │                        │
+│    │  - Each aggregate is its own series      │                        │
 │    └──────────────────────────────────────────┘                        │
 │                                                                        │
 │    ┌──────────────────────────────────────────┐                        │
@@ -81,6 +81,7 @@ export const architectureAscii = `
 │    │  - Raw: 7 days                           │                        │
 │    │  - 1-min: 90 days                        │                        │
 │    │  - 1-hour: 2 years                       │                        │
+│    │  - Tiers overlap, each starts at day 0   │                        │
 │    │  - Beyond 2 years: blocks deleted        │                        │
 │    └──────────────────────────────────────────┘                        │
 │                                                                        │

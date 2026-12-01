@@ -10,7 +10,7 @@ const capacityRows = [
   { metric: "Orders / sec (peak)", calculation: "Given peak of inbound order messages (new, cancel and amend) that the sequencer logs", value: "1M across all instruments" },
   { metric: "Orders per instrument / sec", calculation: "1M ÷ 10,000 instruments = 100 average, and hot stocks are given separately", value: "100 avg, 10K for hot stocks" },
   { metric: "Trades / sec", calculation: "Given, about 10% of the order rate", value: "100K" },
-  { metric: "Cancels / sec", calculation: "Given, 500K ÷ 1M = about half of the inbound messages as a blended figure, while algos alone cancel about 90% of the orders they send", value: "500K" },
+  { metric: "Cancels / sec", calculation: "Given, 500K ÷ 1M = about half of the inbound messages as a blended figure, while the working assumption is that algos alone cancel about 90% of the orders they send", value: "500K" },
   { metric: "Order book depth", calculation: "Given", value: "~1,000 price levels per side" },
   { metric: "Market data updates / sec", calculation: "Given, 5M ÷ 1M = 5 updates per sequenced event, because one event can update the L1, L2 and L3 feeds and the trade tape", value: "5M" },
   { metric: "WAL write throughput", calculation: "1M events/sec x ~200 bytes", value: "200 MB/sec" },
@@ -22,7 +22,7 @@ const capacityRows = [
 const latencyBudgetRows = [
   { step: "FIX parse + normalize", latency: "~1-2 μs" },
   { step: "Risk checks (shared memory)", latency: "~0.5 μs" },
-  { step: "Sequencer (assign + NVMe WAL write)", latency: "~1-2 μs" },
+  { step: "Sequencer (assign + journal append, see note)", latency: "~1-2 μs" },
   { step: "Ring buffer publish + consume", latency: "~0.1 μs" },
   { step: "Matching engine (lookup + match)", latency: "~0.5-1 μs" },
   { step: "Execution report publish", latency: "~0.5-1 μs" },
@@ -32,9 +32,9 @@ const latencyBudgetRows = [
 
 const faultToleranceRows = [
   { concern: "Matching engine crash", solution: "Load the latest 5-minute snapshot and replay the sequencer WAL since it to rebuild the order book deterministically, which recovers in under 1 second" },
-  { concern: "Sequencer failure", solution: "A hot standby with a replicated WAL takes over automatically in under 1 sec, and event loss is bounded to about 10μs of in-flight orders" },
+  { concern: "Sequencer failure", solution: "A hot standby with a replicated WAL takes over automatically in under 1 sec. Only orders still in flight, about 10μs worth that were never acknowledged, can be lost, and clients resend them with the same ClOrdID so the gateway dedup prevents duplicates" },
   { concern: "Network partition", solution: "Reject orders during the partition, choosing safety over availability during market hours, so the system is CP and not AP" },
-  { concern: "Duplicate orders", solution: "Seq_num dedup means each order is processed exactly once, and ClOrdID dedup at the gateway level catches client resends" },
+  { concern: "Duplicate orders", solution: "Each event has exactly one seq_num, so a replay applies it exactly once, and ClOrdID dedup at the gateway level catches client resends" },
   { concern: "Market data loss", solution: "Clients request a snapshot and subscribe to the stream, detect gaps through seq_num, and re-sync automatically" },
   { concern: "Split-brain", solution: "Fencing token: the new sequencer's epoch_id is embedded in seq_num, so the old sequencer's messages are rejected" },
   { concern: "Clock skew", solution: "PTP (Precision Time Protocol) provides microsecond accuracy, and all servers use GPS-synchronized clocks" },
@@ -45,7 +45,7 @@ const faultToleranceRows = [
 const kafkaEventDesign = `topic: market-data-tape
 partitions: 64                 # one partition per instrument group
 partition_key: symbol          # preserves per-instrument trade ordering
-retention: 7 years             # SEC Rule 613 compliance, tiered storage to S3
+retention: 7 years             # CAT data must be kept at least 6 years (Rule 613), 7 gives margin, confirm with compliance
 replication.factor: 3
 min.insync.replicas: 2
 dead_letter_topic: market-data-tape-dlq
@@ -56,7 +56,7 @@ producer:
 
 consumer_groups:
   clearing: aggregate net positions for T+1 settlement
-  surveillance: wash trading, spoofing, and layering detection
+  surveillance: wash trading from this tape, spoofing and layering from the audit-trail topic (they need order and cancel events)
   drop-copy: real-time trade copy to broker back-office systems
   analytics: ClickHouse market data warehouse
 
@@ -66,7 +66,7 @@ related_topics:
 
 hot_path: Sequencer + WAL (< 10μs), and Kafka is strictly async downstream
 kafka_latency: p99 of 2-5ms is hundreds of times over the whole 10μs budget
-tiered_storage: old segments are archived to S3`;
+tiered_storage: old segments are archived to S3 (Kafka tiered storage, KIP-405)`;
 
 const commonApiErrors = buildApiErrors([], []);
 
@@ -74,10 +74,10 @@ export const content: ProblemContent = {
   slug: "77-stock-exchange-matching-engine",
   quickCard: {
     kind: "hld",
-    archetype: "A latency-bound order book where one single-writer thread per book, fed by a sequencer that logs to NVMe first, gives price-time priority in microseconds.",
+    archetype: "A latency-bound order book where one single-writer thread per book, fed by a sequencer that logs to a durable journal first, gives price-time priority in microseconds.",
     decisions: [
       { choice: "Single-threaded matcher per book, books grouped in 64 partitions", why: "No lock contention, deterministic replay, and hot book data stays in L1/L2 cache. One core handles 500K+ ops/sec per instrument." },
-      { choice: "Sequencer assigns `seq_num` and writes the NVMe WAL before matching", why: "Total order decides cancel versus fill races, and the log drives deterministic replay and the regulatory audit trail." },
+      { choice: "Sequencer assigns `seq_num` and writes the WAL before matching", why: "Total order decides cancel versus fill races, and the log drives deterministic replay and the regulatory audit trail." },
       { choice: "Sorted price levels with a FIFO list per level and a hash map by order id", why: "It gives price-time priority and O(1) cancel, which matters because algos cancel 90% of orders." },
       { choice: "Kafka only downstream of the WAL", why: "Kafka p99 of 2-5ms is hundreds of times over the whole 10 μs budget, so clearing, surveillance and analytics consume it asynchronously." },
     ],
@@ -184,7 +184,7 @@ export const content: ProblemContent = {
       {
         question: "Where do pre-trade risk checks run, and how do they stay under a microsecond?",
         answer:
-          "They run in the gateway layer before the sequencer, against a shared memory segment of atomic counters per firm. Each check is a single atomic read of about 100 ns or less, so the gateway checks (fat-finger, position limit, order rate and kill switch) fit in the roughly 0.5 μs line of the latency budget. Self-trade prevention is applied when the matcher would cross two orders from the same firm, using the cancel newest, cancel oldest or decrement and cancel modes. Every fill updates the firm's net position with an atomic add, so the next order sees the new exposure without a lock. A rejected order gets an immediate NAK and never consumes a seq_num, which keeps the WAL and the matcher free of runaway algo traffic.",
+          "They run in the gateway layer before the sequencer, against a shared memory segment of atomic counters per firm. Each check is a single atomic read of about 100 ns or less, so the gateway checks (fat-finger, position limit, order rate and kill switch) fit in the roughly 0.5 μs line of the latency budget. Self-trade prevention is applied when the matcher would cross two orders from the same firm, using the cancel newest, cancel oldest or decrement and cancel modes. Every fill updates the firm's net position with an atomic add, so the next order sees the new exposure without a lock. A rejected order gets an immediate NAK and never consumes a seq_num, which keeps the WAL and the matcher free of runaway algo traffic, and the gateway still logs each rejection so the audit trail shows it.",
         level: "senior",
       },
       {
@@ -196,7 +196,7 @@ export const content: ProblemContent = {
       {
         question: "The matcher crashes at 10:30 AM. How do you recover, and is under 1 second realistic?",
         answer:
-          "Start a fresh matcher, load the latest 5-minute snapshot, and replay the WAL events since it in strict seq_num order at about 10M events/sec in memory. Spread over 64 partitions, the 1M events/sec peak is about 15.6K events/sec per partition, so 5 minutes is about 4.7M events and replays in about 0.5 seconds. Without snapshots, replaying the full 6.5 hour day would be about 365M events per partition and take roughly 37 seconds, which is why the snapshot is mandatory for the 1 second target. After recovery the engine announces its last seq_num so any client that saw a higher one detects the gap and reconnects.",
+          "Start a fresh matcher, load the latest 5-minute snapshot, and replay the WAL events since it in strict seq_num order at about 10M events/sec in memory, which is an aggregate over about 5 to 10 threads replaying independent books in parallel. Spread over 64 partitions, the 1M events/sec peak is about 15.6K events/sec per partition, so 5 minutes is about 4.7M events and replays in about 0.5 seconds. That excludes failure detection and snapshot load, so a warm standby matcher is the usual way to beat one second end to end. Without snapshots, replaying the full 6.5 hour day would be about 365M events per partition and take roughly 37 seconds, which is why the snapshot is mandatory for the 1 second target. After recovery the engine announces its last seq_num so any client that saw a higher one detects the gap and reconnects.",
         level: "staff",
       },
       {
@@ -266,7 +266,7 @@ export const content: ProblemContent = {
         {
           metric: "Replay determinism",
           target: "100% match",
-          rationale: "SEC Rule 613 requires any historical state to be reconstructable, so replaying the WAL must reproduce the same book and the same trades every time.",
+          rationale: "Regulators expect an exchange to reconstruct order and trade history on request, so replaying the WAL must reproduce the same book and the same trades every time.",
         },
       ],
       incidents: [
@@ -306,7 +306,7 @@ export const content: ProblemContent = {
         "Log devices for the WAL, where NVMe at a 5 to 20 μs flush is the baseline and battery-backed RAM at 0.1 to 0.5 μs is faster but expensive, at 200 MB/sec of writes.",
         "Multicast network gear that replicates 5M updates/sec in hardware.",
         "PTP and GPS clock infrastructure on every server.",
-        "Kafka tiered storage on S3 to retain 7 years of audit data, plus dedicated hardware for each of the 64 partitions.",
+        "Kafka tiered storage on S3 to retain 7 years of audit data, which at the full 200 MB/sec sequenced stream is about 4.7 TB per 6.5 hour session, about 1.2 PB per year over roughly 252 sessions and about 8 PB over 7 years before compression, plus dedicated hardware for each of the 64 partitions.",
       ],
       multiRegion:
         "Run an active-passive pair of data centers in the same jurisdiction. The primary matches orders while the DR site receives the replicated WAL and replays it on failover, which ops trigger manually during market hours. Active-active is not viable for microsecond matching because cross-region latency is far larger than the 10 μs budget and price-time priority needs a single writer per partition. Epoch_id fencing keeps the old primary from publishing after a failover.",
@@ -391,6 +391,9 @@ export const content: ProblemContent = {
             <p>
               The sequencer line of 1 to 2 μs assumes the WAL append returns in well under a microsecond, which matches battery-backed RAM at 0.1 to 0.5 μs. A blocking NVMe flush costs 5 to 20 μs (see Storage Choice in the trade-offs), so with plain NVMe the sequencer line alone becomes 5 to 20 μs and the total about 9 to 27 μs, which meets the 10 μs target only at the best end of that range.
             </p>
+            <p>
+              Two more caveats apply. The step list says the sequencer replicates the entry to the standby before it publishes, but a network round trip to a standby costs at least a few microseconds even with kernel bypass inside one rack, and the 1 to 2 μs line does not include it. Awaiting the standby&apos;s acknowledgement is what keeps an acknowledged order from being lost at a failover, and it pushes the high end of the total past 10 μs even with a battery-backed RAM journal. An asynchronous standby keeps the budget only by accepting that acknowledged orders can be lost, which an exchange cannot do, so the honest reading is that 10 μs is a stretch target for a strictly durable design. The budget also measures the path inside the exchange gateway boundary, so the NIC, switch and cable time to the client&apos;s port comes on top.
+            </p>
           </section>
 
           <section>
@@ -412,7 +415,7 @@ export const content: ProblemContent = {
           <section>
             <h3>1. Matching Algorithm: Price-Time Priority</h3>
             <p>Price-time priority is the fundamental ordering mechanism for equitable trading execution. The order book is split into Bid and Ask sides, and within the same price level, priority is strictly determined by arrival time. A sorted map of price levels, usually a red-black tree, is the standard answer, so explain why arrival time breaks ties at the same price.</p>
-            <p>In the example below, the 100 share bid at 09:30:01.001 fills before the 50 share bid at 09:30:01.005 because both rest at $150.10 and the earlier arrival wins.</p>
+            <p>In the example below, the 100 share bid at 09:30:01.001 fills before the 50 share bid at 09:30:01.005 because both rest at $150.10 and the earlier arrival wins. Every fill prints at the resting order&apos;s price, so an incoming sell for 120 shares with a limit of $150.10 or lower takes 100 shares from the first bid and 20 from the second, both at $150.10.</p>
             <CodeBlock language="text" code={`Order Book for AAPL:
 BUY (Bids)                          SELL (Asks)
 Price    Qty    Time                 Price    Qty    Time
@@ -424,7 +427,8 @@ Data structure:
   Asks: sorted map keyed by price (ascending), each value a doubly-linked list of orders in FIFO order
   orders: HashMap<OrderId, pointer-to-node-in-linked-list>
 
-  Cancel by order_id is O(1), which is critical since algos cancel 90% of the orders they send`} />
+  Cancel by order_id is O(1) (plus O(log P) in the rare case it empties its price level),
+  which is critical since algos cancel 90% of the orders they send`} />
           </section>
 
           <section>
@@ -436,13 +440,14 @@ Implementation:
   All gateways send to the sequencer (single thread, single machine per partition)
   For each incoming order:
     1. Assign seq_num = atomic_counter++
-    2. Write {seq_num, order_data} to WAL on local NVMe SSD (~1μs)
-    3. Replicate WAL entry to standby server
+    2. Append {seq_num, order_data} to the local journal
+       (battery-backed RAM: ~0.1-0.5 μs, NVMe flush: 5-20 μs)
+    3. Replicate WAL entry to standby server (adds a network round trip if awaited)
     4. Publish to ring buffer for matching engine consumption
 
 Throughput: ~10M seq assignments/sec (the counter alone)
-Latency: ~1-2 μs per assignment (counter plus WAL write)`} />
-            <p>The two figures describe different things. The counter alone can hand out about 10M seq_nums per second, but each order also waits for its WAL write, so one sequencer sustains roughly one order per 1 to 2 μs, or about 0.5M to 1M orders/sec. A partition sees about 15.6K events/sec at the 1M/sec peak, which is only about 1.6% to 3.1% of that ceiling, so each sequencer runs with a very large margin. That ceiling assumes the 1 to 2 μs log append, and a blocking NVMe flush of 5 to 20 μs would lower it to 50K to 200K events/sec per partition (see Storage Choice in the trade-offs).</p>
+Latency: ~1-2 μs per assignment (counter plus a battery-backed RAM append, no standby wait)`} />
+            <p>The two figures describe different things. The counter alone can hand out about 10M seq_nums per second, but each order also waits for its WAL write, so one sequencer sustains roughly one order per 1 to 2 μs, or about 0.5M to 1M orders/sec. A partition sees about 15.6K events/sec at the 1M/sec peak, which is only about 1.6% to 3.1% of that ceiling, so each sequencer runs with a very large margin. That ceiling assumes the 1 to 2 μs log append, and a blocking NVMe flush of 5 to 20 μs per event would lower it to 50K to 200K events/sec per partition (see Storage Choice in the trade-offs). Group commit, which flushes a batch of queued events with one NVMe write, raises that ceiling again, at the price of making the first event in each batch wait for the flush.</p>
           </section>
 
           <section>
@@ -467,7 +472,7 @@ Per-instrument parallelism:
               <li><strong>Fat-Finger Detection</strong>: reject the order when its price is more than 2x the last traded price or its quantity is over 100K</li>
               <li><strong>Position Limit</strong>: net exposure tracker updated on every fill, validated on new orders</li>
               <li><strong>Order Rate Throttle</strong>: token bucket per firm, limited to 5K orders/sec per firm, to prevent DDoS spikes</li>
-              <li><strong>Self-Trade Prevention (STP)</strong>: automatically skips or cancels matched same-firm orders</li>
+              <li><strong>Self-Trade Prevention (STP)</strong>: automatically skips or cancels matched same-firm orders, which the matcher applies at the moment two orders would cross because it needs the book</li>
               <li><strong>Kill Switch</strong>: operational switch to halt all trading for an individual firm</li>
             </ul>
           </section>
@@ -478,7 +483,7 @@ Per-instrument parallelism:
             <CodeBlock language="text" code={`Matching engine crashes at 10:30:15 AM. How to recover?
 
 1. Sequencer WAL contains: every order, cancel, and amend event with seq_num
-   WAL persisted to local NVMe SSD + replicated to standby server.
+   WAL persisted to a local journal (NVMe SSD or battery-backed RAM) + replicated to standby server.
 
 2. Recovery process:
    a. Start fresh matching engine with empty order books
@@ -488,7 +493,8 @@ Per-instrument parallelism:
    e. Order book fully reconstructed to exact pre-crash state
 
 3. Recovery time:
-   Replay speed: 10M events/sec (pure in-memory, no I/O, no network)
+   Replay speed: 10M events/sec (pure in-memory, no I/O, no network, aggregate over the
+   partition's cores, since one thread replays only about 1-2M events/sec)
    Light load: 1 hour of events ≈ 3.6M events (at 1K events/sec on one partition)
      Recovery time: 3.6M ÷ 10M/sec = 0.36 seconds, which is < 1 second
    Peak load: a partition sees 1M ÷ 64 ≈ 15.6K events/sec
@@ -505,6 +511,7 @@ Per-instrument parallelism:
    On recovery: load snapshot + replay only events SINCE snapshot.
    Reduces replay from 6.5 hours (full day) to < 5 minutes of events.
    This is what keeps recovery under 1 second at peak load.`} />
+            <p>The 10M events/sec replay speed is an aggregate across the partition&apos;s cores. A single thread replays roughly 1 to 2M events/sec, which matches the 0.5 to 1 μs match step in the latency budget, so the 4.7M events since a snapshot would take about 2.4 to 4.7 seconds on one thread. The under 1 second target therefore needs the independent books of a partition replayed by about 5 to 10 threads in parallel. The figure also covers replay only, because failure detection, process start and snapshot load come on top, which is why many designs keep a warm standby matcher consuming the same sequenced stream so that a takeover does not wait for a replay at all.</p>
           </section>
 
           <section>
@@ -524,7 +531,7 @@ Per-instrument parallelism:
           <section>
             <h3>FIX Protocol (Institutional and Algo)</h3>
             <p>The standard protocol for low-latency institutional trading. Text-tag value pairs parsed at the gateway, or optimized via Simple Binary Encoding (SBE).</p>
-            <CodeBlock language="text" code={`FIX 4.4 / 5.0 is an ASCII tag-value protocol, and SBE binary encoding gives sub-millisecond communication.
+            <CodeBlock language="text" code={`FIX 4.4 / 5.0 is an ASCII tag-value protocol, and Simple Binary Encoding (SBE) is the binary encoding that removes most of the text parsing cost.
   New Order: MsgType=D, ClOrdID, Symbol, Side, OrdType, Price, OrderQty, TimeInForce
   Cancel: MsgType=F, OrigClOrdID
   Execution Report: MsgType=8, ExecType=0 (New), F (Fill), 4 (Cancelled), 8 (Rejected)`} />
@@ -630,9 +637,9 @@ CREATE TABLE trades (
             <h3>4. Kafka: Async Downstream Fan-out</h3>
             <p>Used strictly for non-blocking downstream processes. Kafka is never on the critical transaction path. The full topic configuration is in the Event Bus Design above, and these are the topics and their consumers.</p>
             <CodeBlock language="yaml" code={`topics:
-  market-data-tape: raw order book changes and trades, for analytics   # same topic as the Event Bus Design
+  market-data-tape: executed trades, for analytics and trade surveillance   # same topic as the Event Bus Design
   trade-reports: executed fills for clearing, settlement and drop copy
-  audit-trail: comprehensive event records for SEC Rule 613 compliance
+  audit-trail: every sequenced order, cancel and amend, for CAT reporting and order level surveillance
 retention: 7 years
 storage: recent segments in Kafka, archived segments in S3 (tiered storage)`} />
           </section>
@@ -652,7 +659,7 @@ storage: recent segments in Kafka, archived segments in S3 (tiered storage)`} />
 
           <section>
             <h3>Specific recovery detail: Deterministic Replay Guarantee</h3>
-            <p>Deterministic replay is non-negotiable because exchanges must prove that any historical state can be reconstructed, and SEC Rule 613 (Consolidated Audit Trail) strictly mandates this functionality. A regulator can ask, &quot;What was the exact order book state at 10:15:23.456789 AM?&quot;, and the answer comes from replaying the WAL to that exact seq_num.</p>
+            <p>Deterministic replay is non-negotiable because exchanges must be able to show how any order or trade came about. SEC Rule 613 (the Consolidated Audit Trail) requires every order event to be reported to a central repository, and it does not itself require an exchange to replay its engine, so the replayable WAL is the exchange&apos;s own way to produce and verify those reports. A regulator can ask, &quot;What was the exact order book state at 10:15:23.456789 AM?&quot;, and the answer comes from replaying the WAL to that exact seq_num.</p>
           </section>
         </div>
       ),
@@ -688,9 +695,9 @@ storage: recent segments in Kafka, archived segments in S3 (tiered storage)`} />
           <section>
             <h3>1. Regulatory Compliance</h3>
             <ul>
-              <li><strong>SEC Rule 613 (CAT)</strong>: Every single event must be logged with nanosecond timestamping, participant credentials, and absolute sequence numbers.</li>
-              <li><strong>Reg NMS</strong>: Quotations must be routed to the exchange displaying the National Best Bid/Offer (NBBO) or rejected/routed away.</li>
-              <li><strong>MiFID II (EU)</strong>: Enforces strict clock synchronization to 100μs granularity across all servers.</li>
+              <li><strong>SEC Rule 613 (CAT)</strong>: Every order event (new, modify, cancel, execution) is reported to a central repository with a timestamp of at least millisecond granularity, or finer when the system records finer, with broker-dealer business clocks synchronized to within 50 milliseconds of NIST time, and the central repository retains the data for at least six years. An exchange that logs every sequenced event with its own nanosecond clock produces these reports as a by-product.</li>
+              <li><strong>Reg NMS</strong>: The Order Protection Rule (Rule 611) forbids trading through a better priced protected quotation on another venue, so an order that would do so is routed to the venue showing the National Best Bid/Offer (NBBO) or repriced.</li>
+              <li><strong>MiFID II (EU)</strong>: Requires clocks to stay within 100μs of UTC, with timestamps at 1μs granularity or better, for venues whose gateway-to-gateway latency is under 1 millisecond and for firms using high-frequency algorithmic trading. Other activity has looser limits.</li>
               <li><strong>Market Access Rule (15c3-5)</strong>: Brokers must have financial and regulatory pre-trade risk gates in place before orders reach the book.</li>
             </ul>
           </section>
@@ -712,7 +719,7 @@ storage: recent segments in Kafka, archived segments in S3 (tiered storage)`} />
 
           <section>
             <h3>5. Market Making and Liquidity Programs</h3>
-            <p>Designated Market Makers (DMMs) receive trading fee rebates (~$0.002 per share) in exchange for maintaining continuous, two-sided bid/ask quotes within spread limits. Takers pay a fee (~$0.003 per share) to offset this rebate.</p>
+            <p>Designated Market Makers (DMMs) receive trading fee rebates in exchange for maintaining continuous, two-sided bid/ask quotes within spread limits. Takers pay an access fee that funds the rebates, and both are fractions of a cent per share. The Reg NMS access fee cap was $0.003 per share and the SEC has amended Rule 610 to lower it to $0.001 for stocks priced at $1 or more, with compliance dates and temporary exemptions that have moved, so check the current cap before quoting a figure.</p>
           </section>
 
           <section>
@@ -751,37 +758,39 @@ Consumer features:
             <p>Kafka is designed for high throughput and durability, but its 2-5ms p99 latency profile is 200x to 500x the whole &lt;10μs budget of a matching engine critical path, and 1,000x to 5,000x the 1-2 μs sequencer step. For the broker internals behind that latency, see <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>.</p>
             <CodeBlock language="text" code={`Kafka Jitter Sources:
   1. TCP round-trip and broker batching delay.
-  2. ISR (in-sync replicas) sync acknowledgments over WAN.
-  3. OS page cache flush cycles causing microsecond stalls.
+  2. ISR (in-sync replicas) acknowledgments from the other brokers when acks=all.
+  3. OS page cache flush cycles causing latency stalls.
 
-Strategy: Use custom Sequencer with NVMe storage for hot path. Use Kafka only for async downstream.`} />
+Strategy: Use a custom Sequencer with a local journal (NVMe or battery-backed RAM) for the hot path. Use Kafka only for async downstream.`} />
           </section>
 
           <section>
             <h3>3. Circuit Breakers: LULD Mechanics</h3>
             <p>A rogue algorithm or flash crash can wipe out billions. Limit Up-Limit Down (LULD) price bands protect market stability.</p>
-            <CodeBlock language="python" code={`def after_trade(trade):
-    # Band width: e.g. 5% for large-cap stocks
+            <p>The US LULD plan sets the bands around a reference price, which is the average price of eligible trades over the previous five minutes. A Tier 1 stock priced above $3.00 gets a 5% band, and the band is a limit on where trades may happen and quotes may rest, so the engine prevents trades outside it. The limit state starts when the national best offer touches the lower band or the national best bid touches the upper band, not after a trade prints outside the band.</p>
+            <CodeBlock language="python" code={`def on_quote_update(nbbo):
+    # Reference price = mean of eligible trades over the prior 5 minutes
+    # Band width: e.g. 5% for Tier 1 stocks above $3.00
     upper_band = reference_price * (1 + band_width)
     lower_band = reference_price * (1 - band_width)
-    
-    if trade.price > upper_band or trade.price < lower_band:
+
+    if nbbo.bid == upper_band or nbbo.offer == lower_band:
         set_instrument_state(LIMIT_STATE)
-        start_timer(15_seconds) # Halt if no clearance in 15 seconds
+        start_timer(15_seconds)  # Pause if still in the limit state after 15 seconds
 
 def on_timer_expire():
     if still_in_limit_state:
         set_instrument_state(HALTED)
-        start_timer(5_minutes) # 5-minute cooling-off halt`} />
+        start_timer(5_minutes)  # 5-minute trading pause`} />
           </section>
 
           <section>
             <h3>4. Market Order Edge Case: Sweeping the Book</h3>
             <p>A thin order book combined with an aggressive market order can lead to disastrous execution prices (e.g. paying $200/share instead of $150).</p>
             <ul>
-              <li><strong>Market Order Collar</strong>: Execution halts if the filled price deviates by more than 5% from the NBBO midpoint.</li>
+              <li><strong>Market Order Collar</strong>: Execution halts if the filled price deviates by more than a set percentage (5% in this example, and each venue picks its own) from the NBBO midpoint.</li>
               <li><strong>Synthetic Limit Conversion</strong>: The exchange converts market orders internally to aggressive limit orders capped at the collar boundary.</li>
-              <li><strong>Notional Value Cap</strong>: Restricts market orders exceeding $1M, requiring explicit limit parameters.</li>
+              <li><strong>Notional Value Cap</strong>: Restricts market orders above a notional limit ($1M in this example), requiring explicit limit parameters.</li>
             </ul>
           </section>
 
@@ -825,11 +834,11 @@ Multicast UDP:
           <section>
             <h3>8. Why Java/C++ (Not Go/Rust/Python) for the Engine</h3>
             <ul>
-              <li><strong>Python</strong>: The GIL, dynamic memory allocation and interpreter overhead make it about 1000x too slow.</li>
-              <li><strong>Go</strong>: Mandatory Garbage Collector pauses (even if sub-500μs) introduce unacceptable tail-latency jitter.</li>
+              <li><strong>Python</strong>: The GIL, dynamic memory allocation and interpreter overhead make it orders of magnitude too slow for a single-digit microsecond path.</li>
+              <li><strong>Go</strong>: The garbage collector is always on, and even though its pauses are usually well under a millisecond they still add tail-latency jitter that a 10 μs p99.9 target cannot absorb.</li>
               <li><strong>Rust</strong>: Offers microsecond speed and memory safety, but suffers from a smaller pool of battle-tested financial libraries and HFT engineering talent.</li>
               <li><strong>C++</strong>: The absolute standard. Provides kernel bypass (DPDK, Solarflare OpenOnload), manual struct cache alignment, and placement-new memory pools.</li>
-              <li><strong>Java</strong>: Utilized in custom environments (LMAX) with the Zing/Graal VM, off-heap buffers, and zero-allocation codebases to eliminate GC pauses entirely.</li>
+              <li><strong>Java</strong>: Utilized in custom environments (LMAX) with off-heap buffers and zero-allocation codebases that avoid GC pauses in the hot path, and sometimes a low-pause JVM such as Azul Zing.</li>
             </ul>
           </section>
 
@@ -847,11 +856,12 @@ Multicast UDP:
           </section>
 
           <section>
-            <h3>11. Storage Choice: NVMe WAL vs BBRAM vs PMEM</h3>
-            <p>The WAL device decides whether the sequencer fits its 1 to 2 μs budget. A blocking fsync on plain NVMe costs 5 to 20 μs, which alone would use or exceed the whole 10 μs target, so the 1 to 2 μs sequencer line in the latency budget is reachable only with a faster journal such as battery-backed RAM, or by taking the best case of the NVMe range. The standby replica keeps a second copy of every entry in either case.</p>
+            <h3>11. Storage Choice: NVMe WAL vs Battery-Backed RAM</h3>
+            <p>The WAL device decides whether the sequencer fits its 1 to 2 μs budget. A blocking fsync on plain NVMe costs 5 to 20 μs, which alone is half of the 10 μs target at best and twice it at worst, so the 1 to 2 μs sequencer line in the latency budget is reachable only with a faster journal such as battery-backed RAM, or by taking the best case of the NVMe range. The standby replica keeps a second copy of every entry in either case.</p>
             <CodeBlock language="text" code={`SATA SSD fsync: 50-200 μs (Unusable).
-NVMe SSD fsync: 5-20 μs (Intel Optane: 7-10 μs), which is a good baseline.
+NVMe SSD fsync: 5-20 μs (Intel Optane: 7-10 μs, but Intel has wound down that product line), which is a good baseline.
 Battery-Backed RAM (BBRAM): 0.1-0.5 μs (Ideal, ultra-low latency, expensive).`} />
+            <p>These are typical orders of magnitude and not guarantees. Real flush latency depends on the drive, its power-loss protection, the filesystem and queue depth, so measure the actual device before relying on a figure.</p>
           </section>
         </div>
       ),

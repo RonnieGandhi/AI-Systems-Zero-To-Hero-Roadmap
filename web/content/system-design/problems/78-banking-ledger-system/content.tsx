@@ -9,7 +9,7 @@ const capacityRows = [
   { metric: "Accounts", calculation: "Given", value: "100M" },
   { metric: "Ledger entries / day", calculation: "Given", value: "1B" },
   { metric: "Balance queries / sec", calculation: "Design assumption at peak, about 8x the posting target (100K ÷ 12K ≈ 8.3)", value: "100K" },
-  { metric: "Posting requests / sec", calculation: "1B entries ÷ 2 entries per posting ÷ 86,400 = ~5.8K on average, then a 2x peak factor", value: "12K" },
+  { metric: "Posting requests / sec", calculation: "1B entries ÷ 2 entries per posting ÷ 86,400 = ~5.8K on average, then an assumed 2x peak factor (a planning assumption, not a measured peak)", value: "12K" },
   { metric: "Storage / day", calculation: "1B entries x ~500 bytes", value: "500 GB" },
   { metric: "Storage / year", calculation: "500 GB x 365 = ~182 TB, rounded to ~180 TB", value: "~180 TB" },
   { metric: "Storage / 7-year retention", calculation: "~180 TB x 7", value: "~1.3 PB" },
@@ -18,9 +18,10 @@ const capacityRows = [
 const ftRows = [
   { concern: "Partial posting", solution: "All entries commit in a single database transaction, so a posting is all-or-nothing" },
   { concern: "Duplicate posting", solution: "Idempotency key with a UNIQUE constraint on processed_requests" },
-  { concern: "Unbalanced books", solution: "Hourly trial balance per currency, which must return 0 rows where debits differ from credits" },
+  { concern: "Unbalanced books", solution: "The posting engine rejects an unbalanced request before it opens the transaction, and an hourly check at transaction granularity (per transaction and currency) must return 0 rows where debits differ from credits" },
   { concern: "Balance drift", solution: "Nightly reconciliation recomputes all balances from entries and alerts on any difference from the running balance" },
   { concern: "Data loss", solution: "Synchronous replication to a standby, WAL archiving, and point-in-time recovery" },
+  { concern: "Hot-account contention", solution: "Credits to a hot merchant commit durably to one of 16 bucket sub-accounts inside the normal posting transaction, and a sweep posting consolidates them every 5 seconds, so nothing waits in Redis and a Redis crash loses no money" },
   { concern: "Immutability violation", solution: "No UPDATE or DELETE permissions on ledger_entries, because the posting database user has INSERT-only privilege on that table" },
   { concern: "Regulatory audit", solution: "7-year retention in partitioned tables, with older partitions moved to cold storage" },
 ];
@@ -86,7 +87,7 @@ export const content: ProblemContent = {
       arch50:
         "Add the scale story: 1B entries per day, a running account_balances row that serves 100K balance reads per second, monthly partitions, an hourly trial balance with a nightly recompute, and the row lock plus CHECK answer to concurrent withdrawals.",
       arch75:
-        "Go to staff depth with cross-shard sagas through suspense accounts, hot merchant batching, cross-ledger settlement and regulatory close, 7-year retention at about 180 TB per year, and a precise answer to what breaks first at 10x.",
+        "Go to staff depth with cross-shard sagas through suspense accounts, hot merchant bucket sub-accounts, cross-ledger settlement and regulatory close, 7-year retention at about 180 TB per year, and a precise answer to what breaks first at 10x.",
     },
     preamble: {
       prompt:
@@ -125,7 +126,7 @@ export const content: ProblemContent = {
       ],
       assumptions: [
         "100M accounts and 1B ledger entries per day, with at least 2 entries per posting",
-        "12K postings per second as the design target (about 2x the ~5.8K average) and 100K balance reads per second at peak",
+        "12K postings per second as the design target (an assumed 2x peak factor on the ~5.8K average) and 100K balance reads per second at peak",
         "About 500 bytes per entry, so 500 GB per day, about 180 TB per year, and about 1.3 PB over 7 years of retention",
         "99.99% availability on the posting path, with posting p99 under 50 ms and balance read p99 under 10 ms",
       ],
@@ -146,7 +147,7 @@ export const content: ProblemContent = {
       {
         question: "Why keep a running account_balances row instead of summing entries on read or taking nightly snapshots?",
         answer:
-          "Summing the entries of a 10-year-old account is O(n) and cannot serve 100K reads per second, and a nightly snapshot plus the entries since would still need a SUM on every read. So the posting transaction updates account_balances in place, which makes a read one primary key lookup that takes under 1 ms, and a Redis copy can sit in front of it for hot accounts. The price is a row lock on two balance rows per posting, which is why hot merchants need batching. The nightly job recomputes each balance from its last checkpoint plus the day's entries and alerts on any difference, so a snapshot only ever acts as a reconciliation checkpoint and never serves a read.",
+          "Summing the entries of a 10-year-old account is O(n) and cannot serve 100K reads per second, and a nightly snapshot plus the entries since would still need a SUM on every read. So the posting transaction updates account_balances in place, which makes a read one primary key lookup that takes under 1 ms, and a Redis copy can sit in front of it for hot accounts. The price is a row lock on two balance rows per posting, which is why hot merchants need bucket sub-accounts. The nightly job recomputes each balance from its last checkpoint plus the day's entries and alerts on any difference, so a snapshot only ever acts as a reconciliation checkpoint and never serves a read.",
         level: "staff",
       },
       {
@@ -158,7 +159,7 @@ export const content: ProblemContent = {
       {
         question: "A merchant receives 1000 payments per second. Why is that a problem, and how do you fix it?",
         answer:
-          "Every payment updates the same account_balances row, so postings queue on one row lock. At 1000 per second each transaction could hold that lock for only about 1 ms, which is tighter than a synchronous commit usually allows. The fix is to aggregate payments in Redis and flush them as a single ledger entry every 5 seconds, which turns about 5,000 payments into one row update. The trade-off is that the merchant's balance lags by up to 5 seconds and the unflushed batch sits outside PostgreSQL until the flush.",
+          "Every payment updates the same account_balances row, so postings queue on one row lock. At 1000 per second each transaction could hold that lock for only about 1 ms, which is tighter than a synchronous commit usually allows. The fix keeps the durable write first. I promote the merchant to 16 bucket sub-accounts, and each payment credits one bucket inside its normal posting transaction, which drops the load to about 63 postings per second per row, or about 16 ms of lock budget each. Every 5 seconds a sweep posting moves the bucket balances into the merchant's main row, which turns about 5,000 payments into one update of that row. The trade-off is that the merchant's available balance lags by up to 5 seconds while the total stays exact. I would not buffer the payments in Redis, because acknowledged money would then sit outside PostgreSQL and a Redis crash could lose it.",
         level: "staff",
       },
       {
@@ -176,7 +177,7 @@ export const content: ProblemContent = {
       {
         question: "How do you prove to an auditor that the books balance and that no entry was ever edited?",
         answer:
-          "Immutability comes from the database role, which holds INSERT-only privilege on ledger_entries with no UPDATE or DELETE grant, so every correction is visible as a reversing entry. Balance comes from the hourly trial balance, which sums debits and credits per currency and must return 0 rows, with a daily export for finance close. The nightly recompute shows that every running balance equals what the entries imply, and balance_after on each entry lets an auditor replay one account entry by entry. The audit export API streams entries by account and date range for 7+ years, even after old partitions move to cold storage.",
+          "Immutability comes from the database role, which holds INSERT-only privilege on ledger_entries with no UPDATE or DELETE grant, so every correction is visible as a reversing entry. Balance comes from the hourly check, which sums debits and credits per transaction and currency and must return 0 rows, with a per-currency trial balance exported daily for finance close. The nightly recompute shows that every running balance equals what the entries imply, and balance_after on each entry lets an auditor replay one account entry by entry. The audit export API streams entries by account and date range for 7+ years, even after old partitions move to cold storage.",
         level: "staff",
       },
       {
@@ -197,8 +198,8 @@ export const content: ProblemContent = {
       {
         phase: "Phase 2: Partitions, caching, and an event bus",
         description:
-          "Partition ledger_entries by month and move old partitions to S3 Glacier. Put a Redis balance cache and read replicas in front of account_balances, publish events through the transactional outbox to Kafka for notifications and ClickHouse analytics, and batch hot merchant accounts in Redis with a 5 second flush.",
-        components: ["Monthly partitions", "Redis balance cache", "Read replicas", "Transactional outbox", "Kafka", "ClickHouse", "S3 Glacier"],
+          "Partition ledger_entries by month and move old partitions to S3 Glacier. Put a Redis balance cache and read replicas in front of account_balances, publish events through the transactional outbox to Kafka for notifications and ClickHouse analytics, and spread hot merchant accounts over bucket sub-accounts that a sweep posting consolidates every 5 seconds.",
+        components: ["Monthly partitions", "Redis balance cache", "Read replicas", "Transactional outbox", "Kafka", "ClickHouse", "S3 Glacier", "Hot-account buckets"],
         trigger: "Postings grow beyond what one primary sustains, which this design puts at about 12K TPS, or synchronous replication pushes posting p99 past 50 ms.",
       },
       {
@@ -231,9 +232,9 @@ export const content: ProblemContent = {
         },
         {
           metric: "Ledger integrity",
-          target: "0 unbalanced currencies per hourly trial balance",
+          target: "0 unbalanced transactions per hourly balance check",
           rationale:
-            "Every posting sums to zero, so any row returned by the hourly query means a bug or tampering and pages immediately.",
+            "Every posting sums to zero per currency, so any row returned by the hourly query means a bug or tampering and pages immediately.",
         },
         {
           metric: "Balance drift",
@@ -251,7 +252,7 @@ export const content: ProblemContent = {
       incidents: [
         {
           scenario: "Unbalanced entries appear in the ledger",
-          detection: "The hourly trial balance query returns a row for a currency and the SUM(entries) alert fires.",
+          detection: "The hourly balance check returns a row for a transaction and currency, and the SUM(entries) alert fires.",
           mitigation:
             "A single transaction makes this a bug or a bypass of the posting engine, so freeze the offending path, find the transaction, and post reversing entries followed by the correct posting. Never edit the rows.",
         },
@@ -277,7 +278,7 @@ export const content: ProblemContent = {
           scenario: "Hot merchant account saturates its row lock",
           detection: "Lock wait time and posting p99 climb for one account_id while the rest of the fleet stays healthy.",
           mitigation:
-            "Batch that merchant's payments in Redis and flush one ledger entry every 5 seconds, and alert on the size of the unflushed batch.",
+            "Promote the account to 16 bucket sub-accounts so its credits spread over rows that each commit durably, sweep them into the main row every 5 seconds, and alert on sweep lag (a bucket balance older than three sweep intervals).",
         },
       ],
       costDrivers: [
@@ -346,7 +347,7 @@ export const content: ProblemContent = {
           <p>Run this math before you partition the ledger. Entries per day and account count tell you write throughput, while seven-year retention drives archival and cold-storage strategy.</p>
           <CapacityTable rows={capacityRows} />
           <p>
-            Read the posting row carefully. Dividing 1B entries by 86,400 seconds gives about 11.6K entry inserts per second on average. Because every posting writes at least two entries, that is about 5.8K postings per second, so the 12K design target is roughly twice the average rate and leaves room for peaks. At 12K postings per second the primary must therefore sustain at least 24K entry inserts per second at peak.
+            Read the posting row carefully. Dividing 1B entries by 86,400 seconds gives about 11.6K entry inserts per second on average. Because every posting writes at least two entries, that is about 5.8K postings per second, so the 12K design target is roughly twice the average rate. The 2x peak factor is an assumption and not a measurement. Real peaks such as payroll runs and month end can be higher, so revisit the 12K target once real traffic data exists. At 12K postings per second the primary must sustain at least 24K entry inserts per second.
           </p>
         </>
       ),
@@ -369,7 +370,7 @@ export const content: ProblemContent = {
           </p>
           <AsciiDiagram diagram={architectureAscii} />
           <p>
-            Reading the diagram from the top, the stateless Ledger Service fans each request out to the Transaction Posting Engine, the Balance Service, and the Statement Service. All three share the PostgreSQL primary, which holds <code>ledger_entries</code> partitioned monthly, the running <code>account_balances</code>, the <code>processed_requests</code> table with its UNIQUE idempotency key, and <code>accounts</code>. A synchronous replica serves reads and acts as the standby, while Redis holds the balance cache, the hot-account batches, and rate limits. Committed postings reach the <code>ledger-events</code> topic in Kafka through the transactional outbox and fan out to the notification service, ClickHouse analytics, and the reconciliation consumer group. The nightly batch tier then runs interest accrual for savings accounts, the reconciliation recompute, and the archival service that moves old partitions to S3 Glacier.
+            Reading the diagram from the top, the stateless Ledger Service fans each request out to the Transaction Posting Engine, the Balance Service, and the Statement Service. All three share the PostgreSQL primary, which holds <code>ledger_entries</code> partitioned monthly, the running <code>account_balances</code>, the <code>processed_requests</code> table with its UNIQUE idempotency key, and <code>accounts</code>. Hot merchants also have bucket rows in <code>account_balances</code>, and a small sweeper process posts the 5 second consolidation into the main row. A synchronous replica serves reads and acts as the standby, while Redis holds only disposable state such as the balance cache, the hot-account bucket map, and rate limits. Committed postings reach the <code>ledger-events</code> topic in Kafka through the transactional outbox and fan out to the notification service, ClickHouse analytics, and the reconciliation consumer group. The nightly batch tier then runs interest accrual for savings accounts, the reconciliation recompute, and the archival service that moves old partitions to S3 Glacier.
           </p>
         </div>
       ),
@@ -395,15 +396,23 @@ Transfer $500 from Account A to Account B:
   Entry 1: { account: A, type: DEBIT,  amount: 500.00, tx_id: "txn-123" }
   Entry 2: { account: B, type: CREDIT, amount: 500.00, tx_id: "txn-123" }
   SUM = -500 + 500 = 0 ✓`} />
-            <CodeBlock language="sql" code={`-- Atomic posting (PostgreSQL transaction)
+            <CodeBlock language="sql" code={`-- Atomic posting (PostgreSQL transaction), transfer of 500 from account A to account B
 BEGIN;
-  -- The processed_requests row (idempotency key) and the outbox event row
-  -- are inserted in this same transaction.
+  -- 1. Claim the idempotency key. A duplicate fails here, before any money moves.
+  INSERT INTO processed_requests (idempotency_key, transaction_id) VALUES ('txn-uuid-123', 'txn-123');
+
+  -- 2. Pessimistic lock on both balance rows, always in account_id order, so opposite transfers cannot deadlock.
+  SELECT account_id, balance FROM account_balances
+   WHERE account_id IN ('A', 'B') ORDER BY account_id FOR UPDATE;
+
+  -- 3. Update both balances. CHECK (balance >= 0 OR allows_negative) rejects an overdraft of A
+  --    and rolls the whole transaction back. RETURNING supplies balance_after for each entry.
+  UPDATE account_balances SET balance = balance - 500 WHERE account_id = 'A' RETURNING balance;
+  UPDATE account_balances SET balance = balance + 500 WHERE account_id = 'B' RETURNING balance;
+
+  -- 4. Insert the balanced pair (debit 500, credit 500) and the outbox event row.
   INSERT INTO ledger_entries ... VALUES (debit), (credit);
-  UPDATE account_balances SET balance = balance - 500 WHERE account_id = 'A';
-  UPDATE account_balances SET balance = balance + 500 WHERE account_id = 'B';
-  SELECT balance FROM account_balances WHERE account_id = 'A';
-  -- If balance < 0 AND account requires non-negative: ROLLBACK
+  INSERT INTO outbox ...;
 COMMIT;`} />
           </section>
           <section>
@@ -443,22 +452,30 @@ Correct posting:
           <section>
             <h3>Chart of Accounts and Trial Balance</h3>
             <p>
-              Banks organize accounts into a chart of accounts (COA): assets, liabilities, equity, revenue, expense. Each account has a type that determines its normal balance, with assets and expenses debit-normal and liabilities, equity, and revenue credit-normal. A trial balance proves the books close: for each currency, SUM(debits) = SUM(credits) across all accounts. It runs hourly in production, with a daily export for finance close.
+              Banks organize accounts into a chart of accounts (COA): assets, liabilities, equity, revenue, expense. Each account has a type that determines its normal balance, with assets and expenses debit-normal and liabilities, equity, and revenue credit-normal. A trial balance proves the books close: for each currency, SUM(debits) = SUM(credits) across all accounts. The hourly job runs the stricter form of that check, one transaction at a time, and the per-currency trial balance is exported daily for finance close.
             </p>
             <CodeBlock language="text" code={`Chart of accounts (simplified):
-  1000: Customer deposits (liability)
-  2000: Suspense: cross-shard transfers (asset)
+  2000: Customer deposits (liability)
+  2100: Suspense: cross-shard transfers in transit (liability)
   4000: Fee revenue (revenue)
   5000: Operating expenses (expense)`} />
-            <CodeBlock language="sql" code={`-- Trial balance check (hourly cron)
-SELECT currency,
+            <p>
+              The suspense account is a liability because the bank owes the money while it is in transit. A customer debit on the source shard is balanced by a credit to the outgoing suspense account, and the destination shard later debits its incoming suspense account to credit the other customer. The <code>amount</code> column is stored unsigned and <code>entry_type</code> carries the direction, so &quot;sum of entries is zero&quot; is stored as debits equal to credits. The posting engine checks that before it opens the transaction, and the hourly job re-checks it for every transaction at once, because a per-currency total alone could hide two offsetting errors.
+            </p>
+            <CodeBlock language="sql" code={`-- Hourly balance check, run on a replica. Must return 0 rows.
+-- It works per transaction and currency, so one posting cannot offset another.
+-- All entries of a posting share one posted_at because NOW() is fixed inside a transaction,
+-- so a posting is never split across the window edge.
+SELECT transaction_id, currency,
        SUM(CASE WHEN entry_type = 'debit'  THEN amount ELSE 0 END) AS total_debits,
        SUM(CASE WHEN entry_type = 'credit' THEN amount ELSE 0 END) AS total_credits
 FROM ledger_entries
 WHERE posted_at >= NOW() - INTERVAL '1 hour'
-GROUP BY currency
-HAVING SUM(CASE WHEN entry_type = 'debit'  THEN amount ELSE 0 END)
-    <> SUM(CASE WHEN entry_type = 'credit' THEN amount ELSE 0 END);  -- must return 0 rows`} />
+GROUP BY transaction_id, currency
+HAVING SUM(CASE WHEN entry_type = 'debit'  THEN amount ELSE -amount END) <> 0;
+
+-- The classic trial balance is the same query without transaction_id in the GROUP BY,
+-- run over all history for the daily finance export.`} />
           </section>
           <section>
             <h3>Cross-Ledger Settlement and Regulatory Close</h3>
@@ -538,7 +555,7 @@ HTTP/1.1 200 OK
           <section>
             <h3>PostgreSQL: Ledger (Partitioned by Month)</h3>
             <p>
-              Three tables carry the posting path. <code>ledger_entries</code> is the append-only source of truth, <code>account_balances</code> is the running balance updated in the same transaction, and <code>processed_requests</code> holds the idempotency keys. The UNIQUE constraint lives on <code>processed_requests</code> rather than on the partitioned ledger table, because a unique index on a partitioned table must include the partition key.
+              Four tables carry the posting path. <code>ledger_entries</code> is the append-only source of truth, <code>account_balances</code> is the running balance updated in the same transaction, <code>processed_requests</code> holds the idempotency keys, and <code>outbox</code> holds the events for Kafka. The UNIQUE constraint lives on <code>processed_requests</code> rather than on the partitioned ledger table, because a unique index on a partitioned table must include the partition key. The <code>accounts</code> table (type and chart-of-accounts code) is not shown because it is not on the hot path. The two <code>account_balances</code> columns bucket_count and parent_account_id exist only for hot accounts, as explained under the trade-offs.
             </p>
             <CodeBlock language="sql" code={`CREATE TYPE entry_type AS ENUM ('debit', 'credit');
 
@@ -552,7 +569,7 @@ CREATE TABLE ledger_entries (
     balance_after DECIMAL(18,2) NOT NULL,
     description TEXT,
     reverses_entry UUID,
-    idempotency_key VARCHAR(64),
+    idempotency_key VARCHAR(64),  -- copied for audit lookups, uniqueness is enforced on processed_requests
     posted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (entry_id, posted_at)
 ) PARTITION BY RANGE (posted_at);
@@ -565,6 +582,10 @@ CREATE TABLE account_balances (
     balance DECIMAL(18,2) NOT NULL DEFAULT 0,
     currency CHAR(3) DEFAULT 'USD',
     allows_negative BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Hot accounts only. bucket_count is 0 for an ordinary account and 16 for a hot merchant.
+    -- Each bucket row points back at its merchant through parent_account_id.
+    bucket_count SMALLINT NOT NULL DEFAULT 0,
+    parent_account_id UUID REFERENCES account_balances (account_id),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     -- Backstop for concurrent withdrawals on accounts that must stay non-negative
     CHECK (balance >= 0 OR allows_negative)
@@ -573,6 +594,16 @@ CREATE TABLE account_balances (
 CREATE TABLE processed_requests (
     idempotency_key VARCHAR(64) PRIMARY KEY,  -- UNIQUE guard against double posting
     transaction_id UUID NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Inserted in the posting transaction, so an event exists only if the posting committed.
+CREATE TABLE outbox (
+    outbox_id BIGSERIAL PRIMARY KEY,
+    transaction_id UUID NOT NULL,
+    event_type VARCHAR(50) NOT NULL,
+    payload JSONB NOT NULL,
+    published BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );`} />
           </section>
@@ -623,7 +654,7 @@ CREATE TABLE processed_requests (
               <li>Walk through idempotent posting: check the idempotency_key, insert into processed_requests, and then post the entries and update the balance atomically.</li>
               <li>Cover cross-shard transfers via saga with suspense accounts, where each shard posts a self-balanced transaction and operations reconciles if a shard fails.</li>
               <li>Mention pessimistic locking (<code>SELECT ... FOR UPDATE</code>) plus CHECK (balance &gt;= 0) for concurrent withdrawal race conditions.</li>
-              <li>Discuss hot-account aggregation: batch merchant deposits in Redis and flush them as a single ledger entry every 5 seconds to reduce row contention.</li>
+              <li>Discuss hot-account bucketing: spread a merchant&apos;s credits over 16 sub-accounts that commit durably with each posting, then sweep them into the main account every 5 seconds to reduce row contention without holding money outside PostgreSQL.</li>
               <li>Common pitfall: storing only the balance column without an append-only ledger, because disputes and audits have no transaction history to reconstruct.</li>
             </ul>
           </section>
@@ -640,14 +671,16 @@ CREATE TABLE processed_requests (
             <h3>Why PostgreSQL (Not Blockchain/DynamoDB)</h3>
             <p>Ledgers trade posting latency against audit completeness. The synchronous double-entry transaction must be atomic and complete, while notifications and analytics run asynchronously through events so they never slow a posting.</p>
             <p>
-              Blockchain solves decentralized trust between untrusted parties, but a bank <em>is</em> the trusted authority and needs 12K+ TPS with multi-row atomic writes. DynamoDB offers only limited item transactions and has no CHECK constraints or SQL aggregation, so the balance rules and the trial balance would move into application code. PostgreSQL gives ACID, serializable isolation, CHECK constraints, and native partitioning, providing the right foundation for a financial ledger. For the general decision framework, see <Link prefetch={false} href="/system-design/core-concepts/06-sql-vs-nosql" className="content-internal-link">SQL vs NoSQL Databases</Link>.
+              Blockchain solves decentralized trust between untrusted parties, but a bank <em>is</em> the trusted authority and needs about 12K TPS in this design with multi-row atomic writes. DynamoDB offers only limited item transactions and has no CHECK constraints or SQL aggregation, so the balance rules would have to be repeated as condition expressions in every write path and the trial balance would move into application code. PostgreSQL gives ACID, serializable isolation, CHECK constraints, and native partitioning, providing the right foundation for a financial ledger. For the general decision framework, see <Link prefetch={false} href="/system-design/core-concepts/06-sql-vs-nosql" className="content-internal-link">SQL vs NoSQL Databases</Link>.
             </p>
-            <CodeBlock language="text" code={`Blockchain: decentralized trust, but 7-30 TPS for public chains (Bitcoin sits at the low end).
+            <CodeBlock language="text" code={`Blockchain: decentralized trust, but throughput is low on the base layer of the big public chains
+  (roughly 7 TPS for Bitcoin and 15 to 30 TPS for Ethereum).
   Banking ledger doesn't need decentralized trust because the bank IS the trusted authority.
-  PostgreSQL: 12K TPS easily.
+  PostgreSQL: the design assumes one primary sustains about 12K postings per second.
 
 DynamoDB: limited item transactions, no CHECK constraints, no SQL aggregation.
-  Posting debit + credit entries atomically and proving the trial balance would move into application code.
+  Balance rules must be repeated as condition expressions on every write path,
+  and proving the trial balance would move into application code.
   Financial ledger REQUIRES strong consistency and multi-row atomic writes.
 
 PostgreSQL: ACID, serializable isolation, CHECK constraints, partitioning.
@@ -656,7 +689,7 @@ PostgreSQL: ACID, serializable isolation, CHECK constraints, partitioning.
           <section>
             <h3>Cross-Shard Transfers</h3>
             <p>
-              A single PostgreSQL transaction cannot span two shards. Cross-shard transfers use a saga with suspense accounts, where each shard posts a self-balanced transaction locally and operations reconciles suspense balances if a downstream shard fails. Payment platforms such as Stripe, Square, and PayPal use variations of this pattern.
+              A single PostgreSQL transaction cannot span two shards. Cross-shard transfers use a saga with suspense accounts, where each shard posts a self-balanced transaction locally and operations reconciles suspense balances if a downstream shard fails. Suspense or clearing accounts are a standard double-entry technique for money in transit, which is what keeps each shard balanced on its own.
             </p>
             <CodeBlock language="text" code={`Problem: Account A (Shard 3) to Account B (Shard 11).
   Single PostgreSQL transaction can't span two shards.
@@ -677,6 +710,7 @@ Solution: Saga Pattern with suspense accounts
             </p>
             <CodeBlock language="text" code={`Flow:
   1. Check: SELECT transaction_id FROM processed_requests WHERE idempotency_key = ?
+     Found: rebuild the response from that transaction_id and return it. Nothing is posted again.
   2. INSERT INTO processed_requests (the UNIQUE constraint prevents duplicates)
   3. INSERT ledger entries + UPDATE balances in the same transaction as step 2
   4. Return result
@@ -686,7 +720,7 @@ The UNIQUE constraint on idempotency_key is the final safety net.`} />
           <section>
             <h3>Race Condition: Concurrent Withdrawals</h3>
             <p>
-              Two simultaneous ATM withdrawals against the same account require pessimistic row locking (<code>SELECT ... FOR UPDATE</code>), plus a <code>CHECK (balance &gt;= 0)</code> constraint as a belt-and-suspenders guard. Hot merchant accounts that receive on the order of 1000 payments per second batch in Redis and flush as a single ledger entry every 5 seconds to reduce row contention. At that rate one flush replaces about 5,000 payments with a single row update, and the cost is that the merchant balance lags by up to 5 seconds.
+              Two simultaneous ATM withdrawals against the same account require pessimistic row locking (<code>SELECT ... FOR UPDATE</code>), plus a <code>CHECK (balance &gt;= 0)</code> constraint as a belt-and-suspenders guard. Rows that are hot by design, such as a merchant receiving on the order of 1000 payments per second, need a different fix, which the next section covers.
             </p>
             <CodeBlock language="text" code={`Account A balance: $500. Two ATM withdrawals simultaneously: $400 each.
 
@@ -696,8 +730,40 @@ Solution: SELECT ... FOR UPDATE (pessimistic row lock)
 
 Additional safety: CHECK (balance >= 0) constraint
 
-For hot accounts (merchant receiving 1000 payments/sec):
-  Aggregate payments in Redis, flush as single batch entry every 5 seconds.`} />
+For hot accounts (merchant receiving 1000 payments/sec), see the next section.`} />
+          </section>
+          <section>
+            <h3>Hot Accounts: Bucket Sub-Accounts and a 5 Second Sweep</h3>
+            <p>
+              A merchant that receives 1000 payments per second turns one balance row into a queue, because every posting holds the row lock until its commit returns. At 1000 per second each transaction would get about 1 ms, which is tighter than a commit to a synchronous standby allows. The fix keeps the durable write first. The merchant is promoted to 16 bucket sub-accounts, and each payment credits one bucket inside its normal posting transaction, so the payer debit and the merchant credit commit together in PostgreSQL before the client is acknowledged. A sweep every 5 seconds then consolidates the buckets into the merchant&apos;s main account.
+            </p>
+            <CodeBlock language="text" code={`Hot merchant M (1000 payments per second) is promoted to 16 bucket sub-accounts.
+
+Payment (one ordinary ACID posting, acknowledged only after COMMIT):
+  bucket = hash(transaction_id) mod 16
+  DEBIT  payer P   $20
+  CREDIT M#bucket  $20      <- one of 16 row locks, about 1000 / 16 = 63 postings per second each
+  Each bucket row is locked for about 1 ms per posting, so a bucket is busy about 6% of the time.
+
+Sweep (every 5 seconds, one ordinary posting with idempotency key sweep:M:<window>):
+  lock M and its 16 buckets in account_id order
+  DEBIT  each bucket for its full balance   (16 entries)
+  CREDIT M for the total                    (1 entry, the debits equal the credit)
+  About 5,000 payments per sweep become one update of M's main row.
+
+Reads:
+  available balance = M.balance                           (up to 5 seconds behind)
+  total balance     = M.balance + SUM(bucket balances)    (always current)
+  The merchant can spend only the available balance, so a lagging sweep can never cause an overdraft.`} />
+            <p>
+              Each bucket is an ordinary account with its own locked row, <code>balance_after</code> and CHECK constraint, so every rule from the posting section still applies and each payment stays visible as its own entry on the merchant&apos;s statement. The sweep is a single transaction guarded by an idempotency key, so a crash leaves either the old state or the new one and a repeated sweep finds the buckets empty. The cost is that the merchant&apos;s available balance lags by up to 5 seconds and a read of the total balance touches 17 rows.
+            </p>
+            <p>
+              <strong>Why not buffer the payments in Redis?</strong> A Redis batch flushed every 5 seconds would keep acknowledged money outside PostgreSQL. Redis with AOF <code>appendfsync everysec</code> can lose about one second of writes on a crash, and replication to a replica is asynchronous, so a failover can lose more. The payer debit would already be committed while the merchant credit existed only in Redis, which leaves debits without credits until a reconciliation notices. A durable log such as Kafka with replication factor 3, acks=all and min.insync.replicas=2 avoids that loss when a single broker fails, but it adds a second system to the posting path and the payer debit still needs a balancing credit inside the same transaction.
+            </p>
+            <p>
+              <strong>What a Redis crash does here.</strong> Redis holds no ledger state in this design. A crash loses only cached balances, the bucket map and rate-limit counters, which rebuild from PostgreSQL, so there is no in-flight batch to recover. The recovery point for a hot-account payment is therefore the same as for every other posting: zero acknowledged postings are lost while commits wait for the synchronous standby. An operator who lets the primary keep committing without a standby has chosen a nonzero recovery point and should treat that as an incident. The bucket and main rows are ordinary accounts, so the hourly balance check and the nightly recompute cover them without special cases. One extra alert fires when a bucket holds a balance older than three sweep intervals (15 seconds), which means the sweeper has stalled. That is a liveness problem and the merchant&apos;s available balance falls behind, but no money is lost.
+            </p>
           </section>
         </div>
       ),

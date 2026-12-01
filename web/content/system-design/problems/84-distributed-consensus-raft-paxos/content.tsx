@@ -14,16 +14,16 @@ const capacityRows = [
   { metric: "Snapshot interval", calculation: "Given: whichever limit is hit first. 10K entries of 200 bytes is only 2 MB, so the entry count fires first unless entries exceed about 10 KB (100 MB ÷ 10K)", value: "Every 10K entries or 100 MB" },
   { metric: "Election timeout (failure detection)", calculation: "Given: randomized per follower so that timers rarely expire together", value: "150 to 300ms (Raft election timeout)" },
   { metric: "Heartbeat interval", calculation: "Given: about a third of the election timeout (50ms against 150ms, 100ms against 300ms), so about three heartbeats fit in one timeout window", value: "50 to 100ms" },
-  { metric: "Failover, detection and election (protocol)", calculation: "Timer expiry (up to 300ms) + one RequestVote round trip, plus an occasional split vote that costs one more randomized wait. A typical worst case on a healthy network, not a hard bound", value: "~500ms worst case" },
+  { metric: "Failover, detection and election (protocol)", calculation: "Timer expiry (up to 300ms) + one RequestVote round trip, so about 300ms when the vote does not split. A split vote adds another randomized wait of 150 to 300ms. The Raft paper measured a 513ms worst case over 1000 trials in its five server test cluster with a narrower 150 to 200ms range, so about 500ms is a planning figure and not a hard bound", value: "~500ms worst case" },
   { metric: "Failover, client-visible recovery (SLO)", calculation: "Adds client timeouts on the dead leader, leader rediscovery, retry backoff and any extra elections, so it is deliberately far looser than the protocol figure", value: "< 30s" },
 ];
 
 const comparisonRows = [
   { aspect: "Understandability", raft: "Designed to be simple", paxos: "Notoriously complex", zab: "Medium" },
-  { aspect: "Leader", raft: "Strong leader", paxos: "Proposer (weak leader)", zab: "Leader" },
+  { aspect: "Leader", raft: "Strong leader, required for every write", paxos: "Distinguished proposer, an optimization and not required for safety", zab: "Leader" },
   { aspect: "Log", raft: "Contiguous, no gaps", paxos: "Can have gaps, fill later", zab: "Contiguous" },
   { aspect: "Membership change", raft: "Joint consensus", paxos: "Complex", zab: "Reconfiguration committed through atomic broadcast" },
-  { aspect: "Used by", raft: "etcd, CockroachDB, TiKV, Kafka (KRaft)", paxos: "Cassandra (LWT), Spanner", zab: "ZooKeeper, HBase" },
+  { aspect: "Used by", raft: "etcd, CockroachDB, TiKV, Kafka (KRaft)", paxos: "Spanner (Multi-Paxos), Chubby, Cassandra LWT (single-decree Paxos)", zab: "ZooKeeper" },
   { aspect: "Rounds for commit", raft: "1 (AppendEntries)", paxos: "2 (prepare + accept), or 1 once a stable leader has prepared", zab: "1 (proposal)" },
 ];
 
@@ -35,7 +35,7 @@ const failoverRows = [
   },
   {
     scenario: "Detection and election (protocol)",
-    measures: "Leader failure until the new leader accepts writes on a healthy network. The timer expires, one RequestVote round trip wins a majority, and an occasional split vote adds another randomized wait",
+    measures: "Leader failure until the new leader accepts writes on a healthy network. The timer expires (up to 300ms), one RequestVote round trip wins a majority, and an occasional split vote adds another randomized wait of 150 to 300ms",
     figure: "~500ms worst case",
   },
   {
@@ -56,12 +56,13 @@ Kafka metadata quorum (KRaft mode, since Kafka 3.3):
   - 3 to 5 controller nodes run Raft consensus on the metadata log
   - Leader replicates: topic configs, partition assignments, broker registrations
   - Commit rule: a metadata entry is committed when a majority of controllers acknowledge it
-  - Replaces ZooKeeper, which used ZAB (a Paxos-like atomic broadcast protocol)
+  - Replaces ZooKeeper, which used ZAB (a leader based atomic broadcast protocol related to Paxos but not Paxos itself)
 
 Partition leader election (per topic partition):
   - Each partition has one leader broker plus its ISR (in-sync replicas)
   - Leader replicates log entries to followers via Fetch requests
-  - Unclean leader election is disabled for durability (min.insync.replicas=2)
+  - Unclean leader election is disabled by default (unclean.leader.election.enable=false), so only an ISR member can lead
+  - With acks=all and min.insync.replicas=2, a write is acknowledged only after at least 2 replicas have it
 
 Compared to application-level Raft (etcd, Consul):
   - KRaft: Raft over a small cluster metadata log, while the data plane replicates partition logs through ISR (not Raft) at millions msg/sec
@@ -98,8 +99,8 @@ export const content: ProblemContent = {
     ],
     failures: [
       { what: "Partition splits 5 nodes into 3 and 2", fix: "The 2-node side cannot reach 3 votes so it accepts no writes. On heal it sees the higher term and resyncs from the leader." },
-      { what: "Election storm of continuous re-elections", fix: "Check inter-node latency and clock skew, raise the election timeout and enable pre-vote so disrupted followers stop forcing elections." },
-      { what: "Stale reads from a lease-based leader after clock skew", fix: "Use monotonic clocks with conservative lease timing, or use Read Index so the leader confirms leadership before answering." },
+      { what: "Election storm of continuous re-elections", fix: "Check latency, slow fsyncs and GC pauses, raise the election timeout and enable pre-vote so rejoining nodes stop forcing elections." },
+      { what: "Stale reads from a lease-based leader after clock drift", fix: "Use monotonic clocks with conservative lease timing, or use Read Index so the leader confirms leadership before answering." },
     ],
     followUps: [
       "How would you add a sixth node to a running 5-node cluster without risking two leaders?",
@@ -120,7 +121,7 @@ export const content: ProblemContent = {
       arch50:
         "Compare Raft, Multi-Paxos and ZAB on leader model, log gaps and rounds per commit, and say when to use etcd or Consul rather than building consensus yourself. Cover linearizable reads (Read Index versus lease reads), snapshots with InstallSnapshot, and election timeout tuning with pre-vote.",
       arch75:
-        "Go deep on membership changes with joint consensus, split brain and partition behavior, and scaling past one Raft group with Multi-Raft. Be ready for failure cases such as election storms, stale lease reads after clock skew, corrupted follower logs, and why protocol failover (about 500ms) differs from the client-visible failover SLO (30s).",
+        "Go deep on membership changes with joint consensus, split brain and partition behavior, and scaling past one Raft group with Multi-Raft. Be ready for failure cases such as election storms, stale lease reads after clock drift, corrupted follower logs, and why protocol failover (about 500ms) differs from the client-visible failover SLO (30s).",
     },
     preamble: {
       prompt:
@@ -140,7 +141,7 @@ export const content: ProblemContent = {
         },
         {
           question: "Does the cluster live in one low-latency region or span regions?",
-          why: "Cross-region round trips force larger election timeouts and make every commit wait a long majority round trip. That pushes the design towards a single-region quorum with witness nodes elsewhere, or per-region Raft groups.",
+          why: "Cross-region round trips force larger election timeouts and make every commit wait a long majority round trip. That pushes the design towards a single-region quorum with non-voting replicas elsewhere, or per-region Raft groups.",
         },
       ],
       inScope: [
@@ -158,7 +159,7 @@ export const content: ProblemContent = {
       assumptions: [
         "5-node production cluster that tolerates 2 failures with a quorum of 3 (3 nodes for dev, 7 for highly critical systems)",
         "Crash-stop failures only, with a persistent WAL on every node and an fsync before each acknowledgement",
-        "10K to 100K writes per second with 100 to 500 byte entries, so the log grows by up to 20 MB per second",
+        "10K to 100K writes per second with 100 to 500 byte entries, so at a typical 200 bytes the log grows by up to 20 MB per second (up to 50 MB per second if every entry were 500 bytes)",
         "Heartbeats every 50 to 100ms and a randomized election timeout of 150 to 300ms inside one low-latency region",
         "Snapshots every 10K entries or 100 MB, whichever limit is hit first",
         "Protocol failover of about 500ms worst case, with a 30s SLO for full client-visible recovery",
@@ -186,7 +187,7 @@ export const content: ProblemContent = {
       {
         question: "How do you add or remove nodes safely?",
         answer:
-          "Joint consensus moves through two configurations. The leader logs C_old,new and each server uses it as soon as it is appended, so every decision needs a majority of the old configuration and a majority of the new one, which means two independent majorities never exist. Once C_old,new commits, the leader logs C_new, and when that commits only the new configuration rules apply. The simpler alternative used by etcd and CockroachDB in practice changes one server at a time (3 to 4 to 5 or 5 to 4 to 3), because any old majority and new majority overlap, and the new node catches up before it receives a vote.",
+          "Joint consensus moves through two configurations. The leader logs C_old,new and each server uses it as soon as it is appended, so every decision needs a majority of the old configuration and a majority of the new one, which means two independent majorities never exist. Once C_old,new commits, the leader logs C_new, and when that commits only the new configuration rules apply. The simpler alternative, which etcd uses, changes one voting member at a time (3 to 4 to 5 or 5 to 4 to 3), because any old majority and new majority overlap, and the new node catches up as a non-voting learner before it receives a vote. A leader must also commit an entry from its own term, such as the no-op, before it starts a single-server change, because the original description in the Raft dissertation had a safety bug that this rule fixes. CockroachDB uses joint consensus so that a replica swap is one atomic step.",
         level: "staff",
       },
       {
@@ -198,7 +199,7 @@ export const content: ProblemContent = {
       {
         question: "How do you serve linearizable reads without appending every read to the log?",
         answer:
-          "With Read Index the leader records its current commit index, confirms it is still leader through a heartbeat round with a majority, waits until its state machine has applied through that index, and then answers locally, so there is no log append or disk write. A lease-based read skips the heartbeat round and answers while the leader's time-limited lease is valid, which is faster but can return stale data after a clock skew or a long pause, so it needs monotonic clocks and conservative lease timing. A follower can offer linearizable reads too by asking the leader for its commit index and waiting to catch up, which spreads read load towards the 100K+ reads per second target.",
+          "With Read Index the leader (which must first have committed an entry from its own term, which is another reason for the no-op) records its current commit index, confirms it is still leader through a heartbeat round with a majority, waits until its state machine has applied through that index, and then answers locally, so there is no log append or disk write. A lease-based read skips the heartbeat round and answers while the leader's time-limited lease is valid, which is faster but can return stale data after a clock skew or a long pause, so it needs monotonic clocks and conservative lease timing. A follower can offer linearizable reads too by asking the leader for its commit index and waiting to catch up, which spreads read load towards the 100K+ reads per second target.",
         level: "staff",
       },
       {
@@ -238,8 +239,8 @@ export const content: ProblemContent = {
       {
         phase: "Phase 3: Application layer and Multi-Raft scale-out",
         description:
-          "A key-value or config state machine applies committed entries and exposes a watch API. The key space splits into ranges that each run their own Raft group, and non-voting witness nodes serve a secondary region.",
-        components: ["KV state machine", "Watch and notify API", "Multi-Raft ranges", "Witness nodes (non-voting)", "Automated failover runbooks"],
+          "A key-value or config state machine applies committed entries and exposes a watch API. The key space splits into ranges that each run their own Raft group, and non-voting learner replicas serve a secondary region.",
+        components: ["KV state machine", "Watch and notify API", "Multi-Raft ranges", "Non-voting learner replicas", "Automated failover runbooks"],
         trigger: "Cross-range transactions require two-phase commit on top of Raft, or the config service SLO requires sub-second failover in every region.",
       },
     ],
@@ -263,7 +264,7 @@ export const content: ProblemContent = {
         {
           metric: "Leader changes",
           target: "< 5 per minute",
-          rationale: "More changes than this signal an election storm from latency, clock skew or an overloaded leader, which hurts write availability even though safety holds.",
+          rationale: "More changes than this signal an election storm from network latency, slow disk fsyncs or an overloaded leader, which hurts write availability even though safety holds.",
         },
         {
           metric: "Log replication lag",
@@ -288,11 +289,11 @@ export const content: ProblemContent = {
           scenario: "Election storm (continuous re-elections)",
           detection: "More than 5 leader changes per minute together with elevated client errors.",
           mitigation:
-            "Check network latency between nodes, raise the election timeout, enable pre-vote, and verify that clock skew is not causing false timeouts.",
+            "Check network latency between nodes, look for slow fsyncs, CPU starvation or GC pauses that delay heartbeats, raise the election timeout, and enable pre-vote. Election timers measure local elapsed time, so a clock offset between nodes does not cause false timeouts.",
         },
         {
-          scenario: "Stale reads from a lease-based leader after clock skew",
-          detection: "Read audits return values older than the last committed write, and clock offset alerts fire between nodes.",
+          scenario: "Stale reads from a lease-based leader after clock drift or a long pause",
+          detection: "Read audits return values older than the last committed write, and clock drift or long pause alerts fire on the leader.",
           mitigation:
             "Switch affected reads to Read Index so the leader confirms leadership with a majority before answering, and restore monotonic clocks with a conservative lease duration.",
         },
@@ -303,7 +304,7 @@ export const content: ProblemContent = {
         "Cross-AZ latency and transfer, because the leader sends every entry to 4 followers, which is about 80 MB per second of egress at 100K entries per second, and the latency adds directly to write latency and replication lag.",
       ],
       multiRegion:
-        "Start with a single-region quorum. For multiple regions, either place witness nodes (non-voting) in the secondary region so cross-region writes stay off the commit path, or accept higher write latency for a cross-region quorum, in which case the election timeout must also exceed the cross-region round trip. CockroachDB pins range leases per region for geo-partitioning.",
+        "Start with a single-region quorum. For multiple regions, either place non-voting learner replicas in the secondary region so cross-region writes stay off the commit path (a voting witness that stores only the log is a different tool, used to break ties between two data centers), or accept higher write latency for a cross-region quorum, in which case the election timeout must also exceed the cross-region round trip. CockroachDB pins range leases per region for geo-partitioning.",
     },
   },
   title: "Design a Distributed Consensus System (Raft / Paxos)",
@@ -387,7 +388,9 @@ export const content: ProblemContent = {
   - Leader sends heartbeats (empty AppendEntries) every 50 to 100ms
   - Followers reset their election timer on each heartbeat
   - Election timeout is randomized per follower in 150 to 300ms,
-    so about three heartbeats fit inside one timeout window
+    so about three heartbeats fit inside one timeout window when the heartbeat is scaled
+    to the timeout (50ms against 150ms, 100ms against 300ms)
+  - etcd defaults for comparison: 100ms heartbeat, 1000ms election timeout
 
 Leader failure:
   1. Follower's election timer expires (random: 150 to 300ms)
@@ -562,7 +565,7 @@ POST   /api/cluster/remove_node   Remove node`} />
             <h3>WAL (Write-Ahead Log): On-Disk Format</h3>
             <p>Each node appends entries to segment files and fsyncs before acknowledging, so a committed entry survives a crash on a majority of nodes.</p>
             <CodeBlock language="text" code={`File: wal-segment-00042.log
-Each entry (binary, protobuf-encoded):
+Each entry (fixed binary framing, with the command bytes, for example protobuf, in the data field):
 ┌────────────┬───────────┬──────────┬──────────┬───────────┐
 │ Length(4B) │ CRC32(4B) │ Term(8B) │ Index(8B)│ Data(var) │
 └────────────┴───────────┴──────────┴──────────┴───────────┘
@@ -642,9 +645,13 @@ KEY GUARANTEE: At most ONE leader per term, and only a leader backed by a majori
   Phase 2: Once C_old,new is committed, leader logs C_new configuration entry
     - Once C_new is committed, only new config rules apply
 
-Single-server changes (the simpler variant, used in practice by etcd, CockroachDB):
+Single-server changes (the simpler variant, used by etcd):
   Only add or remove ONE node at a time (3 to 4 to 5 or 5 to 4 to 3)
-  Any majority of the old config overlaps any majority of the new one`} />
+  Any majority of the old config overlaps any majority of the new one
+  The leader must first commit an entry from its own term (the no-op) before starting a change
+  A new node joins as a non-voting learner and gets a vote only after it has caught up
+
+CockroachDB uses joint consensus so that a replica swap (add one, remove one) is a single atomic change`} />
           </section>
         </div>
       ),
@@ -670,7 +677,7 @@ Single-server changes (the simpler variant, used in practice by etcd, CockroachD
             <h3>Where Raft/Paxos Is Used</h3>
             <ul>
               <li>etcd (the config store behind the <Link prefetch={false} href="/system-design/problems/119-kubernetes-control-plane" className="content-internal-link">Kubernetes Control Plane</Link>): <strong>Raft</strong></li>
-              <li>ZooKeeper (Kafka, HBase, see <Link prefetch={false} href="/system-design/problems/106-distributed-coordination-zookeeper" className="content-internal-link">Distributed Coordination Service (ZooKeeper)</Link>): <strong>ZAB, a Paxos-like protocol</strong></li>
+              <li>ZooKeeper (Kafka, HBase, see <Link prefetch={false} href="/system-design/problems/106-distributed-coordination-zookeeper" className="content-internal-link">Distributed Coordination Service (ZooKeeper)</Link>): <strong>ZAB, a leader based atomic broadcast protocol related to Paxos but not Paxos itself</strong></li>
               <li>CockroachDB, TiKV: <strong>Multi-Raft</strong></li>
               <li>Google Spanner: <strong>Multi-Paxos</strong></li>
               <li>Kafka (KRaft mode, see <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture &amp; Guarantees</Link>): <strong>Raft</strong></li>
@@ -730,6 +737,26 @@ Challenge: Cross-range transactions need 2PC on top of Raft`} />
               headers={["Aspect", "Raft", "Multi-Paxos", "ZAB (ZooKeeper)"]}
               rows={comparisonRows}
             />
+            <p>The quickest way to answer where Multi-Paxos differs is to place Raft&apos;s two loops on the two Paxos phases. Single-decree Paxos, as described in Paxos Made Simple, agrees on one value, and Multi-Paxos runs one such instance per log slot.</p>
+            <CodeBlock language="text" code={`Single-decree Paxos (one value, majority of acceptors):
+  Phase 1a prepare(n):    a proposer picks a unique, increasing proposal number n and asks a majority of acceptors
+  Phase 1b promise(n):    an acceptor that has not promised a higher number promises to ignore proposals below n
+                          and returns the highest numbered proposal (n', v') it has already accepted, if any
+  Phase 2a accept(n, v):  after promises from a majority, the proposer sends v = the value of the highest numbered
+                          accepted proposal reported in the promises, or its own value if none was reported
+  Phase 2b accepted:      an acceptor accepts unless it has since promised a number above n
+  Chosen:                 a value is chosen once a majority of acceptors have accepted the same proposal
+
+Multi-Paxos (a log of values):
+  One instance per log slot, and a stable leader runs phase 1 once for all future slots,
+  so each later command needs only phase 2, which is one round trip, the same cost as a Raft AppendEntries
+  A new leader repeats phase 1, re-proposes any value already accepted for a slot, and fills holes with no-ops
+
+Rough mapping to Raft:
+  Raft term       ~ Paxos proposal number
+  RequestVote     ~ prepare and promise, plus the rule that the winner's log must be at least as up to date
+  AppendEntries   ~ accept and accepted, for a contiguous log
+  Raft never lets a node with a stale log win, so its log has no holes, while Multi-Paxos allows holes and repairs them later`} />
           </section>
 
           <section>
@@ -755,7 +782,7 @@ Challenge: Cross-range transactions need 2PC on top of Raft`} />
               rows={failoverRows}
             />
             <p>
-              The roughly 500ms unavailability window is an accepted trade-off against allowing multiple leaders, which would risk data corruption. It is a typical worst case and not a hard bound, because Raft guarantees safety always but liveness only probabilistically, and repeated split votes would stretch it. The 30s SLO leaves room for that tail and for client behavior.
+              The roughly 500ms unavailability window is an accepted trade-off against allowing multiple leaders, which would risk data corruption. It is a typical worst case and not a hard bound, because Raft guarantees safety always but liveness only probabilistically, and repeated split votes would stretch it. The Raft paper measured a median downtime of 287ms with just 5ms of timeout randomness and a worst case of 513ms over 1000 trials with 50ms of randomness, which is the evidence behind a planning figure of about half a second. The 30s SLO leaves room for that tail and for client behavior.
             </p>
           </section>
 
@@ -788,7 +815,7 @@ Eventual consistency: All nodes converge eventually. No timing guarantees.
 
 For Raft: Linearizable reads via leader.
   Optimization: Lease-based reads (a time-limited lease allows local reads without consensus).
-  Risk: Clock skew can cause stale reads. Use monotonic clocks + conservative lease timing.`} />
+  Risk: Clock drift or a long pause can cause stale reads. Use monotonic clocks + conservative lease timing.`} />
           </section>
         </div>
       ),

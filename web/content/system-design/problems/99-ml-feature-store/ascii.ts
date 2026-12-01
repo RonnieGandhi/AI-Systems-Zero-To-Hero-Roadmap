@@ -42,12 +42,12 @@ export const architectureAscii = `
 │  │  - Historical feature    │  │  - Latest values, active set │        │
 │  │    values with timestamps│  │  - Key: entity_id (a hash)   │        │
 │  │  - Partitioned by date   │  │  - Value: feature vector     │        │
-│  │  - Enables point-in-time │  │  - TTL 24h (EXPIRE 86400)    │        │
+│  │  - Enables point-in-time │  │  - TTL per feature, key 36h  │        │
 │  │    correct joins         │  │  - Sub-5ms retrieval         │        │
 │  │  - Columnar format for   │  │                              │        │
 │  │    efficient scans       │  │  Key design:                 │        │
-│  │                          │  │  HSET user:123               │        │
-│  │  Per-feature triples:    │  │    avg_purchase_30d "45.20"  │        │
+│  │  - Retention: 45 days    │  │  HSET user:123               │        │
+│  │  Per-feature rows:       │  │    avg_purchase_30d "45.20"  │        │
 │  │  entity_id │ timestamp   │  │    click_rate_7d "0.032"     │        │
 │  │  │ value │ created_at    │  │    last_login_hours "2.5"    │        │
 │  └──────────────────────────┘  └──────────────────────────────┘        │

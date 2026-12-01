@@ -13,7 +13,7 @@ export const architectureAscii = `
 │  ┌──────────────────────────────────────────────────────────────┐      │
 │  │  Ad Request Handler (Edge Server, Stateless)                 │      │
 │  │  1. Parse ad request, extract user signals                   │      │
-│  │  2. Cookie sync: map publisher cookie → internal user ID     │      │
+│  │  2. Cookie match: map publisher cookie → internal user ID    │      │
 │  │  3. Enrich with user profile (Redis lookup, < 2ms)           │      │
 │  │  4. Check floor price for publisher                          │      │
 │  │  5. Select eligible DSPs (targeting match, budget check)     │      │

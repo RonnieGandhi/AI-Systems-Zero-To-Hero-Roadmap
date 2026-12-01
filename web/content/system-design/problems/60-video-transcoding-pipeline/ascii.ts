@@ -47,8 +47,8 @@ export const architectureAscii = `
 │  │ (H.264,     │  │  (H.265, AV1,       │ │
 │  │  audio,     │  │   ML tasks)         │ │
 │  │  thumbnail) │  │                     │ │
-│  │             │  │  EC2 g5 / p4d       │ │
-│  │ EC2 c6i     │  │  (GPU instances,    │ │
+│  │             │  │  EC2 g6 / g6e       │ │
+│  │ EC2 c6i     │  │  (L4 / L40S NVENC,  │ │
 │  │ (compute    │  │   20% reserved for  │ │
 │  │  optimized, │  │   priority)         │ │
 │  │  spot)      │  │                     │ │

@@ -13,7 +13,8 @@ const capacityRows = [
   { metric: "DSP response window", calculation: "50ms deadline minus 18ms of other hops (5 + 2 + 5 + 1 + 5) leaves 32ms, of which 30ms is allotted", value: "30ms" },
   { metric: "Synchronous latency budget used", calculation: "5 + 2 + 5 + 30 + 1 + 5, which leaves 2ms of headroom", value: "48ms" },
   { metric: "Win notifications / sec", calculation: "10M auctions/sec x ~50% ending in a served winner", value: "5M" },
-  { metric: "Impressions / day (peak illustrative)", calculation: "5M wins/sec peak x 3,600 x 8 active hours", value: "~144B" },
+  { metric: "Outbound bid request bandwidth", calculation: "100M requests/sec x ~1 KB assumed per OpenRTB JSON request = ~100 GB/s, which is ~800 Gbps", value: "~800 Gbps" },
+  { metric: "Impressions / day (same flat-rate basis as the log volume)", calculation: "5M wins/sec x 86,400 s", value: "~432B" },
   { metric: "Auction log size / day", calculation: "10M/sec x 86,400 s = 864B auctions x ~1 KB", value: "~864 TB/day" },
 ];
 
@@ -30,7 +31,7 @@ const kafkaEventDesign = `Topic: auction-logs
   Partitions: 512 (partition by auction_id)
   Retention: 7 days (~864 TB/day at 10M auctions/sec, tiered to S3 after 24h)
   Producers: Ad Request Handler after auction completes (< 50ms path)
-  Payload: bid requests sent, DSP responses, winner, clearing price (second-price or first-price)
+  Payload: compact summary (about 1 KB) of the DSPs queried, their bid prices or no-bids, winner and clearing price
   Consumers: billing settlement, fraud detection, ML bid-shading retraining
 
 Topic: impression-events
@@ -47,7 +48,9 @@ Topics: clicks, conversions
 
 Auction path: fan-out to DSPs (30ms DSP timeout inside the 50ms deadline) -> collect bids -> return creative to publisher
   Logging to Kafka is asynchronous fire-and-forget, so the auction response never waits on broker acknowledgment.
-  Replication (RF=3) protects each record once the brokers accept it.`;
+  Replication (RF=3) protects each record once the brokers accept it.
+  Producer send() can still block when its buffer is full or metadata is missing, so set max.block.ms low
+  (or hand records to a bounded local queue that spills to local disk under pressure) so Kafka trouble never stalls an auction.`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -57,7 +60,7 @@ export const content: ProblemContent = {
     archetype: "A 50ms hard-deadline ad auction that fans out to 5 to 20 DSPs in parallel, so every hop is budgeted and budget checks stay local to each edge.",
     decisions: [
       { choice: "30ms DSP timeout where no-bid is a valid answer", why: "DSP processing is the largest slice of the 50ms budget (48ms synchronous total), so late bidders are dropped instead of awaited." },
-      { choice: "Pre-warmed HTTP/2 connection pools per DSP", why: "A fresh TLS handshake adds about 20ms, which alone would blow the deadline at 100M outbound requests per second." },
+      { choice: "Pre-warmed HTTP/2 connection pools per DSP", why: "A fresh TCP and TLS handshake adds about 20ms, most of the 30ms DSP window, so connections stay open." },
       { choice: "Budget slices held in local Redis on each edge", why: "No cross-server call or lock per bid. Flink broadcasts stop signals about 5 seconds behind and ClickHouse reconciles daily." },
       { choice: "Probabilistic throttling for pacing", why: "Bid only when `random()` is under the participation rate, so spend spreads across the day instead of draining by noon." },
       { choice: "Fire-and-forget Kafka logging off the auction path", why: "The response never waits on broker acknowledgment, yet logs still feed billing, fraud and bid-shading retraining." },
@@ -104,11 +107,11 @@ export const content: ProblemContent = {
         },
         {
           question: "First-price or second-price clearing?",
-          why: "First-price, the industry standard since 2019, makes DSPs responsible for bid shading and keeps the exchange logic to a sort against the floor. Second-price needs the runner-up bid plus $0.01 recorded for every auction.",
+          why: "Most of the market has moved to first-price, with Google Ad Manager completing its move in 2019. First-price makes DSPs responsible for bid shading and keeps the exchange logic to a sort against the floor. Second-price needs the runner-up bid plus $0.01 recorded for every auction.",
         },
         {
           question: "How do DSPs connect, and how many are queried per auction?",
-          why: "At 100M outbound bid requests per second, a fresh TLS handshake of about 20ms would consume most of the DSP window. Pre-warmed HTTP/2 pools and per-DSP circuit breakers become part of the design.",
+          why: "At 100M outbound bid requests per second, a fresh TCP plus TLS handshake of about 20ms would consume most of the DSP window. Pre-warmed HTTP/2 pools and per-DSP circuit breakers become part of the design.",
         },
         {
           question: "How exact must budget enforcement be?",
@@ -125,7 +128,7 @@ export const content: ProblemContent = {
       ],
       outOfScope: [
         "DSP-internal bid models and campaign management UI (only the 30ms contract with DSPs is in scope)",
-        "Client-side ad rendering, which accounts for about 50ms of the 100ms page-to-ad budget",
+        "Client-side ad rendering, which accounts for about 50ms of the 100ms page-to-ad budget used in this article",
         "Publisher ad-tag integration and header-bidding wrappers",
         "Advertiser invoicing and payouts beyond emitting win notifications and auction logs",
       ],
@@ -141,13 +144,13 @@ export const content: ProblemContent = {
       {
         question: "Walk me through the 50ms server-side budget. Where does each millisecond go?",
         answer:
-          "The synchronous path spends 5ms on the ad request reaching the edge, 2ms on the Redis user lookup, 5ms sending bid requests, a 30ms DSP window, 1ms on the auction and 5ms returning the markup. That totals 48ms and leaves 2ms of headroom under the 50ms deadline. The DSP window is the only elastic slice, so a DSP that has not answered by 30ms is treated as no-bid instead of awaited. Win notification and Kafka logging are asynchronous and sit off the path, and we alert when the auction timeout rate passes 5%.",
+          "The synchronous path spends 5ms on the ad request reaching the edge, 2ms on the Redis user lookup, 5ms sending bid requests, a 30ms DSP window, 1ms on the auction and 5ms returning the markup. That totals 48ms and leaves 2ms of headroom under the 50ms deadline. The DSP window is the only elastic slice, so a DSP that has not answered by 30ms is treated as no-bid instead of awaited. Win notification and Kafka logging are asynchronous and sit off the path. We alert when the auction timeout rate passes 5%, meaning auctions where the 30ms window closed with no DSP response at all, which points at the edge or its network and not at one slow bidder. The 48ms is a sum of per-hop allotments, so the other hops can still have a tail, which is why the SLO is stated at p99.",
         level: "senior",
       },
       {
         question: "Why a 30ms DSP timeout and not the full 50ms, and what do you put in tmax?",
         answer:
-          "The other hops already consume 18ms, so a 50ms wait would push the path to 68ms and miss the deadline, while a 40ms window would still reach 58ms. The edge sets tmax to 30 in the OpenRTB request so DSPs know their real budget. A DSP bidder needs about 24ms of work (cookie sync 2ms, campaign matching 5ms, ML bid prediction 10ms, budget 2ms, frequency 2ms, creative selection 2ms and serialization 1ms), which leaves about 6ms for the response to travel back. The trade-off is a lower fill rate from DSPs that are consistently slower than 30ms.",
+          "The other hops already consume 18ms, so a 50ms wait would push the path to 68ms and miss the deadline, while a 40ms window would still reach 58ms. The 30ms window starts when the request reaches the DSP and includes the return trip, so the exchange's collection timer runs 35ms from the moment it sends (the 5ms send leg plus the 30ms window). OpenRTB defines tmax as the time the exchange allows for the bid to be received, including internet latency, so the edge puts tmax of 35 in the request and the DSP treats about 30ms of that as its own budget after the 5ms inbound leg. A DSP bidder needs about 24ms of work (cookie match lookup 2ms, campaign matching 5ms, ML bid prediction 10ms, budget 2ms, frequency 2ms, creative selection 2ms and serialization 1ms), which leaves about 6ms for the response to travel back. The trade-off is a lower fill rate from DSPs that are consistently slower than 30ms. Real exchanges are usually more generous, since Google Authorized Buyers documents a bidder deadline between 80 and 1000ms depending on format and auction type, so present 30ms as a deliberately tight interview budget.",
         level: "senior",
       },
       {
@@ -159,25 +162,25 @@ export const content: ProblemContent = {
       {
         question: "A $5,000 campaign is spread across 10 edge servers. How bad can overspend get, and how do you bound it?",
         answer:
-          "Without coordination all 10 edges would see the full $5,000 allowance, which risks 10x overspend. With slicing an edge can only spend what it holds, so the exposure is limited to the slices already handed out and the spend in flight during the 30-second window. Allocating only 90% of the allowance and keeping 10% as a central reserve absorbs that in-flight spend, and the Flink stop signal arrives about 5 seconds behind real time. Observed overspend stays below 0.1%, comfortably inside the 2% to 5% contractual tolerance.",
+          "Without coordination all 10 edges would see the full $5,000 allowance, which risks 10x overspend. With slicing an edge can only spend what it holds, so the exposure is limited to the slices already handed out and the spend in flight during the 30-second window. Allocating only 90% of the allowance and keeping 10% as a central reserve absorbs that in-flight spend, and the Flink stop signal arrives about 5 seconds behind real time. For scale, $5,000 spent evenly over a day is about $0.058 per second, so a 30-second window carries about $1.74, which is 0.035% of the budget, and even a 10x burst keeps the in-flight exposure near 0.35%. Expected overspend under normal pacing is therefore a small fraction of 1%, comfortably inside the 2% to 5% contractual tolerance, and production should measure it against that target.",
         level: "staff",
       },
       {
         question: "How does pacing stop a campaign from draining its daily budget by noon?",
         answer:
-          "Target spend is daily_budget divided by 24 per hour, and pacing_factor is target spend so far divided by actual spend so far. Below 0.8 the campaign is overspending and enters fewer auctions, and above 1.2 it is underspending and enters more. The edge applies this as probabilistic throttling, bidding only when random() is below participation_rate = min(1.0, pacing_factor), so no per-bid coordination is needed. The business impact is real because a 5% pacing inefficiency on a $100M annual spend wastes $5M.",
+          "Target spend is daily_budget divided by 24 per hour, and pacing_factor is target spend so far divided by actual spend so far. Between 0.8 and 1.2 the campaign is on pace and bids on every eligible auction. Below 0.8 it is overspending, so participation_rate drops to pacing_factor and it enters fewer auctions, and above 1.2 it is underspending, so any throttle is lifted. Participation is capped at 1.0, so catching up beyond that needs wider targeting or higher bids. The edge applies this as probabilistic throttling, bidding only when random() is below participation_rate, so no per-bid coordination is needed. The flat daily_budget divided by 24 target ignores the daily traffic curve, so production pacers weight the target by forecast traffic. As an illustration of the stakes, a 5% pacing inefficiency on a $100M annual spend is $5M of budget that does not buy its intended inventory.",
         level: "senior",
       },
       {
         question: "Second-price or first-price clearing, and what changes for DSPs and for the exchange?",
         answer:
-          "Second-price clears at MAX(second-highest bid, floor) + $0.01, so with bids of $3.20, $2.80, $4.10 and $1.50 and a $1.00 floor, the $4.10 bidder wins and pays $3.21, which rewards truthful bidding. Under first-price, adopted by the major exchanges in 2019, the same winner pays $4.10, so DSPs run ML bid-shading models to bid the lowest price likely to clear. For the exchange the clearing price, the winner and every DSP response go to the auction-logs topic, which feeds billing settlement and the bid-shading retraining.",
+          "Second-price clears at MIN(winning bid, MAX(second-highest bid + $0.01, floor)), so with bids of $3.20, $2.80, $4.10 and $1.50 and a $1.00 floor, the $4.10 bidder wins and pays $3.21, which rewards truthful bidding. If only one bid clears the floor, the winner pays the floor, and the MIN keeps a tie at the top from charging more than the winning bid. Under first-price, which most exchanges had adopted by the time Google Ad Manager moved in 2019, the same winner pays $4.10, so DSPs run ML bid-shading models to bid the lowest price likely to clear. For the exchange the clearing price, the winner and every DSP response go to the auction-logs topic, which feeds billing settlement and the bid-shading retraining.",
         level: "staff",
       },
       {
         question: "Frequency capping needs a read and a write per user and campaign. Where does it run so it never stalls the path?",
         answer:
-          "The check is a read of freq:{user_id}:{campaign_id}:{date} during the 2ms Redis user lookup, so campaigns that reached max_freq (for example 3 impressions per day) are dropped before the bid request is built and no extra hop is added. The INCR happens after the auction as a post-auction step with a 24-hour TTL, and the frequency-cap updater consuming the impression-events topic also maintains these counters in Redis. The trade-off is that two auctions for the same user a few milliseconds apart can both see the old count, so a cap can be exceeded by an impression or two, which is cheaper than stalling the auction.",
+          "The check is a read of freq:{user_id}:{campaign_id}:{date} during the 2ms Redis user lookup, so campaigns that reached max_freq (for example 3 impressions per day) are dropped before the bid request is built and no extra hop is added. The INCR happens after the auction as a post-auction step with a 24-hour TTL, so a second auction a moment later already sees the win. The frequency-cap updater consuming the impression-events topic must not increment the same counter a second time. It corrects the counter instead, for example by decrementing for wins that never rendered, so each impression counts once. The trade-off is that two auctions for the same user a few milliseconds apart can both see the old count, so a cap can be exceeded by an impression or two, which is cheaper than stalling the auction.",
         level: "staff",
       },
       {
@@ -195,7 +198,7 @@ export const content: ProblemContent = {
       {
         question: "What breaks first at 10x traffic?",
         answer:
-          "Outbound connection capacity breaks first. At 1B outbound bid requests per second, any connection that is not already open adds about 20ms of TLS handshake, which wrecks the 30ms DSP window, so each edge needs persistent pre-warmed HTTP/2 pools per DSP and an alert when connection setup latency passes 5ms. Pre-filtering inventory by DSP targeting criteria also prevents unnecessary outbound fan-out, which keeps the average number of DSPs per auction from growing with traffic. The auction log would reach about 8,640 TB per day, so non-billing analytics move to sampled logs while billing keeps the full stream.",
+          "Outbound connection capacity breaks first. At 1B outbound bid requests per second, any connection that is not already open adds about 20ms of handshake, because a TCP handshake plus a TLS 1.3 handshake is two round trips of about 10ms each given the 5ms hops, and that wrecks the 30ms DSP window, so each edge needs persistent pre-warmed HTTP/2 pools per DSP and an alert when connection setup latency passes 5ms. Pre-filtering inventory by DSP targeting criteria also prevents unnecessary outbound fan-out, which keeps the average number of DSPs per auction from growing with traffic. The auction log would reach about 8,640 TB per day, so non-billing analytics move to sampled logs while billing keeps the full stream.",
         level: "senior",
       },
     ],
@@ -227,7 +230,7 @@ export const content: ProblemContent = {
         {
           metric: "Auction latency p99",
           target: "< 50ms server-side",
-          rationale: "The page blocks on the ad slot, and the 48ms synchronous budget leaves only 2ms of headroom.",
+          rationale: "The page blocks on the ad slot, and the 48ms synchronous budget leaves only 2ms of headroom. A timer hard-caps the DSP wait, but the other five hops each have a latency tail and their p99s do not simply add up, so the target is stated at p99 and any regression in those hops eats the 2ms of headroom first.",
         },
         {
           metric: "DSP response rate",
@@ -235,9 +238,9 @@ export const content: ProblemContent = {
           rationale: "No-bid is a valid answer, but low response rates point to misconfigured targeting or an unhealthy DSP and shrink auction competition.",
         },
         {
-          metric: "Auction timeout rate",
+          metric: "Auction timeout rate (auctions closed by the 30ms cutoff with no DSP response at all)",
           target: "< 5%",
-          rationale: "The same 5% threshold triggers alerts and signals that the DSP window or connection pools need attention.",
+          rationale: "Individual DSPs are allowed to miss the window, which is why the response rate target above is only 80%. When no DSP answers, the cause is usually the edge, its connection pools or its network, so the same 5% threshold triggers alerts and signals that the DSP window or connection pools need attention.",
         },
         {
           metric: "Fill rate",
@@ -247,7 +250,7 @@ export const content: ProblemContent = {
         {
           metric: "Budget overspend",
           target: "Within the 2% to 5% contractual tolerance",
-          rationale: "Slicing trades exact enforcement for latency, and observed overspend below 0.1% leaves the contractual margin untouched.",
+          rationale: "Slicing trades exact enforcement for latency, and the in-flight exposure under normal pacing is a small fraction of 1% (about 0.035% per 30-second window), which leaves the contractual margin untouched.",
         },
         {
           metric: "Auction log completeness",
@@ -324,7 +327,7 @@ export const content: ProblemContent = {
         <>
           <p>Interviewers focus primarily on the 50ms p99 auction deadline and sustaining 10M+ auctions/sec throughput. Every millisecond on the critical path is strictly budgeted, so Kafka logging and billing reconciliation must remain decoupled from the synchronous response path.</p>
           <ul>
-            <li><strong>Ultra-Low Latency</strong>: The server-side auction path completes in &lt; 50ms p99, and the total page-to-ad-render budget is approximately 100ms once client rendering is included</li>
+            <li><strong>Ultra-Low Latency</strong>: The server-side auction path completes in &lt; 50ms p99, and the total page-to-ad-render budget is approximately 100ms once client rendering is included. This is a deliberately tight interview target, because production exchanges often give bidders 100ms or more, so confirm the number with your interviewer</li>
             <li><strong>Massive Throughput</strong>: 10M+ auctions per second globally, translating to 100M+ outbound bid requests per second</li>
             <li><strong>High Availability</strong>: 99.99% uptime because any edge downtime directly discards publisher monetization</li>
             <li><strong>Consistency</strong>: Budget enforcement must prevent overspending beyond a 2% to 5% contractual tolerance window</li>
@@ -342,6 +345,9 @@ export const content: ProblemContent = {
         <>
           <p>Calculate capacity constraints before sizing edge clusters. Auctions per second and DSP fan-out counts determine the sizing of persistent <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">HTTP/2</Link> connection pools, while the strict 30ms DSP timeout drives no-bid fallback rates. The 30ms window is what remains of the 50ms deadline after the other five hops (5ms, 2ms, 5ms, 1ms and 5ms, a total of 18ms), and the full synchronous budget adds up to 48ms. For the estimation method itself, see <Link prefetch={false} href="/system-design/core-concepts/01-back-of-the-envelope-estimation" className="content-internal-link">Back-of-the-Envelope Estimation</Link>.</p>
           <CapacityTable rows={capacityRows} />
+          <p className="mt-3">
+            Two cautions apply to these figures. The daily totals hold the 10M auctions per second rate flat for 24 hours, so they are an upper bound, because real traffic follows a daily curve. The 800 Gbps outbound figure rests on an assumed 1 KB per request, and it explains why exchanges pre-filter which DSPs see which inventory, compress requests and cap the query rate each DSP accepts, instead of sending every auction to every DSP.
+          </p>
         </>
       ),
     },
@@ -372,8 +378,8 @@ export const content: ProblemContent = {
           <p>This section explores each major component on the auction path, starting with the auction engine mechanics, proceeding to the strict latency budget breakdown, and examining how distributed edge nodes pace advertiser budgets.</p>
           <section>
             <h3>Auction Engine Mechanics</h3>
-            <p>First-price auctions have been the industry standard since 2019, so this exchange clears first-price and bid shading becomes the primary operational challenge for DSP algorithms. Second-price is shown first because it is the easier model to reason about.</p>
-            <p><strong>Second-Price Auction</strong>: Given bids of $3.10, $2.50, and $1.80, the highest bidder at $3.10 wins and pays $2.51 (the second-highest bid plus one cent). This pricing rule encourages bidders to submit their true valuation, since they never pay more than the runner-up forces them to.</p>
+            <p>Most of the industry has moved to first-price auctions, with Google Ad Manager completing its move in 2019, so this exchange clears first-price and bid shading becomes the primary operational challenge for DSP algorithms. Second-price is shown first because it is the easier model to reason about.</p>
+            <p><strong>Second-Price Auction</strong>: Given bids of $3.10, $2.50, and $1.80, the highest bidder at $3.10 wins and pays $2.51 (the second-highest bid plus one cent, never below the floor and never above the winning bid). This pricing rule encourages bidders to submit their true valuation, since they never pay more than the runner-up forces them to.</p>
             <p><strong>First-Price Auction</strong>: The highest bidder wins and pays their exact bid price ($3.10). DSPs rely on real-time machine learning models to shade their bids down to the minimum price likely to clear the auction, balancing win probability against margin.</p>
           </section>
           <section>
@@ -393,6 +399,9 @@ export const content: ProblemContent = {
           <section>
             <h3>Budget Enforcement at Scale</h3>
             <p>Enforcing advertiser budgets across 10M auctions per second requires a tiered architecture with local edge slicing and asynchronous global reconciliation, which balances latency against an agreed overspend tolerance. The hot path never makes a cross-server call, the near real-time tier stops campaigns that approach their limit, and the daily tier settles any remaining drift.</p>
+            <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
+              <p className="text-sm text-muted">In the room: in production ad tech, advertiser budgets, pacing and most frequency caps live inside each DSP, while an exchange mostly enforces floors, timeouts and per-DSP limits. This article models one platform that owns both sides so the budget design can be discussed end to end, so ask your interviewer which side of the market they want you to build.</p>
+            </div>
             <CodeBlock language="text" code={`Tier 1 (hot path, Redis):
   Each edge server receives an allocated "budget slice" from the central campaign pool.
   Check local slice only, avoiding cross-server network coordination.
@@ -425,25 +434,27 @@ Overspend tolerance: ~2% to 5% (industry standard, contractually agreed)`} />
         <div className="stack-md">
           <section>
             <h3>OpenRTB Bid Request</h3>
-            <p>The SSP edge dispatches this standardized payload in parallel to all eligible DSPs matching the inventory targeting criteria. The <code>tmax</code> field tells each DSP its 30ms window, which is what remains of the 50ms deadline after the other hops.</p>
+            <p>The SSP edge dispatches this standardized payload in parallel to all eligible DSPs matching the inventory targeting criteria. The <code>tmax</code> field tells each DSP how long the exchange will wait, counted from the moment the exchange sends and including internet latency, so it is 35ms here, which is the 5ms send leg plus the 30ms DSP window that remains of the 50ms deadline after the other hops. The <code>at</code> field is the auction type, where 1 means first-price and 2 means second-price, and OpenRTB defaults to 2 when it is omitted, so this first-price exchange sets it explicitly. In OpenRTB the geo country is a three-letter ISO 3166-1 alpha-3 code, which is why the example uses USA.</p>
             <CodeBlock language="http" code={`POST /bid
 Content-Type: application/json
 
 {
   "id": "auction-uuid-123",
+  "at": 1,
   "imp": [{
     "id": "1", "banner": {"w": 300, "h": 250}, "bidfloor": 0.50
   }],
   "site": { "domain": "example.com" },
-  "user": { "id": "user-cookie-hash", "geo": {"country": "US"} },
+  "user": { "id": "user-cookie-hash", "geo": {"country": "USA"} },
   "device": { "ua": "Mozilla/5.0...", "ip": "203.0.113.42" },
-  "tmax": 30
+  "tmax": 35
 }`} />
           </section>
           <section>
             <h3>Bid Response</h3>
-            <p>The DSP returns its seat bid, indicating the price offered, creative markup, and win notice tracking URL.</p>
+            <p>The DSP returns its seat bid, indicating the price offered, creative markup, and win notice tracking URL, along with the request id it answers. A DSP that does not want to bid answers with HTTP 204 No Content (or an empty seatbid), which is the no-bid this article relies on.</p>
             <CodeBlock language="json" code={`{
+  "id": "auction-uuid-123",
   "seatbid": [{ "bid": [{
     "id": "bid-456", "impid": "1", "price": 3.10,
     "adm": "<div>...ad creative HTML...</div>",
@@ -528,7 +539,7 @@ ORDER BY (publisher_id, timestamp);`} />
           <section>
             <h3>Fraud Detection Pipeline</h3>
             <p>Fraud mitigation operates across three distinct time horizons, which safeguards advertiser budgets without violating latency constraints.</p>
-            <p><strong>Real-time (&lt; 5ms)</strong>: Synchronous IP blocklists, known bot user-agent signatures, and invalid traffic (IVT) heuristic scores filter fraudulent bid opportunities before fan-out. These checks are in-memory and run in the edge handler alongside the 2ms user lookup, so they must not extend the 48ms synchronous path.</p>
+            <p><strong>Real-time (inside the 2ms lookup slice)</strong>: Synchronous IP blocklists, known bot user-agent signatures, and invalid traffic (IVT) heuristic scores filter fraudulent bid opportunities before fan-out. These checks are in-memory and run in the edge handler alongside the 2ms user lookup, so they must not extend the 48ms synchronous path.</p>
             <p><strong>Near real-time (Flink)</strong>: Stream processing detects click-through rate anomalies, sub-100ms click timing patterns indicating automated bots, and rapid geographic jumps.</p>
             <p><strong>Batch (daily)</strong>: Offline analytical pipelines discover distributed click farms and compute publisher traffic quality scores to adjust inventory floor prices.</p>
           </section>
@@ -544,7 +555,7 @@ ORDER BY (publisher_id, timestamp);`} />
           <section>
             <h3>How a DSP Bidder Operates (Within the 30ms Window)</h3>
             <p>When the DSP bidder receives an OpenRTB request from the exchange, it executes the following sequential evaluation pipeline before returning its bid. The steps total 24ms, which fits inside the 30ms DSP window and leaves about 6ms for the response to travel back.</p>
-            <CodeBlock language="text" code={`1. Cookie sync: map SSP user ID to DSP internal user profile (2ms)
+            <CodeBlock language="text" code={`1. Cookie match lookup: map SSP user ID to DSP internal user profile using the table that earlier cookie-sync redirects filled (2ms)
 2. Campaign matching: evaluate which active campaigns target this user and placement (5ms)
 3. Bid price prediction: run ML inference models to calculate click probability and optimal bid (10ms)
 4. Budget check: verify campaign has sufficient remaining spend allowance (2ms)
@@ -591,30 +602,38 @@ ORDER BY (publisher_id, timestamp);`} />
 
 Second-price auction:
   Winner: DSP D ($4.10)
-  Price paid: MAX(second_highest, floor_price) + $0.01 = MAX($3.20, $1.00) + $0.01 = $3.21
+  Price paid: MIN(winning_bid, MAX(second_highest + $0.01, floor_price))
+            = MIN($4.10, MAX($3.20 + $0.01, $1.00)) = MIN($4.10, $3.21) = $3.21
+  (a single bid above the floor pays the floor, and the MIN caps the price at the winning bid)
 
   DSP D bid $4.10 but pays only $3.21
   Result: DSPs are incentivized to bid their true valuation (Vickrey auction)
 
 Industry transition:
-  Major exchanges switched to first-price in 2019
+  Most exchanges moved to first-price, and Google Ad Manager completed its move in 2019
   Under first-price, winner pays their exact bid ($4.10), prompting DSPs to employ bid-shading ML models.`} />
           </section>
           <section>
             <h3>Budget Pacing: Preventing Exhaustion Before Noon</h3>
             <p>Without active pacing, high-converting morning traffic consumes the entire campaign allowance, leaving evening inventory unmonetized.</p>
             <CodeBlock language="text" code={`Target hourly spend = daily_budget / 24
+  (a flat target ignores the daily traffic curve, so production pacers weight it by forecast traffic)
 
 Pacing algorithm:
   pacing_factor = target_spend_so_far / actual_spend_so_far
-  If pacing_factor > 1.2: underspending -> participate in MORE auctions
+  (with no spend yet the ratio is undefined, so start at participation_rate = 1.0)
+  If pacing_factor > 1.2: underspending -> lift any throttle (participation is capped at 1.0,
+                          so catching up further needs wider targeting or higher bids)
   If pacing_factor < 0.8: overspending -> participate in FEWER auctions
+  Otherwise (0.8 to 1.2): on pace -> bid on every eligible auction
 
 Implementation: probabilistic throttling
-  participation_rate = min(1.0, pacing_factor)
+  participation_rate = pacing_factor when pacing_factor < 0.8, otherwise 1.0
+  Example: a campaign that has spent twice its target so far has pacing_factor 0.5, so it bids in 50% of eligible auctions
   For each eligible auction: IF random() < participation_rate THEN bid ELSE pass
 
-Business impact: on a $100M annual spend, a 5% pacing inefficiency wastes $5M in sub-optimal ad placements.`} />
+Business impact (illustrative): on a $100M annual spend, a 5% pacing inefficiency is $5M of budget
+that does not buy its intended inventory.`} />
           </section>
           <section>
             <h3>Budget Race Condition: Budget Slicing Across Edge Clusters</h3>
@@ -630,7 +649,8 @@ Budget slicing solution:
 
 Overspend risk: bounded by the 30-second reconciliation window.
   Mitigation: conservative slicing (allocate 90% of allowance, keep 10% central reserve).
-  Observed overspend in production remains below 0.1%.`} />
+  Scale check: $5,000/day = ~$0.058/s, so 30 s carries ~$1.74 (0.035% of the budget), ~0.35% even at a 10x burst.
+  Expected overspend under normal pacing stays a small fraction of 1%, so measure it against the 2% to 5% tolerance.`} />
           </section>
         </div>
       ),

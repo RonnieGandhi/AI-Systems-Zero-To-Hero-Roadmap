@@ -12,8 +12,8 @@ const capacityRows = [
   { metric: "Location updates / day", calculation: "2M/sec x 86400", value: "~173B events" },
   { metric: "Location point size", calculation: "Given (assumption documented in value)", value: "100 bytes" },
   { metric: "Raw data / day", calculation: "2M x 100B x 86400", value: "~17 TB" },
-  { metric: "HTTP header overhead / day", calculation: "10M vehicles x 17,280 updates x 4 KB", value: "~690 TB" },
-  { metric: "MQTT transport / day", calculation: "10M vehicles x 17,280 updates x 120 bytes (20-byte allowance + 100-byte payload)", value: "~21 TB" },
+  { metric: "HTTP header overhead / day", calculation: "10M vehicles x 17,280 updates x an assumed 4 KB of request headers (auth token, cookies, user agent)", value: "~690 TB" },
+  { metric: "MQTT transport / day", calculation: "10M vehicles x 17,280 updates x 120 bytes (20-byte allowance for a short topic and packet id + 100-byte payload)", value: "~21 TB" },
   { metric: "Concurrent dashboard viewers", calculation: "Given (peak load assumption)", value: "500K" },
   { metric: "Persistent client connections", calculation: "500K dashboard WebSocket + 10M vehicle MQTT", value: "10.5M total" },
   { metric: "Telemetry payload throughput", calculation: "2M updates/sec x 100B", value: "~200 MB/sec" },
@@ -143,7 +143,7 @@ export const content: ProblemContent = {
       {
         question: "Why MQTT instead of HTTP for vehicle GPS reporting, and how many brokers does 10M vehicles need?",
         answer:
-          "At 12 updates per minute across 10M vehicles, about 4 KB of HTTP headers per request adds up to roughly 690 TB per day of overhead alone. Persistent MQTT connections send 120 bytes per update, a 20-byte protocol allowance plus the 100-byte payload, which is about 21 TB per day and roughly 33 times less cellular data. QoS 1 gives at least once delivery, and Last Will and Testament lets the broker publish an offline event after an unexpected disconnect. At about 200K connections per EMQX broker the cluster needs roughly 50 nodes, a number to confirm by benchmarking connection churn and message rate before committing.",
+          "At 12 updates per minute across 10M vehicles, an assumed 4 KB of HTTP headers per request adds up to roughly 690 TB per day of overhead alone. Persistent MQTT connections send 120 bytes per update, a 20-byte protocol allowance plus the 100-byte payload, which is about 21 TB per day and roughly 33 times less than the HTTP header overhead. QoS 1 gives at least once delivery, and Last Will and Testament lets the broker publish an offline event after an unexpected disconnect. At about 200K connections per EMQX broker the cluster needs roughly 50 nodes, a number to confirm by benchmarking connection churn and message rate before committing.",
         level: "senior",
       },
       {
@@ -179,7 +179,7 @@ export const content: ProblemContent = {
       {
         question: "Redis Pub/Sub carries every update to 500K viewers. Where does it saturate and what do you do?",
         answer:
-          "Pub/Sub is fire and forget, so a gateway that drops its connection misses messages, which is why a reconnecting client refreshes current state from the REST endpoint instead of expecting a replay. Load grows with publishes and subscriptions rather than stored data, so a subscriber storm shows up as Redis CPU at 100% and dropped sockets. The mitigations are sharding channels by geohash viewport so each message stays on one of the 20 Redis shards, having each gateway subscribe once per channel on behalf of all its clients, and throttling map updates to 1 per second per vehicle. The throttle only bites during catch up bursts such as a Kafka lag drain or a tracker uploading buffered points, because steady state is one update per 5 seconds.",
+          "Pub/Sub is fire and forget, so a gateway that drops its connection misses messages, which is why a reconnecting client refreshes current state from the REST endpoint instead of expecting a replay. Load grows with publishes and subscriptions rather than stored data, so a subscriber storm shows up as Redis CPU at 100% and dropped sockets. The mitigations are sharding channels by geohash viewport, having each gateway subscribe once per channel on behalf of all its clients, and throttling map updates to 1 per second per vehicle. The sharding only helps if the channels use sharded Pub/Sub (SPUBLISH and SSUBSCRIBE, available from Redis 7.0), because a classic PUBLISH in Redis Cluster is broadcast to every node over the cluster bus, so adding shards would add load instead of spreading it. With sharded Pub/Sub each message stays on the one of the 20 shards that owns the channel's hash slot. The throttle only bites during catch up bursts such as a Kafka lag drain or a tracker uploading buffered points, because steady state is one update per 5 seconds.",
         level: "staff",
       },
       {
@@ -280,7 +280,7 @@ export const content: ProblemContent = {
       ],
       costDrivers: [
         "MQTT broker cluster: 50 nodes for 10M persistent connections, plus the cellular data of roughly 21 TB per day that MQTT keeps far below the roughly 690 TB per day HTTP would add",
-        "TimescaleDB storage: 17 TB/day raw, ~2 TB/day compressed after policy, which totals roughly 170 TB for 90 days against about 1.5 PB uncompressed",
+        "TimescaleDB storage: 17 TB/day raw, ~1.7 TB/day compressed after policy, which totals roughly 170 TB for 90 days against about 1.5 PB uncompressed",
         "Kafka: 2M msgs/sec x 100 bytes = ~17.3 TB/day raw payload, or ~34.6 TB for 48h before replication and broker overhead, which becomes ~103.7 TB at replication factor 3",
         "Redis: 10M vehicle keys x ~200 bytes = ~2 GB logical payload before Redis object overhead, with 20 shards at 5 GB each (100 GB provisioned) for write throughput, replicas and headroom",
       ],
@@ -356,7 +356,7 @@ export const content: ProblemContent = {
             Vehicle tracking is a write heavy telemetry pipeline. Devices publish GPS coordinates every few seconds over MQTT, Kafka absorbs traffic surges, Flink validates and processes the stream, Redis holds the latest position for low latency reads, and TimescaleDB stores the historical trail. Three independent Flink consumer groups read the same Kafka topic, so a slow trail insert never delays the live map. WebSocket gateways shard client subscriptions by geohash so one map viewport does not trigger global fan out. Geofence events are consumed as a stream, while customer facing ETA computation is delegated to <Link prefetch={false} href="/system-design/problems/57-eta-calculation-service" className="content-internal-link">ETA Calculation Service</Link>. Map presentation and polygon geofencing integrate with <Link prefetch={false} href="/system-design/problems/54-map-rendering-navigation" className="content-internal-link">Map Rendering & Navigation</Link> and <Link prefetch={false} href="/system-design/problems/55-geofencing-service" className="content-internal-link">Geofencing Service</Link>.
           </p>
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: comparing MQTT with HTTP at 5 second intervals across 10M vehicles demonstrates that persistent connections eliminate massive TCP and TLS handshake overhead.</p>
+            <p className="text-sm text-muted">In the room: comparing MQTT with HTTP at 5 second intervals across 10M vehicles shows how much per request overhead a persistent connection and a compact binary protocol remove, even before counting handshakes.</p>
           </div>
           <AsciiDiagram diagram={architectureAscii} />
         </>
@@ -379,8 +379,9 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Connection Gateway: Handling 10M Persistent Connections</h3>
-            <p><strong>MQTT vs HTTP for vehicle GPS</strong>: HTTP requires approximately 4 KB of overhead per update. Across 12 updates per minute and 10M vehicles, the assumed headers alone total roughly 690 TB per day. <strong>MQTT ⭐</strong> keeps one persistent connection per vehicle, so a 20-byte protocol allowance plus the 100-byte payload requires only 120 bytes per update, which reduces the transport estimate to approximately 21 TB per day and is roughly 33 times less cellular data. QoS 1 provides at least once delivery, reconnection logic handles tunnel transitions, and Last Will and Testament publishes an offline event after the broker detects an unexpected disconnect.</p>
-            <p>MQTT Broker Cluster (EMQX or VerneMQ): Using approximately 200K concurrent connections per broker as a starting capacity assumption gives about 50 broker nodes for 10M vehicles. The broker acknowledges a QoS 1 publish within 100ms of durable acceptance, and the idempotent Kafka bridge retries on its own, so a slow downstream never delays the device. Benchmark connection churn, message rate, memory usage, and failover behavior before fixing the production node count.</p>
+            <p><strong>MQTT vs HTTP for vehicle GPS</strong>: This estimate assumes about 4 KB of HTTP request headers per update, which is realistic when every request carries a bearer token and cookies. Across 12 updates per minute and 10M vehicles, those assumed headers alone total roughly 690 TB per day. <strong>MQTT ⭐</strong> keeps one persistent connection per vehicle, so a 20-byte protocol allowance plus the 100-byte payload requires only 120 bytes per update, which reduces the transport estimate to approximately 21 TB per day and is roughly 33 times less than the HTTP header overhead. QoS 1 provides at least once delivery, reconnection logic handles tunnel transitions, and Last Will and Testament publishes an offline event after the broker detects an unexpected disconnect.</p>
+            <p>Two caveats keep the comparison honest. The 20-byte allowance assumes a short topic and a 2-byte packet identifier, because a topic that embeds a 36-character UUID would cost more than 50 bytes on its own, and TCP, IP and TLS framing add per-packet bytes to both protocols. A fair HTTP baseline would also keep connections alive and use HTTP/2 header compression, which shrinks repeated headers a lot, so the real gap is smaller than 33 times. MQTT still wins on per-message size, on the broker-side session state that QoS 1 and Last Will rely on, and on pushing commands back down the same connection.</p>
+            <p>MQTT Broker Cluster (EMQX or VerneMQ): Using approximately 200K concurrent connections per broker as a starting capacity assumption gives about 50 broker nodes for 10M vehicles. That figure is deliberately conservative, since EMQX has published a benchmark of 100M connections on a 23 node cluster, but a sustained 2M messages per second with TLS and persistent sessions behaves very differently from idle connections. The broker acknowledges a QoS 1 publish within 100ms of durable acceptance, and the idempotent Kafka bridge retries on its own, so a slow downstream never delays the device. Benchmark connection churn, message rate, memory usage, and failover behavior before fixing the production node count.</p>
           </section>
 
           <section>
@@ -392,12 +393,12 @@ export const content: ProblemContent = {
           <section>
             <h3>Trail Writer: Persisting Location History</h3>
             <p>Storage choice: <strong>TimescaleDB</strong> serves the recent 90 day trail tier with time based partitioning, 10 to 20 times compression, SQL querying, PostGIS integration, and continuous aggregates, while <strong>ClickHouse</strong> serves the cold tier for 2 or more years of aggregate analytics. See <Link prefetch={false} href="/system-design/core-concepts/33-time-series-and-metrics-storage" className="content-internal-link">Time-Series & Metrics Storage</Link> for how chunking and compression behave.</p>
-            <p>Batch writing: Flink accumulates location points and executes bulk inserts into TimescaleDB every 5 seconds. Processing 2M points per second across a 5 second window yields 10M rows per batch, which distributes across 4 shards at 2.5M rows per shard. That is 500K rows per second sustained per shard, delivered as a burst with an under 1 second completion target that must be validated by load testing. The trail writer is its own consumer group, so a slow insert delays only the trail and never the live map, and a replay after recovery is idempotent because of the event_id key.</p>
+            <p>Batch writing: Flink accumulates location points and executes bulk inserts into TimescaleDB every 5 seconds. Processing 2M points per second across a 5 second window yields 10M rows per batch, which distributes across 4 shards at 2.5M rows per shard. That is 500K rows per second sustained per shard, delivered as a burst with an under 1 second completion target that must be validated by load testing. For a wide row with two indexes that rate is near the optimistic end for one instance, so the shard count is the first knob to raise if the test falls short. A shard here means an independent TimescaleDB instance chosen by hashing vehicle_id, because the multi-node distributed hypertables of older TimescaleDB releases were removed in version 2.14, so the application owns the routing. The trail writer is its own consumer group, so a slow insert delays only the trail and never the live map, and a replay after recovery is idempotent because of the event_id key.</p>
           </section>
 
           <section>
             <h3>Dashboard: Real Time Fleet View</h3>
-            <p>Fleet operators connect via WebSockets to backend servers that subscribe to geohash scoped Redis Pub/Sub channels. With 10 gateway servers each one holds about 50K of the 500K viewers, and it subscribes once per channel on behalf of all its clients instead of once per client. Initial page loads use the fleet vehicle index in Redis to fetch current positions. Viewport filtering ensures servers transmit only vehicles falling within active map coordinates, while client side libraries handle clustering at lower zoom levels. When a dashboard reconnects after a missed Pub/Sub event, it refreshes current state through the REST API.</p>
+            <p>Fleet operators connect via WebSockets to backend servers that subscribe to geohash scoped Redis Pub/Sub channels. With 10 gateway servers each one holds about 50K of the 500K viewers, and it subscribes once per channel on behalf of all its clients instead of once per client. A channel name embeds a geohash prefix, so the prefix length sets the cell size. Length 4 cells are about 39 km by 19.5 km and suit a metro wide fleet view, while length 5 cells are about 4.9 km by 4.9 km and suit a street level viewport, and a client subscribes to every cell its viewport overlaps. The size table and the boundary problem are in <Link prefetch={false} href="/system-design/core-concepts/41-geospatial-indexing-geohash-quadtree-and-s2" className="content-internal-link">Geospatial Indexing: Geohash, Quadtree, S2 and H3</Link>, and the gateway and reconnect mechanics are in <Link prefetch={false} href="/system-design/core-concepts/39-real-time-delivery-websocket-sse-and-polling" className="content-internal-link">Real-Time Delivery: WebSocket, SSE and Polling</Link>. Initial page loads use the fleet vehicle index in Redis to fetch current positions. Viewport filtering ensures servers transmit only vehicles falling within active map coordinates, while client side libraries handle clustering at lower zoom levels. When a dashboard reconnects after a missed Pub/Sub event, it refreshes current state through the REST API.</p>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
@@ -576,6 +577,8 @@ dashboard_channel -> fleet:{fleet_id}:geo:{geohash_prefix}`} />
 CREATE INDEX idx_location_points_vehicle_time
     ON location_points (vehicle_id, timestamp DESC);
 
+-- One hypertable per shard instance. The optional space partition on vehicle_id
+-- only spreads chunks across disks inside that instance, it does not add machines
 SELECT create_hypertable('location_points', 'timestamp',
     chunk_time_interval => INTERVAL '1 day',
     partitioning_column => 'vehicle_id',
@@ -587,7 +590,8 @@ ALTER TABLE location_points SET (
     timescaledb.compress_orderby = 'timestamp DESC'
 );
 
--- Keep the last 24 hours raw, then compress (about 10x)
+-- Compress chunks once they are older than 1 day (about 10x). A 1 day chunk is only eligible
+-- after its whole range is older than that, so recent data stays raw for roughly 1 to 2 days
 SELECT add_compression_policy('location_points', INTERVAL '1 day');
 
 -- Raw trails are retained for 90 days, older data lives as ClickHouse aggregates
@@ -681,17 +685,17 @@ Topic: vehicle-status-changes  (64 partitions)`} />
             <ContentTable
               headers={["Protocol", "Overhead", "Best For"]}
               rows={[
-                { protocol: "MQTT ⭐", overhead: "2 to 4 bytes of fixed header per message, budgeted at 20 bytes in the capacity math", best: "IoT devices with constrained bandwidth" },
+                { protocol: "MQTT ⭐", overhead: "2 to 5 bytes of fixed header per message, budgeted at 20 bytes in the capacity math", best: "IoT devices with constrained bandwidth" },
                 { protocol: "WebSocket", overhead: "2 to 14 bytes per frame", best: "Browser based dashboards" },
                 { protocol: "gRPC", overhead: "HTTP/2 + protobuf", best: "Service to service, mobile apps" },
               ]}
             />
-            <p>The decision is MQTT from vehicles to the server, WebSockets from the server to dashboards, and gRPC between internal microservices. The 2 to 4 byte figure is the bare MQTT fixed header, while the capacity math budgets 20 bytes per message to leave room for the topic name and packet identifier, which is why the per update cost is 120 bytes rather than 102.</p>
+            <p>The decision is MQTT from vehicles to the server, WebSockets from the server to dashboards, and gRPC between internal microservices. The 2 to 5 byte figure is the bare MQTT fixed header (one control byte plus a remaining length of 1 to 4 bytes), while the capacity math budgets 20 bytes per message to leave room for a short topic name and the 2 byte packet identifier, which is why the per update cost is 120 bytes rather than about 102.</p>
           </section>
 
           <section>
             <h3>Location Storage: Raw Points vs Compressed Trails</h3>
-            <p>Start from the 17 TB/day raw point estimate. Douglas-Peucker simplification can reduce point count by 50%, with an illustrative 70% reduction on highways and 30% in dense city grids. Delta encoding inside the time series storage format can provide 10 to 15 times compression, which is the same family of savings as the 10 to 20 times TimescaleDB compression range, so the capacity plan applies a single conservative 10 times factor rather than stacking the two. The <strong>Hybrid ⭐</strong> approach keeps the last 24 hours in the freshest raw form, uses TimescaleDB with 10 times compression from 1 to 90 days, and stores data older than 90 days as ClickHouse aggregated segments. One raw day is about 17 TB and 89 compressed days are about 1.7 TB each, so the total storage footprint is roughly 170 TB compared with 1.5 PB uncompressed (90 days x 17 TB). That figure does not include any Douglas-Peucker savings.</p>
+            <p>Start from the 17 TB/day raw point estimate. Douglas-Peucker simplification can reduce point count by 50%, with an illustrative 70% reduction on highways and 30% in dense city grids. Delta encoding inside the time series storage format can provide 10 to 15 times compression, which is the same family of savings as the 10 to 20 times TimescaleDB compression range, so the capacity plan applies a single conservative 10 times factor rather than stacking the two. The <strong>Hybrid ⭐</strong> approach keeps the last 24 hours in the freshest raw form, uses TimescaleDB with 10 times compression from 1 to 90 days, and stores data older than 90 days as ClickHouse aggregated segments. One raw day is about 17 TB and 89 compressed days are about 1.7 TB each, so the total storage footprint is roughly 170 TB compared with 1.5 PB uncompressed (90 days x 17 TB). That figure does not include any Douglas-Peucker savings. It also treats the 100 byte point as the stored row size, but a Postgres heap row with its tuple header, the wider UUID and timestamp columns and the two indexes is likely to be well above 100 bytes uncompressed, and a policy delay of up to a day keeps one more raw chunk around, so treat 170 TB as a floor to validate against a real table.</p>
           </section>
 
           <section>

@@ -66,7 +66,7 @@ export const architectureAscii = `
 │  │                    │     • check device ownership                         │
 │  │                    │     • DECRBY stock, then undo if below zero          │
 │  │                    │     • create reservation + store result              │
-│  │                    │     Then WAIT 1 0 for replica acknowledgment         │
+│  │                    │     Then WAIT 1 20 for replica acknowledgment        │
 │  │                    │     Purchase target: <100 ms p99                     │
 │  └─────────┬──────────┘                                                      │
 │            │                                                                 │
@@ -74,16 +74,17 @@ export const architectureAscii = `
 │  ┌──────────────────────────────────────────────────────────────────────┐    │
 │  │ Redis Cluster (every key of a sale carries the {sale_id} hash tag)   │    │
 │  │ • flash_stock:{sale_id}:{sku_id}  atomic DECRBY, 990 of 1,000 loaded │    │
-│  │ • user_limit:{sale_id}:{user_id}  max 2 units, TTL 86400             │    │
+│  │ • user_limit:{sale_id}:{user_id}  max 2, TTL 86400, freed on release │    │
 │  │ • idempotency:{sale_id}:{key}     reservation result, TTL 86400      │    │
 │  │ • reservation:{sale_id}:{token}   user, sku, qty, TTL 600            │    │
+│  │ • released:{sale_id}:{token}      release marker, TTL 86400          │    │
 │  │ • device:{sale_id}:{fingerprint}  owning user_id, TTL 86400          │    │
 │  │ • queue:{sale_id}                 sorted set, score = queue position │    │
 │  │ • queue_position:{sale_id}        INCR counter                       │    │
 │  │ • admission:{sale_id}:{user_id}   admitted flag, TTL 60              │    │
 │  │                                                                      │    │
 │  │ Inventory reservation is atomic through Lua (<1 ms per execution).   │    │
-│  │ WAIT 1 0 waits for replica acknowledgment before confirmation.       │    │
+│  │ WAIT 1 20 waits for replica acknowledgment before confirmation.      │    │
 │  │ Reservation expiry and compensation release stock back to this key.  │    │
 │  └─────────┬──────────────────────────────────────┬─────────────────────┘    │
 │            │                                      │                          │
@@ -92,7 +93,7 @@ export const architectureAscii = `
 │  ┌──────────────────────────────┐        ┌──────────────────────────────┐    │
 │  │ Kafka: flash-order-events    │        │ SOLD_OUT broadcast           │    │
 │  │ • 64 partitions              │        │ via queue WebSocket / SSE    │    │
-│  │ • key: sale_id               │        │ to waiting queue participants│    │
+│  │ • key: sale_id#shard (16)    │        │ to waiting queue participants│    │
 │  │ • retention: 3 days          │        │                              │    │
 │  │ • at-least-once delivery     │        │                              │    │
 │  │ • DLQ after 3 retries        │        │                              │    │
@@ -120,13 +121,13 @@ export const architectureAscii = `
 │  │ flash_sale_orders  │ │ Worker / Expiry Handler  │                         │
 │  │ durable records    │ │ • payment failure        │                         │
 │  │                    │ │ • 10-min TTL expiry      │                         │
-│  │                    │ │ • fraud cancellation     │                         │
+│  │                    │ │ • fraud (quota kept)     │                         │
 │  │                    │ │ • release once, guarded  │                         │
 │  └────────────────────┘ │   by order status        │                         │
-│                         │ • INCR stock             │                         │
+│                         │ • Lua: stock + quota     │                         │
 │                         └───────────┬──────────────┘                         │
 │                                     │                                        │
-│                                     └──► Redis: INCR flash_stock key         │
+│                                     └──► Redis: release Lua (stock + quota)  │
 │                                                                              │
 │  Payment success ──► Post-purchase Fraud Detection                           │
 │                         • shared payment methods / addresses                 │
@@ -137,8 +138,12 @@ export const architectureAscii = `
 │                                     └──► Reservation Release Worker          │
 │                                                                              │
 │  Post-sale Reconciliation                                                    │
-│  PostgreSQL confirmed orders ──► warehouse stock comparison                  │
-│  └──► cancel/refund excess orders when a failover discrepancy is detected    │
+│  PostgreSQL paid orders (P) ──► warehouse stock comparison                   │
+│  Runs once every hold has resolved and Kafka lag is 0. Leftover = 1,000 - P  │
+│  ├──► P up to 990: the 10 buffer units + unsold units return to stock        │
+│  ├──► P 991 to 1,000: buffer absorbs the overflow, the remainder returns     │
+│  └──► P above 1,000: cancel/refund the latest orders, nothing returns        │
+│  Returned units go to regular inventory at the regular price, once           │
 │                                                                              │
 │  Queue status channel ──► User Browser: position / wait updates / SOLD_OUT   │
 │                                                                              │

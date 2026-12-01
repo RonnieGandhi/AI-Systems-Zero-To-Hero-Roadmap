@@ -24,8 +24,8 @@ export const architectureAscii = `
   │ follow_count:{uid}   │  │   PK ((followee_id,  │  │   notification       │
   │   = hash             │  │      bucket),        │  │   count-reconciler   │
   │                      │  │      follower_id)    │  │   suggestion-batch   │
-  │ hit rate > 99.8%     │  │ bucket = hash(       │  │   analytics          │
-  │ reads < 1 ms         │  │   follower_id) % 100 │  │                      │
+  │ hit target > 99.8%   │  │ bucket = hash(       │  │   analytics          │
+  │ reads ~1 ms or less  │  │   follower_id) % 100 │  │                      │
   └──────────────────────┘  └───────────┬──────────┘  └───────────┬──────────┘
                                         │                         │
 ┌───────────────────────────────────────▼─────────────────────────▼────────────┐

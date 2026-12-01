@@ -49,7 +49,7 @@ export const architectureAscii = `
 │                           │   counter)  │                                   │
 │                           │             │                                   │
 │                           │  Write to   │                                   │
-│                           │  WAL (NVMe) │                                   │
+│                           │  WAL journal│                                   │
 │                           │  + replicate│                                   │
 │                           │  to standby │                                   │
 │                           └──────┬──────┘                                   │

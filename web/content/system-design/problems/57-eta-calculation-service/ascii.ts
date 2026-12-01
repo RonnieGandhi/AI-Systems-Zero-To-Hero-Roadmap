@@ -12,7 +12,7 @@ export const architectureAscii = `
               │                                     │
 ┌─────────────▼─────────────────────────────────────▼─────────────────────┐
 │                         ETA Service (API Layer)                         │
-│  Cache key: origin_h3 + dest_h3 + mode + departure_bucket (~30% hit)    │
+│  Cache key: origin_geo6 + dest_geo6 + mode + hour (~30% hit)            │
 └─────────────┬──────────────┬──────────────────────┬─────────────────────┘
               │              │                      │
 ┌─────────────▼────┐  ┌──────▼──────────┐   ┌───────▼────────────────┐

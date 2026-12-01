@@ -44,7 +44,7 @@ export const diagram2 = `
         ▼
   Fewer than 20 survived? Widen to the next ring of cells (or a coarser length) and repeat from step 3.
 
-  Finer cells waste less: at length 6 the cover is 99 cells (9 by 11) of about 58 km2, so 49% survive,
+  Finer cells waste less: at length 6 the cover is 99 cells (9 by 11) of about 58 km2, so 48% survive,
   but that is 99 lookups instead of 9.`;
 
 export const diagram3 = `
@@ -64,7 +64,7 @@ export const diagram3 = `
                            │
                            │  split the hot cell one level: 9q8yy has 32 children
                            ▼
-          9q8yy0  9q8yy1  ...  9q8yyz     each child about 1.2 km by 0.6 km
+          9q8yy0  9q8yy1  ...  9q8yyz     each child about 1.0 km by 0.6 km here
              │       │              │
              ▼       ▼              ▼
           Shard A1  Shard A2 ... Shard A4  (children spread by hash(child))

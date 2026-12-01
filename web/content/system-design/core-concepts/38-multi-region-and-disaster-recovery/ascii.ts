@@ -5,7 +5,7 @@ export const diagram1 = `
                                  │
                                  ▼
         ┌────────────────────────────────────────────────┐
-        │ GeoDNS or anycast edge, TTL about 30 to 60 s   │
+        │ GeoDNS or anycast edge, TTL about 60 s         │
         │ health probes from 3 vantage points            │
         └──────┬──────────────────────────────────┬──────┘
                │ weight 100                       │ weight 0 (50 if active-active)
@@ -33,7 +33,7 @@ export const diagram2 = `
   t = 32 s    B asks witness C for a vote, so B + C = 2 of 3 and a majority exists
   t = 35 s    FENCE A: revoke its storage credentials, block it at the network, epoch 7 to 8
   t = 40 s    Promote B's replica to primary with epoch 8 (writes in the lag window are lost)
-  t = 45 s    Scale B to full capacity (already running in a warm standby)
+  t = 45 s    Start scaling B toward full size (a warm standby already runs, and this overlaps what follows)
   t = 50 s    Flip DNS weights to B, and clients drain over the next TTL (60 s)
   t = 110 s   Nearly every client is on B: run smoke tests, then declare DR active
 

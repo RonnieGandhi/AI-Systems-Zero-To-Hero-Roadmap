@@ -5,7 +5,7 @@ export const diagram1 = `
   D1  quick brown fox                                           3
   D2  brown dog chase brown fox                                 5
   D3  quick red fox                                             3
-  D4  lazy brown dog                                            3
+  D4  old brown dog                                             3
   N = 4 documents, average length = (3 + 5 + 3 + 3) / 4 = 3.5
 
   Inverted index: sorted term dictionary, each term points to a postings list sorted by doc id
@@ -16,7 +16,7 @@ export const diagram1 = `
   chase   1    D2:1[3]
   dog     2    D2:1[2]    D4:1[3]
   fox     3    D1:1[3]    D2:1[5]      D3:1[3]
-  lazy    1    D4:1[1]
+  old     1    D4:1[1]
   quick   2    D1:1[1]    D3:1[1]
   red     1    D3:1[2]
 

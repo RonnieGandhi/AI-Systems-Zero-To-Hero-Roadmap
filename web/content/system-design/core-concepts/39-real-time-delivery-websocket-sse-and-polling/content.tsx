@@ -20,7 +20,7 @@ const tablePollingMath = [
   },
   {
     approach: "SSE or WebSocket",
-    math: "1,000,000 open connections x 64 KB",
+    math: "1,000,000 open connections x 64 KB planning budget",
     result: "about 64 GB of connection memory, one frame per event and no empty requests",
   },
 ];
@@ -74,7 +74,7 @@ const tableSizing = [
   {
     step: "**Memory per gateway**",
     calculation: "100,000 connections x 64 KB = 6,400,000 KB",
-    result: "about 6.4 GB, the same figure the chat problem uses",
+    result: "about 6.4 GB, the same figure the chat problem uses. At the 10 to 20 KB idle floor it would be 1 to 2 GB, so 64 KB is the safe provisioning budget",
   },
   {
     step: "**Gateways if packed full**",
@@ -104,7 +104,7 @@ const tableSizing = [
   {
     step: "**Zone loss reconnect wave**",
     calculation: "50 gateways x 66,667 = 3,333,350 connections. Spread over 60 s of jitter: 3,333,350 / 60",
-    result: "about 55,600 new connections per second across 100 survivors, or about 556 each",
+    result: "about 55,600 new connections per second across 100 survivors, or about 556 each, and every survivor ends at 100,000 connections, which is why the headroom was needed",
   },
 ];
 
@@ -138,7 +138,7 @@ const tableDecision = [
   {
     situation: "Events are occasional and the network or proxies are restrictive",
     pick: "**Long polling**",
-    why: "Plain HTTP survives almost any proxy, which is why WebSocket libraries keep it as a fallback transport",
+    why: "Plain HTTP survives almost any proxy, which is why some WebSocket libraries keep it as a fallback transport",
   },
   {
     situation: "Server to client only, browser clients, ordered text events",
@@ -325,6 +325,7 @@ export const content: ConceptContent = {
 interface ClientResume { type: "resume"; streamId: string; lastSeq: number }  // lastSeq = applied, not just received
 interface ClientAck    { type: "ack";    streamId: string; upToSeq: number }   // cumulative`} />
           <CodeBlock language="redis" code={`# connect and every heartbeat: 90 s is three missed 30 s heartbeats (per device keys avoid one phone keeping a dead laptop alive)
+# the chat problem uses a longer 5 minute TTL on its own session map, which only changes how long a dead entry lingers
 SET ws_location:u42:device-7 gateway-G2 EX 90
 SADD user_devices:u42 device-7
 
@@ -351,11 +352,12 @@ PUBLISH gw:G2 "frame for u42, stream chat:c9, seq 118"`} />
           <p className="text-sm mb-2">The four transports differ on the dimensions an interviewer will probe, so compare them on direction, protocol, proxy behaviour, reconnect, HTTP/2 and battery:</p>
           <ContentTable headers={["Dimension", "Short polling", "Long polling", "SSE", "WebSocket"]} rows={tableCompare} />
           <h3>Scaling persistent connections</h3>
-          <p className="text-sm">Each open connection costs tens of KB for kernel socket buffers, TLS state and the application&apos;s per-connection objects, so plan with 64 KB as the chat problem does and measure your own runtime. Every socket is also a file descriptor, so the process limit must be raised far above its default. A proxy hop that opens one upstream connection per client uses one source port each, and one source address has at most about 64,000 ports per destination address and port, so that hop needs several source addresses or a pass-through L4 balancer. At steady state connections are nearly idle, so memory and descriptors run out long before CPU does, and CPU only spikes during TLS handshakes in a reconnect wave.</p>
+          <p className="text-sm">Two per-connection memory figures appear on this site, and they answer different questions. The <Link prefetch={false} href="/system-design/core-concepts/03-network-protocols-http-grpc-websocket-dns" className="content-internal-link">Network Protocols</Link> page quotes about 10 to 20 KB, which is the floor for one idle socket in a lean event-driven runtime. The chat problem budgets 64 KB of kernel and user-space buffers per connection, a deliberately generous planning figure that leaves room for TLS state, send and receive buffers (a TLS record carries up to 16 KB of plaintext) and a short outbound queue. Use 10 to 20 KB to reason about what an idle connection costs at minimum and 64 KB to provision a gateway. At 100,000 sockets that is 100,000 x 64 KB = 6.4 GB against 1 to 2 GB at the idle floor. This page sizes with 64 KB so its numbers match the chat problem, and a real fleet should be measured under load because buffers grow when clients are slow. The 100,000 sockets per gateway is likewise a chosen memory budget and blast radius rather than a kernel limit, since well tuned servers can hold several times that, but one crash then drops all of them at once.</p>
+          <p className="text-sm mt-2">Every socket is also a file descriptor, so the process limit must be raised far above its default. Inbound connections to a gateway do not hit a port limit, because each client brings its own address and port while the server keeps listening on one port such as 443. The limit bites on a hop where one machine opens many outbound connections to the same destination address and port, such as a proxy that opens one upstream connection per client. Each of those needs its own source port, and the Linux default ephemeral range of 32768 to 60999 allows only about 28,000. Widening the range raises that to at most about 64,000 per source address, destination address and destination port, so that hop needs several source addresses or a pass-through L4 balancer that opens no second connection. At steady state connections are nearly idle, so memory and descriptors run out long before CPU does, and CPU only spikes during TLS handshakes in a reconnect wave.</p>
           <p className="text-sm mt-2">The worked sizing below uses 10 million concurrent connections, the same scale as the chat problem:</p>
           <ContentTable headers={["Step", "Calculation", "Result"]} rows={tableSizing} />
           <h3>Heartbeats and liveness</h3>
-          <p className="text-sm">TCP cannot tell you that a phone left coverage or a NAT mapping expired, because no FIN or RST ever arrives. TCP keepalive is off unless the application enables it, and where it is on, the Linux default idle time is two hours. Proxies, NATs and balancers also close silent connections, often after about a minute, so heartbeats double as keepalives. The standard design is a ping every 30 seconds and a cutoff after two or three missed intervals, which means 60 to 90 seconds. The chat problem pings every 30 seconds and cuts at 90, and the presence problem refreshes a 60 second TTL every 30 seconds.</p>
+          <p className="text-sm">TCP cannot tell you that a phone left coverage or a NAT mapping expired, because no FIN or RST ever arrives. TCP keepalive is off unless the application enables it, and where it is on, the Linux default idle time is two hours. Proxies, NATs and balancers also close silent connections. Their idle timeouts start at about a minute (the default for an AWS Application Load Balancer and for nginx <code>proxy_read_timeout</code>) and run to several minutes (350 seconds for a Network Load Balancer TCP flow), so heartbeats double as keepalives and must arrive more often than the shortest timeout on the path. The standard design is a ping every 30 seconds, which stays under a 60 second timeout, and a cutoff after two or three missed intervals, which means 60 to 90 seconds. The chat problem pings every 30 seconds and cuts at 90, and the presence problem refreshes a 60 second TTL every 30 seconds.</p>
           <p className="text-sm mt-2">Browsers cannot send WebSocket ping frames from JavaScript, so web clients send an application level heartbeat message while the server uses protocol pings, which browsers answer on their own. Each heartbeat also refreshes the routing entry, so a dead gateway or client stops attracting traffic. A shorter interval detects faster but costs battery and load, because 10,000,000 / 10 s is 1,000,000 pings per second against 333,333 at 30 seconds.</p>
         </div>
       ),

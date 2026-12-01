@@ -145,7 +145,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p className="text-sm">Walk Redis placement as interview steps. <strong>Step 1 (session store):</strong> a hash per user with a TTL for stateless app servers. <strong>Step 2 (rate limiting):</strong> a sliding window counter or token bucket in a sorted set. <strong>Step 3 (leaderboard):</strong> ZADD and ZRANGE on sorted sets for O(log n) rank queries. <strong>Step 4 (pub/sub fan-out):</strong> publish events to channels for live updates. <strong>Step 5 (persistence note):</strong> state whether RDB snapshots or AOF durability is required.</p>
+          <p className="text-sm">Walk Redis placement as interview steps. <strong>Step 1 (session store):</strong> a hash per user with a TTL for stateless app servers. <strong>Step 2 (rate limiting):</strong> a sliding window counter or token bucket in a sorted set. <strong>Step 3 (leaderboard):</strong> ZADD, ZRANK and ZREVRANGE on sorted sets, where updates and rank lookups are O(log n) and a range read adds the number of elements returned. <strong>Step 4 (pub/sub fan-out):</strong> publish events to channels for live updates. <strong>Step 5 (persistence note):</strong> state whether RDB snapshots or AOF durability is required.</p>
           <AsciiDiagram diagram={diagram1} />
         </div>
       )
@@ -170,7 +170,7 @@ export const content: ConceptContent = {
           <ul className="list-disc pl-4 space-y-1 text-sm mt-3">
             <li><strong>Streams</strong> (<code>XADD</code>/<code>XREADGROUP</code>): append-only consumer groups for lightweight event processing when Kafka is overkill.</li>
             <li><strong>HyperLogLog</strong> (<code>PFADD</code>/<code>PFCOUNT</code>): ~12 KB per key for approximate unique counts (daily active users, unique visitors).</li>
-            <li><strong>Pub/Sub</strong> (<code>PUBLISH</code>/<code>SUBSCRIBE</code>): fire-and-forget fan-out for cache invalidation signals, with no persistence, so use Streams or an external broker when durability matters.</li>
+            <li><strong>Pub/Sub</strong> (<code>PUBLISH</code>/<code>SUBSCRIBE</code>): fire-and-forget fan-out for cache invalidation signals, with no persistence, so use Streams or an external broker when durability matters. In a classic Redis Cluster a <code>PUBLISH</code> is broadcast to every node, which limits scale, and sharded Pub/Sub (Redis 7 and later) keeps a channel on one shard.</li>
           </ul>
         
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-3">

@@ -102,6 +102,12 @@ import * as problem_96_leaderboard_games from "./96-leaderboard-games";
 import * as problem_97_shared_calendar from "./97-shared-calendar";
 import * as problem_98_backup_manager from "./98-backup-manager";
 import * as problem_99_feature_store from "./99-feature-store";
+import * as problem_105_text_editor_undo_redo from "./105-text-editor-undo-redo";
+import * as problem_106_traffic_signal_controller from "./106-traffic-signal-controller";
+import * as problem_107_connect_four from "./107-connect-four";
+import * as problem_108_hit_counter from "./108-hit-counter";
+import * as problem_109_helpdesk_ticketing from "./109-helpdesk-ticketing";
+import * as problem_110_restaurant_reservation from "./110-restaurant-reservation";
 
 const registry = new Map<string, { title: string, summary: string, category: string, difficulty: number, keyFocus: string, content: any }>();
 
@@ -209,6 +215,12 @@ registry.set("96-leaderboard-games", problem_96_leaderboard_games);
 registry.set("97-shared-calendar", problem_97_shared_calendar);
 registry.set("98-backup-manager", problem_98_backup_manager);
 registry.set("99-feature-store", problem_99_feature_store);
+registry.set("105-text-editor-undo-redo", problem_105_text_editor_undo_redo);
+registry.set("106-traffic-signal-controller", problem_106_traffic_signal_controller);
+registry.set("107-connect-four", problem_107_connect_four);
+registry.set("108-hit-counter", problem_108_hit_counter);
+registry.set("109-helpdesk-ticketing", problem_109_helpdesk_ticketing);
+registry.set("110-restaurant-reservation", problem_110_restaurant_reservation);
 
 export function getProblem(slug: string) {
   return registry.get(slug);

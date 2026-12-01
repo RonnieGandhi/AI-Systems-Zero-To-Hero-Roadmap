@@ -41,6 +41,33 @@ Write path: HTTP ingest → local WAL → batch to metrics-raw → ingester assi
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "86-time-series-database",
+  quickCard: {
+    kind: "hld",
+    archetype: "A write-heavy append-only store where Gorilla compression, immutable time blocks and a label inverted index make 10M points/sec cheap, and cardinality is what breaks it.",
+    decisions: [
+      { choice: "WAL then in-memory HEAD block, flushed to immutable 2-hour blocks", why: "Writes append to one memory block, and immutable blocks are easy to cache, replicate and delete whole." },
+      { choice: "Gorilla compression with delta-of-delta timestamps and XOR values", why: "Consecutive points are similar, so a regular scrape interval costs about 1 bit per timestamp." },
+      { choice: "Inverted index from label to series IDs", why: "Two label filters become a bitwise AND of series ID bitsets instead of a scan over 10M series." },
+      { choice: "Rollups computed during compaction, tier picked by query range", why: "Long dashboard queries read pre-aggregated blocks, while raw data ages out under retention." },
+      { choice: "Cardinality limiter at ingestion", why: "An unbounded label like `user_id` can create 100M series and about 100 GB of index, so new series get rejected." },
+    ],
+    numbers: [
+      { label: "ingestion rate", value: "10M data points/sec" },
+      { label: "cardinality target", value: "10M unique series" },
+      { label: "compressed storage per day", value: "~3.5 TB/day" },
+      { label: "size per point after Gorilla", value: "2 to 4 bytes" },
+    ],
+    failures: [
+      { what: "A bad metric label explodes cardinality", fix: "The limiter rejects new series, the metric owner is alerted, and the offending label is dropped through relabel config." },
+      { what: "Compaction falls behind ingestion", fix: "L0 block count climbs and reads slow. Scale compaction workers, pause non-critical ingestion, or switch to tiered compaction for a while." },
+      { what: "An IoT batch upload floods late points", fix: "Buffer out-of-order writes in a separate WAL, merge them at the next compaction and rate-limit the uploaders." },
+    ],
+    followUps: [
+      "Why not PostgreSQL or TimescaleDB for this workload, and when would they be fine?",
+      "An ingester crashes before it flushes the HEAD block. What is lost and how is it rebuilt?",
+      "How do you serve one global dashboard when the write path is regional?",
+    ],
+  },
   category: "storage",
   difficulty: "hard",
   companies: ["InfluxData", "Datadog", "Prometheus", "AWS"],

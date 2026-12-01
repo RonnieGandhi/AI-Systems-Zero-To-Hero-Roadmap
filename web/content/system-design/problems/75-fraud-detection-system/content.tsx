@@ -46,6 +46,33 @@ DLQ: fraud-scoring-events-dlq`;
 
 export const content: ProblemContent = {
   slug: "75-fraud-detection-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A latency-budgeted decision on the payment path. Fast rules and an ML ensemble score live features, while graph and retraining work stays offline.",
+    decisions: [
+      { choice: "Rules first, ML second", why: "Rules are deterministic and deploy in hours for known patterns, while ML catches novel fraud. Either layer covers the other." },
+      { choice: "Flink-updated velocity counters in Redis", why: "Real-time features read in under 5 ms, and historical aggregates are precomputed nightly so the 30 ms feature budget holds." },
+      { choice: "Ensemble of XGBoost, autoencoder and graph risk", why: "Weights of 0.5, 0.3 and 0.2. The autoencoder trains on legitimate traffic only, so it flags patterns absent from labeled data." },
+      { choice: "Graph rings detected offline with Louvain on Spark", why: "The sync path just does `HGET graph:risk:{user_id}` in under 1 ms, because live graph traversal would blow the budget." },
+      { choice: "Hybrid fail-open and fail-close by amount", why: "Small trusted payments are allowed and large ones declined, since blocking everything costs more revenue than the fraud it stops." },
+    ],
+    numbers: [
+      { label: "transactions scored per second", value: "50K" },
+      { label: "total fraud decision latency", value: "< 100 ms" },
+      { label: "features per transaction", value: "~200" },
+      { label: "fraud recall target", value: "> 95%" },
+    ],
+    failures: [
+      { what: "New ML model causes a false positive spike", fix: "Alert when auto-block rate passes 2x baseline, roll back to the previous model automatically and run rules-only meanwhile." },
+      { what: "Feature store lags or Redis goes down", fix: "Add 0.15 to the score for stale velocity features or route to REVIEW, and drop to rules-only when fetches pass 30 ms." },
+      { what: "Fraud ring runs undetected for 48 hours", fix: "Ship an emergency rule on the shared device or IP pattern, rerun the graph batch sooner and review the feature gap." },
+    ],
+    followUps: [
+      "A new attack pattern appears tonight but retraining is weekly. What do you do?",
+      "How does an analyst's false positive label reach the model?",
+      "What breaks first at 10x traffic, and what do you change?",
+    ],
+  },
   category: "machine-learning",
   difficulty: "hard",
   companies: ["Stripe", "PayPal", "Coinbase", "Robinhood", "Block"],

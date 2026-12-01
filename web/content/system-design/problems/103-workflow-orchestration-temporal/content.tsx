@@ -228,6 +228,33 @@ Start workflow: Client -> Frontend -> history write -> return run_id (< 100ms ta
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "103-workflow-orchestration-temporal",
+  quickCard: {
+    kind: "hld",
+    archetype: "Durable execution by event sourcing. A new worker replays append-only history through deterministic workflow code, while side effects live in at least once activities.",
+    decisions: [
+      { choice: "Append-only event history in Cassandra as workflow state", why: "A replacement worker replays from event 1 and skips finished activities. Kafka only fans out visibility events." },
+      { choice: "Deterministic workflow code with all I/O in activities", why: "Random values, wall clock reads or direct calls would diverge from recorded history during replay." },
+      { choice: "Idempotency key from workflow_id, run_id and activity_id", why: "Leaving out the attempt number keeps every retry on one key, so the downstream returns the prior result." },
+      { choice: "Saga compensation as try/catch in workflow code", why: "Rollback stays in one auditable definition, and Temporal retries compensations even if a worker dies." },
+      { choice: "`getVersion` for deploys with workflows in flight", why: "Running v1 executions skip the new FraudCheck step while new starts run it." },
+    ],
+    numbers: [
+      { label: "concurrent workflows", value: "100K" },
+      { label: "peak workflow starts per second", value: "10K" },
+      { label: "workflow start latency", value: "< 100ms p99" },
+      { label: "history growth if peak is sustained", value: "~86 TB/day" },
+    ],
+    failures: [
+      { what: "Worker dies after the charge but before the result is recorded", fix: "Temporal retries the activity, and the stable idempotency key makes the payment service return the earlier result." },
+      { what: "Cassandra write latency spikes and event appends time out", fix: "Backpressure or reject new durable writes, let clients retry with stable identity, then scale the cluster and clear compaction backlog." },
+      { what: "A poison pill workflow retries forever", fix: "Fail or terminate after the retry policy, route a diagnostic event to an operator queue, then fix the activity and deploy." },
+    ],
+    followUps: [
+      "History reaches 50,000 events and replay slows down. What do you do?",
+      "When would you choose Step Functions or Kafka choreography instead?",
+      "How do you stop a client retry from starting two workflows for one order?",
+    ],
+  },
   category: "infrastructure",
   difficulty: "hard",
   companies: ["Temporal", "Uber", "Netflix", "Stripe"],

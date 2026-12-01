@@ -450,6 +450,32 @@ execution_paths:
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "10-reddit-discussion-forum",
+  quickCard: {
+    kind: "hld",
+    archetype: "A 100:1 read-heavy forum with two hard parts: deep comment trees via materialized paths and 500M daily votes absorbed by Redis CAS plus Kafka.",
+    decisions: [
+      { choice: "Materialized path for comment trees", why: "Fixed-width base-36 segments let a `LIKE` prefix on `(post_id, path)` fetch a subtree in one query, with no recursive CTE." },
+      { choice: "Vote path is Redis Lua CAS then Kafka, never a row UPDATE", why: "The CAS blocks double votes, `acks=all` publishes the event and 200 returns fast while Postgres persists asynchronously." },
+      { choice: "Consumers dedupe by `event_id`", why: "Score deltas are not idempotent, so a `processed_events` ledger and a Redis `SET NX` with a 7-day TTL guard replays." },
+      { choice: "One precomputed Redis sorted set per sort mode", why: "Hot is log10 votes plus age over 45000, best is the Wilson lower bound, and new is plain `created_at`." },
+    ],
+    numbers: [
+      { label: "daily active users", value: "50M" },
+      { label: "votes per day", value: "500M" },
+      { label: "average read throughput", value: "~642K avg QPS" },
+      { label: "vote accept latency p99", value: "< 50ms" },
+    ],
+    failures: [
+      { what: "Viral post saturates one Redis hot key and vote lag grows", fix: "Promote the key to a replicated hot-key tier, coalesce votes on gateway nodes and shed recalculation outside the top 100K cache." },
+      { what: "Kafka publish times out after the Redis CAS already applied", fix: "Treat it as ambiguous. `event_id` dedupe makes replay safe, and only definite pre-publish errors roll Redis back and return 503." },
+      { what: "Comment tree times out on a post with 10K+ comments", fix: "Load only the top 200 depth-0 comments by Wilson score, expand branches lazily by path prefix and read from replicas." },
+    ],
+    followUps: [
+      "A user's Redis vote key expired after 30 days. How do you still stop a second vote on the same post?",
+      "Why does `ORDER BY path` not give a Wilson-sorted tree, and how do you serve one anyway?",
+      "Why bound home feed merges to active users, and how do inactive users get a feed?",
+    ],
+  },
   stars: 4,
   category: "social",
   difficulty: "medium",

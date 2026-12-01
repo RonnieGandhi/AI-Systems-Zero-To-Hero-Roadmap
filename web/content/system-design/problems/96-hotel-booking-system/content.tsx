@@ -135,6 +135,33 @@ Option 3: Pessimistic display (show fewer rooms than available)
 const commonApiErrors = buildApiErrors(["payment"], []);
 export const content: ProblemContent = {
   slug: "96-hotel-booking-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A ticketing variant where inventory is a pooled count per room-night and a stay spans many nights, so the booking must lock a whole date range atomically.",
+    decisions: [
+      { choice: "Pooled inventory keyed by hotel, room type and date", why: "Guests book a type such as Deluxe King, so locking is count-based and the room is assigned at check-in." },
+      { choice: "`SELECT FOR UPDATE` on every room-night row in the stay", why: "One PostgreSQL transaction either decrements all nights or rolls back, so no partial stay is ever booked." },
+      { choice: "READ COMMITTED with row locks, not SERIALIZABLE", why: "Inventory rows are pre-created, so booking only issues UPDATEs and phantom inserts cannot occur." },
+      { choice: "Shard inventory by `hotel_id`", why: "A booking touches one shard and stays a single-shard ACID transaction, with monthly date partitions inside each shard." },
+      { choice: "Search from Elasticsearch plus a Redis availability bitmap", why: "Live checks would mean 2.5M database queries per second. A 30-second stale bitmap is fixed by a final locked check." },
+    ],
+    numbers: [
+      { label: "searches per second", value: "50K" },
+      { label: "bookings per second", value: "5K" },
+      { label: "bookable room-nights, next 365 days", value: "18.25B" },
+      { label: "holiday season peak", value: "5x normal" },
+    ],
+    failures: [
+      { what: "Search shows rooms available but the booking fails", fix: "Refresh the bitmap every 30 seconds, invalidate on booking or cancel, and always run the authoritative locked check at booking time." },
+      { what: "Payment is captured but the inventory decrement fails", fix: "Saga pattern refunds on inventory failure, booking retries are idempotent, and a reconciliation job sweeps the leftovers." },
+      { what: "Row locks pile up on a popular hotel at holiday peak", fix: "Partition inventory by hotel and date, retry with optimistic locking, queue requests per hotel, and alert above 5% retries." },
+    ],
+    followUps: [
+      "Two guests book Dec 20 to 23 and Dec 22 to 25. How do the locks interact?",
+      "How do you set the overbooking limit, and what happens when every guest shows up?",
+      "How does a cancellation release inventory under free and non-refundable policies?",
+    ],
+  },
   category: "commerce-marketplace",
   difficulty: "medium",
   companies: ["Booking.com", "Expedia", "Airbnb", "TripAdvisor"],

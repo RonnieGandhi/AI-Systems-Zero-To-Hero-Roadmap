@@ -761,6 +761,27 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "54-auction-system",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "BidProcessor",
+      "Auction",
+      "Bid",
+      "ProxyBid",
+      "BidObserver",
+    ],
+    patterns: [
+      { pattern: "Observer", where: "`BidObserver.onBidAccepted()` and `onAuctionClosed()` feed dashboards, alerts and payment without coupling them to `BidProcessor`." },
+      { pattern: "Strategy", where: "Bidding rules such as English, sealed-bid or Dutch could swap in behind the processor." },
+    ],
+    keyIdea: "A standing `ProxyBid` auto-counters one `bidIncrement` above a challenger, up to its hidden `maxAmount`, so the visible price tracks the second-highest willingness to pay. A bid inside the closing window pushes `endTime` out, which defeats sniping.",
+    hazard: "Thousands of bids at close. Each `Auction` owns a `ReentrantLock` serializing its highest-bid and proxy updates, and validation rejects any bid below highest plus increment first. `endTime` is volatile so extensions are seen at once.",
+    extensions: [
+      "Add a scheduler that calls `closeAuction()` at `endTime` and re-arms its timer whenever anti-sniping extends the deadline.",
+      "Dispatch observer callbacks through a queue outside the auction lock so slow listeners cannot stall bidding.",
+      "Shard `auctions` across nodes by auction id so each lock stays local to one owner.",
+    ],
+  },
   title: "Auction System",
   order: 54,
   sections: [

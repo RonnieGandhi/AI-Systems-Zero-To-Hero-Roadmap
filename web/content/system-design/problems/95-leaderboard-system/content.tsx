@@ -140,6 +140,33 @@ Score update path: validate → Redis ZINCRBY (< 1ms) → publish score-events �
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "95-leaderboard-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A write-heavy score stream with cheap rank reads. Keep every board in a Redis sorted set so update, rank and top-K all stay logarithmic.",
+    decisions: [
+      { choice: "One Redis sorted set per leaderboard", why: "`ZINCRBY` and `ZREVRANK` are O(log N) and `ZREVRANGE` returns top-K in one command, where SQL `ORDER BY` costs O(N log N)." },
+      { choice: "Encode the timestamp into the score for tie-breaking", why: "`score x 10^10 + (MAX_TIMESTAMP - timestamp)` ranks the earlier achiever higher with no second sort pass." },
+      { choice: "Time-bucketed keys with a current-week pointer", why: "Keys like `lb:weekly:2026-W12` switch atomically with one `SET`, so rotation cannot drop an in-flight score." },
+      { choice: "Kafka `score-events` partitioned by `leaderboard_id`", why: "It is the rebuild source if a Redis shard is lost. Rank reads never touch Kafka." },
+      { choice: "Shard by board id and give hot boards dedicated instances", why: "About 1,000 boards at 1.5 GB each outgrow one node, and a popular game cannot starve the rest." },
+    ],
+    numbers: [
+      { label: "peak score updates per second", value: "100K" },
+      { label: "rank lookups per second", value: "200K" },
+      { label: "memory per board of 10M players", value: "~1.5 GB" },
+      { label: "single sorted set at 100M players", value: "15 GB" },
+    ],
+    failures: [
+      { what: "Midnight rotation deletes the key and loses a late score", fix: "Write new scores to the next week's key, snapshot the old one to PostgreSQL in the background, and `DEL` it only after the snapshot is confirmed." },
+      { what: "A Redis shard fails over and loses recent scores", fix: "Recover from RDB plus AOF, replay `score-events` from Kafka, and reconcile against the PostgreSQL audit log." },
+      { what: "A hot board overwhelms its shard", fix: "Migrate the board to a dedicated Redis instance and add a read replica to serve top-K and rank queries." },
+    ],
+    followUps: [
+      "Exact global rank is too costly at 100M players. What do you give up to make it cheap?",
+      "How do you build a friends leaderboard without a second data structure?",
+      "How do you stop a cheater from posting inflated scores?",
+    ],
+  },
   category: "data-analytics",
   difficulty: "medium",
   companies: ["Sony", "Microsoft", "Apple", "Riot Games"],

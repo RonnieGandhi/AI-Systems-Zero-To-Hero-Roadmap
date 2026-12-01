@@ -623,6 +623,29 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "79-foursquare-checkin",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "Point",
+      "Venue",
+      "CheckIn",
+      "Badge",
+      "BadgeEngine",
+      "CheckInService",
+    ],
+    patterns: [
+      { pattern: "Specification", where: "`BadgeEngine.evaluateBadges` keeps Adventurer, Local Hero and Explorer as separate pure rules over a user's history." },
+      { pattern: "Observer", where: "Each recorded check-in triggers badge evaluation, so recording code never knows the reward rules." },
+      { pattern: "Single Responsibility", where: "Check-in storage, Haversine distance, badge rules and mayor tracking stay in separate pieces." },
+    ],
+    keyIdea: "Index every `CheckIn` twice, by user for badges and by venue for the mayor. The mayor is a windowed mode computed at query time against `now - 60 days`, so the window slides with no cleanup job.",
+    hazard: "Re-running badge rules after every check-in could award a badge twice. Awards go through a per-user concurrent set and only an `add` that returns true unlocks. `Venue.incrementCheckIn()` is synchronized.",
+    extensions: [
+      "Replace the linear Haversine scan with a geohash or quadtree index, then run Haversine only on nearby cells.",
+      "Add a new badge as one more rule in `BadgeEngine` without touching `CheckInService`.",
+      "Throttle repeat check-ins at one venue using each `CheckIn` timestamp so nobody farms the mayor tally.",
+    ],
+  },
   title: "Foursquare Check-In System",
   order: 79,
   sections: [

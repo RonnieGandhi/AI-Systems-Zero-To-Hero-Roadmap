@@ -123,6 +123,33 @@ const commonApiErrors = buildApiErrors(["auth"], []);
 
 export const content: ProblemContent = {
   slug: "119-kubernetes-control-plane",
+  quickCard: {
+    kind: "hld",
+    archetype: "State lives in etcd behind the API server while controllers, scheduler and kubelets reconcile by watching. The watch cache and list pagination decide whether it scales.",
+    decisions: [
+      { choice: "5-member etcd Raft quorum across 3 AZs", why: "Majority is 3 of 5, so losing one AZ in a 2+2+1 layout keeps quorum and linearizable writes." },
+      { choice: "Only the API server talks to etcd", why: "It owns admission, resourceVersion concurrency and the watch cache, and fans out to 15K watch streams so etcd never does." },
+      { choice: "Mandatory list pagination with limit and a continue token", why: "An unpaginated pod GET at 500K pods can OOM the API server. A 410 Gone means relist." },
+      { choice: "Level-triggered controllers on informers and workqueues", why: "Each sync compares desired with actual state, so a missed watch event loses nothing." },
+      { choice: "Filter, score, bind scheduler", why: "Weights trade bin packing (MostAllocated) against spread, and a bind conflict requeues the pod." },
+    ],
+    numbers: [
+      { label: "pods per large cluster", value: "500K" },
+      { label: "nodes per large cluster", value: "10K" },
+      { label: "etcd default quota to practical max", value: "2-8 GB" },
+      { label: "control plane availability SLO", value: "99.95%" },
+    ],
+    failures: [
+      { what: "etcd database passes 2 GB and writes slow down", fix: "Confirm quorum, defragment followers then the leader. Find CRD churn or event floods and audit full LIST callers before raising quota." },
+      { what: "Watch storm after an API server rolling restart", fix: "APF throttles list and watch flows, the watch cache is warmed before the server is marked ready, and clients use bookmarks to skip relists." },
+      { what: "Mutating webhook outage blocks every pod create", fix: "Run 3 webhook replicas with 2 to 5 second timeouts, set failurePolicy Ignore on non critical mutating hooks, and move slow checks to async." },
+    ],
+    followUps: [
+      "What breaks first at 10x pod count, and what do you change?",
+      "How do you isolate tenants on a shared cluster beyond namespaces?",
+      "A watch resourceVersion expires with 410 Gone. How does a controller recover?",
+    ],
+  },
   stars: 5,
   category: "infrastructure",
   difficulty: "hard",

@@ -883,6 +883,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "90-discount-engine",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "DiscountEngine",
+      "DiscountStrategy",
+      "Promotion",
+      "UsageGuard",
+      "OrderContext",
+      "DiscountResult",
+      "StackingPolicy",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "One `DiscountStrategy` per promotion type, looked up by `PromotionType`, replaces a nested switch." },
+      { pattern: "Compare-and-set counters", where: "`Promotion.tryAcquireUsage()` CAS-decrements `globalUsageLimit` in a loop, so no lock is held." },
+      { pattern: "Saga rollback", where: "`DiscountEngine.checkout()` tracks each claim and releases all of them on any failure." },
+    ],
+    keyIdea: "Score and select in separate stages. Each eligible promotion is priced by its own strategy first, then the stacking policy keeps winners. BEST_DEAL compares the best EXCLUSIVE promo with the sum of the non-exclusives and keeps the larger.",
+    hazard: "Two checkouts racing for the last use of a coupon. `tryAcquireUsage()` never drops `globalUsageLimit` below zero, `UsageGuard` blocks a repeat by the same user, and a failed acquire or payment releases every claim.",
+    extensions: [
+      "Add a category-capped percentage promo as one more `DiscountStrategy` registered in the engine map.",
+      "Use `StackingGroup` so promos in one group never combine while other groups still stack.",
+      "Persist claims before payment so a crashed checkout can be compensated on restart.",
+    ],
+  },
   title: "Discount Engine",
   order: 90,
   sections: [

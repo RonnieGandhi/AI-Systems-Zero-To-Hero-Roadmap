@@ -70,6 +70,33 @@ Alert: surge > 5x for > 30 min or supply = 0 in zone`;
 
 export const content: ProblemContent = {
   slug: "73-surge-pricing-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A streaming aggregation that precomputes one multiplier per H3 zone, so every fare quote is a single Redis key read and never a calculation.",
+    decisions: [
+      { choice: "H3 resolution 7 hexagons with neighbor blending", why: "All 6 neighbors are equidistant, and `0.6 * zone + 0.4 * avg(neighbors)` stops one street crossing from jumping 1.0x to 3.0x." },
+      { choice: "Flink sliding window, 5 minutes wide, 1 minute slide", why: "A tumbling window resets counters at the boundary, so surge would drop suddenly at 5:00." },
+      { choice: "Exponential smoothing with 0.7 old and 0.3 new", why: "Without it surge flips 3x, 1x, 3x as riders cancel and return, and drivers chase spikes that vanish." },
+      { choice: "Multiplier in a Redis hash with a 120 second TTL", why: "Quotes read one key, and an expired entry falls back to 1.0x instead of serving a stale 5x." },
+      { choice: "Fail open to 1.0x when the surge service is down", why: "Blocking rides costs more than lost margin, so underprice and keep rides flowing." },
+    ],
+    numbers: [
+      { label: "driver GPS updates per second", value: "2M" },
+      { label: "surge lookups per second", value: "100K" },
+      { label: "active zones", value: "500K" },
+      { label: "surge lookup latency target", value: "< 10 ms" },
+    ],
+    failures: [
+      { what: "Stale 5x multiplier after demand dropped", fix: "The 120s TTL forces expiry back to 1.0x. Fix the Flink lag, then reset the city cap by hand." },
+      { what: "Surge spikes during a natural disaster", fix: "Ops run `SET surge_cap:{city} 1.0`, which caps every zone at once and has no TTL until someone lifts it." },
+      { what: "GPS stream lag undercounts supply", fix: "Alert on Flink consumer lag over 30s, scale Flink, use last-known positions with staleness decay and widen the zone search radius." },
+    ],
+    followUps: [
+      "Downtown cells get most GPS events at rush hour. How do you stop one Flink partition backing up?",
+      "Airport demand bleeds into nearby residential zones. How do you price them separately?",
+      "How would you add predictive surge so supply arrives before the spike?",
+    ],
+  },
   category: "commerce-marketplace",
   difficulty: "hard",
   companies: ["Uber", "Lyft", "Bolt", "Grab"],

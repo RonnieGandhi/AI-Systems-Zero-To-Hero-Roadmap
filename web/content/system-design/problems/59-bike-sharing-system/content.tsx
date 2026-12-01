@@ -127,6 +127,32 @@ Sync path: dock return → MQTT → Trip Service → UPDATE trips → publish tr
 Async path: billing charge may take 5s; idempotent on duplicate sensor events`;
 export const content: ProblemContent = {
   slug: "59-bike-sharing-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A low-QPS inventory problem at about 50 trips/sec where winning the last bike at a station and the physical MQTT dock unlock decide correctness.",
+    decisions: [
+      { choice: "Redis `SET bike_lock:{bike_id} {user_id} NX EX 30` at checkout", why: "Only one rider wins a contested bike, and the 30 second TTL frees the lock if the client app crashes mid-checkout." },
+      { choice: "MQTT unlock command with a 10 second ACK and one retry", why: "With no ACK the lock is released, the user gets a 503 and no trip row exists, so there are no phantom charges." },
+      { choice: "Redis station counters with PostgreSQL as source of truth", why: "Checkout and return DECR and INCR the counters. They refresh from the database every 30s. PostGIS finds stations, then MGET reads counts." },
+      { choice: "Return driven by the dock sensor, billing async over Kafka", why: "The rider sees the fare in under 2 seconds while billing consumes `trip-completed` and stays idempotent by `trip_id`." },
+    ],
+    numbers: [
+      { label: "daily trips", value: "500K" },
+      { label: "peak trips per second", value: "~50 (rush hour)" },
+      { label: "bike unlock p99 latency", value: "< 3 s" },
+      { label: "total bikes", value: "50,000" },
+    ],
+    failures: [
+      { what: "A station shows a bike that is not there", fix: "Redis counters drifted from the dock sensor. Resync from PostgreSQL and mark the station unavailable until reconciled." },
+      { what: "MQTT broker outage blocks every unlock", fix: "Fail over to the backup broker cluster and run manual unlock mode at critical stations." },
+      { what: "A duplicate trip-completed event charges a rider twice", fix: "Make billing idempotent on `trip_id` and replay the DLQ with a dedup key." },
+    ],
+    followUps: [
+      "Residential stations are empty by 9 AM. How do you predict demand and rebalance with trucks and incentives?",
+      "How would the design change for dockless bikes with no dock sensors?",
+      "Where do e-bike battery heartbeats and the 20% charge check fit into starting a trip?",
+    ],
+  },
   category: "commerce-marketplace",
   difficulty: "medium",
   companies: ["Uber", "Lyft", "Lime"],

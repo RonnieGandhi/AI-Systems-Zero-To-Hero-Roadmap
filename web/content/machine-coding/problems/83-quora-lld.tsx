@@ -882,6 +882,30 @@ interface SimQuestion {
 
 export const content: ProblemContent = {
   slug: "83-quora-lld",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "TopicTaxonomy",
+      "Topic",
+      "Question",
+      "Answer",
+      "ExpertiseService",
+      "FeedService",
+      "DuplicateQuestionDetector",
+    ],
+    patterns: [
+      { pattern: "Composite", where: "A topic and its whole subtree are treated alike when rolling up expertise and collecting descendants." },
+      { pattern: "Strategy", where: "Title similarity such as Jaccard or Cosine sits behind an interface used by `DuplicateQuestionDetector`." },
+      { pattern: "Single Responsibility", where: "Tokenizing, tree traversal, vote math and feed priority are separate modules." },
+    ],
+    keyIdea: "Expertise flows up the topic tree. A parent adds each child's upvotes and answers times 0.5 per hop, then scores `upvotes / (answers + smoothing)` so one lucky answer cannot mint an expert. Feed rank is max expertise times 10 plus urgency.",
+    hazard: "Concurrent answers and upvotes on one question. `Question.answers` is a `CopyOnWriteArrayList` so the already-answered filter never throws mid-write, and vote counters use volatile and synchronized increments so no upvote is lost.",
+    extensions: [
+      "Add a cosine similarity strategy over embeddings so duplicates are caught beyond word overlap.",
+      "Pre-aggregate per-topic upvote stats so feed ranking skips the recursion for every question.",
+      "Fold `Answer.downvotes` into the expertise numerator, since the field exists but is unused today.",
+    ],
+  },
   title: "Quora (LLD)",
   order: 83,
   sections: [

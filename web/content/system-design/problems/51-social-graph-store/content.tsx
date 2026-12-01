@@ -44,6 +44,33 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "51-social-graph-store",
+  quickCard: {
+    kind: "hld",
+    archetype: "A 500B-edge adjacency store where over 99% of reads are single-hop, so dual denormalized tables behind a TAO-style cache win and multi-hop runs offline.",
+    decisions: [
+      { choice: "Dual tables for following and followers", why: "Each direction is one partition lookup instead of a secondary index or full scan, at the cost of 2x write amplification." },
+      { choice: "TAO-style read-through cache over the source of truth", why: "Hits above 99.8% serve in under 1 ms, and writes hit the store first, then invalidate the cache for both user IDs." },
+      { choice: "Bucket celebrity followers with `hash(follower_id) % 100`", why: "`PRIMARY KEY ((followee_id, bucket), follower_id)` spreads a 100M follower account instead of creating one hot key." },
+      { choice: "Friends-of-friends computed offline in Spark", why: "Two-hop traversals over billions of edges are not viable online, so results are precomputed and hot ones cached." },
+      { choice: "Redis `ZINTERSTORE` for mutual friends", why: "In-memory intersection runs under 5 ms up to 10K members, while celebrities get batch-precomputed counts." },
+    ],
+    numbers: [
+      { label: "graph edges", value: "500B" },
+      { label: "total edge storage at 32 bytes each", value: "16 TB" },
+      { label: "TAO cache hit rate", value: "> 99.8%" },
+      { label: "1-hop query p99", value: "< 50ms" },
+    ],
+    failures: [
+      { what: "A celebrity followee partition times out on writes", fix: "Verify spread across the 100 buckets, rate limit follows to that account, and make follows async for mega-accounts." },
+      { what: "A dual write leaves a follow edge without its mirror", fix: "Write both tables in one Cassandra BATCH, run a repair job that inserts the missing edge, and alert on BATCH failures." },
+      { what: "An unfollow arrives before its follow and leaves a stale edge", fix: "Timestamp every write and resolve with last-writer-wins, which Cassandra gives through cell-level timestamps." },
+    ],
+    followUps: [
+      "When would you pick Neo4j over the TAO pattern for this graph?",
+      "How do you store a bidirectional friendship edge, and how do you check it?",
+      "When do mega-celebrities justify moving from edge-cut to vertex-cut partitioning?",
+    ],
+  },
   category: "storage",
   difficulty: "hard",
   companies: ["Meta", "LinkedIn", "Twitter", "Neo4j"],

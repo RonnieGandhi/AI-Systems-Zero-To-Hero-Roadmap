@@ -632,6 +632,27 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "63-distributed-lock",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "DistributedLockManager",
+      "DistributedLock",
+      "FencingTokenValidator",
+      "DeadlockDetector",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "Lease length and renewal policy can swap per configuration without changing how `DistributedLock` grants a lock." },
+      { pattern: "Single Responsibility", where: "`DeadlockDetector` owns cycle search, `FencingTokenValidator` guards the resource, and `DistributedLock` only tracks its holder." },
+      { pattern: "Interface Segregation", where: "Clients call narrow `acquireLock()`, `renewLock()` and `releaseLock()` and never see validator details." },
+    ],
+    keyIdea: "A lease frees a crashed holder's lock, but a GC-paused holder can wake up and write late. Each acquire issues a strictly increasing fencing token, and the protected resource rejects any token not higher than the last one it accepted.",
+    hazard: "A stale writer whose lease expired after a second client took over. `FencingTokenValidator.validateAndWrite()` updates the highest token in one atomic `compute` and rejects any token not strictly greater.",
+    extensions: [
+      "Renew leases from a heartbeat thread that calls `renewLock()` well before expiry.",
+      "Grant waiting clients in FIFO order by queuing them per lock and handing off on release.",
+      "Add a shared read mode with many holders and one exclusive writer.",
+    ],
+  },
   title: "Distributed Lock Manager",
   order: 63,
   sections: [

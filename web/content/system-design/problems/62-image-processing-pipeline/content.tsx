@@ -73,6 +73,33 @@ DLQ: image-processing-dlq after 3 retries; alert when consumer lag > 120s`;
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "62-image-processing-pipeline",
+  quickCard: {
+    kind: "hld",
+    archetype: "Bytes bypass the API via presigned S3 PUT, Kafka workers build variants, and CDN misses fall back to on-demand transforms. Memory-safe decoding keeps workers alive.",
+    decisions: [
+      { choice: "Presigned S3 PUT instead of proxying uploads", why: "3 MB at ~1,200 uploads/sec would be 3.6 GB/s through API servers. The API only authorizes, so the ACK stays under 200ms." },
+      { choice: "Kafka `image-processing` keyed by `image_id`", why: "128 partitions scale the workers. The idempotency key is image_id plus variant spec, so retries are safe before the DLQ at 3." },
+      { choice: "Pre-generate core sizes, transform the tail on demand", why: "Core variants cover 90% of requests. Resizing the other 10% on first request uses 70% less compute than pre-processing everything." },
+      { choice: "libvips instead of ImageMagick", why: "Streaming decode is about 10x faster and resizes in 20 MB of RAM. Full in-memory decode can balloon a 50 MB PNG to 2 GB." },
+      { choice: "Asynchronous NSFW moderation gate", why: "Upload succeeds at once and the CDN serves a placeholder until `moderation_status` is approved. Scores above 0.9 auto-reject." },
+    ],
+    numbers: [
+      { label: "images uploaded per day", value: "100M" },
+      { label: "uploads per second", value: "~1,200" },
+      { label: "on-demand transforms per second", value: "50K" },
+      { label: "CDN bandwidth", value: "~500 Gbps" },
+    ],
+    failures: [
+      { what: "Viral image stampedes the transform path", fix: "Single-flight locking lets one worker generate the transform while the others wait on a Redis lock." },
+      { what: "Decompression bomb upload", fix: "Read the header first and reject if width x height x 4 exceeds 1 GB. Decode with libvips and time out after 30 seconds." },
+      { what: "Worker consumer lag builds", fix: "HPA scales workers once lag passes 60s. Past 5 minutes shed low-priority reprocessing, serve a placeholder thumb and page on-call." },
+    ],
+    followUps: [
+      "How do you stop unbounded unique transform URLs from wrecking the cache hit ratio?",
+      "When do you move from Cloudinary to imgproxy to a custom pipeline?",
+      "How do you strip EXIF GPS from public variants and still keep the original intact?",
+    ],
+  },
   category: "media-streaming",
   difficulty: "medium",
   companies: ["Pinterest", "Snap", "Instagram", "Google"],

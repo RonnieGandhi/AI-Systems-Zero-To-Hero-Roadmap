@@ -541,6 +541,26 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "68-ephemeral-stories",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "EphemeralStoryService",
+      "Story",
+      "ViewRecord",
+    ],
+    patterns: [
+      { pattern: "Filter", where: "Feed queries drop expired stories while the creator archive ignores the flag, so one dataset serves two views." },
+      { pattern: "Soft Delete", where: "The sweeper flips `isExpired` rather than removing the record, which keeps it in the creator archive." },
+      { pattern: "Observer", where: "View events go onto an event queue so counts update off the main thread." },
+    ],
+    keyIdea: "Expiry needs two cooperating mechanisms. Each `Story` stores an absolute `expiresAtMs`, so reads check the flag or `now > expiresAtMs` and are always right. A background sweeper only flips the flag for housekeeping.",
+    hazard: "Serving a story after its deadline, or counting a viewer twice. Reads recheck the timestamp so a late sweeper leaks nothing, `isExpired` is `volatile`, and viewers sit in a concurrent set so repeat views count once.",
+    extensions: [
+      "Story highlights that pin a story past 24 hours by exempting it from the sweeper.",
+      "Cache or paginate each user's feed instead of scanning every story in `getActiveFeed()`.",
+      "A second sweep that hard deletes archived stories after a retention period.",
+    ],
+  },
   title: "Ephemeral Stories",
   order: 68,
   sections: [

@@ -563,9 +563,6 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>
-            Walk through each layer of the architecture sequentially. Begin with client geo-routing, detail local edge caching mechanics, and examine the origin protection tier.
-          </p>
 
           <section>
             <h3>DNS-Based Routing (GeoDNS)</h3>

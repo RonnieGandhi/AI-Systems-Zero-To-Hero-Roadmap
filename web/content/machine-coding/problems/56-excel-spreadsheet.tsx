@@ -1101,6 +1101,24 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "56-excel-spreadsheet",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "Spreadsheet",
+      "Cell",
+    ],
+    patterns: [
+      { pattern: "Interpreter", where: "Parses `A1` references and `A1:B3` ranges, then evaluates `=` formulas such as `SUM`." },
+      { pattern: "Observer", where: "A cell notifies its `dependents` when its computed value changes." },
+    ],
+    keyIdea: "Each `Cell` keeps two edge sets, `dependencies` for its inputs and `dependents` for its consumers. Cycle checks walk dependencies. Recalculation walks only the edited cell's dependents, so untouched regions are never recomputed. Errors travel as values.",
+    hazard: "A formula that creates a cycle. `setCell()` installs the new dependencies as a trial set, runs stack-colored DFS, and on a back edge restores the old set and rejects. Writes take the write lock and reads share the read lock.",
+    extensions: [
+      "Order recalculation by reversed post-order DFS so diamond dependencies see every input updated first.",
+      "Add `AVERAGE`, `MIN` and `MAX` beside `SUM`, reusing the same expanded range cells.",
+      "Lock per topological path instead of one `rwLock` so very large sheets accept parallel edits.",
+    ],
+  },
   title: "Excel / Spreadsheet Engine",
   order: 56,
   sections: [

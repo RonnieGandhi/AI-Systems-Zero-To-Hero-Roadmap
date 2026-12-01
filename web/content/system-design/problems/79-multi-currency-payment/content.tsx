@@ -182,6 +182,32 @@ Async path: settlement and hedging never block payment authorization
 DLQ: payment-events-dlq`;
 export const content: ProblemContent = {
   slug: "79-multi-currency-payment",
+  quickCard: {
+    kind: "hld",
+    archetype: "Checkout where a 15-minute FX rate lock leaves the platform holding exposure between charge and settlement, which markup and treasury hedging must cover.",
+    decisions: [
+      { choice: "A `rate_locks` row with an `expires_at` of 15 minutes", why: "The quoted rate is honored if payment completes in the window. An expired lock forces a re-quote at the current rate." },
+      { choice: "Amounts stored as integers in the smallest currency unit", why: "JPY has 0 decimals and BHD has 3. Integer math is exact, and conversions use banker's rounding." },
+      { choice: "Per-currency double-entry ledger plus an `fx_conversions` record", why: "Debits equal credits independently in EUR and USD, and the conversion row ties both sides to one `lock_id`." },
+      { choice: "Daily net settlement through wholesale FX trades", why: "Netting each currency's position gets better rates than retail, and forward contracts lock in the rate on known future receipts." },
+    ],
+    numbers: [
+      { label: "cross-currency transactions per day", value: "10M" },
+      { label: "FX rate lookups per second", value: "50K" },
+      { label: "locked rate records", value: "5M active at any time" },
+      { label: "currency conversion decision", value: "< 50 ms" },
+    ],
+    failures: [
+      { what: "The primary FX provider goes down", fix: "Fall through Bloomberg then ECB, then serve the last known rate with a staleness warning and a 0.5% wider markup." },
+      { what: "A rate lock expires mid-payment", fix: "Extend the lock by 5 minutes while the payment session is active, otherwise re-quote the buyer at the current rate." },
+      { what: "The market moves against a locked rate", fix: "A 2% markup dwarfs the 0.05% typical 15-minute move. Auto-hedge past $1M net exposure and shorten the lock TTL when volatility rises." },
+    ],
+    followUps: [
+      "Who absorbs FX risk between charge and settlement, and how does that change lock TTL and markup?",
+      "How do you quote NGN to BRL when no direct rate exists?",
+      "How do you route across PSPs by currency and country, and what happens when one PSP is down?",
+    ],
+  },
   category: "fintech-payments",
   difficulty: "medium",
   companies: ["Stripe", "PayPal", "Wise", "Airbnb"],

@@ -88,6 +88,33 @@ Dead-letter queue: logs-raw-dlq for records that fail processing after bounded r
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "41-log-aggregation-search",
+  quickCard: {
+    kind: "hld",
+    archetype: "A write-heavy firehose where Kafka decouples log agents from indexers, and tiered storage plus edge redaction keep retention affordable.",
+    decisions: [
+      { choice: "Agent with a durable local disk buffer ahead of Kafka", why: "The agent acks only after the disk write, then buffers up to 1 GB per agent if Kafka is unreachable." },
+      { choice: "Elasticsearch document ID equals the event_id", why: "Redelivery from Kafka overwrites instead of duplicating, and offsets are acked only after the bulk write is confirmed." },
+      { choice: "Hot SSD, warm HDD, cold S3, then Glacier lifecycle", why: "Under the stated prices tiering costs about $451K a year against $1.88M all hot, a 76% cut." },
+      { choice: "Structured JSON logs and PII redaction in the agent", why: "JSON avoids fragile Grok parsing. Cleaning PII out of petabytes after indexing is slow, so redact at the source." },
+      { choice: "Elasticsearch for full text, Loki for label queries", why: "Elasticsearch indexes message bodies and can reach 1.5x to 2x log volume. Loki indexes labels only." },
+    ],
+    numbers: [
+      { label: "peak ingestion rate, log lines per second", value: "1M" },
+      { label: "ingestion throughput at 500 bytes per line", value: "500 MB/s" },
+      { label: "compressed storage per day", value: "4.3 TB/day" },
+      { label: "search p99 latency target", value: "< 5 seconds (last 24h)" },
+    ],
+    failures: [
+      { what: "Retry storm floods ingest at 50M lines/sec", fix: "Agent cap of 1,000 lines/sec per container, Kafka per-service quotas, and severity shedding that keeps ERROR and CRITICAL." },
+      { what: "Elasticsearch master OOM from shard explosion", fix: "Shared data streams instead of per-service indices, shrink warm indices to 1 shard, and alert above 1,000 active shards." },
+      { what: "Kafka unreachable from the agents", fix: "Retry with backoff against the 1 GB local buffer, then stop accepting events or follow the configured overflow policy." },
+    ],
+    followUps: [
+      "How do you scale live tail without polling Elasticsearch for every connected user?",
+      "How do you paginate deep results while the index keeps refreshing underneath you?",
+      "When would you choose Loki over Elasticsearch, and what query power do you give up?",
+    ],
+  },
   category: "observability-devops",
   difficulty: "hard",
   companies: ["Splunk", "Elastic", "Datadog", "AWS"],

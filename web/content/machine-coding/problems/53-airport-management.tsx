@@ -494,6 +494,27 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "53-airport-management",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "GateAssignmentService",
+      "Gate",
+      "Flight",
+      "TimeInterval",
+      "AircraftType",
+    ],
+    patterns: [
+      { pattern: "Observer", where: "Delay events notify check-in kiosks, terminal monitors and ground crews without the gate service knowing about them." },
+      { pattern: "Strategy", where: "Turnaround policies such as VIP international cleaning versus budget airline buffers replace the plain `turnaroundBuffer` argument." },
+    ],
+    keyIdea: "Overlap is one test, `max(startA, startB) < min(endA, endB)`, run against each gate's booked `TimeInterval` list with a turnaround buffer added to the window. On a delay, keep the gate unless the shifted window conflicts, so only clashing flights migrate.",
+    hazard: "Two flights taking the same gate, or a delayed flight's old slot being grabbed mid-move. `assignGate()` and `handleFlightDelay()` run under one write lock so conflict check and booking are atomic. `Flight.addDelay()` is synchronized.",
+    extensions: [
+      "Allocate baggage belts and ground crews as more resources using the same `TimeInterval` booking.",
+      "Cut the per-gate overlap scan with a sorted interval list and binary search or an interval tree.",
+      "Prefer a gate by terminal or airline when several gates are free, instead of first fit.",
+    ],
+  },
   title: "Airport Management System",
   order: 53,
   sections: [

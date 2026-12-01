@@ -633,6 +633,32 @@ device_handoff_reconciliation:
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "18-music-streaming",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-heavy audio delivery problem where bytes bypass app servers through CDN range requests, and a durable client buffer plus Kafka keeps royalty counts exact.",
+    decisions: [
+      { choice: "Pre-encoded OGG Vorbis tiers at 24, 96, 160 and 320 kbps", why: "Static files stay edge-cacheable with deterministic latency, and the client picks the tier, so no transcoding sits on the playback path." },
+      { choice: "Range requests on 5-second chunks behind signed CDN URLs", why: "Playback starts on the first playable frames while a 30 to 60 second buffer builds, and app servers never touch audio bytes." },
+      { choice: "Cassandra playlists with sparse positions and a version counter", why: "Gaps like 10, 20, 30 avoid rewriting rows, and a conditional update on `expectedVersion` rejects stale collaborator edits." },
+      { choice: "Client SQLite buffer, 202 Accepted, then Kafka and Flink", why: "Retries reuse an immutable `event_id`, and Flink dedupes then qualifies only listens of at least 30 seconds." },
+    ],
+    numbers: [
+      { label: "peak bandwidth, 50M concurrent listeners", value: "12.8 Tbps" },
+      { label: "origin request rate at 10% edge miss", value: "~1M req/sec" },
+      { label: "baseline stream ingestion rate", value: "~23K streams/sec" },
+      { label: "tap to first audio, normal network", value: "< 200 ms" },
+    ],
+    failures: [
+      { what: "A viral album release overwhelms the CDN origin", fix: "Warm the top 1,000 tracks to edge PoPs before launch, let origin shields absorb misses, and throttle non-premium bitrates to 96 kbps." },
+      { what: "Index-based playlist edits delete the wrong track", fix: "Anchor each mutation to a track id and commit with `expectedVersion`. A stale write gets 409, refetches and retries." },
+      { what: "Royalty pipeline lags after a New Year's Eve spike", fix: "Scale Flink task managers and Kafka partitions, and serve the royalty dashboard with an explicit data staleness header." },
+    ],
+    followUps: [
+      "How does a phone hand playback to a laptop without double counting the royalty stream?",
+      "What breaks first at 10x listeners, and how do you protect the origin?",
+      "How do offline downloads work, and when does the DRM license expire?",
+    ],
+  },
   stars: 3,
   category: "media-streaming",
   difficulty: "easy",

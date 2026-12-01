@@ -599,6 +599,29 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "92-digital-wallet-advanced",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "WalletService",
+      "Wallet",
+      "LedgerEntry",
+      "FraudHoldService",
+      "BalanceReconciler",
+      "WalletStatus",
+    ],
+    patterns: [
+      { pattern: "Optimistic concurrency", where: "`Wallet.version` is checked inside `compareAndSwapBalance()`, with bounded retries on conflict." },
+      { pattern: "Transaction script", where: "`WalletService.transfer()` runs read, validate, CAS and one ledger append as a single scripted flow." },
+      { pattern: "Single responsibility", where: "Transfer, fraud hold and reconciliation live in three separate services." },
+    ],
+    keyIdea: "Detect conflicts instead of preventing them. Read balance and version, compute, then CAS commit only if the version is unchanged, else retry up to a bound. Holds sit in a separate `heldAmount`, so quarantined money cannot be spent.",
+    hazard: "Double-spend and deadlock. A stale read fails the version CAS and retries up to `MAX_OCC_RETRIES`. Wallets are locked in id order so opposite transfers cannot deadlock, and debits check `balance - heldAmount`.",
+    extensions: [
+      "Add idempotency keys on `referenceId` so a retried client request cannot post a second transfer.",
+      "Give each hold an expiry and a capture step so a fraud review settles or releases funds automatically.",
+      "Store the ledger append-only and treat balances as a projection that `BalanceReconciler` verifies.",
+    ],
+  },
   title: "Digital Wallet (Advanced)",
   order: 92,
   sections: [

@@ -383,9 +383,6 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>
-            Walk through each component in the distributed cache hierarchy systematically, examining the in-process L1 tier, the client routing library, sharded data placement, in-memory allocators, and replication failover mechanics.
-          </p>
 
           <section>
             <h3>L1: In-Process Cache (Caffeine / Guava)</h3>

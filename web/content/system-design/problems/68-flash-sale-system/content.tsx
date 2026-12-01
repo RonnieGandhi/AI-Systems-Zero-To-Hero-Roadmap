@@ -288,6 +288,33 @@ DLQ: flash-order-events-dlq, triggering alerts when consumer lag exceeds 30 seco
 
 export const content: ProblemContent = {
   slug: "68-flash-sale-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A 1000x contention spike on finite stock, tamed by layering CDN, virtual queue and one atomic Redis Lua reservation so the backend never sees the burst.",
+    decisions: [
+      { choice: "Pre-rendered static sale page on the CDN", why: "Pre-sale refresh storms hit edge nodes with zero origin load. Client JS reveals Buy at T=0 and the server rejects early calls." },
+      { choice: "Virtual queue draining 10K users per second", why: "Redis can take the decrements, but load balancers cannot. A sorted set gives FIFO and admitted users get a 60-second JWT." },
+      { choice: "One Redis Lua script for the whole reservation", why: "Idempotency, user and device limits and `DECRBY` with undo run atomically, leaving no gap between separate commands." },
+      { choice: "Reserve first with a 10-minute payment window", why: "Failed or expired payments trigger a compensating `INCR`. Orders reach PostgreSQL asynchronously through Kafka." },
+      { choice: "Layered bot defense from edge to post-purchase", why: "WAF rate limits, CAPTCHA, device fingerprints, a 24-hour account age gate, and fraud checks for shared addresses." },
+    ],
+    numbers: [
+      { label: "purchase attempts per second at T=0", value: "500K" },
+      { label: "pre-sale page loads per second", value: "2M" },
+      { label: "queue admission rate per second", value: "10,000" },
+      { label: "bot traffic ratio", value: "30-50% of requests" },
+    ],
+    failures: [
+      { what: "Primary Redis dies and the replica lags 1 to 2 seconds", fix: "`WAIT 1 0` after the script, load 990 of 1,000 units as a buffer, then reconcile with PostgreSQL and refund any overflow." },
+      { what: "Stock sells out while thousands still wait in the queue", fix: "Broadcast `SOLD_OUT` over WebSocket or SSE to every queued user so nobody waits for nothing." },
+      { what: "A bot syndicate slips past the queue", fix: "Flag shared payment methods or addresses, cancel those orders and release the units to waitlisted buyers." },
+    ],
+    followUps: [
+      "Why not rely on auto-scaling instead of a queue and a CDN?",
+      "How do you keep the countdown fair when client clocks drift?",
+      "Where does inventory live when traffic arrives from several regions?",
+    ],
+  },
   category: "commerce-marketplace",
   difficulty: "hard",
   companies: ["Alibaba", "Amazon", "Flipkart", "Shopify"],

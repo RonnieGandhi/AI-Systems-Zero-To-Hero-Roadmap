@@ -431,6 +431,26 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "52-news-feed-ranker",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "FeedService",
+      "SignalExtractor",
+      "FeedCandidate",
+      "Post",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "Ranking models can be swapped, moving from manual linear weights to machine-learned heuristics, without touching retrieval." },
+      { pattern: "Single Responsibility", where: "Scoring math lives in `SignalExtractor` and graph queries live in `FeedService`." },
+    ],
+    keyIdea: "Score each candidate as engagement times recency decay times author affinity, so a post must be engaging, fresh and relevant to rank. Decay is `e^(-λ * ageInHours)`. Sort descending, cap posts per author in a pass after the sort, then slice the page.",
+    hazard: "Feed reads racing with `addPost()` and `followUser()`. `getFeed()` holds the `ReentrantReadWriteLock` read lock and the mutators take the write lock over `ConcurrentHashMap` state, so one request scores a stable snapshot.",
+    extensions: [
+      "Precompute and cache historical scores in Redis to take signal computation off the read path.",
+      "Add hashtag or media-type signals as extra factors in `SignalExtractor` with no change to `FeedService`.",
+      "Limit candidates to a recent window such as the last 48 hours before scoring, to bound work per request.",
+    ],
+  },
   title: "News Feed Ranker",
   order: 52,
   sections: [

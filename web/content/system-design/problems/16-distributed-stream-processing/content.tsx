@@ -714,6 +714,33 @@ alert_rules:
 
 export const content: ProblemContent = {
   slug: "16-distributed-stream-processing",
+  quickCard: {
+    kind: "hld",
+    archetype: "A Flink dataflow where barrier checkpoints to S3 give exactly-once internal state. Event-time watermarks and sink protocols finish the guarantee.",
+    decisions: [
+      { choice: "Event time with bounded out-of-orderness watermarks", why: "Replays stay deterministic and late arrivals land in the right window. The price is waiting out the tolerance and a policy for later data." },
+      { choice: "EmbeddedRocksDB backend with incremental checkpoints", why: "50 TB of keyed state cannot live on heap. Uploading only new SST files writes about 5 GB instead of a full 100 GB snapshot." },
+      { choice: "Aligned barrier checkpoints every minute to S3", why: "Offsets and operator state snapshot in one epoch, so recovery resumes at the barrier. Unaligned mode avoids stalls but writes larger snapshots." },
+      { choice: "Two-phase commit to Kafka, idempotent upserts to databases", why: "Checkpoints cover only internal state. Sinks commit on checkpoint completion or write by deterministic key so replays add no duplicates." },
+      { choice: "Fix max_parallelism at job creation, rescale via savepoints", why: "Key groups are the unit of state redistribution and their count cannot change later. The default is 128." },
+    ],
+    numbers: [
+      { label: "events ingested per second", value: "50M" },
+      { label: "ingestion throughput", value: "25 GB/sec" },
+      { label: "total keyed state", value: "50 TB" },
+      { label: "recovery RTO target", value: "< 5 minutes" },
+    ],
+    failures: [
+      { what: "Checkpoint duration exceeds the interval", fix: "Enable incremental checkpoints, add RocksDB compaction threads, shorten window TTL, and stretch the interval to 120 seconds." },
+      { what: "One hot key sends 10x events to a single subtask", fix: "rebalance() before keyBy() cannot help. Use two-stage aggregation with salted keys or local pre-aggregation, then merge." },
+      { what: "Watermark stalls on an idle source partition", fix: "Call markIdle(), inject heartbeat events, route stalled records to side outputs, and alert when watermark lag passes 5 minutes." },
+    ],
+    followUps: [
+      "A TaskManager dies. Walk through recovery from detection to resumed processing.",
+      "How do you upgrade or rescale a stateful job with minimal downtime?",
+      "Events arrive after allowed lateness. Where do they go and how are they reconciled?",
+    ],
+  },
   stars: 4,
   category: "data-analytics",
   difficulty: "medium",

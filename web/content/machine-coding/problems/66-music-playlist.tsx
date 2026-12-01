@@ -970,6 +970,28 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "66-music-playlist",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "PlaylistManager",
+      "PlaylistNode",
+      "Song",
+      "RepeatMode",
+      "ShuffleMode",
+    ],
+    patterns: [
+      { pattern: "State", where: "`RepeatMode` and `ShuffleMode` decide what `next()` and `prev()` mean over one stored order." },
+      { pattern: "Command", where: "Extension ready. Wrapping add, remove and move as commands gives undo and redo for playlist edits." },
+      { pattern: "Single Responsibility", where: "`Song` is plain data while `PlaylistManager` owns list layout and navigation rules." },
+    ],
+    keyIdea: "Pair a hash map from song id to node with a doubly linked list, so lookup is O(1) and a move relinks only two neighbors. Repeat and shuffle are a policy layer, so shuffle walks a Fisher-Yates id permutation and never rearranges the list.",
+    hazard: "Removing the currently playing node leaves `current` dangling. `removeSong()` advances `current` with the same logic as `next()` before unlinking, and fixes `head` and `tail`, all under one `ReentrantLock`.",
+    extensions: [
+      "Add undo and redo for removes and moves by storing each edit as a command.",
+      "Add a play-next insert right after `current` using `nodeMap` and a relink.",
+      "Let several playlists share one `Song` catalog, each with its own `PlaylistManager`.",
+    ],
+  },
   title: "Music Playlist Manager",
   order: 66,
   sections: [

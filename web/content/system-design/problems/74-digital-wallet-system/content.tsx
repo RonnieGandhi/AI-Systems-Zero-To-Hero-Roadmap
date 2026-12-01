@@ -231,6 +231,34 @@ const commonApiErrors = buildApiErrors(["payment"], []);
 
 export const content: ProblemContent = {
   slug: "74-digital-wallet-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A money ledger where correctness beats speed. Double-entry rows, a row lock and an idempotency key keep every transfer exactly-once and never negative.",
+    decisions: [
+      { choice: "PostgreSQL over DynamoDB or Cassandra", why: "Debit, credit, ledger rows and outbox row commit as one unit, and `CHECK(balance >= 0)` rejects any violating update." },
+      { choice: "SERIALIZABLE transaction plus `SELECT FOR UPDATE` on the wallet row", why: "Two concurrent spends of Alice's last $50 cannot both pass the balance check." },
+      { choice: "Double-entry ledger where every transaction sums to zero", why: "It is self-validating, leaves a full audit trail and lets an hourly job check `SUM(entries) = 0`." },
+      { choice: "Three idempotency layers on every transfer", why: "Redis fast path, `UNIQUE` on `idempotency_key` and `FOR UPDATE`, because a 2% retry rate means 1M retries a day." },
+      { choice: "Saga for cross-shard P2P transfers", why: "With 64 shards about 98.5% of transfers cross shards, so debit, credit and a compensating reversal is the common path." },
+      { choice: "Transactional outbox for Kafka events", why: "The event row commits with the ledger write, and a poller retries until `published = TRUE`." },
+    ],
+    numbers: [
+      { label: "transactions per day", value: "50M" },
+      { label: "average and peak transactions per second", value: "~600 (peak 5K)" },
+      { label: "ledger entries per day", value: "100M" },
+      { label: "ledger storage per year", value: "~18 TB" },
+    ],
+    failures: [
+      { what: "Double-spend from a missing idempotency check", fix: "Add `UNIQUE` on `idempotency_key`, refund the duplicate and fix the client SDK retry logic." },
+      { what: "Saga debits Alice but the credit to Bob fails", fix: "Run a compensating reversal on the source shard, and send sagas stuck over 5 minutes to a manual ops queue." },
+      { what: "Row lock contention on hot merchant wallets", fix: "Queue writes per `wallet_id`, shorten transaction scope and dedupe retries, because timeout retries amplify load." },
+    ],
+    followUps: [
+      "How do you enforce daily and monthly KYC limits without slowing every transfer?",
+      "How do you prove the ledger is correct every hour?",
+      "The fraud service is down mid-transfer. Which payments do you allow and which do you decline?",
+    ],
+  },
   category: "fintech-payments",
   difficulty: "hard",
   companies: ["PayPal", "Block", "Google", "Apple"],

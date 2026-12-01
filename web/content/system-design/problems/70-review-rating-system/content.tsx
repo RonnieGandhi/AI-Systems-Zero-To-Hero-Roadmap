@@ -146,6 +146,33 @@ DLQ: review-created-dlq; nightly batch recomputes aggregates from reviews table`
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "70-review-rating-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-heavy product page served from pre-computed star aggregates, fed asynchronously from review writes and corrected by a nightly recompute.",
+    decisions: [
+      { choice: "Pre-computed aggregates in Redis hash `rating:{product_id}`", why: "A live COUNT across billions of rows is infeasible. The 300-second TTL fits the accepted 5-minute staleness." },
+      { choice: "Kafka `review-created` keyed by `product_id`", why: "Per-product ordering lets one aggregate worker bump star counts. Search indexing and fraud scoring consume the same topic." },
+      { choice: "UNIQUE (product_id, user_id) on `reviews`", why: "The database rejects a second review from the same user, so no application check can race." },
+      { choice: "Helpful votes deduped by composite key and counted via Kafka", why: "The `review_votes` primary key plus Redis `voted:` keys stop spam. Async increments avoid a hot row on viral reviews." },
+      { choice: "Wilson score for review order, Bayesian average for products", why: "Raw `helpful_count` favors old reviews. Wilson puts 10 of 10 helpful above 100 of 200, and a prior stops one 5-star review winning." },
+    ],
+    numbers: [
+      { label: "aggregate rating reads per second", value: "500K" },
+      { label: "new reviews per day", value: "200K" },
+      { label: "total reviews stored", value: "5B" },
+      { label: "aggregate freshness SLO", value: "< 5 min" },
+    ],
+    failures: [
+      { what: "Aggregate update is lost, replayed or drifts", fix: "At-least-once Kafka with an idempotent UPDATE, plus a nightly batch that recomputes from `reviews` and overwrites running values." },
+      { what: "Fake review flood or review bombing", fix: "Redis `review_rate` caps users at 5 reviews per day, and async fraud scoring suppresses reviews above the threshold." },
+      { what: "Elasticsearch sync lags behind new reviews", fix: "Fall back to a PostgreSQL LIKE query in degraded mode and scale the search-indexer consumers." },
+    ],
+    followUps: [
+      "A product has one 5-star review and another has 10K reviews at 4.5. How do you rank them fairly?",
+      "How do you mark a review as a verified purchase and let users filter on it?",
+      "Only the hottest SKUs get read. How do you size the Redis aggregate cache for 500M products?",
+    ],
+  },
   category: "commerce-marketplace",
   difficulty: "medium",
   companies: ["Yelp", "Amazon", "Google", "TripAdvisor"],

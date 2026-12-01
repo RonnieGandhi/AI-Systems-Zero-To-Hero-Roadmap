@@ -34,6 +34,33 @@ Topic: stream-metrics (ingest bitrate, dropped frames, viewer count)`;
 const commonApiErrors = buildApiErrors(["realtime", "queue"], []);
 export const content: ProblemContent = {
   slug: "61-live-streaming-platform",
+  quickCard: {
+    kind: "hld",
+    archetype: "Two separate pipelines, video through ingest, transcode and CDN, chat through WebSocket and Kafka. Egress dominates, so every viewer byte must come from an edge POP.",
+    decisions: [
+      { choice: "LL-HLS with 200ms partial segments", why: "Gets latency down to 2-5s, but the CDN must support the spec and frequent playlist polling raises origin request rate." },
+      { choice: "Encode every quality in parallel on GPUs", why: "Sequential x264 at about 5ms a frame misses real time. NVENC at about 1ms needs 17K GPUs versus 50K CPU servers." },
+      { choice: "Chat on Kafka and Flink, apart from video", why: "Backpressure in chat never blocks segment generation. Flink rate limits, filters spam and batches per 100ms." },
+      { choice: "Sample chat for hot channels", why: "200K viewers x 50K msgs/sec is 10B pushes/sec. Showing 20 msgs/sec per viewer drops it to 4M pushes/sec." },
+      { choice: "Viewer count from periodic server sweeps", why: "Each WebSocket server reports every 10 seconds. A central Redis INCR/DECR drifts upward when sockets crash." },
+    ],
+    numbers: [
+      { label: "concurrent viewers", value: "50,000,000" },
+      { label: "total egress bandwidth", value: "200 Tbps" },
+      { label: "peak chat messages per second", value: "5,000,000/sec" },
+      { label: "target glass-to-glass latency", value: "2-5 seconds" },
+    ],
+    failures: [
+      { what: "Primary CDN provider outage", fix: "A multi-CDN DNS switch sends 100% to the secondary within 30s while the origin shield absorbs the miss surge." },
+      { what: "Chat gateway connection surge", fix: "Turn on aggressive message sampling, shed non-subscriber connections and autoscale the WebSocket pods." },
+      { what: "Transcoder GPU node dies mid-stream", fix: "A per-stream hot standby takes over in under 1s and the player buffer hides the gap in the playlist." },
+    ],
+    followUps: [
+      "How does 2-hour DVR rewind work without a second transcode of the stream?",
+      "Why not use WebRTC for mass delivery, and where would it still fit?",
+      "How do you cut a clip of the last 30-60 seconds without touching the live path?",
+    ],
+  },
   category: "media-streaming",
   difficulty: "hard",
   companies: ["Amazon", "Google", "Meta", "ByteDance"],

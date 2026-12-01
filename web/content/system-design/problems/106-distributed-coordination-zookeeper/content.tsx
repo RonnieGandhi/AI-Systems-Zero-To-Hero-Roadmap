@@ -78,6 +78,32 @@ const capacityRows = [
 
 export const content: ProblemContent = {
   slug: "106-distributed-coordination-zookeeper",
+  quickCard: {
+    kind: "hld",
+    archetype: "A CP coordination store holding a small znode tree in RAM, where one Leader orders every write through ZAB quorum and reads fan out to Followers and Observers.",
+    decisions: [
+      { choice: "Single Leader orders writes through ZAB", why: "Each write gets a zxid and commits once a majority accepts it, so every replica shares one total order." },
+      { choice: "Local reads on Followers and Observers", why: "Reads are sequentially consistent and may lag, so a client calls `sync()` before reading when it needs the latest commit." },
+      { choice: "Ephemeral sequential znodes for locks", why: "Each waiter watches only its immediate predecessor, so a release wakes one client instead of a herd." },
+      { choice: "Transaction log plus fuzzy snapshots", why: "The tree lives in RAM, so boot loads the latest snapshot and replays the log from that point." },
+    ],
+    numbers: [
+      { label: "ensemble size, tolerates 2 failures", value: "5 nodes" },
+      { label: "in memory dataset for 1M znodes", value: "~500 MB" },
+      { label: "read requests per second", value: "100K reads/s" },
+      { label: "write latency SLO", value: "p99 < 10ms" },
+    ],
+    failures: [
+      { what: "GC pause on the Leader", fix: "Followers miss heartbeats and force an election. Tune G1GC or ZGC, bound transaction load, and size tick and session timeouts above normal pauses." },
+      { what: "Healthy sessions expire during a JVM or network pause", fix: "Ephemeral nodes vanish. Keep session timeouts above GC and jitter, monitor expirations, and treat a disconnect as not yet a failure." },
+      { what: "Watch storm on one hot znode", fix: "Keep watches narrow, avoid thousands of clients on one znode, and add jitter or backoff to clients reacting to the same event." },
+    ],
+    followUps: [
+      "A 5 node ensemble splits into groups of 2 and 3. Which side can write, and what can the minority still serve?",
+      "Why does adding voting servers not raise write throughput, and what do you add instead?",
+      "When would you pick etcd or Kubernetes over ZooKeeper for a new system?",
+    ],
+  },
   stars: 5,
   category: "infrastructure",
   difficulty: "hard",

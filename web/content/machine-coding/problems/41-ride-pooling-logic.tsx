@@ -701,6 +701,29 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "41-ride-pooling-logic",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "RideMatchingManager",
+      "PooledRoute",
+      "Stop",
+      "RideRequest",
+      "Location",
+      "FareSplittingStrategy",
+      "SegmentBasedFareSplitStrategy",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`FareSplittingStrategy` isolates segment-based proration from routing, so other split rules drop in." },
+      { pattern: "Single Responsibility", where: "`RideRequest` holds rider limits, `Stop` holds location state and `PooledRoute` coordinates insertions." },
+    ],
+    keyIdea: "`tryInsertRider()` tries every pickup index and every later dropoff index, keeps only orderings that pass the capacity and per-rider detour checks, and commits the shortest total distance. Fares split per leg among riders on board.",
+    hazard: "Two riders racing for the last seat. Each candidate is tested on a copy, `testStops`, and `matchRider()` holds a `ReentrantLock`, so only the final commit mutates the route's `stops`.",
+    extensions: [
+      "Compare the best insertion across all `activeRoutes` instead of taking the first route that accepts.",
+      "Replace brute-force position pairs with a cheapest-insertion heuristic for long routes.",
+      "Add a distance-proportional `FareSplittingStrategy` and compare each rider's fare.",
+    ],
+  },
   title: "Ride Pooling Logic",
   order: 41,
   sections: [

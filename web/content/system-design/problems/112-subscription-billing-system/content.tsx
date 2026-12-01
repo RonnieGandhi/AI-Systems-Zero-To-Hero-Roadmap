@@ -206,6 +206,32 @@ const commonApiErrors = buildApiErrors(["payment"], []);
 
 export const content: ProblemContent = {
   slug: "112-subscription-billing-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A long lived subscription state machine that turns daily renewals into invoices and charges. Layered idempotency keys make a retry safe at every step.",
+    decisions: [
+      { choice: "Event sourced subscription state with version compare and swap", why: "Gives an audit trail for disputes and stops lost updates when a plan change races another write." },
+      { choice: "Renewal key of subscription, period start and invoice kind", why: "A database uniqueness constraint stops a scheduler retry from creating a second renewal invoice. Prorations use their own keys." },
+      { choice: "Separate payment attempts, each with its own gateway key", why: "A retry of the same attempt reuses the key, a later dunning attempt gets a new one, and an unknown attempt blocks new retries." },
+      { choice: "Prorate as separate credit and charge line items", why: "Pro at $30 moving to Enterprise at $100 on day 15 of 30 nets $35 due, and itemizing keeps it auditable." },
+    ],
+    numbers: [
+      { label: "peak invoice generation rate", value: "5K invoices/sec" },
+      { label: "renewals per day", value: "~1.7M renewals/day" },
+      { label: "peak to average renewal ratio", value: "~250x burst" },
+      { label: "active subscriptions", value: "50M" },
+    ],
+    failures: [
+      { what: "Gateway times out after the charge request", fix: "Mark the attempt unknown, reuse its key, and reconcile with the provider before any new attempt is created." },
+      { what: "Two payment attempts both capture funds", fix: "A partial unique index allows one effective success per invoice. Keep the extra as non-effective, then refund with a stable key." },
+      { what: "Stale scheduler keeps issuing jobs after failover", fix: "A fenced lease hands out a rising scheduler epoch on every job. Workers reject old epochs and replay from the last checkpoint." },
+    ],
+    followUps: [
+      "A customer upgrades twice in one period. How do the invoices avoid colliding with the renewal?",
+      "How do you bill a subscription anchored on the 31st when February arrives?",
+      "How would you add metered billing when usage events arrive after the period closes?",
+    ],
+  },
   stars: 4,
   category: "fintech-payments",
   difficulty: "hard",

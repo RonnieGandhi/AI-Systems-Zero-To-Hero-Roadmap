@@ -727,6 +727,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "62-railway-booking",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "RailwayBookingSystem",
+      "PNR",
+      "Seat",
+      "Passenger",
+      "QuotaType",
+      "PNRStatus",
+    ],
+    patterns: [
+      { pattern: "State", where: "`PNRStatus` moves a ticket from `WAITLISTED` to `CONFIRMED` to `CANCELLED`, and only a cancellation frees capacity." },
+      { pattern: "Strategy", where: "Refund slabs by hours to departure sit behind one policy, so the cancellation flow stays unchanged when the rule does." },
+    ],
+    keyIdea: "Quotas are separate counters over one physical seat pool. A request tries its preferred quota, then the shared General pool, else it waitlists. Promotion is event-driven and runs only on cancellation, walking the waitlist in queue order.",
+    hazard: "Two bookings racing for the last seats of one train and date. `bookTicket()` and `cancelTicket()` hold one `ReentrantLock` per train and date while they check quota, deduct, assign seats and promote.",
+    extensions: [
+      "Add an RAC status between waitlist and confirmed as one more `PNRStatus` transition.",
+      "Make refunds depend on quota, for example no refund on Tatkal, by swapping the refund strategy.",
+      "Track availability per leg of a multi-stop route by keying seat pools on journey segment.",
+    ],
+  },
   title: "Railway Booking System",
   order: 62,
   sections: [

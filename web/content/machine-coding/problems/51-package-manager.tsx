@@ -509,6 +509,27 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "51-package-manager",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "DependencyResolver",
+      "Registry",
+      "PackageMetadata",
+      "DependencyConstraint",
+      "PackageVersion",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`DependencyConstraint` owns version matching, so caret and tilde semver could be swapped for commit-hash matching." },
+      { pattern: "Composite", where: "Packages and their constraints form a nested dependency tree that `DependencyResolver` walks recursively." },
+    ],
+    keyIdea: "Resolve by depth-first search, pinning the highest version that satisfies each constraint. A shared package is pinned once, and every revisit must still satisfy the new constraint or resolution fails. The output is a flat name-to-version map, the lock file.",
+    hazard: "A cycle recursing forever, or being mistaken for a diamond revisit. `visiting` holds the live DFS path and is checked before the pinned map, so a back edge aborts. It stays local to `resolve()`, over a read-only `Registry`.",
+    extensions: [
+      "Backtrack to an older version when the greedy highest pick causes a conflict, instead of failing straight away.",
+      "Add `>=` or `||` ranges as new `DependencyConstraint` forms without touching the resolver.",
+      "Reuse a written lock file by verifying each pinned version still satisfies its constraints rather than searching again.",
+    ],
+  },
   title: "Package Manager",
   order: 51,
   sections: [

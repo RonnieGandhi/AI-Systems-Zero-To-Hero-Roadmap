@@ -66,6 +66,32 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "77-stock-exchange-matching-engine",
+  quickCard: {
+    kind: "hld",
+    archetype: "A latency-bound order book where one deterministic thread per partition, fed by a sequencer that logs to NVMe first, gives price-time priority in microseconds.",
+    decisions: [
+      { choice: "Single-threaded matcher per partition", why: "No lock contention, deterministic replay, and hot book data stays in L1/L2 cache. One core handles 500K+ ops/sec per instrument." },
+      { choice: "Sequencer assigns `seq_num` and writes the NVMe WAL before matching", why: "Total order decides cancel versus fill races, and the log drives deterministic replay and the regulatory audit trail." },
+      { choice: "Sorted price levels with a FIFO list per level and a hash map by order id", why: "It gives price-time priority and O(1) cancel, which matters because algos cancel 90% of orders." },
+      { choice: "Kafka only downstream of the WAL", why: "Kafka p99 of 2-5ms is thousands of times too slow to match on, so clearing, surveillance and analytics consume it asynchronously." },
+    ],
+    numbers: [
+      { label: "peak orders per second", value: "1M" },
+      { label: "order-to-ack latency target", value: "< 10 μs" },
+      { label: "WAL write throughput", value: "200 MB/sec" },
+      { label: "matching engine recovery time", value: "< 1 second" },
+    ],
+    failures: [
+      { what: "Matching engine crashes mid-session", fix: "Replay the sequencer WAL in `seq_num` order into empty books at 10M events/sec, or from a 5-minute snapshot, and resume in under 1 second." },
+      { what: "Two sequencers both believe they lead", fix: "The new sequencer's `epoch_id` is embedded in `seq_num` as a fencing token, so the stale sequencer's messages are rejected." },
+      { what: "A rogue algo floods one symbol", fix: "Per-firm kill switch, token-bucket order throttle, and LULD bands that move the instrument to a limit state and then a 5-minute halt." },
+    ],
+    followUps: [
+      "A cancel and a fill arrive at the same instant. Who wins, and how do you show a regulator why?",
+      "How do you stop co-located firms from gaining an edge through physical distance to the engine?",
+      "What changes if you must survive losing the primary data center during market hours?",
+    ],
+  },
   category: "fintech-payments",
   difficulty: "hard",
   companies: ["Nasdaq", "NYSE", "Robinhood", "Coinbase", "Goldman Sachs"],

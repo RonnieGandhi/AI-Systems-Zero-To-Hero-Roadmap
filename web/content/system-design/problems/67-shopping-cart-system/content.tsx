@@ -180,6 +180,33 @@ const commonApiErrors = buildApiErrors(["payment"], []);
 
 export const content: ProblemContent = {
   slug: "67-shopping-cart-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A high-churn per-user key-value store where Redis Hashes give sub-millisecond cart reads and the hard parts are guest merge, price drift and recovery.",
+    decisions: [
+      { choice: "Redis Hash per cart with one field per SKU", why: "`HSET` is O(1) and naturally idempotent, so retries cannot inflate quantities. `cart:{user_id}` keeps a 30-day TTL refreshed on activity." },
+      { choice: "Guest carts in localStorage with a 1-day Redis backup", why: "Anonymous carts stay off server memory and only sync to `cart:guest-{session_id}` on key actions." },
+      { choice: "Atomic Lua merge on login keeping the max quantity", why: "A read-modify-write would race across concurrent logins. Overlapping SKUs keep the higher quantity." },
+      { choice: "Store `price_at_add` and revalidate at checkout", why: "A lower current price applies and a higher one sets `price_changed` for confirmation. A cart is intent, not a locked price." },
+      { choice: "Async PostgreSQL snapshots every 5 minutes", why: "They give Redis disaster recovery and abandonment analytics off the hot path, bounding data loss to 5 minutes." },
+    ],
+    numbers: [
+      { label: "daily active users with carts", value: "50M" },
+      { label: "peak cart operations per second", value: "50K" },
+      { label: "total cart data in Redis", value: "100 GB" },
+      { label: "cart read latency target", value: "< 5 ms" },
+    ],
+    failures: [
+      { what: "Redis loses all cart data", fix: "Serve stale reads from PostgreSQL `cart_snapshots`, then rebuild the Redis keys from it. At most 5 minutes is lost." },
+      { what: "Two logins merge the same guest cart", fix: "Run the merge as a single Redis Lua script so concurrent attempts cannot create duplicate SKUs or wrong quantities." },
+      { what: "A cart sits idle while prices change", fix: "On read, batch-fetch catalog prices and flag `price_changed`. Checkout revalidates and asks the user to confirm any increase." },
+    ],
+    followUps: [
+      "How do you detect abandoned carts without spamming users with reminders?",
+      "Why Redis over DynamoDB or a PostgreSQL session table for logged-in carts?",
+      "How does a multi-seller cart split into orders at checkout?",
+    ],
+  },
   category: "commerce-marketplace",
   difficulty: "medium",
   companies: ["Amazon", "Walmart", "Shopify", "eBay"],

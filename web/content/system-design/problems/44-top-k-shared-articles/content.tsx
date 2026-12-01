@@ -371,6 +371,34 @@ recommended_hybrid:
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "44-top-k-shared-articles",
+  quickCard: {
+    kind: "hld",
+    archetype: "A write-heavy share stream turned into precomputed leaderboards, where bounded sketches over 5 minute panes keep memory small and reads trivial.",
+    decisions: [
+      { choice: "5 minute panes summed per window", why: "The 1h, 24h, 7d and 30d boards reuse the same panes, which avoids the cliff effect of fixed tumbling windows." },
+      { choice: "Space-Saving sketch with 1,000 candidates", why: "Bounded memory per leaderboard context replaces exact counters for 10M articles, within a 5% error target." },
+      { choice: "Flink publishes Redis ZSETs every 60 seconds", why: "Reads become a precomputed `ZREVRANGE`, so no sort runs on the query path." },
+      { choice: "Kafka keyed by article_id with 64 partitions", why: "Per-article order holds in the baseline path, and Flink and ClickHouse writers consume independently." },
+      { choice: "Hourly ClickHouse reconciliation", why: "Exact counts from deduplicated raw events audit the approximate ranking and can trigger a corrective refresh." },
+      { choice: "Canonicalize URLs before counting", why: "Dropping `utm_*` and `fbclid` then hashing with SHA256 stops one article splitting across counter keys." },
+    ],
+    numbers: [
+      { label: "share events per day", value: "1B" },
+      { label: "peak share events per second", value: "100K" },
+      { label: "top-K read p99 latency", value: "< 50ms" },
+      { label: "published count error target", value: "within 5%" },
+    ],
+    failures: [
+      { what: "A viral article hammers one Redis key and one Flink task", fix: "Coalesce updates in a 1 second gateway buffer, then shard the counter across 8 sub-keys and sum them downstream." },
+      { what: "Flink lag leaves the leaderboard stale", fix: "Scale the Flink task workers and serve the cached ranking with an `X-Stale-Ranking` header until lag clears." },
+      { what: "A canonicalization bug splits one article across IDs", fix: "Patch the normalizer, merge duplicate counts through a ClickHouse batch job, and redeploy the canonicalization service." },
+    ],
+    followUps: [
+      "How would you add exponential decay so old viral stories fade smoothly instead of dropping at the window edge?",
+      "How do you keep a bot ring from pushing an article into the top 100?",
+      "A low-velocity article grows across many panes. How do you stop the candidate cutoff from missing it?",
+    ],
+  },
   category: "data-analytics",
   difficulty: "medium",
   companies: ["Twitter", "Meta", "LinkedIn", "Reddit"],

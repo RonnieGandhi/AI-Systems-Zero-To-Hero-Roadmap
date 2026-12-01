@@ -89,6 +89,33 @@ DLQ: thumbnail-requests-*-dlq, with auto-scaling triggered when consumer lag exc
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "63-thumbnail-generation-service",
+  quickCard: {
+    kind: "hld",
+    archetype: "An upload-triggered job pipeline where video jobs cost seconds and image jobs milliseconds. Split queues by job type and serve immutable URLs from the CDN.",
+    decisions: [
+      { choice: "Separate Kafka topics for video and image jobs", why: "Images outnumber videos 10:1 but run about 200ms versus 8s, so one shared queue would starve images behind video backlog." },
+      { choice: "FFmpeg input seeking for candidate frames", why: "Putting `-ss` before `-i` takes about 50 ms. Output seeking decodes from the start and turns a 2-hour video into minutes." },
+      { choice: "Weighted ML scoring picks the default frame", why: "Face presence 30%, sharpness 25%, aesthetics 20%, brightness 15%, contrast 10%. A rule-based scorer covers model failure." },
+      { choice: "Deterministic S3 keys with a DB upsert", why: "`thumbs/{content_id}/candidate_{n}.webp` is overwritten and rows upsert on content and variant type, so retries never duplicate." },
+      { choice: "Format chosen by URL, not Accept header", why: "Each format URL caches on its own, avoiding `Vary: Accept` fragmentation and keeping hit rates near 100%." },
+    ],
+    numbers: [
+      { label: "total thumbnails per hour", value: "1.8M" },
+      { label: "video uploads per hour", value: "50K" },
+      { label: "thumbnail storage per day", value: "864 GB" },
+      { label: "CDN bandwidth", value: "~100 Gbps" },
+    ],
+    failures: [
+      { what: "FFmpeg runs out of memory on a 4K upload", fix: "Probe the resolution first and downscale before extracting frames. A worker restart loop is the alert signal." },
+      { what: "A bad ML model ships blurry defaults", fix: "Roll the model back and fall back to the middle frame, with the rule-based scorer as the standing backup." },
+      { what: "Corrupt video poisons a job", fix: "Skip the bad segment and use an adjacent frame. If unrecoverable, retry 3x, then DLQ, serve a placeholder and notify the uploader." },
+    ],
+    followUps: [
+      "How would you A/B test thumbnails and avoid rewarding clickbait?",
+      "Why generate animated hover previews only for the top 10% of videos?",
+      "How do you size the video worker pool differently from the image pool?",
+    ],
+  },
   category: "media-streaming",
   difficulty: "medium",
   companies: ["Pinterest", "Netflix", "Dropbox", "AWS"],

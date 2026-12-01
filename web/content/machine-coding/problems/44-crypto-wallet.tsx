@@ -979,6 +979,29 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "44-crypto-wallet",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "Wallet",
+      "BlockchainLedger",
+      "Transaction",
+      "TransactionInput",
+      "TransactionOutput",
+      "UTXO",
+      "Block",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "Signature scheme (ECDSA or Ed25519) and coin selection sit behind swappable algorithms, so `Wallet` and `Transaction` stay unchanged." },
+      { pattern: "Single Responsibility", where: "`Wallet` owns keys and coin selection, `Transaction` hashes and signs, `BlockchainLedger` verifies and mutates the UTXO pool." },
+    ],
+    keyIdea: "A balance is never stored. It is the sum of unspent `UTXO` entries an address owns, and a spend consumes whole outputs and returns change to the sender. The signature covers the transaction hash, so any edit breaks it.",
+    hazard: "Double-spend. Under one write lock `submitTransaction()` verifies signatures, checks every input is still in `utxoPool` and inputs equal outputs plus fee, then removes spent UTXOs and adds new ones. A replay finds its inputs gone.",
+    extensions: [
+      "Add largest-first or minimal-change coin selection as a second strategy to cut input count and fees.",
+      "Multi-signature outputs: `verify()` checks a threshold of signatures per input against several registered public keys.",
+      "Replace `double` amounts with integer smallest units so the balance check needs no rounding tolerance.",
+    ],
+  },
   title: "Crypto Wallet",
   order: 44,
   sections: [

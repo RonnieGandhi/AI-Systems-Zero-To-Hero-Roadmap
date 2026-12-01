@@ -528,6 +528,26 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "32-job-scheduler",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "JobScheduler",
+      "ScheduledJob",
+      "Job",
+      "JobObserver",
+    ],
+    patterns: [
+      { pattern: "Command", where: "`Job` wraps an opaque `Runnable`, so the scheduler runs any task without knowing what it does." },
+      { pattern: "Observer", where: "`JobObserver` hears submit, complete, fail and retry events without cluttering the dispatch loop." },
+    ],
+    keyIdea: "A `PriorityQueue` ordered by `nextFireTime`, then priority, plus a dispatcher that does a timed `Condition` wait until the head is due. Retries and recurring runs re-enqueue the same `ScheduledJob`, so one path serves both.",
+    hazard: "A sleeping dispatcher misses a newly added earlier job, or a cancelled job still fires. `schedule()` signals `entryAdded` under the dispatcher's `ReentrantLock`, and `cancelledJobs` is checked before submit.",
+    extensions: [
+      "Cron expressions: derive `nextFireTime` from a cron rule instead of a fixed `intervalMs`.",
+      "Add jitter and a delay cap to the base times 2 to the attempt backoff to avoid retry storms.",
+      "Dead-letter list for jobs that exhaust `maxRetries`.",
+    ],
+  },
   title: "Job Scheduler",
   order: 32,
   sections: [

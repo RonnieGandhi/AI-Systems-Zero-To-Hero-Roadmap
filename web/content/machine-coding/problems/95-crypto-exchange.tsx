@@ -594,6 +594,28 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "95-crypto-exchange",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "ExchangeWalletSystem",
+      "DepositMonitor",
+      "DepositTransaction",
+      "WithdrawalService",
+      "WithdrawalRequest",
+      "TransactionStatus",
+    ],
+    patterns: [
+      { pattern: "Observer", where: "`DepositMonitor.onNewBlockMined()` fans each mined block out to every pending `DepositTransaction`." },
+      { pattern: "Chain of Responsibility", where: "Withdrawals pass limit, AML/KYC and multi-sig checks in sequence before any payout." },
+    ],
+    keyIdea: "A deposit is not final on arrival because a reorg can orphan it, so hold it pending and credit only at 6 confirmations. Keep a small hot float online and sweep anything over the 10 BTC cap to the cold vault.",
+    hazard: "Spending the same funds twice. `requestWithdrawal()` debits the user balance before any payout is queued, and hot wallet moves are `synchronized` so `debitHotWallet()` can never overdraw the float.",
+    extensions: [
+      "Per-asset confirmation depth, so each chain gets its own target instead of one `TARGET_CONFIRMATIONS`.",
+      "Replace the manual cold pull with a low-water mark that tops up the hot wallet from cold automatically.",
+      "Add multi-sig approval as one more handler in the withdrawal chain.",
+    ],
+  },
   title: "Crypto Exchange",
   order: 95,
   sections: [

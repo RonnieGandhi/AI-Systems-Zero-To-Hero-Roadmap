@@ -29,6 +29,33 @@ const faultToleranceRows = [
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "82-google-docs-collaborative-editing",
+  quickCard: {
+    kind: "hld",
+    archetype: "A convergence problem. One collaboration server per active document orders operations, and a durable op log plus snapshots makes a crash recoverable.",
+    decisions: [
+      { choice: "One collaboration server per actively coedited document", why: "It owns operation ordering on the OT path, so no distributed coordination is needed. ZooKeeper holds the assignment lease." },
+      { choice: "OT for server-ordered text, CRDT when offline merge matters", why: "OT rebases offline ops against a canonical order. CRDT ops carry unique IDs and merge with no authority, at the cost of metadata and tombstones." },
+      { choice: "Acknowledge an op only after a Cassandra quorum write", why: "RF=3 gives zero acknowledged op loss. PostgreSQL snapshots every 100 ops or 30 sec are recovery checkpoints, not the durability boundary." },
+      { choice: "Cursors on a separate throttled presence channel", why: "Cursors are not persisted. Throttling to 10 updates/sec and batching every 100ms avoids about 398K naive deliveries per second." },
+      { choice: "Idempotency key of doc_id, client_id and client_seq", why: "A retry after a reconnect is deduplicated on the server, so an operation is never applied twice." },
+    ],
+    numbers: [
+      { label: "operations per second globally", value: "500K" },
+      { label: "concurrent WebSocket connections", value: "20M concurrent" },
+      { label: "remote op delivery p99", value: "< 200ms" },
+      { label: "editors per doc before view-only mode", value: "200" },
+    ],
+    failures: [
+      { what: "Collaboration server crashes mid-edit", fix: "ZooKeeper assigns a new server, which loads the latest snapshot and replays Cassandra ops after it. Clients reconnect with exponential backoff." },
+      { what: "Hot document with 200+ editors", fix: "Batch ops every 50ms, throttle presence updates, and switch the excess editors to view-only mode." },
+      { what: "Clients diverge after an offline merge", fix: "Snapshot comparison detects it. OT restores server state and replays the log, CRDT recovers the last consistent snapshot. Alert engineering." },
+    ],
+    followUps: [
+      "Two users edit at once. Why does last-write-wins lose data, and how does OT fix it?",
+      "How does per-user undo work without erasing other people's edits?",
+      "A user far from the document's home region edits. How do you keep delivery near 200ms?",
+    ],
+  },
   category: "realtime-systems",
   difficulty: "hard",
   companies: ["Google", "Microsoft", "Atlassian", "Figma"],

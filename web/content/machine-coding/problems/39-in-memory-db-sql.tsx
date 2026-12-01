@@ -733,6 +733,27 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "39-in-memory-db-sql",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "Database",
+      "Table",
+      "Column",
+      "ColumnType",
+      "Transaction",
+    ],
+    patterns: [
+      { pattern: "Memento", where: "`Transaction.begin()` copies every table's rows and `rollback()` restores them through `restoreRows()`." },
+      { pattern: "Interpreter", where: "Each SQL clause is a plain function, a predicate for WHERE and a comparator for ORDER BY, composed inside `select()`." },
+    ],
+    keyIdea: "`select()` is a pipeline of filter, sort, limit, project. Hash indexes give O(1) equality probes and primary key uniqueness checks. Rollback copies rows on begin instead of keeping a per-operation undo log.",
+    hazard: "Duplicate primary keys under concurrent inserts. `Table.insert()` holds the write lock across type validation, the primary key index check and the row and index update. `select()` takes the read lock so readers run in parallel.",
+    extensions: [
+      "Secondary hash indexes on chosen columns so equality WHERE clauses skip the full scan.",
+      "Swap a hash index for a sorted tree map to serve range predicates and ORDER BY.",
+      "Snapshot only the tables a transaction touches to cut rollback memory on large databases.",
+    ],
+  },
   title: "In-Memory SQL Database",
   order: 39,
   sections: [

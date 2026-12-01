@@ -473,6 +473,25 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "70-follower-system",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "FollowService",
+      "FollowRelation",
+    ],
+    patterns: [
+      { pattern: "Mirrored adjacency sets", where: "`followingMap` and `followersMap` hold each edge twice so both directions read in O(1)." },
+      { pattern: "Proxy / Cache", where: "Atomic `followerCounts` and `followingCounts` answer size queries without scanning a celebrity's follower set." },
+      { pattern: "Push vs pull fan-out", where: "Normal accounts push to follower homefeeds. Celebrities with millions of followers are pulled at load time." },
+    ],
+    keyIdea: "Write every follow edge twice, into the follower's following set and the followee's followers set, so both questions are O(1) reads. Mutuals are following intersected with followers, and denormalized counters stay in step.",
+    hazard: "A half-written edge or a drifting count. `follow()` and `unfollow()` update both maps and both counters under the write lock, a duplicate follow returns false before counting, and decrements clamp at zero.",
+    extensions: [
+      "Cursor-paginated follower lists instead of copying the whole set in `getFollowers()`.",
+      "Private accounts with a pending request state before the edge enters both maps.",
+      "Friend suggestions from a two-hop walk over `followingMap`.",
+    ],
+  },
   title: "Follower / Following System",
   order: 70,
   sections: [

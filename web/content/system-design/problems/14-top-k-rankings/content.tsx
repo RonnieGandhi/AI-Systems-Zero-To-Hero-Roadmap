@@ -436,6 +436,33 @@ const commonApiErrors = buildApiErrors(["search"], []);
 
 export const content: ProblemContent = {
   slug: "14-top-k-rankings",
+  quickCard: {
+    kind: "hld",
+    archetype: "A write-heavy event stream folded into precomputed leaderboards. Flink keeps a sketch and a min-heap per board so every read is one Redis sorted set lookup.",
+    decisions: [
+      { choice: "Count-Min Sketch plus a size-K min-heap per leaderboard", why: "Memory stays constant instead of one counter per item, and a heap update is O(log K). The sketch only overcounts, so ranks near K may swap." },
+      { choice: "Flink state keyed by category, geography, metric and item", why: "One global heap would mix unrelated boards. Each board key gets its own heap, merged by key every 60 seconds before Redis." },
+      { choice: "Redis sorted sets hold the precomputed boards", why: "ZREVRANGE returns the top K with no sorting at read time. The key encodes category, geography, period and metric." },
+      { choice: "Hourly Spark job reconciles against raw events", why: "Exact counts overwrite Redis, fixing sketch drift and dropped late events, and Cassandra snapshots serve point-in-time queries." },
+      { choice: "Sliding windows for trending, tumbling for official charts", why: "Sliding gives smooth momentum but each event hits several windows. Tumbling gives stable, non-overlapping records." },
+    ],
+    numbers: [
+      { label: "events per day", value: "1B" },
+      { label: "events per second", value: "~12K (peak 60K)" },
+      { label: "items tracked", value: "5M" },
+      { label: "top-K read p99 latency", value: "< 50ms" },
+    ],
+    failures: [
+      { what: "Bot farm or viral launch inflates a board", fix: "Flag a velocity z-score above 3, dedupe by device for 24 hours, cap per-IP rates, and send jumps over 1000 ranks in an hour to manual review." },
+      { what: "Flink consumer lag passes 5 minutes", fix: "Scale task managers and partition parallelism, and serve the previous board with a staleness warning header while it catches up." },
+      { what: "Sketch swaps ranks at the K boundary", fix: "The hourly Spark exact counts overwrite Redis, and official historical boards use only the exact batch results." },
+    ],
+    followUps: [
+      "Traffic grows 10x to 600K events per second. What breaks first?",
+      "When do exact per-item counters beat a Count-Min Sketch?",
+      "How do you answer what ranked first in games last Tuesday?",
+    ],
+  },
   stars: 4,
   category: "data-analytics",
   difficulty: "medium",

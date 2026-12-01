@@ -849,6 +849,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "60-property-rental-airbnb",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "PropertyRentalService",
+      "Listing",
+      "Booking",
+      "DateRange",
+      "Review",
+      "DynamicPricingEngine",
+      "BookingStatus",
+    ],
+    patterns: [
+      { pattern: "Striped lock", where: "One `ReentrantLock` per listing id in `listingLocks` serializes only guests fighting for the same property." },
+      { pattern: "State", where: "`BookingStatus` moves a `Booking` from `PENDING_HOLD` to `CONFIRMED` or `CANCELLED`." },
+      { pattern: "Strategy", where: "`DynamicPricingEngine` encapsulates weekend, peak season and multi-night pricing rules." },
+    ],
+    keyIdea: "Two ranges conflict when `checkIn < other.checkOut` and `other.checkIn < checkOut`, one half-open test. Search pre-filters by capacity and haversine distance before touching any lock. Reviews stay in `blindReviews` until both parties submit, then publish together.",
+    hazard: "Double booking under a thundering herd. `createBookingRequest()` runs the overlap check and the insert as one atomic step under the listing's `ReentrantLock`, so other properties still book in parallel.",
+    extensions: [
+      "Expire `PENDING_HOLD` bookings automatically and free their dates.",
+      "Publish whatever reviews exist when the review window closes.",
+      "Replace the full listing scan with a geohash grid so radius search touches only nearby cells.",
+    ],
+  },
   title: "Property Rental (Airbnb)",
   order: 60,
   sections: [

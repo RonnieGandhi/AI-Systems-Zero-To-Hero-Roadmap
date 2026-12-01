@@ -196,6 +196,33 @@ const commonApiErrors = buildApiErrors([], [
 
 export const content: ProblemContent = {
   slug: "107-code-hosting-platform-github",
+  quickCard: {
+    kind: "hld",
+    archetype: "Two products behind one URL: PostgreSQL metadata for PRs and issues, and a sharded Git RPC tier running native git on local NVMe, not NFS.",
+    decisions: [
+      { choice: "Git RPC storage nodes instead of NFS mounts", why: "Commands like `git log` make many small reads, so running git on the node removes per file network IOPS." },
+      { choice: "Three synchronous replicas with a fenced leader", why: "A push acks after quorum commit, and a fencing epoch stops a stale primary from taking writes after failover." },
+      { choice: "Compare-and-swap ref update on push", why: "The expected old object ID is the condition, so concurrent pushes cannot silently overwrite each other." },
+      { choice: "Forks share object pools through alternates", why: "Fork creation is mostly metadata, and storage grows by new objects only, not 30 TB of full copies." },
+      { choice: "Trial merges in the background, diffs cached in Redis", why: "Keyed by base and head SHA, so 50M open pull requests never recompute on page view." },
+    ],
+    numbers: [
+      { label: "repositories", value: "200M" },
+      { label: "peak git reads per second", value: "~35K reads/s" },
+      { label: "peak git writes per second", value: "~1.7K writes/s" },
+      { label: "logical Git object storage", value: "100+ PB deduplicated" },
+    ],
+    failures: [
+      { what: "Viral clones or a DDoS peg storage CPU on packfiles", fix: "Edge cache immutable packfiles for public refs, rate limit by IP or user, and fetch from replicas within lag policy." },
+      { what: "Split brain between storage replicas", fix: "Enforce a 2 of 3 write quorum with per repository leader election so a stale primary cannot accept pushes." },
+      { what: "Silent object corruption on one replica", fix: "Integrity checks compare checksums, quarantine the bad replica, and repair it from a good one before it serves again." },
+    ],
+    followUps: [
+      "CI clones a commit pushed 100 ms ago. How do you give read after write without a primary hotspot?",
+      "How do you serve a 100GB monorepo to developers who cannot materialize it locally?",
+      "How does garbage collection avoid deleting objects that another replica or fork still needs?",
+    ],
+  },
   stars: 5,
   category: "observability-devops",
   difficulty: "hard",

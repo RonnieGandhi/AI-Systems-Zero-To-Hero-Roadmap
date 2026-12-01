@@ -696,6 +696,27 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "64-pastebin-lld",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "PasteService",
+      "Paste",
+      "Base62Encoder",
+      "Visibility",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "Short-key generators can swap, for example `Base62Encoder` over a counter versus random UUID keys." },
+      { pattern: "Single Responsibility", where: "`Base62Encoder` only translates ids to keys, while `PasteService` owns storage and expiry." },
+      { pattern: "Open/Closed", where: "The sweeper is a scheduled background thread, so cleanup can change without touching the read path." },
+    ],
+    keyIdea: "A monotonic `AtomicLong` run through `Base62Encoder` gives a 7-character key that is unique by construction, with no collision retry. SHA-256 of the content maps to an existing key for O(1) dedup. Expiry is lazy on read plus a sweeper.",
+    hazard: "Two readers evicting the same expired paste, or two identical pastes created at once. `getPaste()` re-checks `isExpired()` under the write lock, and `createPaste()` does dedup, id and map writes under one write lock.",
+    extensions: [
+      "Burn-after-read pastes by deleting inside `getPaste()` after the first successful view.",
+      "Replace the full sweep with a min-heap on expiry time so the sweeper only pops pastes that are due.",
+      "Custom aliases for short keys with a collision check against `pasteStore`.",
+    ],
+  },
   title: "Pastebin (LLD)",
   order: 64,
   sections: [

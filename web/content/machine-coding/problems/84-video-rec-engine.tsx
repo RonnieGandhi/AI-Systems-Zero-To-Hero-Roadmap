@@ -804,6 +804,30 @@ interface SimUser {
 
 export const content: ProblemContent = {
   slug: "84-video-rec-engine",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "VideoFeature",
+      "UserFeature",
+      "EmbeddingMath",
+      "CandidateGenerator",
+      "RankingModel",
+      "DiversityFilter",
+      "RecommendationService",
+    ],
+    patterns: [
+      { pattern: "Chain of Responsibility", where: "Candidate generation, ranking and diversity filtering run in sequence inside `RecommendationService.getRecommendations`." },
+      { pattern: "Observer", where: "Watch events from `recordWatchEvent` trigger asynchronous user embedding adjustments." },
+      { pattern: "Liskov Substitution", where: "Vector, trending and fresh generators share one retrieval contract so any can replace another." },
+    ],
+    keyIdea: "A funnel keeps latency flat. Cheap retrieval drops watched videos and keeps 3 times the target by cosine similarity. Heavy ranking runs only on that pool, blending 0.6 similarity, 0.3 engagement and 0.1 freshness before the diversity caps.",
+    hazard: "A user vector shifting while a request reads it. Embeddings sit in atomic references and hot-swap, so retrieval threads take no lock and never see a half-shifted vector. Each shift renormalizes to unit length.",
+    extensions: [
+      "Add a trending generator beside the cosine one and merge both pools before ranking.",
+      "Replace the full cosine sort in `CandidateGenerator` with an approximate nearest neighbor index.",
+      "Handle new users by seeding `UserFeature` with a category average and falling back to fresh videos.",
+    ],
+  },
   title: "Video Recommendation Engine (LLD)",
   order: 84,
   sections: [

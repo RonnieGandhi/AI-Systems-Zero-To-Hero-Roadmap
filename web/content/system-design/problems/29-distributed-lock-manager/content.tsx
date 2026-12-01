@@ -34,6 +34,33 @@ const comparisonRows = [
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "29-distributed-lock-manager",
+  quickCard: {
+    kind: "hld",
+    archetype: "A mutual exclusion primitive built on expiring leases, where safety comes from fencing tokens that the storage layer enforces, not from the lock service alone.",
+    decisions: [
+      { choice: "Fencing token checked by the storage engine", why: "A holder paused past its TTL wakes up and writes. Storage rejects token 33 once it has seen 34." },
+      { choice: "etcd or ZooKeeper for correctness locks", why: "Raft and ZAB give linearizable ownership. Redlock rests on quorum and timing assumptions, so dual holders remain possible." },
+      { choice: "Single Redis `SET NX EX` for advisory locks only", why: "It is sub-millisecond and fine for cache stampede dedup, but replica failover can lose locks and no fencing token exists." },
+      { choice: "30 second lease with a watchdog renewing every 10", why: "A crashed holder frees the lock within one TTL, while long critical sections keep ownership by heartbeat." },
+      { choice: "Sequential znodes for fair FIFO queueing", why: "Each waiter watches only the znode below it, so order is preserved and starvation is avoided under contention." },
+    ],
+    numbers: [
+      { label: "peak lock operations per second", value: "100K" },
+      { label: "active locks", value: "1M" },
+      { label: "lock acquire p99 target", value: "< 5ms" },
+      { label: "lock service availability", value: "99.99%" },
+    ],
+    failures: [
+      { what: "A GC pause lets two workers write at once", fix: "Turn on storage level fencing token validation, shorten lease TTLs, and move correctness locks to etcd." },
+      { what: "A network partition costs the lock service its quorum", fix: "Fail closed by rejecting acquires, so a minority partition never grants a lock, and wait for quorum to return." },
+      { what: "A contested lock triggers a thundering herd", fix: "Use FIFO wait queues and randomized jittered retries, then redesign hot workflows around single writer partition ownership." },
+    ],
+    followUps: [
+      "Redlock got a 3 of 5 quorum. Why is that still unsafe for a ledger write?",
+      "Could optimistic concurrency or Kafka partition ownership replace the lock here?",
+      "Lock traffic outgrows one etcd cluster. How do you scale the service?",
+    ],
+  },
   stars: 4,
   category: "infrastructure",
   difficulty: "medium",

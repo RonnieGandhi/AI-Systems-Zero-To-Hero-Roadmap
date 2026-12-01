@@ -671,6 +671,31 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "35-smart-home-system",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "RemoteControl",
+      "Command",
+      "MacroCommand",
+      "LightOnCommand",
+      "LockCommand",
+      "SmartDevice",
+      "SmartLight",
+      "DeviceObserver",
+    ],
+    patterns: [
+      { pattern: "Command", where: "Each device action is a `Command` with `execute()` and `undo()`, so `RemoteControl` never touches device logic." },
+      { pattern: "Composite", where: "`MacroCommand` is a `Command` holding child commands, so a Good Night scene acts like one action." },
+      { pattern: "Observer", where: "`SmartLight` and `SmartLock` push every state change to their `DeviceObserver` list." },
+    ],
+    keyIdea: "Each command snapshots prior state in `execute()`, such as `prevBrightness` or `wasLocked`, so `undo()` restores the true before state. A macro undoes children in reverse order and sits in history as one entry, so one undo rolls back the scene.",
+    hazard: "Concurrent controls corrupt device state or the undo log. Devices wrap changes in a `ReentrantLock`, and `RemoteControl` guards its bounded `Deque` history with `historyLock`, dropping the oldest entry at the cap.",
+    extensions: [
+      "Redo: push popped commands onto a second deque and replay them with `execute()`.",
+      "Scheduled scenes: fire a `MacroCommand` at a set time, since commands are plain objects.",
+      "Add a thermostat device whose command snapshots the previous setpoint.",
+    ],
+  },
   title: "Smart Home System",
   order: 35,
   sections: [

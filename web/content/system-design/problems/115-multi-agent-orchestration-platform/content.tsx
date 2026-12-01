@@ -182,6 +182,33 @@ const commonApiErrors = buildApiErrors(
 
 export const content: ProblemContent = {
   slug: "115-multi-agent-orchestration-platform",
+  quickCard: {
+    kind: "hld",
+    archetype: "A supervisor LLM routes a shared-state graph across researcher, coder and reviewer nodes, made durable by Temporal checkpoints and capped by waterfall budgets.",
+    decisions: [
+      { choice: "Shared state in PostgreSQL plus an append-only event log", why: "One patched JSON document gives the supervisor a global view, and the event log rebuilds state if a checkpoint is corrupt." },
+      { choice: "One Temporal workflow per run with node calls as activities", why: "Timeouts, heartbeats and retries survive worker crashes and multi-day approval waits, which an in-memory loop cannot." },
+      { choice: "Checkpoint every N=5 steps", why: "Low N amplifies write load, while high N forces replaying more costly LLM turns after a crash." },
+      { choice: "Role-scoped tool allowlists in the tool router", why: "Worker credentials enforce access, so the supervisor model cannot grant itself a privileged tool." },
+      { choice: "Waterfall run budget enforced at the LLM gateway", why: "Children cannot exceed `run.tokens_remaining`, and a breach forces the supervisor to END with a partial artifact." },
+    ],
+    numbers: [
+      { label: "peak concurrent graph runs", value: "10K" },
+      { label: "graph runs started per day", value: "500K" },
+      { label: "graph-node LLM rate at daily volume", value: "~556K tokens/s average" },
+      { label: "node dispatch p99 excluding LLM", value: "< 500ms" },
+    ],
+    failures: [
+      { what: "Supervisor loops between researcher and reviewer", fix: "A circuit breaker trips when one node pair repeats more than 6 times, forcing END with an escalation flag." },
+      { what: "Duplicate external send after a HitL approve double-click", fix: "Idempotency keys on the approval API and a durable effect key on the post-approval activity, plus a disabled UI button." },
+      { what: "Checkpoint store write saturation", fix: "Raise N for eligible graphs, store deltas, spill large artifacts to S3 and keep UI reads off the primary." },
+    ],
+    followUps: [
+      "When should a task stay on a single ReAct loop instead of a supervisor graph?",
+      "A worker dies right after an approved email was sent. How do you resume without sending it twice?",
+      "How do parallel nodes avoid overspending one run's token budget?",
+    ],
+  },
   stars: 5,
   category: "ai-applied-systems",
   difficulty: "hard",

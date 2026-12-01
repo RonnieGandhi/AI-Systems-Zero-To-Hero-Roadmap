@@ -710,6 +710,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "37-discord-slack",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "MessagingService",
+      "Workspace",
+      "Channel",
+      "MessageSubscriber",
+      "UserSession",
+      "PresenceManager",
+      "ReadReceiptTracker",
+    ],
+    patterns: [
+      { pattern: "Observer", where: "`Channel` is the topic and `publish()` calls every `MessageSubscriber`, so the sender never knows who is online." },
+      { pattern: "Single Responsibility", where: "`PresenceManager` and `ReadReceiptTracker` keep status and receipts off the fan-out path." },
+      { pattern: "Mediator", where: "`MessagingService` is the hub coordinating workspaces, sessions and channels." },
+    ],
+    keyIdea: "A `UserSession` is itself a `MessageSubscriber`. Login subscribes it to every member channel and logout unsubscribes it, so being subscribed means being online and fan-out needs no online-user lookup.",
+    hazard: "Users join and leave while `publish()` iterates. `Channel` keeps `activeSubscribers` in a concurrent key set and history in a `CopyOnWriteArrayList`, so reads never block appends. Channels with 10,000+ members fan out on background threads.",
+    extensions: [
+      "Offline members: queue undelivered messages in a notification store and replay them on the next `userLogin()`.",
+      "Unread badges: compare each user's last-read id in `ReadReceiptTracker` with the tail of channel history.",
+      "Private channels and DMs: check membership inside `Channel.subscribe()` so login only subscribes allowed users.",
+    ],
+  },
   title: "Discord / Slack (Messaging)",
   order: 37,
   sections: [

@@ -493,6 +493,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "31-in-memory-cache-lru",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "InMemoryCache",
+      "EvictionStrategy",
+      "LRUEvictionStrategy",
+      "LFUEvictionStrategy",
+      "CacheEntry",
+      "CacheStats",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`EvictionStrategy` hides LRU or LFU. The cache forwards `onAccess`, `onPut` and `onRemove`, then asks `evict()` for the victim." },
+      { pattern: "Single Responsibility", where: "`CacheStats` counts hits, misses and evictions, `CacheEntry` owns its expiry, `InMemoryCache` only coordinates." },
+    ],
+    keyIdea: "Eviction is pure bookkeeping kept outside the store. LRU uses an insertion-ordered `LinkedHashSet` so the oldest key is O(1). LFU keeps counts plus timestamps and breaks ties by oldest access. TTL is checked lazily inside `get`.",
+    hazard: "Threads corrupt the map and the strategy's ordering. `get` reorders recency and may purge an expired entry, so `get` and `put` both run under the `ReentrantReadWriteLock` write lock.",
+    extensions: [
+      "LFU in O(1): bucket keys by frequency instead of scanning for the minimum count.",
+      "Add FIFO as one more `EvictionStrategy` with no change to `InMemoryCache`.",
+      "Shard keys across several cache instances to cut lock contention under heavy traffic.",
+    ],
+  },
   title: "In-Memory Cache (LRU/LFU)",
   order: 31,
   sections: [

@@ -44,6 +44,32 @@ DLQ: ledger-events-dlq`;
 
 export const content: ProblemContent = {
   slug: "78-banking-ledger-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "An institutional books of record where every posting balances to zero in one ACID transaction, and balances are a derived cache rebuilt from immutable entries.",
+    decisions: [
+      { choice: "PostgreSQL over DynamoDB or blockchain", why: "It gives multi-row ACID writes, CHECK constraints and partitioning at 12K TPS. DynamoDB has no multi-row transactions." },
+      { choice: "Append-only entries with reversals for corrections", why: "INSERT-only DB privileges block UPDATE and DELETE. A wrong fee is undone by reversing entries, so auditors can replay full history." },
+      { choice: "Running `account_balances` updated in the posting transaction", why: "Summing every entry is O(n) and unusable at 100K reads per second. A nightly full recompute reconciles the cache against the entries." },
+      { choice: "Idempotency key backed by a UNIQUE constraint", why: "A retried POST returns the original result, and the constraint on `processed_requests` is the final guard against double charges." },
+    ],
+    numbers: [
+      { label: "ledger entries per day", value: "1B" },
+      { label: "posting requests per second", value: "12K" },
+      { label: "balance queries per second", value: "100K" },
+      { label: "storage per year", value: "~180 TB" },
+    ],
+    failures: [
+      { what: "Two ATM withdrawals race on one account", fix: "`SELECT ... FOR UPDATE` makes the second see the reduced balance and roll back, with `CHECK (balance >= 0)` as a backstop." },
+      { what: "A $50 fee is posted instead of $5", fix: "Never UPDATE. Post reversing entries that negate both lines, then post the correct $5 pair, and the history stays intact." },
+      { what: "The destination shard is down mid transfer", fix: "The source shard already holds the amount in a suspense account. Retry with exponential backoff and alert ops after 24h." },
+    ],
+    followUps: [
+      "A merchant receives 1000 payments a second. How do you avoid row lock contention on its balance?",
+      "How do you prove to an auditor that the books balance and no entry was ever edited?",
+      "What breaks first at 10x postings, and how do you shard without losing atomic transfers?",
+    ],
+  },
   category: "fintech-payments",
   difficulty: "hard",
   companies: ["Stripe", "Block", "PayPal", "Revolut", "JPMorgan Chase"],

@@ -233,6 +233,33 @@ return {next_status, tostring(revision)}`;
 const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "50-user-presence-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "Heartbeat leases in Redis TTL for 200M online users, where the real work is shrinking 1B naive friend pushes a second to about 15 per change.",
+    decisions: [
+      { choice: "Per-device Redis key with 60s TTL on a 30s heartbeat", why: "A killed app sends no logout frame, so the missing refresh expires the key and the hot path never touches a database." },
+      { choice: "Account status aggregated by an atomic Lua script", why: "One idle or closed device must not mark the account offline, and the revision only increments when the aggregate changes." },
+      { choice: "Push only to online friends with an open chat", why: "That cuts 500 recipients to about 15, and other contacts pull presence when they open a conversation." },
+      { choice: "Per-user 5 second debounce coalescing", why: "A flapping connection emits only the final converged state, which stops UI flicker and fan-out spikes." },
+      { choice: "`ws_location` registry plus Redis Pub/Sub per gateway", why: "Pub/Sub is only a fast path, so clients drop stale revisions and re-read Redis on reconnect." },
+    ],
+    numbers: [
+      { label: "concurrent online users", value: "200M" },
+      { label: "heartbeats per second", value: "~6.7M" },
+      { label: "optimized fan-out per status change", value: "~15 per change" },
+      { label: "presence propagation target", value: "< 5 seconds" },
+    ],
+    failures: [
+      { what: "A Redis failover marks millions of users offline", fix: "Wait for two missed heartbeats after failover, return unknown while a shard is down, and let clients auto-reconnect." },
+      { what: "A celebrity coming online triggers a push storm", fix: "Rate limit accounts over 100K followers, push only to mutual contacts and active chats, and let followers pull on profile view." },
+      { what: "A missed expiry notification leaves a user online", fix: "Treat notifications as best effort and run a periodic repair sweep that reconciles device keys and `user_devices`." },
+    ],
+    followUps: [
+      "Abrupt disconnects take about 60 seconds to detect. How does that fit a 5 second propagation SLO?",
+      "How do you stop blocked or hidden contacts from seeing presence through pushes?",
+      "How would you serve presence for contacts that live in another region?",
+    ],
+  },
   category: "messaging",
   difficulty: "medium",
   companies: ["Slack", "WhatsApp", "Microsoft", "Discord"],

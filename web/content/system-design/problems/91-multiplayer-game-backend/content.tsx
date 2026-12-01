@@ -43,6 +43,33 @@ Game tick path stays UDP, reserving Kafka exclusively for durable post-match and
 const commonApiErrors = buildApiErrors(["realtime"], []);
 export const content: ProblemContent = {
   slug: "91-multiplayer-game-backend",
+  quickCard: {
+    kind: "hld",
+    archetype: "One authoritative 30 tick/sec simulation per session over UDP, where client prediction hides latency and interest management keeps egress affordable.",
+    decisions: [
+      { choice: "Server-authoritative loop at 30 ticks/sec", why: "The server owns physics and validates every input, so speed and teleport cheats fail and each tick gets a fixed 33ms." },
+      { choice: "UDP for movement, TCP for chat and inventory", why: "A dropped TCP packet stalls everything behind it. Receiving tick 101 now beats waiting for a retransmitted tick 99." },
+      { choice: "Client prediction with server reconciliation", why: "The client moves at once, then rewinds to the server state and replays unacknowledged inputs when the two diverge." },
+      { choice: "Lag compensation by rewinding hitboxes", why: "The server tests a shot against positions at the tick the shooter saw, which favors the shooter at corner edges." },
+      { choice: "Grid interest management plus delta compression", why: "Each player gets 10 to 15 nearby entities and only changed fields, roughly a 10x egress cut against all-to-all." },
+    ],
+    numbers: [
+      { label: "concurrent players", value: "10M" },
+      { label: "concurrent game sessions", value: "500K" },
+      { label: "server tick rate", value: "30 ticks/sec" },
+      { label: "total state updates per second", value: "300M" },
+    ],
+    failures: [
+      { what: "Tick overrun when physics exceeds 33ms", fix: "Cap entities with tighter interest management, simplify collision meshes, and migrate sessions to underused nodes." },
+      { what: "Game server crashes during a ranked match", fix: "Checkpoint state to Redis every 30 seconds so Agones starts a replacement and clients resume from that boundary." },
+      { what: "DDoS floods the game server UDP ports", fix: "Per-IP ingress rate limits, move live sessions to fresh server IPs, and scrub traffic at the network edge." },
+    ],
+    followUps: [
+      "How do you keep a tournament match alive with under 1 second of interruption if the primary server dies?",
+      "How does the matchmaker widen its Glicko-2 rating window as wait time grows without wrecking match quality?",
+      "Why does a TCP position stream freeze under packet loss, and what do you send over TCP instead?",
+    ],
+  },
   category: "realtime-systems",
   difficulty: "hard",
   companies: ["Epic Games", "Roblox", "Riot Games", "Valve"],

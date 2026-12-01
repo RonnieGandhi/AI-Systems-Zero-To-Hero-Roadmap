@@ -527,9 +527,6 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>
-            Walk through each component in the architecture systematically, starting with query understanding on the read path, continuing through index storage structures, and concluding with the offline ingestion pipeline.
-          </p>
           <section>
             <h3>Query Service (Query Understanding)</h3>
             <p>

@@ -383,6 +383,25 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "99-feature-store",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "FeatureStore",
+      "FeatureDefinition",
+      "FeatureValue",
+    ],
+    patterns: [
+      { pattern: "CQRS", where: "The online store is the low-latency read side and the offline timestamp-sorted history serves bulk training reads." },
+      { pattern: "Strategy", where: "Batch and stream backfill pipelines plug into one ingestion channel." },
+    ],
+    keyIdea: "One `ingestFeature()` call dual-writes. The online store keeps only the newest value per entity and feature for constant-time serving, while the offline store appends into a sorted `TreeMap` so training can ask for the value as of any instant.",
+    hazard: "Label leakage from future values. `getHistoricalFeatures()` uses `floorEntry(asOf)`, the greatest timestamp at or before the cutoff. The online write also skips any value older than the one stored.",
+    extensions: [
+      "Expire online entries with a TTL so stale features stop being served.",
+      "Run the as-of join over many entity and label-time rows in one batch call.",
+      "Add a version to `FeatureDefinition` so schema changes do not break existing training sets.",
+    ],
+  },
   title: "Feature Store (ML)",
   order: 99,
   sections: [

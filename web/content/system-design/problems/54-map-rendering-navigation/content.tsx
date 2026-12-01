@@ -117,6 +117,33 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "54-map-rendering-navigation",
+  quickCard: {
+    kind: "hld",
+    archetype: "Three decoupled paths: CDN-cached vector tiles, routing on an in-memory Contraction Hierarchies graph, and a Kafka and Flink pipeline feeding live edge weights.",
+    decisions: [
+      { choice: "Vector MVT tiles instead of raster PNGs", why: "Tiles are about 5 to 15 KB against 20 to 50 KB, and the client GPU restyles and rotates them without a server re-render." },
+      { choice: "Contraction Hierarchies for the road graph", why: "Shortcut edges let a bidirectional search finish in under 1 ms, where plain Dijkstra over about 2B nodes takes minutes." },
+      { choice: "Customizable Route Planning once live traffic matters", why: "A CH rebuild takes hours, while CRP re-evaluates only the graph cells whose edge speeds changed." },
+      { choice: "HMM map matching before aggregating segment speeds", why: "GPS drifts by 10m, so nearest-segment snapping puts a fast car on the service road below the freeway. Transition odds fix it." },
+      { choice: "Server plans the route, client reroutes locally past 50m", why: "Cached tiles let the phone reroute with no pause, then it asks the routing service for the traffic-optimized path in the background." },
+    ],
+    numbers: [
+      { label: "tile requests per second", value: "~2 Million" },
+      { label: "route calculations per second", value: "100K" },
+      { label: "GPS updates per second", value: "10 Million" },
+      { label: "tile load p99 target", value: "< 200 ms" },
+    ],
+    failures: [
+      { what: "CDN origin overloads after a map app update", fix: "Serve stale-while-revalidate, rate limit zoom-18 requests and pre-warm the top 100 metropolitan areas." },
+      { what: "Flink lag leaves traffic speeds stale", fix: "Route on per-segment historical speed profiles, add task managers and drain the congested partitions." },
+      { what: "A bad road data import corrupts the CH graph", fix: "Roll back to the previous graph snapshot and disable routing in the affected region until it is rebuilt." },
+    ],
+    followUps: [
+      "Rush hour doubles GPS ingest and Kafka partitions run hot. What changes first?",
+      "How do you ship offline city packs and keep them fresh without a full re-download?",
+      "How do you keep the route polyline small for a trip with thousands of points?",
+    ],
+  },
   category: "geo-location",
   difficulty: "hard",
   companies: ["Google", "Apple", "Uber", "Mapbox"],

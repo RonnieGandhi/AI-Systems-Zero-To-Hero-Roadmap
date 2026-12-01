@@ -413,6 +413,33 @@ pipeline_paths:
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "38-user-analytics-pipeline",
+  quickCard: {
+    kind: "hld",
+    archetype: "A write-dominated firehose of 100 billion events/day. Kafka is the durable spine, with Flink for live counters and Spark plus ClickHouse for accurate reports.",
+    decisions: [
+      { choice: "Return HTTP 204 only after a durable Kafka append", why: "Idempotent producers use `acks=all` and replication factor 3. Retry duplicates are removed by tenant-scoped (`site_id`, `event_id`)." },
+      { choice: "Lambda split of Flink to Redis and Spark to ClickHouse", why: "Flink gives one-minute counters. Session stitching and funnels are easier in Spark batch, at the cost of two pipelines to reconcile." },
+      { choice: "Kafka keyed by site_id, salting only hot tenants", why: "Salting with a stable `client_id` hash adds parallelism but gives up per-site ordering. A second-stage aggregation restores the site total." },
+      { choice: "ClickHouse partitioned by month, ordered by site_id", why: "Keeping high-cardinality `site_id` out of `PARTITION BY` avoids tiny partitions while the sort key still prunes per tenant." },
+      { choice: "HyperLogLog for active users", why: "About 12 KB per sketch at roughly 0.81% error, against unbounded memory for exact distinct sets." },
+    ],
+    numbers: [
+      { label: "events per day", value: "100 Billion" },
+      { label: "events per second, design rate", value: "~1.2 Million" },
+      { label: "ingestion throughput", value: "600 MB/s" },
+      { label: "raw storage over 90 days", value: "4.5 PB planning figure" },
+    ],
+    failures: [
+      { what: "Flink fails and live counters flatline", fix: "Restart from the latest S3 checkpoint taken every 60 seconds, show a degraded data banner, and trust the batch layer for history." },
+      { what: "Late mobile events inflate session counts", fix: "Session windows tolerate 5 minutes of out-of-orderness. Hourly Spark re-stitches raw S3 events by true event time." },
+      { what: "A tab closes before the request completes", fix: "Flush with `sendBeacon` on `visibilitychange` and keep a durable client buffer. Accept 2% to 5% loss as a stated tolerance." },
+    ],
+    followUps: [
+      "Would Kappa work here, or does session reconstruction justify Lambda?",
+      "How do you honor a GDPR erasure request against immutable S3 Parquet files?",
+      "How do you evolve the event schema without breaking consumers?",
+    ],
+  },
   category: "data-analytics",
   difficulty: "hard",
   companies: ["Google", "Mixpanel", "Amplitude", "Segment"],

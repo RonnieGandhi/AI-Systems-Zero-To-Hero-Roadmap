@@ -459,6 +459,27 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "96-leaderboard-games",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "ConcurrentLeaderboard",
+      "PlayerScore",
+      "ScoreKey",
+      "LeaderboardEntry",
+    ],
+    patterns: [
+      { pattern: "Composite Key", where: "`ScoreKey` orders by score descending, then earlier timestamp, then player id, giving a total order." },
+      { pattern: "Skip list index", where: "`ConcurrentSkipListSet<ScoreKey>` keeps rank order with logarithmic inserts and removes." },
+      { pattern: "Order-statistic tree", where: "Subtree sizes on skip list nodes turn `getRank()` from a linear count into O(log n)." },
+    ],
+    keyIdea: "Run two indexes and update them together. A hash map from player to current score answers lookups in O(1), and a sorted set of composite keys holds rank order. An update reads the old value, removes the stale key, inserts the new key, then overwrites the map.",
+    hazard: "The map and the sorted set drifting apart, which yields wrong ranks. `updateScore()` is `synchronized` and removes the old `ScoreKey` before adding the new one, so a stale key never survives.",
+    extensions: [
+      "Make `getRank()` truly O(log n) by storing subtree sizes in the skip list nodes.",
+      "Swap the comparator through a Strategy for lowest-time-wins boards.",
+      "Back the board with a Redis sorted set once one process cannot hold every player.",
+    ],
+  },
   title: "Game Leaderboard (Min-Heap/Skip List)",
   order: 96,
   sections: [

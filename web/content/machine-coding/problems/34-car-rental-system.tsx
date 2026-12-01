@@ -608,6 +608,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "34-car-rental-system",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "CarRentalService",
+      "Vehicle",
+      "Reservation",
+      "Invoice",
+      "RentalPricingStrategy",
+      "FleetObserver",
+      "VehicleStatus",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`RentalPricingStrategy` gives each category its own base, late and mileage math, as in `SedanPricingStrategy` and `SUVPricingStrategy`." },
+      { pattern: "State", where: "`VehicleStatus` moves through available, reserved, rented and under maintenance via guarded transitions on `Vehicle`." },
+      { pattern: "Observer", where: "`FleetObserver` receives status changes and low availability alerts, leaving the booking flow untouched." },
+    ],
+    keyIdea: "The vehicle's status field is the lock. `reserve()` and `rent()` are compare-and-set transitions on an `AtomicReference`, so the state machine and the concurrency guard are one operation. The bill sums independent strategy calls plus a damage fee.",
+    hazard: "Two customers see the same car as available. `Vehicle.reserve()` runs `compareAndSet(AVAILABLE, RESERVED)`, so exactly one thread wins and the loser gets `false`.",
+    extensions: [
+      "Date-range bookings: keep a reservation calendar per `Vehicle` so one car serves non-overlapping windows.",
+      "Release a RESERVED vehicle back to AVAILABLE when pickup never happens within a timeout.",
+      "Add a premium tier or insurance fee as another `RentalPricingStrategy` or invoice line.",
+    ],
+  },
   title: "Car Rental System",
   order: 34,
   sections: [

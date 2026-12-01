@@ -383,6 +383,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "91-surge-pricing",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "PriceEstimator",
+      "SurgeCache",
+      "SurgeCalculator",
+      "SurgeRuleConfig",
+      "SupplyDemandSnapshot",
+      "GeoZone",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`SurgeCalculator` can swap its curve (linear, logarithmic, exponential, step) at runtime." },
+      { pattern: "Observer", where: "Zone multiplier changes are broadcast to drivers and matchers so supply relocates into high-value cells." },
+    ],
+    keyIdea: "Turn demand over supply into a multiplier using a threshold, a coefficient and a max clamp, then make it asymmetric. Jump up instantly, but step down by at most `maxRampDownStep` per interval. Cache per zone so quoting is one lookup.",
+    hazard: "A zone with zero drivers would divide by zero. `SupplyDemandSnapshot.getRatio()` handles it explicitly, mapping pending requests with no drivers to a fixed high ratio, and the max clamp stops runaway prices.",
+    extensions: [
+      "Aggregate snapshots over a sliding window so one burst of requests does not trigger a surge.",
+      "Blend each H3 cell with its neighbours so prices do not jump at zone borders.",
+      "Load a `SurgeRuleConfig` per city or time of day so caps are tuned without a deploy.",
+    ],
+  },
   title: "Surge Pricing Engine",
   order: 91,
   sections: [

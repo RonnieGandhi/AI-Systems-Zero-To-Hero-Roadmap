@@ -112,6 +112,32 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "111-document-qa-platform-rag",
+  quickCard: {
+    kind: "hld",
+    archetype: "Two separate paths, async ingestion and online hybrid retrieval. The unlock is enforcing tenant ACLs at retrieval so the LLM never sees restricted chunks.",
+    decisions: [
+      { choice: "Hybrid dense ANN plus BM25, merged with RRF", why: "Dense vectors miss exact identifiers like part numbers, so BM25 in Elasticsearch covers them and rank fusion merges both lists." },
+      { choice: "Cross encoder rerank of top 50 down to top 5", why: "A GPU pass of roughly 200ms buys precision. Skip it for low stakes FAQs, always run it for legal and compliance tenants." },
+      { choice: "Filter aware retrieval on tenant and ACL, then revalidate", why: "Postfiltering can return empty sets when unauthorized chunks fill the nearest neighbors. The app rechecks before building the prompt." },
+      { choice: "Immutable document versions with an active pointer", why: "A new version goes live only once its indexes are ready, and retrieval filters to it so stale vectors never surface." },
+    ],
+    numbers: [
+      { label: "peak Q&A queries per second", value: "5K QPS" },
+      { label: "chunks in the vector index", value: "2B chunks" },
+      { label: "HNSW RAM if one logical index", value: "~18 TB (sharded)" },
+      { label: "end to end Q&A latency target", value: "p99 < 3s" },
+    ],
+    failures: [
+      { what: "Hallucination spike after a parsing change", fix: "Inspect the retrieved chunks, since garbled table text or embedding drift is the usual cause, then retune chunk size and overlap." },
+      { what: "HNSW nodes exhaust memory", fix: "Shrink the resident index, tune graph parameters, or partition by tenant. Size for graph overhead, metadata and replicas." },
+      { what: "Authorization policy store goes down mid query", fix: "Fail closed. No stale authorization from an unbounded cache, and no cached chunks to the LLM unless policy validates." },
+    ],
+    followUps: [
+      "Access is revoked right after a document was indexed. How fast does it take effect and what do you invalidate?",
+      "You switch embedding models with billions of vectors indexed. How do you migrate without mixing vector spaces?",
+      "A document hides instructions aimed at the model. How do you stop it obeying them?",
+    ],
+  },
   stars: 4,
   category: "ai-applied-systems",
   difficulty: "hard",

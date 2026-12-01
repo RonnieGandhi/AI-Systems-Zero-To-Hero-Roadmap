@@ -655,6 +655,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "45-tinder-swipe-engine",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "SwipeEngine",
+      "UserProfile",
+      "Match",
+      "MatchListener",
+      "GeoUtils",
+      "SwipeDirection",
+    ],
+    patterns: [
+      { pattern: "Observer", where: "`MatchListener.onMatchCreated()` lets push, email or analytics hooks attach without touching match detection." },
+      { pattern: "Strategy", where: "Candidate filtering by Haversine radius and ranking by Elo gap then distance are replaceable rules, separate from `recordSwipe()`." },
+    ],
+    keyIdea: "Keep a reverse index. Each like lands in the swipee's `likesReceived` set, so when A likes B the engine looks in A's own set for B. That is an O(1) reciprocity test, and the match id is the two user ids sorted.",
+    hazard: "Two users like each other at the same instant. Match creation runs under `matchLock` and checks `activeMatches` by the sorted `A:B` key first, so exactly one match and one notification result.",
+    extensions: [
+      "Replace the full scan in `getCandidates()` with a geohash grid so only nearby cells are read.",
+      "Paid tier: turn the 100 swipe daily limit into a per-user policy with a higher or unlimited cap.",
+      "Rewind the last swipe by removing it from `swipedProfiles` and `likesReceived` under the same lock.",
+    ],
+  },
   title: "Tinder Swipe Engine",
   order: 45,
   sections: [

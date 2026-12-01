@@ -46,6 +46,33 @@ Auction path: fan-out to DSPs (50ms timeout) -> collect bids -> return creative 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "90-realtime-bidding-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A 50ms hard-deadline ad auction that fans out to 5 to 20 DSPs in parallel, so every hop is budgeted and budget checks stay local to each edge.",
+    decisions: [
+      { choice: "30ms DSP timeout where no-bid is a valid answer", why: "DSP processing is the largest slice of the 50ms budget, so late bidders are dropped instead of awaited." },
+      { choice: "Pre-warmed HTTP/2 connection pools per DSP", why: "A fresh TLS handshake adds about 20ms, which alone would blow the deadline at 100M outbound requests per second." },
+      { choice: "Budget slices held in local Redis on each edge", why: "No cross-server call or lock per bid. Flink broadcasts stop signals about 5 seconds behind and ClickHouse reconciles daily." },
+      { choice: "Probabilistic throttling for pacing", why: "Bid only when `random()` is under the participation rate, so spend spreads across the day instead of draining by noon." },
+      { choice: "Fire-and-forget Kafka logging off the auction path", why: "The response never waits on broker acknowledgment, yet logs still feed billing, fraud and bid-shading retraining." },
+    ],
+    numbers: [
+      { label: "auctions per second", value: "10M" },
+      { label: "outbound bid requests per second", value: "100M" },
+      { label: "server-side auction p99", value: "< 50ms" },
+      { label: "auction log volume per day", value: "~864 TB/day" },
+    ],
+    failures: [
+      { what: "One slow DSP pushes auction p99 past 50ms", fix: "Per-DSP circuit breaker opens for 60 seconds, slow DSPs get a 20ms timeout and are excluded until they recover." },
+      { what: "Pacing bug overspends a campaign", fix: "Hard cap in Redis with atomic decrements, pause the campaign at once, then reconcile from the auction logs." },
+      { what: "Kafka auction log consumer lag passes one hour", fix: "Scale consumers, add partitions, and sample logs for non-billing analytics so billing catches up first." },
+    ],
+    followUps: [
+      "Why is a central budget check per bid a bottleneck, and how bounded is the overspend with slicing?",
+      "Traffic grows 10x and DSP connection setup climbs. What breaks first and what do you change?",
+      "Where does frequency capping run so it never stalls the 50ms path?",
+    ],
+  },
   category: "data-analytics",
   difficulty: "hard",
   companies: ["Google", "TradeDesk", "Meta", "Yahoo"],

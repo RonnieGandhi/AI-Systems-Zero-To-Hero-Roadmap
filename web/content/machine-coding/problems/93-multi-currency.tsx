@@ -517,6 +517,29 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "93-multi-currency",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "CrossCurrencyTransfer",
+      "FXRateService",
+      "ConversionService",
+      "FXQuote",
+      "CurrencyBalance",
+      "CurrencyCode",
+    ],
+    patterns: [
+      { pattern: "Factory", where: "`FXRateService.generateQuote()` builds a quote carrying the rate, spread fee and expiry timestamp." },
+      { pattern: "Value object", where: "Money is `BigDecimal` at four decimal places, never `double`, so amounts stay exact." },
+      { pattern: "Single responsibility", where: "Rate lookup, conversion and transfer are three separate classes." },
+    ],
+    keyIdea: "Keep the rate table sparse and anchored on USD. A missing pair is derived as (from to USD) times (USD to target). A quote locks the rate plus spread for a TTL, and conversion rounds half-to-even so rounding bias cancels out.",
+    hazard: "A user confirming at a rate that has already moved. `ConversionService.convert()` refuses an expired `FXQuote`, and all math uses `BigDecimal` rounded half-to-even, so drift never accumulates.",
+    extensions: [
+      "Add CHF by adding one USD leg to the rate table. Cross rates then work with no other change.",
+      "Make debit and credit atomic, with a compensating reversal if the credit side fails.",
+      "Apply a tiered spread so large transfers or premium users pay a lower fee.",
+    ],
+  },
   title: "Multi-Currency Wallet",
   order: 93,
   sections: [

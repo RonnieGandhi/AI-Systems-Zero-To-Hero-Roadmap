@@ -593,6 +593,34 @@ const ftRows = [
 const commonApiErrors = buildApiErrors(["search"], []);
 export const content: ProblemContent = {
   slug: "47-quora",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-heavy Q&A site where Wilson score ranking, hybrid fan-out feeds and server-rendered cached pages carry the load.",
+    decisions: [
+      { choice: "Wilson score lower bound for answer ranking", why: "It weighs sample size, so one lone upvote cannot outrank hundreds and controversial answers sink." },
+      { choice: "Hybrid push and pull feed fan-out", why: "Push IDs into `feed:{user_id}` for normal creators and merge high-follower sources at read time to cap write amplification." },
+      { choice: "MySQL via Vitess sharded by question_id", why: "Questions, answers and votes co-locate, and the composite vote primary key blocks duplicate votes." },
+      { choice: "Elasticsearch fed by Debezium CDC", why: "BM25 plus engagement reranking beats MySQL FULLTEXT, with index lag held under 30 seconds." },
+      { choice: "Server-side rendering with a 5 minute CDN TTL", why: "Crawlers need full HTML for SEO, and client hydration overlays live vote counts after first paint." },
+      { choice: "Embedding ANN check at submission", why: "Cosine similarity above 0.85 in Milvus or Faiss prompts the asker to merge into an existing question." },
+    ],
+    numbers: [
+      { label: "daily active users", value: "100M" },
+      { label: "feed views per second", value: "~30K" },
+      { label: "search queries per second", value: "~10K" },
+      { label: "feed p99 latency", value: "< 500ms" },
+    ],
+    failures: [
+      { what: "Concurrent votes overwrite each other's count", fix: "Write the vote row and `upvotes = upvotes + 1` in one transaction, then recompute `wilson_score` in 30 second batches." },
+      { what: "Elasticsearch cluster turns yellow or red", fix: "Serve cached top queries from Redis, use database full text only for bounded emergency queries, and provision replacement replicas." },
+      { what: "The CDN serves stale SEO content after an edit", fix: "Fire asynchronous CDN invalidation once the database write commits and tune edge TTLs for volatile pages." },
+    ],
+    followUps: [
+      "How do you stop a ring of new accounts from pushing a fresh answer to the top?",
+      "Two people edit the same answer at once. How do you keep both edits safe?",
+      "Search grows 10x over a 5 TB index. What do you add first?",
+    ],
+  },
   category: "search",
   difficulty: "medium",
   companies: ["Quora", "Pinterest", "Google", "Meta"],

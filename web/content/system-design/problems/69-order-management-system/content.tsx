@@ -191,6 +191,33 @@ const commonApiErrors = buildApiErrors(["payment"], []);
 
 export const content: ProblemContent = {
   slug: "69-order-management-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A write-critical order lifecycle spanning payment, inventory and shipping, where an orchestrated saga plus idempotency keys replaces 2PC.",
+    decisions: [
+      { choice: "Orchestrated saga instead of 2PC", why: "2PC holds locks across services and makes the coordinator a SPOF. Each saga step commits locally and compensates in reverse order." },
+      { choice: "Client-generated `Idempotency-Key` checked in Redis, then PostgreSQL", why: "A UNIQUE constraint on `idempotency_key` means retries return the same order. `idempotency:{key}` is cached for 24 hours." },
+      { choice: "Validated state machine with append-only `order_state_log`", why: "Illegal transitions return 409 Conflict, and every change is recorded, so state corruption is detectable." },
+      { choice: "Transactional outbox to Kafka `order-events`", why: "Notifications, labels and search indexing stay async. Keying by `order_id` preserves per-order transition ordering." },
+      { choice: "Derive parent order state from child shipments", why: "Each warehouse shipment has its own carrier and tracking. Any SHIPPED shipment makes the order PARTIALLY_SHIPPED." },
+    ],
+    numbers: [
+      { label: "orders per day", value: "10M" },
+      { label: "peak placement rate during sales", value: "10K" },
+      { label: "place order p99", value: "< 500 ms" },
+      { label: "order storage per year", value: "~18 TB" },
+    ],
+    failures: [
+      { what: "Payment captured but the order update fails", fix: "Payment events reconcile into order state, and a background job polls the provider for orphaned authorizations and refunds." },
+      { what: "Inventory reserved but payment declined", fix: "The saga releases the holds and marks the order `PAYMENT_FAILED`. A 10-minute reservation TTL is the fallback." },
+      { what: "Carrier webhook never arrives", fix: "A worker polls carrier APIs every 30 minutes for in-transit shipments and alerts support after 7 days with no update." },
+    ],
+    followUps: [
+      "A user double-clicks Place Order after a timeout. How do you guarantee exactly one order and one charge?",
+      "How does placement hold up at 10K orders per second during a flash sale?",
+      "How do you cancel one item of a split order after the other shipment has already left?",
+    ],
+  },
   category: "commerce-marketplace",
   difficulty: "medium",
   companies: ["Amazon", "Walmart", "Shopify", "Uber"],

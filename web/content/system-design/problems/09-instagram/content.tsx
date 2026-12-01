@@ -586,6 +586,33 @@ architectural_distinction_from_home_feed:
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "09-instagram",
+  quickCard: {
+    kind: "hld",
+    archetype: "A media-heavy feed where the unlock is a two-phase publish, so fan-out only starts after every image variant is resized and moderated.",
+    decisions: [
+      { choice: "Pre-signed S3 upload straight from the client", why: "App servers never proxy 3 MB originals, and a `post-created` event triggers async resizing and moderation." },
+      { choice: "Two-phase publish from processing to published", why: "Fan-out consumes only `post-published`, emitted after 4 variants and moderation pass, so followers never see broken images." },
+      { choice: "Hybrid fan-out at an illustrative ~50K followers", why: "Below it, push `post_id` into a Redis feed capped at 500. Above it, pull the latest ~50 posts from `user_posts` at read." },
+      { choice: "ML ranking at read time over about 500 candidates", why: "ONNX on CPU within a 100ms budget, with a fallback to reverse-chronological if ranking degrades." },
+      { choice: "Stories expire by Cassandra TTL plus an `expires_at` check", why: "The Story Service validates `expires_at` on every read, and stories never fan out into the home feed." },
+    ],
+    numbers: [
+      { label: "daily active users", value: "500M" },
+      { label: "photo uploads per day", value: "100M" },
+      { label: "total media ingest per day", value: "600 TB/day" },
+      { label: "feed load p99 target", value: "< 200ms" },
+    ],
+    failures: [
+      { what: "Celebrity photo hammers one like counter and the CDN origin", fix: "Pre-warm CDN edges before `post-published` fires and shard counters across sub-keys such as `like_count:{post_id}:0..7`." },
+      { what: "Media processing backlog strands posts in processing", fix: "Auto-scale Lambda workers, send borderline moderation to a human queue and dead-letter jobs after 3 retries so the user re-uploads." },
+      { what: "Deleted post still sits in feeds and CDN caches", fix: "Tombstone it and emit `post-deleted`. Workers `ZREM`, de-index and purge the CDN while read-time checks suppress it meanwhile." },
+    ],
+    followUps: [
+      "Why not start fan-out the moment post metadata is saved?",
+      "How do Stories truly expire, and what stops the CDN serving one after 24 hours?",
+      "How would the Explore feed differ from the home feed in candidate sources and ranking goals?",
+    ],
+  },
   stars: 3,
   category: "social",
   difficulty: "easy",

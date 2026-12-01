@@ -699,6 +699,28 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "57-email-client",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "EmailClient",
+      "Email",
+      "Folder",
+      "SearchIndex",
+      "FilterRule",
+      "FilterStrategy",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`FilterRule` delegates to `FilterStrategy`, so sender and subject routing swap without touching `EmailClient`." },
+      { pattern: "Composite", where: "`Folder` nests through `parentId`, giving one uniform recursive folder tree." },
+    ],
+    keyIdea: "Search inverts mail into token postings with separate subject and body indexes, and a subject hit counts 3x a body hit. A reply inherits its parent's `threadId`, so a deep chain collapses to one key. Filter rules run first-match-wins.",
+    hazard: "One email landing in two folders. `receiveEmail()` walks `filterRules` and breaks on the first match, defaulting to INBOX, and `moveEmail()` removes the id from every folder before adding it to one. Concurrent maps avoid split reads.",
+    extensions: [
+      "Re-resolve `threadId` for a reply that arrived before its parent once the parent lands.",
+      "Add a body keyword rule as one more `FilterStrategy` without editing `EmailClient`.",
+      "Make the 3x and 1x field weights a pluggable ranking strategy.",
+    ],
+  },
   title: "Email Client",
   order: 57,
   sections: [

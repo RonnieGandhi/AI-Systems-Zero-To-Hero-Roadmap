@@ -102,6 +102,33 @@ DLQ: checkin-events-dlq; alert when mayorship consumer lag > 5 min`;
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "56-foursquare-checkins",
+  quickCard: {
+    kind: "hld",
+    archetype: "A low-write, read-heavy geo problem. Validate and persist the check-in to Postgres on a sub-200ms path, then let Kafka consumers do mayorship, feeds and trending.",
+    decisions: [
+      { choice: "PostgreSQL for check-ins", why: "About 115 writes/sec is trivial, and ACID covers a check-in plus tip in one transaction where DynamoDB caps transactions at 25 items." },
+      { choice: "Elasticsearch for nearby search with PostGIS as source of truth", why: "ES serves 10K+ QPS with category and rating filters. Debezium CDC adds about 1s of staleness, which discovery tolerates." },
+      { choice: "Return 201 after the insert and fan out through Kafka", why: "Feeds, mayorship, trending and push run in consumers that dedupe on `checkin_id`, so replays never double count." },
+      { choice: "Mayor as a Redis sorted set scored `count * 1e10 - timestamp`", why: "`ZINCRBY` is atomic and the composite score hands ties to the earliest check-in." },
+      { choice: "Layered anti-fraud before the insert", why: "A 200m Haversine radius, a velocity check and a 20 per hour cap stop spoofed locations from corrupting venue analytics." },
+    ],
+    numbers: [
+      { label: "total venues", value: "100M" },
+      { label: "check-ins per second", value: "~115 (peak 500)" },
+      { label: "venue search queries per second", value: "10K" },
+      { label: "check-in API p99", value: "< 200ms" },
+    ],
+    failures: [
+      { what: "Elasticsearch cluster turns yellow and search degrades", fix: "Serve search from PostGIS behind a rate limit, scale the ES data nodes and check Debezium CDC lag." },
+      { what: "A trending venue turns `trending:{city}` into a Redis hot key", fix: "Shard the key by geohash prefix, add a local cache at the API layer and apply sliding window decay." },
+      { what: "Kafka consumers are down for an hour", fix: "Postgres already holds the truth. Consumers resume from committed offsets and a reconciliation job rebuilds mayorship counts." },
+    ],
+    followUps: [
+      "Redis evicts a mayor sorted set. How do you recover the right mayor?",
+      "How would you merge duplicates like Starbucks and Starbucks Coffee placed 40m apart?",
+      "How do you serve the friend feed for an account with a very large audience?",
+    ],
+  },
   category: "geo-location",
   difficulty: "medium",
   companies: ["Airbnb", "Uber", "Foursquare", "Google"],

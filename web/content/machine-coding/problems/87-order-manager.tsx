@@ -672,6 +672,31 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "87-order-manager",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "OrderManager",
+      "OrderStateMachine",
+      "Order",
+      "OrderStatus",
+      "OrderEvent",
+      "OrderEventPublisher",
+      "AuditService",
+      "CompensationService",
+    ],
+    patterns: [
+      { pattern: "State", where: "`OrderStateMachine` holds a map from each `OrderStatus` to its legal next statuses, so illegal moves throw `InvalidTransitionException`." },
+      { pattern: "Saga", where: "`CompensationService` refunds payment and restores inventory when an order reaches CANCELLED or REFUNDED." },
+      { pattern: "Observer", where: "`OrderEventPublisher.publish()` emits an `OrderEvent` to downstream consumers after the status is committed." },
+    ],
+    keyIdea: "Correctness is data. A transition table maps each status to its allowed targets, and `transitionTo()` commits the status first, then appends the audit entry, then publishes the event, so observers never see a state that was not saved.",
+    hazard: "Duplicate webhooks racing on one order. Serialize `transitionTo()` per order and treat an identical status as a no-op. For production the article adds version-checked updates and a Redis lock on `orderId`.",
+    extensions: [
+      "Add a return flow by inserting one new status and its edges in `validTransitions`, with no orchestrator change.",
+      "Persist each saga step so a crashed refund resumes, and key the refund by `orderId` so retries are safe.",
+      "Write events to an outbox table that feeds Kafka, so a crash after commit cannot drop an event.",
+    ],
+  },
   title: "Order Manager",
   order: 87,
   sections: [

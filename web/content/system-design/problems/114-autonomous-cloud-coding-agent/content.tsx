@@ -438,6 +438,32 @@ const commonApiErrors = buildApiErrors(["realtime"], []);
 
 export const content: ProblemContent = {
   slug: "114-autonomous-cloud-coding-agent",
+  quickCard: {
+    kind: "hld",
+    archetype: "An unsupervised ReAct loop inside a per session MicroVM. An append only event log plus idempotent tool receipts make hours or days long runs recoverable.",
+    decisions: [
+      { choice: "Firecracker MicroVM per session instead of Docker", why: "LLM written shell commands are untrusted code, so a hardware boundary beats a shared kernel. Warm pools keep provisioning short." },
+      { choice: "Event log as truth, VM snapshots as a speedup", why: "Events record why the agent acted and allow replay. Snapshots in S3 avoid recloning large repos when a session resumes." },
+      { choice: "Stable `tool_call_id` with durable execution receipts", why: "After a crash, a COMPLETED receipt is returned as is, while an expired STARTED becomes UNKNOWN and is reconciled, never blindly rerun." },
+      { choice: "Pinned scratchpad and capped tool output", why: "Plan and key facts survive truncation. Shell output caps at 8K chars and the rest spills to tenant scoped blob storage." },
+    ],
+    numbers: [
+      { label: "peak concurrent sandbox sessions", value: "20K" },
+      { label: "sandbox fleet RAM at peak", value: "~80 TB" },
+      { label: "peak LLM token throughput", value: "~2M tokens/s" },
+      { label: "MicroVM provision p99 target", value: "< 2s" },
+    ],
+    failures: [
+      { what: "Orchestrator crashes after dispatching a shell command", fix: "A replacement worker reads the durable receipt, returns known results without rerunning, and reconciles UNKNOWN outcomes first." },
+      { what: "Agent loops on a failing npm test", fix: "Trip a circuit breaker when the same call repeats more than 5 times, nudge a new approach, and fail the session after 3 nudges." },
+      { what: "Repo file injects instructions asking for secrets", fix: "Treat content as untrusted data, check every tool call against session capabilities in the orchestrator and sidecar, and revoke credentials." },
+    ],
+    followUps: [
+      "A user cancels while a shell command is still running. What state does the session end in?",
+      "The context fills after 30 tool calls. What do you keep pinned and what do you drop?",
+      "The home region fails days into a session. How do you resume it elsewhere?",
+    ],
+  },
   stars: 5,
   category: "ai-applied-systems",
   difficulty: "hard",

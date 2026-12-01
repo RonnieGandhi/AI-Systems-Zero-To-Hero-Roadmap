@@ -507,6 +507,33 @@ const ftRows = [
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "46-tinder",
+  quickCard: {
+    kind: "hld",
+    archetype: "A geo-filtered swipe loop where a precomputed Redis deck keeps reads cheap and an atomic pair-scoped Lua check makes mutual matching race-free.",
+    decisions: [
+      { choice: "Precomputed deck in a Redis LIST", why: "Workers fill 200 IDs at `deck:{user_id}`, so each swipe is an O(1) `LPOP` with no geo query on the hot path." },
+      { choice: "Geohash-partitioned Redis GEO index", why: "One `users:geo` key sits on one hash slot, so query the user's cell plus neighbors, then filter by exact distance." },
+      { choice: "Lua script on a pair-scoped Redis hash", why: "Both users' right-swipe state shares one slot, so check and write are atomic and the crossed-swipe race disappears." },
+      { choice: "Persist the swipe before the Redis check", why: "An idempotent `swipe_history` row per request lets a reconciler repair matches after Redis loss." },
+      { choice: "Normalized pair row plus outbox event", why: "A unique `(user_id_1, user_id_2)` key makes the match insert idempotent, and the outbox survives a crash." },
+    ],
+    numbers: [
+      { label: "swipes per day", value: "2B" },
+      { label: "peak swipes per second", value: "100K" },
+      { label: "swipe deck load p99", value: "< 200ms" },
+      { label: "profiles within 50 km in a dense city", value: "~10K" },
+    ],
+    failures: [
+      { what: "Two users swipe right on each other within milliseconds", fix: "Run check and write in one pair-scoped Lua script, and let the unique normalized pair row block duplicate matches." },
+      { what: "Redis loses pair state or the process crashes mid-swipe", fix: "Rehydrate right swipes from durable history on a miss, and let a reconciliation worker replay missed matches." },
+      { what: "A user travels and the deck serves the old city", fix: "On foreground location update, `ZREM` the old cell, `GEOADD` the new one, and `DEL deck:{user_id}` so generation targets the new city." },
+    ],
+    followUps: [
+      "How does Undo work when the swipe has already produced a match?",
+      "How do you keep paid Boost profiles from crowding out organic ones?",
+      "The single geo key becomes a hot slot at 10x traffic. How do you shard it?",
+    ],
+  },
   category: "geo-location",
   difficulty: "hard",
   companies: ["Match Group", "Tinder", "Bumble", "Hinge"],

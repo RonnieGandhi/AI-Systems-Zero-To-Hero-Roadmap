@@ -166,6 +166,33 @@ Match path: in-memory match → WAL fsync → publish trade-events → return fi
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "94-cryptocurrency-exchange",
+  quickCard: {
+    kind: "hld",
+    archetype: "Two systems welded together: a single-threaded in-memory matching engine per pair and a hot/cold custodial wallet, with Kafka keeping settlement off the ack path.",
+    decisions: [
+      { choice: "One single-threaded in-memory order book per trading pair", why: "No locks means predictable microsecond latency, and a cancel queues behind the match it races with." },
+      { choice: "Reserve funds in Redis with a Lua script before matching", why: "Atomic check-and-decrement rejects a bad order before it touches the book. PostgreSQL `SELECT FOR UPDATE` is the backup." },
+      { choice: "WAL fsync before the Kafka publish and the client ack", why: "A crash replays the WAL to rebuild the book, so an acknowledged trade is never lost." },
+      { choice: "Settlement consumes `trade-events` asynchronously", why: "Balance updates and fees never block the order ack, and partitioning by pair keeps per-book ordering." },
+      { choice: "Hot wallet at 5% of assets, cold behind 3-of-5 multi-sig", why: "A breach can only drain the hot tier, and HSMs keep keys out of software memory." },
+    ],
+    numbers: [
+      { label: "peak orders per second", value: "100K" },
+      { label: "peak trades per second", value: "50K" },
+      { label: "WebSocket connections", value: "2M concurrent" },
+      { label: "order matching latency target", value: "< 1ms" },
+    ],
+    failures: [
+      { what: "A user double-spends with two simultaneous sell orders", fix: "Redis Lua atomic check-and-decrement moves funds from available to reserved, with PostgreSQL `SELECT FOR UPDATE` as the authoritative backup." },
+      { what: "The matching engine crashes mid-trade", fix: "Recover from the last WAL snapshot and replay, verify the book, and halt trading until recovery is confirmed." },
+      { what: "An exploit drains the hot wallet", fix: "Freeze all withdrawals, sweep remaining hot funds to cold, then replenish from cold via multi-sig after the investigation." },
+    ],
+    followUps: [
+      "A chain reorg erases a deposit you already credited. How do you reverse it safely?",
+      "A volatility spike floods 2M WebSocket connections with updates. How do you protect the broadcast tier?",
+      "How would a circuit breaker halt a market during a flash crash?",
+    ],
+  },
   category: "fintech-payments",
   difficulty: "hard",
   companies: ["Coinbase", "Binance", "Robinhood", "Kraken"],

@@ -177,6 +177,32 @@ const commonApiErrors = buildApiErrors([], []);
 
 export const content: ProblemContent = {
   slug: "100-shared-calendar-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "An interval-heavy scheduler where a recurring series is one RRULE row expanded at read time and free/busy across attendees is a bitwise AND.",
+    decisions: [
+      { choice: "Store one RRULE row and expand at read time", why: "A daily standup for 2 years is 730 rows if materialized. One row plus overrides and `EXDATE` stays small, with 30 days cached in Redis." },
+      { choice: "Daily free/busy bitmask per user in Redis", why: "One bit per 15-minute slot in `freebusy:{user_id}:{date}` means attendees AND together with no cross-shard database queries." },
+      { choice: "PostgreSQL exclusion constraint for rooms", why: "`EXCLUDE USING gist` on `room_id` and `tsrange` rejects overlapping bookings in the engine, even under concurrent transactions." },
+      { choice: "Store RRULE plus IANA timezone, never UTC offsets", why: "9 AM in New York is 13:00 UTC in summer and 14:00 in winter, so expand with current tzdata at render time." },
+    ],
+    numbers: [
+      { label: "stored events without expansion", value: "50B" },
+      { label: "calendar views per second", value: "100K" },
+      { label: "free/busy queries per second", value: "50K" },
+      { label: "event creates per second", value: "10K" },
+    ],
+    failures: [
+      { what: "Recurrence expansion bug shows wrong dates around DST", fix: "Purge the expansion cache, fix the RRULE parser, backfill the affected date ranges and notify the affected users." },
+      { what: "Free/busy returns stale availability and people double-book", fix: "Invalidate the cache on every event create, update or delete, and cut the cache TTL to 60s during heavy write periods." },
+      { what: "Reminder fan-out lags before a morning meeting", fix: "Scale notification workers, prioritize reminders under 15 minutes away and shed email before push. Dedupe by `event_id` and reminder type." },
+    ],
+    followUps: [
+      "Two people book the same room at the same instant. What stops both, and how does the loser find out?",
+      "A phone edits the title offline while a laptop moves the time. How do you merge on reconnect?",
+      "A user picks edit this and following on a weekly series. What exactly changes in storage?",
+    ],
+  },
   category: "realtime-systems",
   difficulty: "medium",
   companies: ["Google", "Microsoft", "Apple"],

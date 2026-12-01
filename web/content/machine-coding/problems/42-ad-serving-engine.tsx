@@ -742,6 +742,29 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "42-ad-serving-engine",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "AdServingEngine",
+      "AdCampaign",
+      "UserContext",
+      "TargetingSpecification",
+      "FrequencyCapper",
+      "AuctionStrategy",
+      "SecondPriceVickreyAuction",
+    ],
+    patterns: [
+      { pattern: "Specification", where: "Geo and device `TargetingSpecification` classes stack on an `AdCampaign` and every one must pass." },
+      { pattern: "Strategy", where: "`AuctionStrategy` isolates `SecondPriceVickreyAuction`, so a first-price model can replace it." },
+    ],
+    keyIdea: "Filter campaigns cheapest-first by targeting, frequency cap and remaining budget, then run a second-price auction. The winner pays the runner-up bid plus $0.01, or a reserve floor when only one bidder is left.",
+    hazard: "A parallel request drains the winner's budget between selection and charge. `AdCampaign.tryDeductBudget()` does compare-and-set on an `AtomicLong` of micro-cents, and on failure the engine drops that winner and re-auctions.",
+    extensions: [
+      "Expire impression counts daily by keying `FrequencyCapper` on user and date.",
+      "Add a first-price `AuctionStrategy` and compare revenue against second price.",
+      "Pace each campaign's daily budget evenly across the day instead of spending it early.",
+    ],
+  },
   title: "Ad-Serving Engine",
   order: 42,
   sections: [

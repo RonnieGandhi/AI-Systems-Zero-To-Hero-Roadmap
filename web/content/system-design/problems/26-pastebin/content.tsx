@@ -258,6 +258,33 @@ replication:
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "26-pastebin",
+  quickCard: {
+    kind: "hld",
+    archetype: "A 5:1 read-heavy text store with blobs in S3 and metadata in MySQL, where a CDN plus Redis tier keeps under 10% of reads at the origin.",
+    decisions: [
+      { choice: "MySQL for metadata, S3 for paste bodies", why: "Pastes reach 10 MB and bloat InnoDB buffer pools. MySQL keeps 500 byte rows and S3 gives 11 nines durability." },
+      { choice: "KGS handing out 8-character Base62 keys", why: "Pre-allocated keys skip collision checks, and each app node caches 1000 keys so a short KGS pause does not block writes." },
+      { choice: "CDN, then Redis, then MySQL and S3 on reads", why: "The CDN serves about 40% and Redis absorbs about 85% of the rest. Burn after reading pastes bypass every cache." },
+      { choice: "Hourly cleanup worker plus S3 lifecycle rules", why: "Scheduled MySQL events and Cassandra TTL leave S3 objects behind. Reads check `expires_at` first, so cleanup lag is invisible." },
+      { choice: "Transactional outbox feeding Kafka", why: "Metadata and the outbox row commit together, so there is no dual write gap and create latency excludes Kafka." },
+    ],
+    numbers: [
+      { label: "new pastes per day", value: "1M" },
+      { label: "peak reads per second", value: "300" },
+      { label: "raw storage per year", value: "3.65 TB" },
+      { label: "read p99 latency target", value: "< 100 ms" },
+    ],
+    failures: [
+      { what: "A viral paste causes a 10x read spike", fix: "Extend the CDN edge TTL, pin the object in Redis, and apply per IP rate limits on origin fallback." },
+      { what: "A deleted paste is still served from CDN", fix: "Mark it deleted and write the outbox event in one transaction, purge Redis at once, and retry the CDN purge asynchronously." },
+      { what: "The process dies after a burn after reading claim", fix: "The `consumed_at` and `deleted_at` markers already block a second read, and cleanup retries the S3 deletion." },
+    ],
+    followUps: [
+      "Two readers open a burn after reading paste at the same instant. Who gets the content?",
+      "Reads grow to about 3,000 per second. Which tier saturates first?",
+      "Should identical pastes share one key to save storage?",
+    ],
+  },
   stars: 2,
   category: "web-services",
   difficulty: "easy",

@@ -765,6 +765,29 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "36-coupon-management",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "CouponManager",
+      "Coupon",
+      "CouponSpecification",
+      "AndSpecification",
+      "StackingStrategy",
+      "OrderContext",
+      "DiscountType",
+    ],
+    patterns: [
+      { pattern: "Specification", where: "Min amount, category and user segment leaf rules combine through `AndSpecification`, so a new rule is a new small class." },
+      { pattern: "Strategy", where: "`StackingStrategy` swaps `ExclusiveStackingStrategy`, `AdditiveStackingStrategy` and `BestOnlyStackingStrategy` at checkout." },
+    ],
+    keyIdea: "Redemption is a tiny transaction. Validate each code against its specification, compute the discount through the stacking strategy, then `tryRedeem()` every coupon. If any one fails, `release()` the ones already taken.",
+    hazard: "A flash-sale coupon oversells or a basket half redeems. `remainingUsage` is an `AtomicInteger` decremented in a CAS loop that fails at zero, and `redeemCoupons()` releases already-taken coupons when a later one fails.",
+    extensions: [
+      "Idempotent redemption: key each redeem by `orderId` so a retried checkout cannot burn a second use.",
+      "Expiry date as one more `CouponSpecification` leaf inside the `AndSpecification`.",
+      "Real BOGO pricing in `calculateDiscount` in place of the flat 50 percent stand-in.",
+    ],
+  },
   title: "Coupon Management System",
   order: 36,
   sections: [

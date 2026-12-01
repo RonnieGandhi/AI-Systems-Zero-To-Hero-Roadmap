@@ -57,7 +57,7 @@ export interface HldQuickCard {
 
 export interface LldQuickCard {
   kind: "lld";
-  /** 4 to 8 core classes or interfaces. */
+  /** 2 to 8 classes or interfaces the blueprint actually declares. */
   entities: string[];
   /** 2 to 4 patterns and where each one applies. */
   patterns: { pattern: string; where: string }[];

@@ -618,6 +618,30 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "82-tinder-advanced",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "SwipeResult",
+      "UserScore",
+      "EloUpdater",
+      "GlickoUpdater",
+      "ScoreDecay",
+      "CandidateSorter",
+      "TinderRankingService",
+    ],
+    patterns: [
+      { pattern: "Strategy", where: "`EloUpdater` and `GlickoUpdater` are separate stateless formula engines the service can swap or combine." },
+      { pattern: "Decorator", where: "Decay checks and exploration boosts wrap each candidate before `CandidateSorter` does the final sort." },
+      { pattern: "Single Responsibility", where: "Swipe intake, Elo math, Glicko math, decay timing and ranking never share a class." },
+    ],
+    keyIdea: "Treat each swipe as a match. `expected = 1 / (1 + 10^((Rb-Ra)/400))` and a rating moves by K times (outcome minus expected), so expected results barely register and upsets swing hard. Rating deviation drives a boost for new profiles.",
+    hazard: "Simultaneous swipes on one profile and stale uncertainty. `ScoreDecay` runs before every update so K reflects current deviation, `UserScore` fields are `volatile`, and rating math runs on worker threads away from API threads.",
+    extensions: [
+      "Add a Glicko-2 updater with a volatility term beside `GlickoUpdater`.",
+      "Deduplicate repeated swipes between the same pair so spam cannot swing ratings.",
+      "Blend distance or recency into `calculateRankScore` as extra weighted terms.",
+    ],
+  },
   title: "Tinder Advanced (Elo/Glicko)",
   order: 82,
   sections: [

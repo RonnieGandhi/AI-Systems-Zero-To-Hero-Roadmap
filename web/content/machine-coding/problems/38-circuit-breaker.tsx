@@ -698,6 +698,29 @@ if __name__ == "__main__":
 
 export const content: ProblemContent = {
   slug: "38-circuit-breaker",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "CircuitBreaker",
+      "CircuitBreakerState",
+      "ClosedState",
+      "OpenState",
+      "HalfOpenState",
+      "SlidingWindowCounter",
+      "CircuitBreakerConfig",
+    ],
+    patterns: [
+      { pattern: "State", where: "Each state class answers `allowCall`, `recordSuccess` and `recordFailure`, so `CircuitBreaker` holds no branching." },
+      { pattern: "Proxy", where: "The breaker stands in front of the remote call and runs the fallback `Supplier` while the circuit is open." },
+    ],
+    keyIdea: "Trip on the failure rate over the last K outcomes in a `SlidingWindowCounter`, not on N consecutive failures, and only after `minCallsForEvaluation` calls. Old outcomes age out, so a recovered service stops tripping without a manual reset.",
+    hazard: "Many threads share one breaker. `changeState()` swaps the `volatile` state under a `ReentrantLock`, window methods are `synchronized` and half-open counts probe successes in an `AtomicInteger`. Any probe failure goes straight back to OPEN.",
+    extensions: [
+      "Cap concurrent half-open probes so only a trickle reaches the recovering service.",
+      "Treat calls slower than a latency threshold as failures in the window.",
+      "Keep a registry of named breakers, one per dependency, each with its own `CircuitBreakerConfig`.",
+    ],
+  },
   title: "Circuit Breaker",
   order: 38,
   sections: [

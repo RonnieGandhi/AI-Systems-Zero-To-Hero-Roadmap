@@ -385,6 +385,33 @@ Timing:
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "35-live-likes-reactions",
+  quickCard: {
+    kind: "hld",
+    archetype: "A burst of 1M reactions per second where viewers only need 500ms count deltas, so Kafka and an atomic Redis aggregator absorb writes and WebSocket carries batched frames.",
+    decisions: [
+      { choice: "Acknowledge after Kafka accepts the event", why: "The sync path only validates and publishes, targeting under 50ms. Cassandra and broadcast run async and Kafka keeps events for replay." },
+      { choice: "500ms tumbling windows pushed via Redis Pub/Sub", why: "One delta frame per `content_id` replaces 1M individual pushes. Each gateway pushes to its local viewers only." },
+      { choice: "Lua transition keyed by `action_id` and `action_seq`", why: "Add, remove and type change update state and counters atomically. Retries and stale actions become no ops." },
+      { choice: "Sharded sub-counters plus 100ms batching", why: "Batching alone still targets one Redis shard. Pick the shard by `hash(user_id) % 8` and sum on read." },
+      { choice: "Cassandra current state flushed every 5 seconds", why: "`user_reactions` is the durable truth. `reaction_counts` is a rebuildable snapshot guarded by `snapshot_seq`." },
+    ],
+    numbers: [
+      { label: "peak reactions per second", value: "1,000,000" },
+      { label: "peak ingestion bandwidth", value: "50 MB/s" },
+      { label: "reaction ACK p99 target", value: "< 50ms" },
+      { label: "broadcast freshness target", value: "< 1 second end to end" },
+    ],
+    failures: [
+      { what: "A viral stream overloads one Redis shard", fix: "Enable in process batching, split the counter into sub-counters, and scale the WebSocket gateway pool." },
+      { what: "The Reaction Aggregator crashes mid-stream", fix: "Restart from the Flink checkpoint and replay Kafka. State checks stop double counts and `window_seq` lets clients drop duplicate frames." },
+      { what: "Redis dedup memory runs out on a 50M reactor stream", fix: "Use an advisory Bloom filter, verify its hits against exact state, and expire dedup keys 24 hours after the event." },
+    ],
+    followUps: [
+      "A client misses a WebSocket frame. How does it recover the right count?",
+      "Redis loses a node mid-stream. How do you rebuild counters and per user state?",
+      "How do you keep floating emoji animations smooth when 342 reactions land in one window?",
+    ],
+  },
   category: "realtime-systems",
   difficulty: "medium",
   companies: ["Meta", "ByteDance", "Twitter", "LinkedIn"],

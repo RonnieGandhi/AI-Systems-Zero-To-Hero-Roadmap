@@ -43,6 +43,33 @@ Admin edit path: validate rules → PostgreSQL → invalidate Redis → publish 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "89-feature-flag-system",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-hot config problem where SDKs evaluate flags from local memory and a relay pushes snapshots over SSE, so no network call ever sits on the evaluation path.",
+    decisions: [
+      { choice: "SDKs evaluate from an in-memory map swapped by pointer", why: "Evaluation never makes a network call, and a `volatile` map replaced whole means readers never see a half-updated config." },
+      { choice: "Deterministic MurmurHash3 bucketing for percentage rollouts", why: "`murmurhash3(flag_key + \":\" + user_id) % 100` is stateless, and growing 25% to 50% only adds users." },
+      { choice: "Regional relay service fans one Kafka consumer out over SSE", why: "100K SDKs polling PostgreSQL would mean 100K queries per second, so each relay holds about 10K connections." },
+      { choice: "Full snapshot push over delta updates", why: "Always consistent and trivial to recover, while a missed delta would diverge state and need gap detection." },
+      { choice: "Optimistic locking with `WHERE version = $expected`", why: "Concurrent admin edits get a 409 and a diff instead of silently overwriting each other." },
+    ],
+    numbers: [
+      { label: "SDK instances", value: "100,000" },
+      { label: "active flags", value: "2,000" },
+      { label: "flag definition payload", value: "~50 KB" },
+      { label: "SSE connections per relay", value: "~10K SSE connections" },
+    ],
+    failures: [
+      { what: "Relay goes down and SDKs serve stale config", fix: "SDKs reconnect to another relay with `last_seen_version`, fall back to 30s polling, then the disk cache and hardcoded defaults." },
+      { what: "An untested feature is rolled out to 100% by mistake", fix: "Flip the kill switch to 0% rollout, and auto-rollback if error rate passes 2σ within 5 minutes of the change." },
+      { what: "A flag dependency cycle hangs evaluation", fix: "Run cycle detection when a flag is saved and cap evaluation at a 5ms timeout." },
+    ],
+    followUps: [
+      "Why does a user in the 25% bucket stay on when you raise the rollout to 50%?",
+      "How do you run two experiments on the same users without correlated assignment?",
+      "How do client-side JS SDKs get flag results without exposing every rule?",
+    ],
+  },
   category: "observability-devops",
   difficulty: "medium",
   companies: ["LaunchDarkly", "Netflix", "Meta", "Google"],

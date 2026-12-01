@@ -201,6 +201,33 @@ DLQ: episode-uploaded-dlq after 3 retries`;
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "64-podcast-delivery-platform",
+  quickCard: {
+    kind: "hld",
+    archetype: "One catalog, two delivery paths, app streaming and RSS syndication. Aggregators pulling full files dominate bandwidth, so cacheable feeds and pre-transcoded audio win.",
+    decisions: [
+      { choice: "Transcode every episode to MP3, AAC and Opus", why: "MP3 128k stays in the public RSS enclosure for compatibility. Opus 48k cuts CDN egress over 50% but not all aggregators play it." },
+      { choice: "RSS XML pre-generated to S3 and served by the CDN", why: "A new publish regenerates the feed and purges the cache. Max TTL is 15 minutes, behind a stable feed URL per show." },
+      { choice: "Kafka `episode-uploaded` keyed by `show_id`", why: "Upload ACKs with status processing. Separate consumers transcode, rebuild RSS, notify subscribers and run Whisper transcription." },
+      { choice: "Playback progress in Redis every 30 seconds", why: "Key `playback:{user_id}:{episode_id}` with a 90-day TTL gives one-tap resume. Offline clients buffer progress and sync later." },
+      { choice: "Dynamic ads by stitching HLS segments", why: "Pre-encoded ad and content segments cache on the CDN separately, so no heavy real-time re-encoding is needed." },
+    ],
+    numbers: [
+      { label: "downloads per day including aggregators", value: "500M" },
+      { label: "download bandwidth", value: "25 PB / day" },
+      { label: "concurrent streams", value: "5M" },
+      { label: "bandwidth for those streams", value: "640 Gbps" },
+    ],
+    failures: [
+      { what: "Aggregators poll all at once on the hour", fix: "The 15-minute CDN TTL leaves 5% at origin and ETag 304s save 90% of bandwidth. WebSub push removes about 99% of polls." },
+      { what: "Download counts inflated by metadata probes", fix: "Dedup on SHA256 of ip, user agent and episode in a 24-hour Flink window, filter IAB bots and ignore downloads under 50% of the file." },
+      { what: "Ad stitching fails at request time", fix: "Serve the episode ad-free. Degrading gracefully beats losing audio playback." },
+    ],
+    followUps: [
+      "How do signed offline download URLs differ from open RSS enclosures?",
+      "How do you add silence skipping without re-encoding or breaking chapters and ad breaks?",
+      "How would you tier a 5 PB catalog, and which files must never be lost?",
+    ],
+  },
   category: "media-streaming",
   difficulty: "medium",
   companies: ["Spotify", "Apple", "Google"],

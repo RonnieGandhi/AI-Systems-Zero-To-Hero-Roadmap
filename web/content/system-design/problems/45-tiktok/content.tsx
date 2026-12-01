@@ -741,6 +741,33 @@ const moderationGateTradeoffYaml = `content_moderation_gate_comparison:
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "45-tiktok",
+  quickCard: {
+    kind: "hld",
+    archetype: "A read-heavy video feed served from precomputed Redis buffers by a retrieval and ranking funnel, with upload and moderation kept fully asynchronous.",
+    decisions: [
+      { choice: "Two tower retrieval over an HNSW index", why: "Video embeddings are precomputed offline, so ANN returns 10,000 candidates from 10,000,000 videos in a 30 millisecond target." },
+      { choice: "Pre-rank before the neural ranker", why: "Inference cost grows linearly with the pool, so 10,000 candidates shrink to 1,000 before GPU scoring." },
+      { choice: "Precomputed 200 video Redis feed buffer", why: "`LRANGE feed:{user_id} 0 19` stays under 50 ms, and replenishment starts when the viewer passes item 150." },
+      { choice: "Presigned S3 upload and a processing state", why: "Feed and search read only videos with status `published`, so nothing plays before its renditions exist." },
+      { choice: "Transactional outbox with Debezium to Kafka", why: "The video row and its `upload_ready` event commit together, so a crash cannot lose the event." },
+    ],
+    numbers: [
+      { label: "daily active users", value: "500M" },
+      { label: "video plays per second", value: "~870K" },
+      { label: "CDN egress per day", value: "225 PB" },
+      { label: "For You Page p99 latency", value: "< 500ms" },
+    ],
+    failures: [
+      { what: "GPU ranking pool is exhausted", fix: "Serve precomputed Redis feeds, cut the candidates sent to the re-ranker, and autoscale the GPU worker pool." },
+      { what: "A viral video overwhelms the CDN origin", fix: "Pre-warm edges when the upload completes, route through origin shielding, and shed non-critical pulls to regional PoPs." },
+      { what: "A removed video is still in cached feeds", fix: "Emit a removal event through Kafka so feeds and search drop the ID, deny new signed URLs, and purge the CDN if needed." },
+    ],
+    followUps: [
+      "How does a brand new video or a cold user get distribution before any engagement data exists?",
+      "How do you count views on a viral video without row locks on MySQL?",
+      "How does the feed degrade when the recommendation service or vector index is down?",
+    ],
+  },
   category: "social",
   difficulty: "hard",
   companies: ["ByteDance", "Snap", "Meta", "Google"],

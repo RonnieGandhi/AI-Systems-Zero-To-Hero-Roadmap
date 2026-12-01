@@ -81,6 +81,32 @@ consumer_groups:
 const commonApiErrors = buildApiErrors(["queue"], []);
 export const content: ProblemContent = {
   slug: "13-web-crawler",
+  quickCard: {
+    kind: "hld",
+    archetype: "A politeness-bound fetch pipeline. A two-tier URL frontier plus one owner worker per domain lets 1B pages a day run without hammering any single host.",
+    decisions: [
+      { choice: "Two-tier frontier, priority front queues and per-domain back queues", why: "Front queues order by PageRank and freshness. Back queues allow 1 request per domain per second or the robots.txt Crawl-delay." },
+      { choice: "Consistent hashing assigns each domain to one worker", why: "A single owner enforces politeness with an in-memory token bucket and no locks. A crash moves only about 1% of domains." },
+      { choice: "Bloom filter first, then an exact Cassandra check for seen URLs", why: "100 billion URLs fit in about 120 to 125 GB at roughly 1% false positives, and only a hit pays for the exact lookup." },
+      { choice: "SimHash with Hamming distance of 3 or less for near duplicates", why: "A 64-bit fingerprint costs 8 bytes per page, and an LSH candidate index in Cassandra avoids scanning every stored hash." },
+    ],
+    numbers: [
+      { label: "crawl target", value: "1B pages/day" },
+      { label: "sustained fetch rate", value: "~11,500" },
+      { label: "download bandwidth", value: "~5 Gbps sustained" },
+      { label: "URL frontier size", value: "~2 TB" },
+    ],
+    failures: [
+      { what: "One spider-trap domain eats the crawl budget", fix: "Cap depth at 15, require a sitemap past 100,000 URLs, alert at 500,000, stop at 1 million pages, and register the URL pattern." },
+      { what: "A major site blocks the crawler IP range with 403s", fix: "Halt that domain, rotate to a secondary IP pool, notify the operator from robots.txt, and resume at 0.1 requests per second after 24 hours." },
+      { what: "A worker crashes while owning a slice of domains", fix: "The ring hands its domains to the next clockwise node, which reads Redis checkpoints. URLs stay queued until completion is confirmed." },
+    ],
+    followUps: [
+      "robots.txt returns a 5xx. Do you crawl, wait, or skip the domain?",
+      "One huge domain overloads its owner node. How do you split it politely?",
+      "How do you schedule recrawls so news stays fresh without starving discovery?",
+    ],
+  },
   stars: 4,
   category: "data-analytics",
   difficulty: "medium",

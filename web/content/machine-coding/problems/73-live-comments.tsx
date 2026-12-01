@@ -384,6 +384,26 @@ if __name__ == '__main__':
 
 export const content: ProblemContent = {
   slug: "73-live-comments",
+  quickCard: {
+    kind: "lld",
+    entities: [
+      "LiveCommentsService",
+      "Comment",
+      "ModerationStatus",
+    ],
+    patterns: [
+      { pattern: "Chain of Responsibility", where: "Moderation is a chain of checks. Today it is the blacklist scan in `runModerationFilter()`, and a deeper NLP screen could chain behind it." },
+      { pattern: "Iterator or Cursor", where: "Replay pulls paginated chunks from the archive instead of loading a whole stream at once." },
+      { pattern: "Single Responsibility", where: "Text analysis, sequence assignment and VOD persistence are kept as separate concerns." },
+    ],
+    keyIdea: "Decide order at one point. The server stamps a monotonic per-stream sequence number after moderation, so rejects never spend a number and every viewer renders the same despite client clock drift. A bounded deque serves joiners and a full archive serves replay.",
+    hazard: "Two threads ingesting on one stream could get the same sequence number. Each stream owns an `AtomicLong` used via `incrementAndGet()`, and the catch-up buffer is a `ConcurrentLinkedDeque` so appends and oldest-first evictions stay safe.",
+    extensions: [
+      "Chain a heavier check such as an NLP screen behind the blacklist scan so only comments that pass the fast path pay for it.",
+      "Resume after reconnect: the client sends its last seen `sequenceNumber` and gets only newer comments from the catch-up deque.",
+      "Cursor-based pagination on `sequenceNumber` for `getVODReplayRange()` instead of returning the whole window.",
+    ],
+  },
   title: "Live Comments System",
   order: 73,
   sections: [

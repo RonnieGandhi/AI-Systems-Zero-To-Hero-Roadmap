@@ -173,6 +173,32 @@ Online serve: GET /features/{entity} → Redis lookup only (< 5ms)
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
   slug: "99-ml-feature-store",
+  quickCard: {
+    kind: "hld",
+    archetype: "A dual-store platform where one registry definition feeds a Redis online path and an S3 offline path, and as-of joins keep training data free of future leakage.",
+    decisions: [
+      { choice: "One transformation definition for batch and streaming", why: "Sharing code removes skew like pandas float64 versus Java double rounding, which alone can degrade model accuracy." },
+      { choice: "Timestamped triples with an AS OF JOIN for training", why: "A label at time T takes the latest value at or before T, never the current one. Delta Lake or Iceberg supply time travel." },
+      { choice: "Freshness tier assigned per feature", why: "Spark daily for 30-day averages, Flink for 5-minute counters, on-demand for cart contents. Streaming costs more infrastructure." },
+      { choice: "Log online features at serving time and train on them", why: "Training on the exact served values removes skew. A KS test between serving and training distributions flags drift." },
+    ],
+    numbers: [
+      { label: "online feature retrievals per second", value: "1M" },
+      { label: "online retrieval latency target", value: "< 5ms" },
+      { label: "online store size in Redis", value: "2 TB" },
+      { label: "offline store size in S3 and Parquet", value: "~100 TB" },
+    ],
+    failures: [
+      { what: "Offline AUC is 0.85 but online AUC is 0.75", fix: "Halt the model deploy, compare feature distributions with PSI, fix the materialization bug, then retrain on the corrected features." },
+      { what: "Redis failure takes feature retrieval and inference down", fix: "Replicas with failover, a local cache of the top 10 features on inference servers, and population-median defaults for the rest." },
+      { what: "Daily materialization job fails and batch features go stale", fix: "Alert feature owners, serve stale values with an age indicator, and trigger the job manually. Per-feature freshness SLAs flag the breach." },
+    ],
+    followUps: [
+      "How do you roll out a changed feature definition without breaking models that still use the old one?",
+      "Entities grow 10x and Redis memory runs out. What do you expire, tier or drop?",
+      "When would you tell a team they do not need a feature store at all?",
+    ],
+  },
   category: "machine-learning",
   difficulty: "hard",
   companies: ["Uber", "Feast", "Tecton", "Airbnb", "Google"],

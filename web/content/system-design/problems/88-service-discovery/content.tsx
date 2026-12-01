@@ -77,8 +77,8 @@ export const content: ProblemContent = {
       "clarifyingQuestions": [
         { "question": "Client-side discovery (app picks instance) or server-side (load balancer proxy)?", "why": "Client-side scales lookups to clients; server-side centralizes routing but is a bottleneck." },
         { "question": "DNS-based, API-based, or both?", "why": "DNS has TTL caching (stale); API with watch gives instant updates but requires SDK." },
-        { "question": "Health check ownership — central server or local agent?", "why": "10K health checks/sec; local agent per node avoids central bottleneck." },
-        { "question": "Multi-datacenter — single global registry or per-DC?", "why": "Global = cross-DC latency on writes; per-DC = eventual cross-DC consistency." }
+        { "question": "Who owns health checks, a central server or a local agent?", "why": "10K health checks/sec; local agent per node avoids central bottleneck." },
+        { "question": "For multi-datacenter, do we use a single global registry or one per DC?", "why": "A global registry adds cross-DC latency on writes, while per-DC registries give eventual cross-DC consistency." }
       ],
       "inScope": [
         "Client-side vs server-side discovery",
@@ -100,17 +100,17 @@ export const content: ProblemContent = {
       ]
     },
     "probes": [
-      { "question": "How would you design Client-side vs server-side discovery?", "answer": "Invariant: clients always route to a healthy instance. Client-side: SDK caches service catalog locally, picks instance via round-robin/weighted/latency. 1M lookups/sec but 99% served from local cache (50K watch subscribers refresh on change). Server-side (API gateway proxy): central LB picks instance — simpler but bottleneck at 1M/sec. Client-side scales horizontally with client count.", "level": "senior" },
-      { "question": "How would you design health check mechanisms?", "answer": "Invariant: unhealthy instances removed within seconds. Local Consul agent per node: HTTP /health every 10s, 3 consecutive failures → mark critical, deregister after 30s. TCP check for non-HTTP services. Passive checks from real traffic supplement active. 10K health checks/sec across 100K instances. Alert on flapping (up/down cycles > 5/min).", "level": "senior" },
-      { "question": "How would you design DNS-based vs registry (Consul/etcd)?", "answer": "Invariant: services discoverable by both legacy DNS clients and modern SDKs. DNS SRV records: _service._tcp.consul → instances. TTL 30s (stale window). API: GET /v1/health/service/payments + long-poll watch for changes. Raft-backed registry (Consul) for strong consistency on registration. etcd alternative for K8s-native deployments. DNS for legacy; API+watch for low-latency updates.", "level": "senior" },
-      { "question": "How would you design self-registration?", "answer": "Invariant: new instances appear in catalog within 5s of startup. Service registers on boot: PUT /v1/agent/service/register with TTL check. Agent sends TTL heartbeat every 10s; miss 3 → deregister. Graceful shutdown: explicit deregister. 50 registrations/sec (deploys + autoscaling). Anti-entropy via gossip ensures catalog consistency across servers.", "level": "staff" },
-      { "question": "How would you design stale entry eviction?", "answer": "Invariant: clients never connect to dead instances. TTL-based: no heartbeat for 30s → auto-deregister. Client-side: cache entry TTL 60s with jitter (±10%); on miss, refresh from server. Watch stream pushes removals in < 1s. Gossip anti-entropy between Consul servers reconciles stale state. Alert on catalog size drift between servers.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Watch subscriber fan-out — 50K subscribers becomes 500K; each catalog change triggers 500K push notifications. Fix: coalesce updates (batch changes every 100ms), use gossip for cross-server sync instead of push-all, shard catalog by datacenter. Alert on watch push latency > 1s.", "level": "senior" }
+      { "question": "How would you design Client-side vs server-side discovery?", "answer": "Invariant: clients always route to a healthy instance. Client-side: SDK caches service catalog locally, picks instance via round-robin/weighted/latency. 1M lookups/sec but 99% served from local cache (50K watch subscribers refresh on change). Server-side (API gateway proxy): central LB picks the instance, which is simpler but becomes a bottleneck at 1M/sec. Client-side scales horizontally with client count.", "level": "senior" },
+      { "question": "How would you design health check mechanisms?", "answer": "Invariant: unhealthy instances removed within seconds. Local Consul agent per node: HTTP /health every 10s. After 3 consecutive failures the instance is marked critical, and it is deregistered after 30s. TCP check for non-HTTP services. Passive checks from real traffic supplement active. 10K health checks/sec across 100K instances. Alert on flapping (up/down cycles > 5/min).", "level": "senior" },
+      { "question": "How would you design DNS-based vs registry (Consul/etcd)?", "answer": "Invariant: services discoverable by both legacy DNS clients and modern SDKs. DNS SRV records such as _service._tcp.consul resolve to instances. TTL 30s (stale window). API: GET /v1/health/service/payments + long-poll watch for changes. Raft-backed registry (Consul) for strong consistency on registration. etcd alternative for K8s-native deployments. DNS for legacy; API+watch for low-latency updates.", "level": "senior" },
+      { "question": "How would you design self-registration?", "answer": "Invariant: new instances appear in catalog within 5s of startup. Service registers on boot: PUT /v1/agent/service/register with TTL check. Agent sends a TTL heartbeat every 10s, and missing 3 deregisters the instance. Graceful shutdown: explicit deregister. 50 registrations/sec (deploys + autoscaling). Anti-entropy via gossip ensures catalog consistency across servers.", "level": "staff" },
+      { "question": "How would you design stale entry eviction?", "answer": "Invariant: clients never connect to dead instances. TTL-based: an instance with no heartbeat for 30s is auto-deregistered. Client-side: cache entry TTL 60s with jitter (±10%); on miss, refresh from server. Watch stream pushes removals in < 1s. Gossip anti-entropy between Consul servers reconciles stale state. Alert on catalog size drift between servers.", "level": "staff" },
+      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Watch subscriber fan-out. 50K subscribers becomes 500K, so each catalog change triggers 500K push notifications. Fix: coalesce updates (batch changes every 100ms), use gossip for cross-server sync instead of push-all, shard catalog by datacenter. Alert on watch push latency > 1s.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1 — Static DNS", "description": "DNS SRV records with 30s TTL. Manual registration. Health checks via external monitor.", "components": ["DNS server", "Manual service registry", "External health monitor"], "trigger": "Deploy frequency exceeds DNS TTL staleness tolerance" },
-      { "phase": "Phase 2 — Dynamic registry", "description": "Consul with Raft, local agents, self-registration, health checks. Client-side discovery with watch.", "components": ["Consul Raft cluster", "Local agents", "Client SDK with cache", "Watch/long-poll API"], "trigger": "100K instances or 1M lookups/sec exceeds DNS capacity" },
-      { "phase": "Phase 3 — Multi-DC federation", "description": "Per-DC Consul clusters with WAN gossip. Cross-DC service mesh integration. DNS + API discovery.", "components": ["WAN gossip federation", "Cross-DC health checks", "Service mesh integration", "Catalog sharding by DC"], "trigger": "Multi-region deployment or cross-DC service calls" }
+      { "phase": "Phase 1: Static DNS", "description": "DNS SRV records with 30s TTL. Manual registration. Health checks via external monitor.", "components": ["DNS server", "Manual service registry", "External health monitor"], "trigger": "Deploy frequency exceeds DNS TTL staleness tolerance" },
+      { "phase": "Phase 2: Dynamic registry", "description": "Consul with Raft, local agents, self-registration, health checks. Client-side discovery with watch.", "components": ["Consul Raft cluster", "Local agents", "Client SDK with cache", "Watch/long-poll API"], "trigger": "100K instances or 1M lookups/sec exceeds DNS capacity" },
+      { "phase": "Phase 3: Multi-DC federation", "description": "Per-DC Consul clusters with WAN gossip. Cross-DC service mesh integration. DNS + API discovery.", "components": ["WAN gossip federation", "Cross-DC health checks", "Service mesh integration", "Catalog sharding by DC"], "trigger": "Multi-region deployment or cross-DC service calls" }
     ],
     "operational": {
       "slos": [
@@ -158,7 +158,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about five-nines availability and sub-millisecond lookups. If discovery is down, no service can call another — client-side caching with server push is the standard answer.</p>
+          <p>Your interviewer will care most about five-nines availability and sub-millisecond lookups. If discovery is down, no service can call another, so client-side caching with server push is the standard answer.</p>
           <ul>
             <li><strong>High Availability</strong>: 99.999%: if discovery is down, no service can call another</li>
             <li><strong>Low Latency</strong>: Lookup in &lt; 1ms (client-side caching with server push)</li>
@@ -187,7 +187,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <>
-          <p>Walk your interviewer through the registry and health-check loop first. A Consul-like service discovery system with a Raft-consistent registry, health checking by local agents, gossip-based anti-entropy, and client-side caching with watch support for instant updates — I draw registration, health probing, and client watch as three separate flows.</p>
+          <p>Walk your interviewer through the registry and health-check loop first. The design is a Consul-like service discovery system with a Raft-consistent registry, health checking by local agents, gossip-based anti-entropy, and client-side caching with watch support for instant updates. I draw registration, health probing, and client watch as three separate flows.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </>
       ),
@@ -199,31 +199,31 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: client-side vs server-side discovery is the first fork — Consul/Eureka vs load-balancer fronting changes latency and failover.</p>
+            <p className="text-sm text-muted">In the room: client-side vs server-side discovery is the first fork, because Consul/Eureka vs load-balancer fronting changes latency and failover.</p>
           </div>
 
           <p>I start with server-side vs client-side discovery because it determines whether clients talk to a load balancer or pick instances directly.</p>
           <section>
-            <p>Client-side discovery with Consul or Eureka is the interview default — no extra hop and locality-aware routing.</p>
+            <p>Client-side discovery with Consul or Eureka is the interview default because it adds no extra hop and allows locality-aware routing.</p>
             <h3>Server-Side vs Client-Side Discovery</h3>
             <ContentTable
               headers={["Approach", "How", "Pros", "Cons"]}
               rows={[
-                { approach: "Server-Side (ELB/K8s Service)", how: "Client → LB → Backend", pros: "Client is simple (just knows LB address)", cons: "Extra hop, LB is bottleneck" },
-                { approach: "Client-Side (Consul/Eureka) ⭐", how: "Client queries registry → picks instance directly", pros: "No extra hop, locality-aware decisions", cons: "Per-language library needed" },
-                { approach: "Service Mesh (Envoy/Istio)", how: "Client → local Envoy sidecar → Backend", pros: "Language-agnostic, rich features", cons: "Sidecar resource overhead" },
-                { approach: "Kubernetes DNS", how: "svc.namespace.svc.cluster.local → ClusterIP", pros: "Built-in, zero setup", cons: "Limited health checking, DNS caching" },
+                { approach: "Server-Side (ELB/K8s Service)", how: "Client calls the LB, which forwards to the Backend", pros: "Client is simple (just knows LB address)", cons: "Extra hop, LB is bottleneck" },
+                { approach: "Client-Side (Consul/Eureka) ⭐", how: "Client queries registry, then picks an instance directly", pros: "No extra hop, locality-aware decisions", cons: "Per-language library needed" },
+                { approach: "Service Mesh (Envoy/Istio)", how: "Client calls the local Envoy sidecar, which forwards to the Backend", pros: "Language-agnostic, rich features", cons: "Sidecar resource overhead" },
+                { approach: "Kubernetes DNS", how: "svc.namespace.svc.cluster.local resolves to the ClusterIP", pros: "Built-in, zero setup", cons: "Limited health checking, DNS caching" },
               ]}
             />
           </section>
 
           <section>
-            <p>Health check depth is a common trap — shallow HTTP checks every 5s for SD; never use deep dependency checks at high frequency.</p>
+            <p>Health check depth is a common trap. Use shallow HTTP checks every 5s for SD, and never use deep dependency checks at high frequency.</p>
             <h3>Health Check Strategies</h3>
             <p><strong>Level 0: TCP Check</strong>: Is port open? Catches process crash. &lt; 1ms.</p>
-            <p><strong>Level 1: HTTP Shallow ⭐</strong>: GET /healthz → 200. Catches HTTP server failure. &lt; 5ms.</p>
+            <p><strong>Level 1: HTTP Shallow ⭐</strong>: GET /healthz returns 200. Catches HTTP server failure. &lt; 5ms.</p>
             <p><strong>Level 2: HTTP Deep</strong>: Checks DB connection, cache, external APIs. Catches dependency failures but risks cascading. 10-100ms.</p>
-            <p><strong>Level 3: Liveness + Readiness (K8s)</strong>: /healthz/live (is process stuck?) vs /healthz/ready (can it handle traffic?). Service starting: live=true, ready=false. DB lost: live=true, ready=false. Deadlocked: live=false → K8s KILLS pod.</p>
+            <p><strong>Level 3: Liveness + Readiness (K8s)</strong>: /healthz/live (is process stuck?) vs /healthz/ready (can it handle traffic?). Service starting: live=true, ready=false. DB lost: live=true, ready=false. Deadlocked: live=false, so K8s KILLS the pod.</p>
             <p><strong>Recommendation</strong>: SD health check = Level 1 (shallow, every 5s). Application readiness = Level 2 (deep, every 30s). K8s liveness = Level 0 or 1. NEVER use deep health checks at high frequency with SD.</p>
           </section>
 
@@ -234,7 +234,7 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Graceful Deployment with Service Discovery</h3>
-            <p><strong>Blue-Green</strong>: Deploy v2, register with tag "v2", gradually shift weight v1→v2, deregister v1. <strong>Canary</strong>: Register 1 canary with tag "canary", route 5% to canary via metadata, monitor, promote or deregister. <strong>Connection Draining</strong>: Before deregistration, mark as "draining": SD stops sending new requests, waits 30s for in-flight requests to complete, then fully deregisters.</p>
+            <p><strong>Blue-Green</strong>: Deploy v2, register with tag "v2", gradually shift weight from v1 to v2, deregister v1. <strong>Canary</strong>: Register 1 canary with tag "canary", route 5% to canary via metadata, monitor, promote or deregister. <strong>Connection Draining</strong>: Before deregistration, mark as "draining": SD stops sending new requests, waits 30s for in-flight requests to complete, then fully deregisters.</p>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
@@ -349,14 +349,14 @@ dig payment-svc.service.consul SRV
         <div className="stack-md">
           <section>
             <h3>SD Cluster Failure</h3>
-            <p>Defense layers: 1) Raft cluster with 5 nodes (tolerates 2 failures). 2) If majority lost → cluster read-only. 3) Clients use local cache → continue routing to last-known instances. 4) Client-side health checking as backup. 5) On recovery: services re-register. <strong>Key principle</strong>: Service-to-service calls must NOT depend on SD availability. Client caches must be robust enough to last through SD outages. Graceful degradation: stale routing &gt; no routing.</p>
+            <p>Defense layers: 1) Raft cluster with 5 nodes (tolerates 2 failures). 2) If majority is lost, the cluster becomes read-only. 3) Clients use their local cache and continue routing to last-known instances. 4) Client-side health checking as backup. 5) On recovery: services re-register. <strong>Key principle</strong>: Service-to-service calls must NOT depend on SD availability. Client caches must be robust enough to last through SD outages. Graceful degradation: stale routing &gt; no routing.</p>
           </section>
 
           <section>
             <h3>Race Conditions in Service Discovery</h3>
-            <p><strong>Race 1: Stale Cache During Rolling Deployment</strong>: Service B1 deregisters, but A's cache still has B1 (TTL: 30s). A sends request to B1 → connection refused. Mitigation: client-side retry with next instance, circuit breaker, watch-based (not poll-based) cache refresh, and connection draining (B1 sends "draining" status before deregistering).</p>
+            <p><strong>Race 1: Stale Cache During Rolling Deployment</strong>: Service B1 deregisters, but A's cache still has B1 (TTL: 30s). A sends a request to B1 and gets a connection refused. Mitigation: client-side retry with next instance, circuit breaker, watch-based (not poll-based) cache refresh, and connection draining (B1 sends "draining" status before deregistering).</p>
             <p><strong>Race 2: Split-Brain During Network Partition</strong>: Minority partition (2/5) becomes read-only. Majority partition (3/5) elects new leader. Clients in minority serve stale but valid data. When partition heals: minority catches up via Raft log replay. Key: clients MUST work with stale data during partition.</p>
-            <p><strong>Race 3: Zombie Instance</strong>: Process hangs but TCP port is open. Health check times out. After 3 consecutive timeouts → deregistered. Window: 30 seconds. Solution: passive health check (if actual request fails, immediately mark unhealthy) + shallow every 5s + deep every 30s.</p>
+            <p><strong>Race 3: Zombie Instance</strong>: Process hangs but TCP port is open. Health check times out. After 3 consecutive timeouts, the instance is deregistered. Window: 30 seconds. Solution: passive health check (if actual request fails, immediately mark unhealthy) + shallow every 5s + deep every 30s.</p>
           </section>
         </div>
       ),
@@ -369,7 +369,7 @@ dig payment-svc.service.consul SRV
         <div className="stack-md">
           <section>
             <h3>Client-Side Caching: How It Actually Works</h3>
-            <p>Every service maintains a LOCAL cache of SD data. Update strategy (layered): 1) <strong>WATCH</strong>: blocking query to Consul/etcd (instant notification on change, &lt; 100ms). 2) <strong>POLL</strong>: every 30s, full refresh as backup. 3) <strong>ON-FAILURE</strong>: if request to instance fails, immediately refresh cache for that service. 4) <strong>DISK</strong>: persist cache to disk on exit → load on restart (survives SD outage). Recommended: watch for real-time + TTL=120s as safety net.</p>
+            <p>Every service maintains a LOCAL cache of SD data. Update strategy (layered): 1) <strong>WATCH</strong>: blocking query to Consul/etcd (instant notification on change, &lt; 100ms). 2) <strong>POLL</strong>: every 30s, full refresh as backup. 3) <strong>ON-FAILURE</strong>: if request to instance fails, immediately refresh cache for that service. 4) <strong>DISK</strong>: persist the cache to disk on exit and load it on restart (survives SD outage). Recommended: watch for real-time + TTL=120s as safety net.</p>
           </section>
           <section>
             <h3>Self-Registration vs Third-Party Registration</h3>
@@ -390,13 +390,13 @@ dig payment-svc.service.consul SRV
                   <li>Raft-backed registry tolerates node failures (4 min)</li>
                 </ul>
               </li>
-              <li>Contrast discovery patterns: server-side (LB/K8s Service), client-side (Consul/Eureka), and service mesh (Envoy sidecar) — pick based on latency vs simplicity trade-off.</li>
-              <li>Health check tiers: shallow HTTP <code>/healthz</code> every 5s for SD; deep dependency checks only at low frequency — never deep-check at SD cadence.</li>
+              <li>Contrast discovery patterns: server-side (LB/K8s Service), client-side (Consul/Eureka), and service mesh (Envoy sidecar), and pick based on the latency vs simplicity trade-off.</li>
+              <li>Health check tiers: shallow HTTP <code>/healthz</code> every 5s for SD, with deep dependency checks only at low frequency and never at SD cadence.</li>
               <li>Client-side cache with layered refresh: watch (blocking query) + poll backup + on-failure immediate refresh + disk persistence for SD outage survival.</li>
-              <li>Connection draining before deregistration: mark instance as draining → stop new requests → wait 30s for in-flight → fully deregister.</li>
-              <li>Raft-backed registry (Consul/etcd) tolerates node failures; clients must degrade gracefully to stale cache rather than fail entirely.</li>
-              <li>DNS SRV records as a fallback interface — useful for legacy clients that cannot embed a discovery SDK.</li>
-              <li>Common pitfall: deep health checks that verify database connectivity at 5s intervals — one DB blip deregisters all healthy instances and causes a cascading outage.</li>
+              <li>Connection draining before deregistration: mark the instance as draining, stop new requests, wait 30s for in-flight requests, and then fully deregister.</li>
+              <li>Raft-backed registry (Consul/etcd) tolerates node failures, and clients must degrade gracefully to stale cache rather than fail entirely.</li>
+              <li>DNS SRV records as a fallback interface, which is useful for legacy clients that cannot embed a discovery SDK.</li>
+              <li>Common pitfall: deep health checks that verify database connectivity at 5s intervals, where one DB blip deregisters all healthy instances and causes a cascading outage.</li>
             </ul>
           </section>
         </div>
@@ -408,7 +408,7 @@ dig payment-svc.service.consul SRV
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Service discovery trades consistency against availability — CP registry vs AP gossip with stale cache fallback.</p>
+          <p>Service discovery trades consistency against availability, with a CP registry on one side and AP gossip with stale cache fallback on the other.</p>
           <section>
             <h3>DNS-Based vs API-Based Service Discovery</h3>
             <ContentTable
@@ -427,7 +427,7 @@ dig payment-svc.service.consul SRV
             <h3>Health Check Depth Spectrum</h3>
             <p><strong>Level 0 (TCP)</strong>: &lt; 1ms, catches process crash.</p>
             <p style={{ marginTop: "1rem" }}><strong>Level 1 ⭐ (HTTP Shallow)</strong>: &lt; 5ms, catches HTTP failure. Safe for SD at 5s intervals.</p>
-            <p style={{ marginTop: "1rem" }}><strong>Level 2 (HTTP Deep)</strong>: 10-100ms, catches dependency failures but risks cascading (DB slow → all services marked unhealthy).</p>
+            <p style={{ marginTop: "1rem" }}><strong>Level 2 (HTTP Deep)</strong>: 10-100ms, catches dependency failures but risks cascading (when the DB is slow, all services get marked unhealthy).</p>
             <p style={{ marginTop: "1rem" }}><strong>Level 3 (Liveness + Readiness)</strong>: K8s pattern. SD health check = Level 1. Application readiness = Level 2 (every 30s). K8s liveness = Level 0 or 1. NEVER use deep checks at high frequency.</p>
           </section>
           <section>

@@ -70,7 +70,7 @@ export const content: ProblemContent = {
     "slug": "61-live-streaming-platform",
     "targetLevel": "senior",
     "sheetGuidance": {
-      "arch25": "Start with RTMP ingest → transcode ladder → CDN HLS. Call out 200 Tbps egress as the dominant cost.",
+      "arch25": "Start with RTMP ingest, which feeds the transcode ladder, which in turn feeds CDN HLS delivery. Call out 200 Tbps egress as the dominant cost.",
       "arch50": "Add LL-HLS for <2s latency, chat at 50K msg/sec on top streams, WebSocket fan-out architecture.",
       "arch75": "Staff: 100K concurrent streamers x 600 Gbps ingest, DVR window storage, raid/host redirect, multi-CDN failover."
     },
@@ -92,7 +92,7 @@ export const content: ProblemContent = {
       { "question": "How do you handle a viral channel (200K viewers, 50K msgs/sec)?", "answer": "Video: origin shield + CDN handles scale naturally (same segment served to 200K viewers = 99.9% cache hit). Chat: dedicated WS cluster, message sampling (display 20 msgs/sec max per viewer), 100ms batching via Flink, slow mode (1 msg per 5s per user). Streamer sees priority/moderated messages only.", "level": "senior" },
       { "question": "Standard HLS vs LL-HLS trade-off?", "answer": "Standard: 6s segments, 3-segment buffer = ~18s minimum latency, simple CDN caching. LL-HLS: 1s partial segments, blocking playlist updates, and the CDN must support the LL-HLS spec, yielding ~2s latency. Cost: LL-HLS doubles the origin request rate due to more frequent playlist polls. Use LL-HLS only for interactive streams and standard HLS for 99% of viewers.", "level": "staff" },
       { "question": "How does DVR work for a 4-hour stream?", "answer": "While live, segments also write to an S3 DVR bucket with a rolling 2-hour window, deleting older files via lifecycle policies. Viewer rewind requests segments from the DVR path instead of the live edge. Both use the same transcode output via dual writes. Storage: 4 hr x 2 GB/hr x 100K streams maximum theoretical, though most streams are tiny; capacity is planned on P99 concurrent per streamer.", "level": "staff" },
-      { "question": "What breaks when an ingest server crashes?", "answer": "OBS disconnects. Auto-reconnect to backup ingest POP in 2-5s. Transcoder hot standby resumes. Viewer player buffers 3-5s (absorbs the blip without freeze). If streamer doesn't reconnect in 30s → mark stream offline, trigger VOD packaging.", "level": "senior" }
+      { "question": "What breaks when an ingest server crashes?", "answer": "OBS disconnects. Auto-reconnect to backup ingest POP in 2-5s. Transcoder hot standby resumes. Viewer player buffers 3-5s (absorbs the blip without freeze). If the streamer doesn't reconnect in 30s, mark the stream offline and trigger VOD packaging.", "level": "senior" }
     ],
     "evolution": [
       { "phase": "Phase 1: Single-region RTMP and HLS", "description": "One ingest cluster, FFmpeg transcode, single CDN. Chat on one Redis pub/sub.", "components": ["RTMP ingest", "FFmpeg ladder", "CDN", "Basic WebSocket chat"], "trigger": "10K concurrent streams; chat melts Redis at 5K msg/sec" },
@@ -115,7 +115,7 @@ export const content: ProblemContent = {
         "Egress bandwidth: 200 Tbps via multi-CDN (dominant cost)",
         "Transcoding GPU fleet: ~17K GPUs for 100K concurrent streams",
         "Origin shield storage and egress",
-        "VOD archive: 800 TB/day S3 standard → Infrequent Access"
+        "VOD archive: 800 TB/day in S3 standard, later moved to Infrequent Access"
       ],
       "multiRegion": "Ingest is regional where each streamer connects to the nearest POP. The CDN is global by nature. Chat channel state resides in regional Kafka, and cross-region raids route viewers via geo-DNS. VOD archives replicate to multi-region S3 for playback."
     }
@@ -228,7 +228,7 @@ export const content: ProblemContent = {
                 { quality: "Audio only", resolution: "N/A", fps: "N/A", bitrate: "128 Kbps", encoder: "AAC" },
               ]}
             />
-            <p><strong>Real-time constraint</strong>: 1 second of 1080p 60fps must encode 60 frames across 4 qualities. x264 (CPU) takes ~5ms per frame → 60 x 4 = 1.2s (too slow sequentially). Solution: <strong>Parallel encoding</strong>: each quality on its own CPU core/GPU stream. GPU (NVENC): ~1ms per frame → 240ms total. At 100K concurrent streams: GPU approach needs ~17K GPUs vs 50K servers for CPU. GPU is 3x more cost-effective for live encoding.</p>
+            <p><strong>Real-time constraint</strong>: 1 second of 1080p 60fps must encode 60 frames across 4 qualities. x264 (CPU) takes ~5ms per frame, so 60 x 4 = 1.2s (too slow sequentially). Solution: <strong>Parallel encoding</strong>: each quality on its own CPU core/GPU stream. GPU (NVENC) takes ~1ms per frame, which gives 240ms total. At 100K concurrent streams: GPU approach needs ~17K GPUs vs 50K servers for CPU. GPU is 3x more cost-effective for live encoding.</p>
             <h4>HLS Segment Generation</h4>
             <p>Every 2 seconds, the encoded stream is cut into a segment (segment_000001.ts). The live playlist is updated with a sliding window of the last 3-5 segments. Clients poll the playlist every 1-2 seconds, discover new segments, and download them.</p>
           </section>
@@ -238,7 +238,7 @@ export const content: ProblemContent = {
             <p><strong>Standard HLS latency breakdown</strong>: Encoder buffer (2s) + Segment duration (6s) + Player buffer (18s) + CDN propagation (1s) = ~25-30 seconds.</p>
             <p><strong>How to reduce</strong>:</p>
             <ol>
-              <li><strong>Shorter segments</strong> (2s instead of 6): Reduces segment wait from 6s → 2s, but more HTTP requests and less CDN cache efficiency.</li>
+              <li><strong>Shorter segments</strong> (2s instead of 6): Reduces segment wait from 6s to 2s, but adds more HTTP requests and less CDN cache efficiency.</li>
               <li><strong>LL-HLS with Partial Segments ⭐</strong>: Push 200ms "partial" segments instead of waiting for full 2-second segments. Client downloads partials as produced. Latency: encoder buffer (2s) + partial (0.2s) + CDN (0.5s) + player (0.5s) = ~3 seconds.</li>
               <li><strong>HTTP/2 Server Push</strong>: Server pushes new partials without client polling.</li>
               <li><strong>Preload hints</strong>: Client pre-connects and waits for the next partial before it's ready.</li>
@@ -256,14 +256,14 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Chat System: 50K Messages/Second Per Channel</h3>
-            <p><strong>Architecture</strong>: Client → WebSocket → Chat Gateway → Kafka → Chat Processor (Flink) → Fan-out.</p>
-            <p>Chat Gateway (WebSocket servers): Each server handles 100K WebSocket connections. 50M viewers → 500 WS servers. Viewer sends message → WS server validates → publishes to Kafka topic <code>chat-messages</code> keyed by channel_id.</p>
+            <p><strong>Architecture</strong>: The client sends over a WebSocket to the Chat Gateway, which publishes to Kafka, from which the Chat Processor (Flink) consumes and hands off to Fan-out.</p>
+            <p>Chat Gateway (WebSocket servers): Each server handles 100K WebSocket connections. 50M viewers therefore need 500 WS servers. When a viewer sends a message, the WS server validates it and then publishes it to Kafka topic <code>chat-messages</code> keyed by channel_id.</p>
             <p>Chat Processor (Flink) handles: rate limiting (max 1 msg per 1.5s per user), spam filter, banned words, subscriber checks, and emote parsing.</p>
             <p><strong>Fan-out: The Scaling Challenge</strong>: 200K viewers x 50K msgs/sec = 10B pushes/sec (impossible). Solutions:</p>
             <ul>
-              <li><strong>Message batching</strong>: Batch messages per 100ms window → 1 batch per 100ms.</li>
-              <li><strong>Message sampling</strong>: Show only 20 msgs/sec to each viewer (randomly sampled); highlighted messages always shown. Result: 200K x 20 = 4M pushes/sec (manageable).</li>
-              <li><strong>Redis Pub/Sub</strong>: Each WS server subscribes to Redis Pub/Sub for channels its clients watch. 1 Redis publish → 500 server deliveries → each delivers to ~400 local clients.</li>
+              <li><strong>Message batching</strong>: Batch messages per 100ms window, giving 1 batch per 100ms.</li>
+              <li><strong>Message sampling</strong>: Show only 20 msgs/sec to each viewer (randomly sampled), while highlighted messages are always shown. Result: 200K x 20 = 4M pushes/sec (manageable).</li>
+              <li><strong>Redis Pub/Sub</strong>: Each WS server subscribes to Redis Pub/Sub for channels its clients watch. 1 Redis publish fans out to 500 server deliveries, and each delivers to ~400 local clients.</li>
               <li><strong>Sharding hot channels</strong>: Top 10 channels get dedicated chat infrastructure.</li>
             </ul>
           </section>
@@ -272,7 +272,7 @@ export const content: ProblemContent = {
             <h3>VOD: Automatic Stream Archive</h3>
             <p>During live stream: HLS segments are copied to S3 "vod-archive" bucket. After stream ends: generate complete HLS manifest, DASH manifest, thumbnail, optionally split into chapters, run content moderation, and make available for on-demand playback.</p>
             <p>Storage: 800 TB/day. Retention: 60 days (Twitch standard). Cost optimization: first 7 days on S3 Standard, 7-60 days on S3 Infrequent Access (50% cheaper).</p>
-            <p><strong>Clips</strong>: Viewer clicks "Clip" → capture last 60 seconds from HLS segments → concatenate into MP4 → transcode to clip format → store permanently.</p>
+            <p><strong>Clips</strong>: When a viewer clicks "Clip", the system captures the last 60 seconds from the HLS segments, concatenates them into an MP4, transcodes it to the clip format, and stores it permanently.</p>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
@@ -457,17 +457,17 @@ Bucket: clips (permanent)
           <ContentTable
             headers={["Concern", "Solution"]}
             rows={[
-              { concern: "Ingest server crash", solution: "Streamer's software auto-reconnects to backup ingest server; 2-5 sec gap" },
-              { concern: "Transcoder crash", solution: "Hot standby transcoder per stream; failover in < 1 second" },
+              { concern: "Ingest server crash", solution: "Streamer's software auto-reconnects to backup ingest server, leaving a 2-5 sec gap" },
+              { concern: "Transcoder crash", solution: "Hot standby transcoder per stream, with failover in < 1 second" },
               { concern: "CDN edge failure", solution: "CDN auto-routes to next nearest PoP; viewer sees brief rebuffer" },
-              { concern: "Origin storage failure", solution: "S3 11 nines durability; origin shield with multiple backends" },
-              { concern: "Chat server crash", solution: "WS reconnect → new server; message history replayed from Kafka" },
+              { concern: "Origin storage failure", solution: "S3 11 nines durability, plus an origin shield with multiple backends" },
+              { concern: "Chat server crash", solution: "The client reconnects over WS to a new server, and message history is replayed from Kafka" },
               { concern: "Viewer count drift", solution: "Periodic reconciliation: count actual WS connections per stream" },
               { concern: "Stream key leaked", solution: "Streamer can regenerate stream key instantly; invalidate old key" },
             ]}
           />
           <section>
-            <h3>Handling a Stream That Goes Viral (1K → 500K Viewers in Minutes)</h3>
+            <h3>Handling a Stream That Goes Viral (1K to 500K Viewers in Minutes)</h3>
             <p><strong>CDN cache</strong>: Before viral, segments cached at 2-3 PoPs. After viral, viewers from 100+ PoPs. Solution: origin shield (absorbs 90% edge misses), CDN pre-push to all PoPs when viewer count &gt; 50K, and multi-origin replication.</p>
             <p><strong>Transcoding</strong>: Migrate to dedicated transcoder (seamless, &lt; 1s gap). Add more quality options for ABR.</p>
             <p><strong>Chat</strong>: Migrate channel to dedicated chat cluster, enable message sampling, add slow mode (1 msg per 5s per user).</p>

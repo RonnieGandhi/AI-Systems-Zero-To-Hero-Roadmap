@@ -15936,34 +15936,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
 
 export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   {
-    "text": "Game Leaderboard (Min-Heap/Skip List) Low Level Design",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Game Leaderboard (Min Heap/Skip List) Low Level Design",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Game Leaderboard (Min-Heap/Skip List) Machine Coding",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Game Leaderboard (Min Heap/Skip List) Machine Coding",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
     "text": "Search Ranking (Learning to Rank) Low Level Design",
     "href": "/machine-coding/problems/100-search-ranking",
     "slug": "100-search-ranking",
@@ -16111,6 +16083,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 45
   },
   {
+    "text": "Game Leaderboard (Skip List) Low Level Design",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
     "text": "Text Editor with Undo and Redo Machine Coding",
     "href": "/machine-coding/problems/105-text-editor-undo-redo",
     "slug": "105-text-editor-undo-redo",
@@ -16191,20 +16170,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Shopping Cart (Guest Merge) Low Level Design",
     "href": "/machine-coding/problems/85-shopping-cart-merge",
     "slug": "85-shopping-cart-merge",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Design Game Leaderboard (Min-Heap/Skip List)",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Design Game Leaderboard (Min Heap/Skip List)",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
     "wordBoundary": true,
     "priority": 45
   },
@@ -16310,6 +16275,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Tinder Advanced (Elo/Glicko) Machine Coding",
     "href": "/machine-coding/problems/82-tinder-advanced",
     "slug": "82-tinder-advanced",
+    "wordBoundary": true,
+    "priority": 45
+  },
+  {
+    "text": "Game Leaderboard (Skip List) Machine Coding",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
     "wordBoundary": true,
     "priority": 45
   },
@@ -16562,20 +16534,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Foursquare Check In System Machine Coding",
     "href": "/machine-coding/problems/79-foursquare-checkin",
     "slug": "79-foursquare-checkin",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Game Leaderboard (Min-Heap/Skip List) LLD",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 45
-  },
-  {
-    "text": "Game Leaderboard (Min Heap/Skip List) LLD",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
     "wordBoundary": true,
     "priority": 45
   },
@@ -17161,20 +17119,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 42
   },
   {
-    "text": "Game Leaderboard (Min-Heap/Skip List)",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 42
-  },
-  {
-    "text": "Game Leaderboard (Min Heap/Skip List)",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 42
-  },
-  {
     "text": "Design Text Editor with Undo and Redo",
     "href": "/machine-coding/problems/105-text-editor-undo-redo",
     "slug": "105-text-editor-undo-redo",
@@ -17605,6 +17549,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Surge Pricing Engine Machine Coding",
     "href": "/machine-coding/problems/91-surge-pricing",
     "slug": "91-surge-pricing",
+    "wordBoundary": true,
+    "priority": 40
+  },
+  {
+    "text": "Design Game Leaderboard (Skip List)",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
     "wordBoundary": true,
     "priority": 40
   },
@@ -18543,6 +18494,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Crypto Exchange Low Level Design",
     "href": "/machine-coding/problems/95-crypto-exchange",
     "slug": "95-crypto-exchange",
+    "wordBoundary": true,
+    "priority": 37
+  },
+  {
+    "text": "Game Leaderboard (Skip List) LLD",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
     "wordBoundary": true,
     "priority": 37
   },
@@ -20234,6 +20192,13 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 33
   },
   {
+    "text": "Game Leaderboard (Skip List)",
+    "href": "/machine-coding/problems/96-leaderboard-games",
+    "slug": "96-leaderboard-games",
+    "wordBoundary": true,
+    "priority": 33
+  },
+  {
     "text": "Feature Store Machine Coding",
     "href": "/machine-coding/problems/99-feature-store",
     "slug": "99-feature-store",
@@ -21158,20 +21123,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 30
   },
   {
-    "text": "Min-Heap Low Level Design",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 30
-  },
-  {
-    "text": "Min Heap Low Level Design",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 30
-  },
-  {
     "text": "Design Feature Store (ML)",
     "href": "/machine-coding/problems/99-feature-store",
     "slug": "99-feature-store",
@@ -21796,20 +21747,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Design Game Leaderboard",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
-    "text": "Min-Heap Machine Coding",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
-    "text": "Min Heap Machine Coding",
     "href": "/machine-coding/problems/96-leaderboard-games",
     "slug": "96-leaderboard-games",
     "wordBoundary": true,
@@ -24378,20 +24315,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 20
   },
   {
-    "text": "Design Min-Heap",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 20
-  },
-  {
-    "text": "Design Min Heap",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 20
-  },
-  {
     "text": "Shared Calendar",
     "href": "/machine-coding/problems/97-shared-calendar",
     "slug": "97-shared-calendar",
@@ -25069,20 +24992,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 17
   },
   {
-    "text": "Min-Heap LLD",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 17
-  },
-  {
-    "text": "Min Heap LLD",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 17
-  },
-  {
     "text": "Connect Four",
     "href": "/machine-coding/problems/107-connect-four",
     "slug": "107-connect-four",
@@ -25428,20 +25337,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Advanced",
     "href": "/machine-coding/problems/92-digital-wallet-advanced",
     "slug": "92-digital-wallet-advanced",
-    "wordBoundary": true,
-    "priority": 13
-  },
-  {
-    "text": "Min-Heap",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
-    "wordBoundary": true,
-    "priority": 13
-  },
-  {
-    "text": "Min Heap",
-    "href": "/machine-coding/problems/96-leaderboard-games",
-    "slug": "96-leaderboard-games",
     "wordBoundary": true,
     "priority": 13
   },

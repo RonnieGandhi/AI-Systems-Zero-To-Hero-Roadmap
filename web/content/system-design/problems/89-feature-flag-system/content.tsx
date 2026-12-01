@@ -16,7 +16,7 @@ const capacityRows = [
 
 const ftRows = [
   { concern: "SDK disk cache", solution: "Survives restart; fallback when relay unreachable" },
-  { concern: "Default values", solution: "Flag not found → hardcoded default" },
+  { concern: "Default values", solution: "A flag that is not found falls back to a hardcoded default" },
   { concern: "Streaming + polling", solution: "SSE primary, 30s poll backup, disk cache last resort" },
   { concern: "PostgreSQL replicas", solution: "Read replicas for API reads" },
   { concern: "Kafka RF=3", solution: "Change events survive broker failure" },
@@ -87,7 +87,7 @@ export const content: ProblemContent = {
       "clarifyingQuestions": [
         { "question": "Server-side evaluation or client-side SDK?", "why": "Client-side = zero latency but stale config; server-side = fresh but adds network hop per eval." },
         { "question": "Percentage rollout or explicit user targeting?", "why": "hash(user_id) % 100 for sticky percentage; explicit lists for beta testers." },
-        { "question": "Kill switch propagation SLA — seconds or minutes?", "why": "A bad deploy needs flag flip to reach all 100K instances within seconds." },
+        { "question": "What is the kill switch propagation SLA, seconds or minutes?", "why": "A bad deploy needs flag flip to reach all 100K instances within seconds." },
         { "question": "Flag dependencies (flag B requires flag A enabled)?", "why": "2K active flags with dependencies need evaluation order and conflict detection." }
       ],
       "inScope": [
@@ -109,17 +109,17 @@ export const content: ProblemContent = {
       ]
     },
     "probes": [
-      { "question": "How would you design Flag evaluation engine?", "answer": "Invariant: flag check adds < 1ms to request path. SDK loads full flag config (~50 KB for 2K flags) into memory on startup. Evaluation: check rules in order (user segment → percentage → default). Pure in-memory, no network call. Config refresh via SSE stream from relay server. Disk cache survives restart. 12K evals/sec per instance x 100K instances. Alert on SDK config age > 60s.", "level": "senior" },
-      { "question": "How would you design percentage rollouts?", "answer": "Invariant: same user always gets same variant. hash(flag_key + user_id) % 100 < rollout_percentage → enabled. Sticky across sessions and devices (tied to user_id, not session). Changing percentage from 10% to 20% adds new users, never removes existing. ~50 flag changes/day via admin API → Kafka → relay push. Alternative (random per request) breaks user experience consistency.", "level": "senior" },
+      { "question": "How would you design Flag evaluation engine?", "answer": "Invariant: flag check adds < 1ms to request path. SDK loads full flag config (~50 KB for 2K flags) into memory on startup. Evaluation: check rules in order, starting with user segment, then percentage, then default. Pure in-memory, no network call. Config refresh via SSE stream from relay server. Disk cache survives restart. 12K evals/sec per instance x 100K instances. Alert on SDK config age > 60s.", "level": "senior" },
+      { "question": "How would you design percentage rollouts?", "answer": "Invariant: same user always gets same variant. a user is enabled when hash(flag_key + user_id) % 100 < rollout_percentage. Sticky across sessions and devices (tied to user_id, not session). Changing percentage from 10% to 20% adds new users, never removes existing. ~50 flag changes/day go through the admin API, then Kafka, then a relay push. Alternative (random per request) breaks user experience consistency.", "level": "senior" },
       { "question": "How would you design user segmentation?", "answer": "Invariant: beta testers and enterprise customers get targeted experiences. Segment rules: user attributes (plan=tier_enterprise, country=US, created_at > date). Evaluated before percentage rollout. Explicit user ID allowlist for internal testing. Segments cached in SDK config payload. 2K active flags with ~100 segment definitions.", "level": "senior" },
-      { "question": "How would you design kill switches?", "answer": "Invariant: bad feature disabled globally within 30 seconds. Kill switch = flag set to 0% rollout + default=false. Admin flips → PostgreSQL → Kafka event → relay SSE push → all 100K SDKs update within 30s. Polling fallback every 30s if SSE disconnected. Disk cache as last resort. Audit trail on every flag change. Alternative (redeploy to disable) takes minutes and risks further damage.", "level": "staff" },
+      { "question": "How would you design kill switches?", "answer": "Invariant: bad feature disabled globally within 30 seconds. Kill switch = flag set to 0% rollout + default=false. An admin flips the flag, which is written to PostgreSQL, published as a Kafka event, and pushed by the relay over SSE, so all 100K SDKs update within 30s. Polling fallback every 30s if SSE disconnected. Disk cache as last resort. Audit trail on every flag change. Alternative (redeploy to disable) takes minutes and risks further damage.", "level": "staff" },
       { "question": "How would you design flag dependency graph?", "answer": "Invariant: dependent flags respect parent state. Flag B (new_checkout) requires Flag A (new_payment_api) = true. Evaluation: check dependencies first; if parent disabled, child returns false regardless of own rules. DAG stored in config; cycle detection on flag creation. Topological sort determines evaluation order. Prevents enabling checkout redesign without payment backend ready.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Relay server SSE fan-out — 100K SDK connections becomes 1M; each flag change pushes to all connections (~1.7 MB/sec becomes 17 MB/sec). Fix: regional relay servers, coalesce changes (batch push every 100ms), connection pooling. Alert on relay push latency > 5s.", "level": "senior" }
+      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Relay server SSE fan-out. 100K SDK connections becomes 1M, so each flag change pushes to all connections (~1.7 MB/sec becomes 17 MB/sec). Fix: regional relay servers, coalesce changes (batch push every 100ms), connection pooling. Alert on relay push latency > 5s.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1 — Config file flags", "description": "Feature flags in config files deployed with code. No runtime changes.", "components": ["Config file per environment", "Deploy pipeline", "Manual flag toggle"], "trigger": "Need runtime flag changes without deploy" },
-      { "phase": "Phase 2 — SDK + relay", "description": "Client SDK with local eval, SSE config push, disk cache. Admin UI for flag management. Percentage rollouts.", "components": ["Client SDK", "Relay server (SSE)", "Admin API + PostgreSQL", "Kafka change events"], "trigger": "100K SDK instances or need kill switches" },
-      { "phase": "Phase 3 — Enterprise platform", "description": "User segmentation, flag dependencies, audit trail, multi-region relays. Integration with A/B testing platform.", "components": ["Segment engine", "Dependency DAG", "Multi-region relays", "Audit + approval workflow"], "trigger": "Compliance audit or flag interaction causes production incident" }
+      { "phase": "Phase 1: Config file flags", "description": "Feature flags in config files deployed with code. No runtime changes.", "components": ["Config file per environment", "Deploy pipeline", "Manual flag toggle"], "trigger": "Need runtime flag changes without deploy" },
+      { "phase": "Phase 2: SDK + relay", "description": "Client SDK with local eval, SSE config push, disk cache. Admin UI for flag management. Percentage rollouts.", "components": ["Client SDK", "Relay server (SSE)", "Admin API + PostgreSQL", "Kafka change events"], "trigger": "100K SDK instances or need kill switches" },
+      { "phase": "Phase 3: Enterprise platform", "description": "User segmentation, flag dependencies, audit trail, multi-region relays. Integration with A/B testing platform.", "components": ["Segment engine", "Dependency DAG", "Multi-region relays", "Audit + approval workflow"], "trigger": "Compliance audit or flag interaction causes production incident" }
     ],
     "operational": {
       "slos": [
@@ -134,7 +134,7 @@ export const content: ProblemContent = {
         { "scenario": "Flag dependency cycle causes evaluation hang", "detection": "SDK evaluation timeout; CPU spike on flag check", "mitigation": "Cycle detection on flag save; evaluation timeout (5ms max); break cycle by disabling lowest-priority flag" }
       ],
       "costDrivers": ["Relay server connections (100K SSE long-polls)", "Kafka change event throughput (~50/day, low volume)", "PostgreSQL for flag definitions (small, 2K active flags)", "SDK bandwidth (50 KB config x 100K instances on change)"],
-      "multiRegion": "Regional relay servers push config to local SDK instances. Flag definitions authoritative in primary region; replicated to regional PostgreSQL read replicas. Kill switch propagates to all regions within 30s via Kafka → regional relays."
+      "multiRegion": "Regional relay servers push config to local SDK instances. Flag definitions authoritative in primary region; replicated to regional PostgreSQL read replicas. Kill switch propagates to all regions within 30s via Kafka and then the regional relays."
     }
   },
   title: "Design a Feature Flag System",
@@ -150,7 +150,7 @@ export const content: ProblemContent = {
           <ul>
             <li>Create, update, and delete feature flags (boolean, string, number, JSON variants)</li>
             <li>Target flags by user ID, user attributes (country, plan, device), percentage rollout</li>
-            <li>Gradual rollout: 1% → 5% → 25% → 50% → 100% (with rollback at any point)</li>
+            <li>Gradual rollout in steps of 1%, 5%, 25%, 50%, and then 100% (with rollback at any point)</li>
             <li>A/B testing integration: assign users to experiment variants deterministically</li>
             <li>Kill switch: instantly disable a feature globally in &lt; 5 seconds</li>
             <li>Flag dependencies: flag B requires flag A to be enabled</li>
@@ -168,7 +168,7 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about sub-microsecond local evaluation and kill-switch propagation under 5 seconds. Flag checks run on every request — they must never add a network hop on the hot path.</p>
+          <p>Your interviewer will care most about sub-microsecond local evaluation and kill-switch propagation under 5 seconds. Flag checks run on every request, so they must never add a network hop on the hot path.</p>
           <ul>
             <li><strong>Ultra-Low Latency</strong>: Flag evaluation in &lt; 1µs (local in-memory, no network call)</li>
             <li><strong>High Availability</strong>: 99.999%: flag evaluation must never fail (default fallback)</li>
@@ -198,10 +198,10 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: SDK local evaluation in &lt;1ms — relay pushes config via SSE; never hit the database per flag check on the hot path.</p>
+            <p className="text-sm text-muted">In the room: SDK local evaluation in &lt;1ms, with the relay pushing config via SSE, so you never hit the database per flag check on the hot path.</p>
           </div>
 
-          <p>Walk your interviewer through the local-eval vs push-refresh split. SDKs evaluate flags locally from an in-memory config cache, refreshed via SSE push from regional relay servers when flag definitions change in the admin API — I draw evaluation as a pure in-process hash lookup with no network on the hot path.</p>
+          <p>Walk your interviewer through the local-eval vs push-refresh split. SDKs evaluate flags locally from an in-memory config cache, refreshed via SSE push from regional relay servers when flag definitions change in the admin API. I draw evaluation as a pure in-process hash lookup with no network on the hot path.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
       ),
@@ -212,16 +212,16 @@ export const content: ProblemContent = {
       icon: "⇌",
       content: (
         <div className="stack-md">
-          <p>I start with the flag relay because 100K SDKs polling the database directly would kill it — relay multiplexes one Kafka consumer into SSE pushes.</p>
+          <p>I start with the flag relay because 100K SDKs polling the database directly would kill it, and the relay multiplexes one Kafka consumer into SSE pushes.</p>
           <section>
-            <p>The relay is the scaling bottleneck for config propagation — explain regional deployment and ~10K SSE connections per relay instance.</p>
+            <p>The relay is the scaling bottleneck for config propagation, so explain regional deployment and ~10K SSE connections per relay instance.</p>
             <h3>Flag Relay Service</h3>
-            <p><strong>Why a dedicated relay?</strong> Direct DB polling from 100K SDKs = 100K queries/sec → DB dies. Relay multiplexes: 1 Kafka consumer → 100K SSE pushes.</p>
+            <p><strong>Why a dedicated relay?</strong> Direct DB polling from 100K SDKs means 100K queries/sec, and the DB dies. The relay multiplexes instead: 1 Kafka consumer feeds 100K SSE pushes.</p>
             <p><strong>Scaling</strong>: 1 relay handles ~10K SSE connections. 10 relays per region.</p>
-            <p><strong>Regional deployment</strong>: us-east, eu-west, ap-south → low latency push.</p>
+            <p><strong>Regional deployment</strong>: us-east, eu-west, and ap-south, which gives low latency push.</p>
           </section>
           <section>
-            <p>Deterministic MurmurHash rollout is the core algorithm — users must never flip between on and off when you increase percentage.</p>
+            <p>Deterministic MurmurHash rollout is the core algorithm, because users must never flip between on and off when you increase percentage.</p>
             <h3>Deterministic Percentage Rollout (Key Algorithm)</h3>
             <CodeBlock language="text" code={`bucket = murmurhash3(flag_key + ":" + user_id) % 100
 
@@ -352,15 +352,15 @@ SET flag_version:production 42`} />
           />
           <section>
             <h3>SDK Resilience</h3>
-            <p>Startup: disk cache → relay fetch → defaults. Runtime: streaming → polling → cache. Evaluation NEVER makes a network call.</p>
+            <p>Startup uses the disk cache first, then a relay fetch, then the defaults. Runtime uses streaming first, then polling, then the cache. Evaluation NEVER makes a network call.</p>
           </section>
           <section>
             <h3>Concurrent Flag Updates</h3>
-            <p>Optimistic locking: <code>UPDATE ... WHERE version = $expected</code>. Conflict → 409, UI shows diff.</p>
+            <p>Optimistic locking: <code>UPDATE ... WHERE version = $expected</code>. A conflict returns 409 and the UI shows the diff.</p>
           </section>
           <section>
             <h3>Relay Failure</h3>
-            <p>SDKs detect disconnect → reconnect to another relay → send last_seen_version → receive delta. If ALL relays down → poll API. If API down → use cached flags.</p>
+            <p>SDKs detect the disconnect, reconnect to another relay, send last_seen_version, and receive the delta. If ALL relays are down, they poll the API. If the API is down, they use cached flags.</p>
           </section>
         </div>
       ),
@@ -384,13 +384,13 @@ SET flag_version:production 42`} />
                   <li>Disk cache survives relay restart (8 min)</li>
                 </ul>
               </li>
-              <li>Separate admin plane (flag definitions in PostgreSQL) from data plane (SDK local evaluation) — relay pushes snapshots; the hot path never hits the DB per request.</li>
-              <li>Deterministic percentage rollout: <code>murmurhash3(flag_key + &quot;:&quot; + user_id) % 100</code> — monotonic increase means users never lose access when rollout expands from 25% to 50%.</li>
-              <li>SDK evaluates flags locally with zero network calls on the hot path — relay/SSE pushes updates; disk cache → relay → defaults is the fallback chain.</li>
-              <li>Flag relay multiplexes 100K SDK connections through Kafka consumers — direct DB polling from every SDK instance kills the database.</li>
+              <li>Separate admin plane (flag definitions in PostgreSQL) from data plane (SDK local evaluation). The relay pushes snapshots, so the hot path never hits the DB per request.</li>
+              <li>Deterministic percentage rollout: <code>murmurhash3(flag_key + &quot;:&quot; + user_id) % 100</code>. Because the increase is monotonic, users never lose access when rollout expands from 25% to 50%.</li>
+              <li>SDK evaluates flags locally with zero network calls on the hot path. The relay pushes updates over SSE, and the fallback chain is the disk cache, then the relay, then the defaults.</li>
+              <li>Flag relay multiplexes 100K SDK connections through Kafka consumers, because direct DB polling from every SDK instance kills the database.</li>
               <li>Experiment layers with independent hash seeds prevent correlated flag assignments across overlapping experiments.</li>
               <li>Optimistic locking on flag updates (<code>WHERE version = $expected</code>) prevents silent overwrites during concurrent admin edits.</li>
-              <li>Common pitfall: random per-request rollout — users flip between variants on every page load, breaking experiments and eroding trust in gradual releases.</li>
+              <li>Common pitfall: random per-request rollout, where users flip between variants on every page load, breaking experiments and eroding trust in gradual releases.</li>
             </ul>
           </section>
         </div>
@@ -402,7 +402,7 @@ SET flag_version:production 42`} />
       icon: "⇆",
       content: (
         <div className="stack-md">
-          <p>Feature flags trade evaluation speed against config freshness — local SDK cache vs server-side evaluation.</p>
+          <p>Feature flags trade evaluation speed against config freshness, with a local SDK cache on one side and server-side evaluation on the other.</p>
           <section>
             <h3>Full Snapshot Push vs Delta Updates</h3>
             <CodeBlock language="text" code={`Full Snapshot (this design, LaunchDarkly approach):

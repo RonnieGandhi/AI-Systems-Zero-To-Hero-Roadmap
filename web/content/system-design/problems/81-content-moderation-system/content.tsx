@@ -87,7 +87,7 @@ export const content: ProblemContent = {
     "slug": "81-content-moderation-system",
     "targetLevel": "staff",
     "sheetGuidance": {
-      "arch25": "Tiered pipeline: regex → ML → human queue. Text < 50ms, image < 200ms, video sampled.",
+      "arch25": "Tiered pipeline of regex, then ML, then a human queue. Text < 50ms, image < 200ms, video sampled.",
       "arch50": "610M items/day, ~1% to human review (5M cases, 15K reviewers). Fail-close new accounts.",
       "arch75": "Multi-modal fusion, regional policy versions, appeal workflow with audit trail."
     },
@@ -132,7 +132,7 @@ export const content: ProblemContent = {
     "probes": [
       {
         "question": "How would you design Multi-modal detection (text, image, video)?",
-        "answer": "Invariant: harmful content removed before reaching users. Text: Bloom filter (< 1ms) → DistilBERT batch on GPU (50ms for 32 texts). Image: PhotoDNA hash (< 10ms) → EfficientNet (200ms). Video: sample key frames every 2s (300 frames/10min), parallel image pipeline. ~6K text/sec, ~1.2K images/sec, ~120 videos/sec. Alert on GPU queue depth. Alternative (single model for all modalities) misses modality-specific signals.",
+        "answer": "Invariant: harmful content removed before reaching users. Text passes a Bloom filter (< 1ms) and then a DistilBERT batch on GPU (50ms for 32 texts). Image passes a PhotoDNA hash (< 10ms) and then EfficientNet (200ms). Video: sample key frames every 2s (300 frames/10min), parallel image pipeline. ~6K text/sec, ~1.2K images/sec, ~120 videos/sec. Alert on GPU queue depth. Alternative (single model for all modalities) misses modality-specific signals.",
         "level": "senior"
       },
       {
@@ -142,7 +142,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "How would you design appeal flow?",
-        "answer": "Invariant: wrongly removed content is restored within 48 hours. User submits appeal → separate reviewer pool (not original reviewer). Appeal queue prioritized by account age and prior false-positive rate. If appeal upheld, restore content + train classifier on false positive. Track appeal overturn rate per reviewer; > 10% triggers retraining.",
+        "answer": "Invariant: wrongly removed content is restored within 48 hours. The user submits an appeal, which goes to a separate reviewer pool (not the original reviewer). Appeal queue prioritized by account age and prior false-positive rate. If appeal upheld, restore content + train classifier on false positive. Track appeal overturn rate per reviewer; > 10% triggers retraining.",
         "level": "senior"
       },
       {
@@ -574,7 +574,7 @@ Prevention: shared industry hash databases (GIFCT, PhotoDNA/NCMEC)`} />
                 <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
                 <ul className="minute-cut-list">
                   <li>Multi-modal pipeline with different latency per type (5 min)</li>
-                  <li>Tiered filtering: Bloom + regex → ML classifier (6 min)</li>
+                  <li>Tiered filtering: Bloom and regex first, then the ML classifier (6 min)</li>
                   <li>Image path: PhotoDNA hash match for CSAM first (5 min)</li>
                   <li>Three-way action: auto-remove, review queue, allow (5 min)</li>
                   <li>Human review queue prioritized by severity x reach (4 min)</li>

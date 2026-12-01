@@ -553,7 +553,7 @@ Scale path: read replicas for analytics, ES for search, Redis for hot counts.`} 
           <section>
             <h3>Elasticsearch vs PostGIS for Venue Search</h3>
             <p><strong>PostGIS</strong>: accurate spatial queries, complex polygon filters, but ~100 QPS per shard without tuning. Good for admin/backfill.</p>
-            <p><strong>Elasticsearch geo_query</strong>: inverted index + geo hash grid → 10K+ QPS with filters (category, rating, price). Slight staleness (CDC lag ~1s) acceptable for search. Recommendation: ES for user-facing; PostGIS as source of truth synced via Debezium CDC.</p>
+            <p><strong>Elasticsearch geo_query</strong>: an inverted index plus a geo hash grid delivers 10K+ QPS with filters (category, rating, price). Slight staleness (CDC lag ~1s) acceptable for search. Recommendation: ES for user-facing; PostGIS as source of truth synced via Debezium CDC.</p>
           </section>
         </div>
       ),

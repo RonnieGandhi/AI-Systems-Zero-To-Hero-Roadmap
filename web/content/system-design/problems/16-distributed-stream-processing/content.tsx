@@ -948,7 +948,7 @@ export const content: ProblemContent = {
           <ul>
             <li><strong>Low Latency</strong>: Sub-100ms (p99) operator and non-windowed processing latency for streaming filters and stateless transformations, while windowed event-time end-to-end delivery additionally depends on watermark progression and allowed lateness (&lt; 5s p99 scenario operational SLO)</li>
             <li><strong>High Throughput</strong>: 10M+ events/sec per job, while the cluster handles 100M+ events/sec</li>
-            <li><strong>Delivery Semantics</strong>: Configurable per pipeline—at-least-once baseline for high-volume analytics, and end-to-end exactly-once (or effectively-once via idempotent upserts) for financial and audit ledgers to guarantee zero duplicate side effects</li>
+            <li><strong>Delivery Semantics</strong>: Configurable per pipeline, with an at-least-once baseline for high-volume analytics, and end-to-end exactly-once (or effectively-once via idempotent upserts) for financial and audit ledgers to guarantee zero duplicate side effects</li>
             <li><strong>Scalability</strong>: Horizontal scaling by adding TaskManagers to increase parallelism</li>
             <li><strong>Fault Tolerance &amp; RTO</strong>: Automatic recovery from TaskManager failures with a target RTO &lt; 5 minutes, and typical illustrative recovery taking approximately 30–120 seconds depending on state size, container startup, and replay</li>
             <li><strong>Stateful at Scale</strong>: Terabyte-scale keyed state per job backed by RocksDB</li>

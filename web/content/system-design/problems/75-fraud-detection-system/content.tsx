@@ -90,7 +90,7 @@ export const content: ProblemContent = {
       "clarifyingQuestions": [
         {
           "question": "Fail-open or fail-close when fraud service is down?",
-          "why": "Fail-open loses money; fail-close blocks revenue. Tier by txn amount: allow < $20, decline > $500."
+          "why": "Fail-open loses money; fail-close blocks revenue. Tier by txn amount: allow below $50 for accounts older than 90 days, decline above $500, and queue the band in between for async review."
         },
         {
           "question": "Precision vs recall trade-off?",
@@ -136,7 +136,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "How would you design graph-based fraud rings?",
-        "answer": "Nightly batch builds graph: edges between users sharing device_id, card fingerprint, shipping address, IP /24. Connected components with > 5 nodes and high chargeback rate flagged as rings. Precompute ring_score feature for sync path. Real-time: new txn linking two known-fraud nodes → instant block. Alternative (sync graph traversal) exceeds 100ms at 50K QPS.",
+        "answer": "Nightly batch builds graph: edges between users sharing device_id, card fingerprint, shipping address, IP /24. Connected components with > 5 nodes and high chargeback rate flagged as rings. Precompute ring_score feature for sync path. Real-time: a new txn linking two known-fraud nodes triggers an instant block. Alternative (sync graph traversal) exceeds 100ms at 50K QPS.",
         "level": "senior"
       },
       {
@@ -222,7 +222,7 @@ export const content: ProblemContent = {
         {
           "scenario": "Feature store Redis down",
           "detection": "Feature fetch timeout > 30ms; elevated review queue volume",
-          "mitigation": "Degrade to rules-only with reduced confidence; increase review threshold; fail-open < $20"
+          "mitigation": "Degrade to rules-only with reduced confidence; increase review threshold; fail-open below $50 for accounts older than 90 days"
         },
         {
           "scenario": "New fraud ring undetected for 48h",
@@ -321,10 +321,10 @@ export const content: ProblemContent = {
             <p>200 features per transaction, computed in &lt; 30 ms:</p>
             <ul>
               <li><strong>Real-time features</strong> (Redis, &lt; 5 ms): transaction_count_last_1h, transaction_amount_last_24h, unique_merchants_last_7d, device_fingerprint_seen_before, ip_address_country</li>
-              <li><strong>Historical features</strong> (pre-computed, ClickHouse → Redis cache): avg_transaction_amount_30d, typical_transaction_hour, account_age_days</li>
+              <li><strong>Historical features</strong> (pre-computed in ClickHouse and cached in Redis): avg_transaction_amount_30d, typical_transaction_hour, account_age_days</li>
               <li><strong>Derived features</strong> (computed at scoring time): amount_deviation, geo_velocity (distance_from_last_txn / time_since_last_txn), is_new_device, is_new_merchant</li>
             </ul>
-            <p><strong>Feature store architecture</strong>: Flink consumes transaction events → updates real-time features in Redis. Spark (nightly) computes historical features. At scoring time: Feature Service reads from Redis → constructs 200-dim feature vector.</p>
+            <p><strong>Feature store architecture</strong>: Flink consumes transaction events and updates real-time features in Redis. Spark (nightly) computes historical features. At scoring time, the Feature Service reads from Redis and constructs a 200-dim feature vector.</p>
           </section>
 
           <section>
@@ -490,7 +490,7 @@ CREATE TABLE fraud_cases (
                 </ul>
               </li>
               <li>Frame as a latency-budget problem: scoring must complete in &lt;50 ms, prioritizing rules first (deterministic, explainable) and ML second (novel patterns).</li>
-              <li>Walk through the tiered pipeline: rule engine blocks known patterns instantly → feature store lookup → ML model score → decision (allow/review/decline).</li>
+              <li>Walk through the tiered pipeline: the rule engine blocks known patterns instantly, then a feature store lookup feeds the ML model score, which produces the decision (allow/review/decline).</li>
               <li>Explain feature freshness: Flink-updated velocity counters in Redis with staleness detection that biases toward REVIEW when features lag.</li>
               <li>Cover hybrid fail-open/fail-close: auto-allow low-amount trusted users, auto-decline high-amount when scorer is down, queue medium for async review.</li>
               <li>Mention offline GNN batch pipeline for fraud rings, where nightly community detection writes cluster risk scores back to Redis for O(1) lookup at scoring time.</li>

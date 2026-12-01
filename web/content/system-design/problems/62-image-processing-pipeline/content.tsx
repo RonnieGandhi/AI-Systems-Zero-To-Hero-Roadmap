@@ -127,8 +127,8 @@ export const content: ProblemContent = {
     },
     "probes": [
       { "question": "Why presigned S3 upload?", "answer": "3 MB x 1,200 uploads/sec = 3.6 GB/s through API servers. Presigned PUT sends bytes direct to S3; API only authorizes and emits Kafka image-uploaded. Upload ACK < 200ms.", "level": "senior" },
-      { "question": "Walk through the async pipeline.", "answer": "Worker: fetch original → strip EXIF → write 5 variants (thumb through large, WebP) → S3 variants/ prefix → UPDATE processing_status=completed → CDN purge → webhook. Idempotent on image_id. Three retries then DLQ.", "level": "senior" },
-      { "question": "On-demand transforms at 50K/sec?", "answer": "GET ?w=720&format=webp → CDN cache key is full query string. Miss: transform worker resizes, stores S3, 302 to CDN. Allowlist dimensions (max 4096) blocks abuse. Target >95% CDN hit at 500 Gbps.", "level": "senior" },
+      { "question": "Walk through the async pipeline.", "answer": "The worker fetches the original, strips EXIF, writes 5 variants (thumb through large, WebP) to the S3 variants/ prefix, runs UPDATE processing_status=completed, purges the CDN, and then fires the webhook. Idempotent on image_id. Three retries then DLQ.", "level": "senior" },
+      { "question": "On-demand transforms at 50K/sec?", "answer": "GET ?w=720&format=webp goes through the CDN, whose cache key is the full query string. Miss: transform worker resizes, stores S3, 302 to CDN. Allowlist dimensions (max 4096) blocks abuse. Target >95% CDN hit at 500 Gbps.", "level": "senior" },
       { "question": "Storage per day?", "answer": "Originals: 100M x 3 MB = 300 TB. Variants ≈ 450 TB at ~30% of original each x 5. Unbounded unique transform URLs are a cost trap, so normalize requests to a preset ladder on cache misses.", "level": "staff" },
       { "question": "NSFW without blocking upload?", "answer": "CDN serves placeholder until moderation_status=approved. ML nsfw_score: >0.9 auto-reject, 0.5 to 0.9 review queue. User sees upload success immediately.", "level": "staff" },
       { "question": "Viral image cache stampede?", "answer": "Thousands of cache misses on same image_id: coalesce with single-flight locking where one worker generates transform while others await Redis lock. Single flyer per hot key.", "level": "senior" }
@@ -229,7 +229,7 @@ export const content: ProblemContent = {
           <p>Writes are async and idempotent; reads are CDN-first. Moderation and smart crop are post-upload concerns that never block the presigned PUT.</p>
           <section>
             <h3>Async Processing Queue: Kafka + Worker Pool</h3>
-            <p>S3 upload completion event → Kafka topic <code>image-processing</code> (partition by image_id for ordering). Workers pull jobs, process, ACK on success.</p>
+            <p>The S3 upload completion event is published to Kafka topic <code>image-processing</code> (partition by image_id for ordering). Workers pull jobs, process, ACK on success.</p>
             <CodeBlock language="text" code={`Scale:
   1,200 images/sec upload x 5 variants x 200ms avg = ~1,200 workers (I/O bound)
   Moderation ML adds GPU pool: 200K inferences/sec ÷ 4 batch = 50 GPUs
@@ -352,7 +352,7 @@ Bucket: image-processed (CDN-served)
                 </ul>
               </li>
               <li>Frame upload as fire-and-forget: store original to S3, publish a Kafka event, and return immediately because processing is asynchronous.</li>
-              <li>Walk through the worker pipeline: validate header dimensions → decode with libvips (streaming, low memory) → generate WebP/JPEG variants → upload to CDN origin.</li>
+              <li>Walk through the worker pipeline: validate header dimensions, then decode with libvips (streaming, low memory), then generate WebP/JPEG variants, and finally upload to the CDN origin.</li>
               <li>Explain responsive serving via URL convention (<code>/images/{'{'}id{'}'}/w_{'{'}width{'}'}.webp</code>) with long-lived CDN cache headers.</li>
               <li>Cover ML moderation as a parallel step: scores above threshold go to human review, borderline cases never block the resize path.</li>
               <li>Mention security hardening: strip EXIF GPS from all public variants, reject decompression bombs before full decode.</li>

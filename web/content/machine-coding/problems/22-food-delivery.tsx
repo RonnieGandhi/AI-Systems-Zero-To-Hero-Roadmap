@@ -777,7 +777,7 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
                 <li>Otherwise, place order in assignment queue for retry cycles.</li>
               </ol>
             </li>
-            <li>Kitchen prepares order, driver signals status updates (PREPARING → PICKED_UP → DELIVERED).</li>
+            <li>Kitchen prepares order, and the driver signals status updates as the order moves from PREPARING to PICKED_UP and then to DELIVERED.</li>
           </ol>
         </div>
       ),

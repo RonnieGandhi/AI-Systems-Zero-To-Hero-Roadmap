@@ -1,12 +1,12 @@
-import { RichText } from "@/components/rich-text";
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Decorator Pattern";
-export const summary = "Walkthrough of the Decorator Pattern design pattern.";
+export const summary = "A decorator wraps an object behind the same interface and adds behavior before or after delegating to it, so features stack at runtime instead of multiplying subclasses. Reach for it when optional add-ons such as logging, encryption, tracking or condiments must combine in any order.";
 
 export const content: ProblemContent = {
   slug: "decorator",
@@ -19,7 +19,8 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>You need to add responsibilities to an object dynamically without modifying the original class. Subclassing every combination is explosive (BaseLogger + TimestampLogger + JSONLogger + EncryptionLogger = 2^N classes). Decorator wraps the original and adds behavior transparently.</p>
+          <p>You need to add responsibilities to an object at runtime without modifying its class. Subclassing every combination does not scale. With N optional features such as a timestamp, JSON formatting and encryption, covering every combination needs up to 2^N subclasses. A decorator wraps the original object behind the same interface and adds its behavior before or after delegating, so the caller cannot tell a wrapped object from a plain one.</p>
+          <p>A decorator is easy to confuse with the <Link prefetch={false} href="/machine-coding/design-patterns/proxy" className="content-internal-link">Proxy Pattern</Link>, since both wrap an object behind its own interface. The difference is intent. A decorator adds behavior and is stacked by the caller, while a proxy controls access to the object it stands in for.</p>
         </div>
       ),
     },
@@ -29,13 +30,14 @@ export const content: ProblemContent = {
       icon: "⚖",
       content: (
         <div className="stack-md">
+          <p>Both approaches can add features to a class, but they differ in when the combination is fixed and how many classes you must write. The table compares them on the four points that matter most in a design.</p>
           <ContentTable
             headers={[ "Aspect", "Inheritance", "Decorator" ]}
             rows={[
             {
               "Aspect": "**Number of classes**",
-              "Inheritance": "2^N combinators (explosive)",
-              "Decorator": "N decorators + 1 component"
+              "Inheritance": "Up to 2^N combination classes",
+              "Decorator": "N decorators plus 1 component"
             },
             {
               "Aspect": "**Flexibility**",
@@ -44,13 +46,13 @@ export const content: ProblemContent = {
             },
             {
               "Aspect": "**Stacking**",
-              "Inheritance": "Can't stack multiple features",
-              "Decorator": "Stack any combination"
+              "Inheritance": "One fixed parent chain, so features cannot be mixed freely",
+              "Decorator": "Stack any combination in any order"
             },
             {
               "Aspect": "**Transparency**",
-              "Inheritance": "New subclass per variant",
-              "Decorator": "Same interface, transparent wrapping"
+              "Inheritance": "Callers must pick the right subclass for each variant",
+              "Decorator": "Same interface, so callers treat wrapped and plain objects alike"
             }
             ]}
           />
@@ -63,14 +65,13 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <RichText>
-            <ul>
-            <li>**Logger (#15)**: Add timestamp, log level, JSON format, encryption — stack decorators</li>
-            <li>**Notification (#18)**: Add retry, batching, throttling, encryption as decorators around base channel</li>
-            <li>**Middleware** (many): HTTP middleware wrapping request handler (auth → logging → rate limit → handler)</li>
-            <li>**Pizza/Coffee customization** (classic LLD example, not in problem list but commonly asked): size + toppings as decorators</li>
+          <p>These problems really contain a decorator chain. Each line names the classes that play the component and decorator roles so you can compare them with the Java examples below.</p>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/26-coffee-machine" className="content-internal-link">Coffee Machine</Link> is the classic case. <code>Beverage</code> is the component, <code>Espresso</code> and <code>Americano</code> are the base drinks, and <code>MilkDecorator</code>, <code>SugarDecorator</code> and <code>SyrupDecorator</code> extend <code>BeverageDecorator</code> to add a surcharge. Asking the outermost wrapper for its cost recurses down the chain, so no <code>EspressoWithMilkAndSugar</code> class is needed.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> treats <code>SendableNotification</code> as the component. <code>NotificationDecorator</code> wraps it, and <code>EncryptedNotificationDecorator</code> and <code>TrackingNotificationDecorator</code> change what <code>getContent</code> returns, so encryption and tracking stack in any order.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/108-hit-counter" className="content-internal-link">Hit Counter</Link> is a small example with no stacking. <code>MonotonicClock</code> implements <code>Clock</code>, wraps another <code>Clock</code> and raises any reading that went backwards to the highest second seen, so every counter gets never-backwards time without changing the clock it wraps.</li>
           </ul>
-          </RichText>
+          <p>The same idea appears outside these problems as HTTP middleware, where auth, logging and rate limiting each wrap the next handler. A plain logger with timestamp, JSON and encryption layers, as in the first Java example below, is another common interview form.</p>
         </div>
       ),
     },
@@ -87,13 +88,13 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A database stream writer wrapping files with Compression and Encryption
-// layers at runtime.
+// A logger that gains timestamp, JSON and encryption layers at runtime by
+// wrapping, with no subclass per combination.
 //
 // WHERE THE DECORATOR FITS IN:
-// DataStream is the Component. FileDataStream is the Concrete Component.
-// DataStreamDecorator is the base Decorator class wrapped by
-// EncryptionDecorator.
+// Logger is the Component. SimpleLogger is the Concrete Component.
+// LoggerDecorator is the base Decorator. TimestampDecorator, JsonDecorator and
+// EncryptionDecorator are the Concrete Decorators.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Component ---
 interface Logger {
@@ -131,7 +132,7 @@ class JsonDecorator extends LoggerDecorator {
     public JsonDecorator(Logger wrapped) { super(wrapped); }
 
     public void log(String message) {
-        super.log("{"message": "" + message + "", "level": "INFO"}");
+        super.log("{\\"message\\": \\"" + message + "\\", \\"level\\": \\"INFO\\"}");
     }
 }
 
@@ -153,7 +154,9 @@ public class Main {
                               new SimpleLogger())));
 
         logger.log("User login successful");
-        // Output: [2025-01-15 10:30:00] {"message": "encrypted(User login successful)", "level": "INFO"}
+        // The outermost decorator runs first, so the timestamp is added first and
+        // the encryption wraps the whole JSON text last.
+        // Output: encrypted({"message": "[2025-01-15 10:30:00] User login successful", "level": "INFO"})
     }
 }`
               },
@@ -162,8 +165,8 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: HTML TEXT FORMATTING DECORATOR ────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// An HTML email body compiler wrapping plain text with formatting decorators
-// (bold, italic).
+// Plain text wrapped by a formatting decorator that adds bold tags. More
+// styles would be more decorators.
 //
 // WHERE THE DECORATOR FITS IN:
 // Text is the Component interface. PlainText is the Concrete Component.

@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Flyweight Pattern";
-export const summary = "Walkthrough of the Flyweight Pattern design pattern.";
+export const summary = "A flyweight shares the unchanging part of many similar objects so that only one copy is stored, while the part that differs per use is passed in by the caller. Reach for it when a very large number of fine-grained objects repeat the same data and memory is the cost you must cut.";
 
 export const content: ProblemContent = {
   slug: "flyweight",
@@ -18,7 +19,29 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>When you have a large number of fine-grained objects that share common (intrinsic) state. Instead of each object storing the same data, share the intrinsic state across instances.</p>
+          <p>Some programs create a very large number of small objects that repeat the same data. A text editor holds one object per character, and a forest simulation holds one per tree. Storing the same font or texture inside every object wastes memory. The flyweight pattern splits each object into two kinds of state and shares one of them.</p>
+          <ContentTable
+            headers={[ "Kind of state", "Meaning", "Where it lives" ]}
+            rows={[
+              { "Kind of state": "**Intrinsic**", "Meaning": "Data that is identical across many objects and never changes, such as a character and its font", "Where it lives": "Inside the shared flyweight, stored once" },
+              { "Kind of state": "**Extrinsic**", "Meaning": "Data that differs per use, such as the position of one character on the page", "Where it lives": "Outside the flyweight, passed in by the caller on each call" }
+            ]}
+          />
+          <p>A flyweight factory, which is a small <Link prefetch={false} href="/machine-coding/design-patterns/factory" className="content-internal-link">Factory</Link> with a cache, hands out the shared objects. It looks up the intrinsic state in a pool and creates a new flyweight only when that combination has not been seen before. Flyweights must be immutable, because one change would show up in every place that shares the object.</p>
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where Flyweight Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <p>Few LLD problems need a flyweight, because most interview designs hold only hundreds of objects. These two problems share data between many objects in the same spirit, and neither builds the full pool and factory shown in the examples below.</p>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/97-shared-calendar" className="content-internal-link">Shared Calendar</Link> keeps one <code>CalendarEvent</code> for a recurring series and builds a light <code>EventOccurrence</code> for each date that a query asks about. Every occurrence points at the shared event for the title, organizer, attendees and rule, and it adds only its own start and end, which are the extrinsic state. There is no pool, since occurrences are created per query and never cached.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/104-git-version-control" className="content-internal-link">Git Version Control</Link> stores each file as a <code>Blob</code> whose key is the hash of its content. The <code>ObjectDatabase</code> map therefore holds one entry per distinct content, and every <code>Tree</code> entry refers to it by hash. Identical files across commits cost one stored object, which is the sharing half of the pattern.</li>
+          </ul>
         </div>
       ),
     },
@@ -35,13 +58,14 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A rendering system for forest simulations displaying millions of tree
-// instances.
+// A text renderer that reuses one glyph object per character, font and size
+// instead of creating one object per letter on screen.
 //
 // WHERE THE FLYWEIGHT FITS IN:
-// TreeModel is the shared Flyweight (intrinsic color/texture). Tree holds
-// extrinsic individual data (coordinates x, y). TreeFactory manages flyweight
-// reuse.
+// CharacterGlyph is the shared Flyweight with the intrinsic state (character,
+// font family, font size). The position x, y and the color are extrinsic and
+// are passed into render(). GlyphFactory manages flyweight reuse through its
+// pool.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Flyweight (shared intrinsic state) ---
 class CharacterGlyph {
@@ -76,7 +100,7 @@ public class Main {
     public static void main(String[] args) {
         GlyphFactory factory = new GlyphFactory();
 
-        // Render "HELLO" — 5 characters, but 'L' appears twice (shared)
+        // Render "HELLO": 5 characters, but 'L' appears twice and shares one glyph
         String text = "HELLO";
         int x = 0;
         for (char c : text.toCharArray()) {
@@ -94,12 +118,13 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: PARTICLE SYSTEM GAME FLYWEIGHT ───────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A high-performance particle engine in a 2D game displaying thousands of
-// visual effect sparks.
+// A 2D game particle system where many sparks share one model and keep only
+// their own position. Two particles are created here, and there is no factory,
+// the same model instance is simply passed to both.
 //
 // WHERE THE FLYWEIGHT FITS IN:
-// SharedParticleModel is the Flyweight (color, texture). Particle contains
-// the extrinsic context (coordinates).
+// SharedParticleModel is the Flyweight (texture and color). Particle holds the
+// extrinsic context (its x, y coordinates) plus a reference to the model.
 // ────────────────────────────────────────────────────────────────────────────
 import java.util.*;
 

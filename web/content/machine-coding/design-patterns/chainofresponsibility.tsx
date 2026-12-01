@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Chain of Responsibility Pattern";
-export const summary = "Walkthrough of the Chain of Responsibility Pattern design pattern.";
+export const summary = "Chain of Responsibility passes a request along a line of handlers, and each one either handles it or hands it to the next, so the sender never needs to know which handler acts. Reach for it when several steps could handle a request, their order matters, and you want to add or reorder steps without touching the caller.";
 
 export const content: ProblemContent = {
   slug: "chainofresponsibility",
@@ -18,7 +19,8 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>You have a sequence of processing steps. Each step handles the request or passes it to the next handler. The client doesn't know which handler eventually processes it — it just sends the request into the chain.</p>
+          <p>You have a sequence of processing steps, and each step either handles the request or passes it to the next handler. The client does not know which handler eventually processes the request. It just sends the request into the chain.</p>
+          <p>This removes a long <code>if</code> and <code>else</code> ladder from the caller. Each handler owns one decision, and adding a new step means linking one more handler instead of editing the ladder.</p>
         </div>
       ),
     },
@@ -28,26 +30,23 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
+          <p>Only two problems build a chain, so there are fewer examples than for most patterns. Each row names the classes in the Java blueprint.</p>
           <ContentTable
             headers={[ "Problem", "Chain", "Handlers" ]}
             rows={[
             {
-              "Problem": "**Logger (#15)**",
-              "Chain": "LogHandler chain",
-              "Handlers": "DEBUG → INFO → ERROR"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/13-atm-machine" className="content-internal-link">ATM Machine</Link>,
+              "Chain": "`CashDispenseChain` links its handlers with `setNext`, the classic linked form",
+              "Handlers": "`NoteDispenser` for 100, then 50, then 20. Each takes as many notes as fit and passes the remaining amount to the next, and the chain fails only if the last one cannot cover it"
             },
             {
-              "Problem": "**Notification (#18)**",
-              "Chain": "PriorityChannel chain",
-              "Handlers": "High → Medium → Low priority handlers"
-            },
-            {
-              "Problem": "**Fraud Detection (#49)**",
-              "Chain": "Rule chain",
-              "Handlers": "Amount check → Location check → Velocity check → Block"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/88-review-system" className="content-internal-link">Review & Rating System</Link>,
+              "Chain": "`ReviewManager` keeps an ordered list of `SpamFilter`s, the list form of the pattern",
+              "Handlers": "`ContentDuplicationFilter`, then `VelocityAbuseFilter`. The first filter to flag a review stops the run and marks the review as spam"
             }
             ]}
           />
+          <p>Three problems are sometimes described as chains but are not. The <Link prefetch={false} href="/machine-coding/problems/15-logger-library" className="content-internal-link">Logger Library</Link> checks one minimum level, the <Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> routes through a priority queue and a routing strategy, and the <Link prefetch={false} href="/machine-coding/problems/49-fraud-detection-rules" className="content-internal-link">Fraud Detection Rules Engine</Link> runs every rule and combines weighted scores. In that last case no rule hands the request on, because all of them always run, which makes it a <Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy Pattern</Link> style design.</p>
         </div>
       ),
     },
@@ -64,12 +63,13 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A server logs dispatcher routing message blocks to Info, Warning, and Error
-// listeners.
+// A log dispatcher that sends each message to the first handler whose level
+// limit covers it: Debug up to 10, Info up to 20, Error up to 30.
 //
 // WHERE THE HANDLER FITS IN:
-// LoggerHandler is the Handler base class. InfoLogger and ErrorLogger are
-// Concrete Handlers delegating messages down the chain using .setNext().
+// LogHandler is the Handler base class. DebugLogHandler, InfoLogHandler and
+// ErrorLogHandler are Concrete Handlers that either print or pass the message
+// to the next handler linked with setNext().
 // ────────────────────────────────────────────────────────────────────────────
 // --- Handler ---
 abstract class LogHandler {
@@ -133,12 +133,13 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: SUPPORT ESCALATION CHAIN ───────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A support ticket dispatcher routing issues based on customer tier and
-// escalation rules.
+// A support desk that escalates a ticket by severity. Tier 1 takes severity 1
+// and anything higher is forwarded to Tier 2.
 //
 // WHERE THE HANDLER FITS IN:
-// SupportHandler is the Handler base class. Tier1Support and Tier2Support
-// represent Concrete Handlers processing or forwarding tickets.
+// SupportHandler is the Handler base class. Tier1Support and Tier2Support are
+// Concrete Handlers. Tier1Support handles or forwards, Tier2Support is the end
+// of the chain and handles everything it receives.
 // ────────────────────────────────────────────────────────────────────────────
 abstract class SupportHandler {
     protected SupportHandler next;

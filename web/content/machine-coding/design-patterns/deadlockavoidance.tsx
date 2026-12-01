@@ -330,7 +330,7 @@ Wait-for graph:   T2 --waits for--> T1    (T1 never waits for T2, so no cycle)
               {
                 "Problem": <Link prefetch={false} href="/machine-coding/problems/24-inventory-management" className="content-internal-link">Inventory Management</Link>,
                 "Locks it takes": <>One <code>ReentrantLock</code> per <code>Product</code>, and each service call takes one product lock at a time.</>,
-                "Fix it uses": "Avoiding nested locking. In Java, however, `Product.reserve()` calls the low stock observers while still holding the product lock, so an observer that locked a second product would create the nesting this page warns about."
+                "Fix it uses": "Avoiding nested locking. `Product.reserve()` decides inside the product lock whether stock fell below the threshold and notifies the low stock observers only after it releases the lock, so an observer that locks a second product cannot create the nesting this page warns about."
               },
               {
                 "Problem": <Link prefetch={false} href="/machine-coding/problems/63-distributed-lock" className="content-internal-link">Distributed Lock Manager</Link>,

@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Template Method Pattern";
-export const summary = "Walkthrough of the Template Method Pattern design pattern.";
+export const summary = "The Template Method pattern fixes the sequence of an algorithm in a base class and lets subclasses override only the steps that vary. Use it when several variants share the same overall flow, such as parse, validate, save and notify, and the order must never be changed by a variant.";
 
 export const content: ProblemContent = {
   slug: "templatemethod",
@@ -18,7 +19,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>You have an algorithm with a fixed sequence of steps, but some steps vary across implementations. Template Method puts the invariant skeleton in the base class and allows subclasses to override specific steps.</p>
+          <p>You have an algorithm with a fixed sequence of steps, but some steps vary across implementations. Template Method puts the invariant skeleton in a base class method, usually marked <code>final</code>, and lets subclasses override only the specific steps. The base class decides when each step runs, so no subclass can reorder or skip the shared parts.</p>
         </div>
       ),
     },
@@ -28,6 +29,7 @@ export const content: ProblemContent = {
       icon: "⚖",
       content: (
         <div className="stack-md">
+          <p>Template Method and <Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy</Link> both let behavior vary while the surrounding code stays the same. Template Method does it with inheritance and fixes the order of the steps. Strategy does it with composition and swaps the whole algorithm.</p>
           <ContentTable
             headers={["Aspect", "Template Method", "Strategy"]}
             rows={[
@@ -57,6 +59,20 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Where Template Method Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <p>Only one problem in this set uses the idea, and it uses a hook based variant and not subclass overrides. The honest takeaway is that few problems need Template Method, because most variation here is handled with Strategy and composition.</p>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/55-unit-testing-framework" className="content-internal-link">Unit Testing Framework</Link> fixes the skeleton inside <code>TestRunner.run</code>. It runs the <code>@BeforeAll</code> methods once, then for every test it creates a fresh instance, runs the <code>@Before</code> methods, runs the test body, and runs the <code>@After</code> methods in a <code>finally</code> block. The <code>@AfterAll</code> methods run last. Annotated methods in the user's test class play the role of the overridable steps, and the runner, not the test class, owns the order.</li>
+          </ul>
+          <p>Compare this with the textbook version in the code below, where an abstract class declares the steps and subclasses override them. The runner reaches the same goal through reflection and annotations, which suits a framework that must accept classes it has never seen.</p>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -69,16 +85,17 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A continuous software delivery compiler specifying strict testing,
-// building, and deployment pipelines.
+// A data processor with a fixed parse, validate, save and notify skeleton,
+// where CSV and JSON each supply their own steps.
 //
 // WHERE THE TEMPLATE METHOD FITS IN:
-// BuildPipeline is the Abstract Class defining the template method
-// runPipeline(). JavaBuildPipeline represents a Concrete Class customizing
-// compiling.
+// DataProcessor is the Abstract Class and process() is the final template
+// method. CsvProcessor and JsonProcessor are the Concrete Classes. The abstract
+// methods are required steps. onError and notifyComplete are optional hooks
+// and JsonProcessor overrides only notifyComplete.
 // ────────────────────────────────────────────────────────────────────────────
 abstract class DataProcessor {
-    // Template method — defines the skeleton
+    // Template method, defines the skeleton
     public final void process(String data) {
         System.out.println("\\n=== Processing " + getProcessorName() + " ===");
         String parsed = parse(data);
@@ -98,12 +115,12 @@ abstract class DataProcessor {
     protected abstract boolean validate(String data);
     protected abstract void save(String data);
 
-    // Hook — optional override
+    // Hook, optional override
     protected void onError(String data) {
         System.out.println("  [Default] Logged error");
     }
 
-    // Hook — optional override
+    // Hook, optional override
     protected void notifyComplete(String data) {
         System.out.println("  [Default] Notification sent");
     }
@@ -140,12 +157,13 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: DRINK MAKER PIPELINE ────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A hot beverage assembly line enforcing boiling water and pouring guidelines
-// while leaving brewing custom.
+// A hot beverage routine that always boils water, brews and pours, while the
+// brewing step is left to each subclass.
 //
 // WHERE THE TEMPLATE METHOD FITS IN:
-// BeverageMaker is the Abstract Class. TeaMaker acts as a Concrete Class
-// implementing the custom brew() hook.
+// BeverageMaker is the Abstract Class and makeBeverage() is the final template
+// method. TeaMaker is the Concrete Class that implements the abstract brew()
+// step. There are no optional hooks here.
 // ────────────────────────────────────────────────────────────────────────────
 abstract class BeverageMaker {
     public final void makeBeverage() {

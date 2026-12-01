@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "MVC Pattern";
-export const summary = "Walkthrough of the MVC Pattern design pattern.";
+export const summary = "MVC splits an interface into a model that owns the data and the rules, a view that presents it, and a controller that turns user input into model changes and view refreshes. Reach for it when presentation and business logic must change, or be tested, independently of each other.";
 
 export const content: ProblemContent = {
   slug: "mvc",
@@ -18,7 +19,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>Separate the user interface (View) from business logic (Model) and the coordination between them (Controller).</p>
+          <p>When business rules and presentation live in one class, changing how a result is displayed risks breaking the rule, and the rule cannot be tested without a screen. MVC separates the user interface (the View) from the business logic (the Model) and puts the coordination between them in a third piece (the Controller).</p>
         </div>
       ),
     },
@@ -28,26 +29,42 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>Each component has one job, and the code below names a class for each of them.</p>
           <ContentTable
-            headers={[ "Component", "Responsibility", "LLD Example" ]}
+            headers={[ "Component", "Responsibility", "In the Code Below" ]}
             rows={[
             {
               "Component": "**Model**",
-              "Responsibility": "Data + business rules",
-              "LLD Example": "`User`, `Order`, `Expense`"
+              "Responsibility": "Holds the data and enforces the business rules",
+              "In the Code Below": "`TaskModel` holds a title and a completed flag"
             },
             {
               "Component": "**View**",
-              "Responsibility": "Presentation / UI",
-              "LLD Example": "Console output, JSON serialization, HTML template"
+              "Responsibility": "Presents the model, for example as console output, JSON or an HTML template",
+              "In the Code Below": "`TaskView` prints one line for a task, or an error message"
             },
             {
               "Component": "**Controller**",
-              "Responsibility": "Handle input, update model, refresh view",
-              "LLD Example": ""
+              "Responsibility": "Handles input, updates the model and refreshes the view",
+              "In the Code Below": "`TaskController` marks the task complete and then asks the view to redraw it"
             }
             ]}
           />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where MVC Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <p>No problem in this collection implements a full model, view and controller split. They are headless engines that a small driver class exercises from the console, so the view is a line of output and the driver plays the controller. Few LLD problems need MVC, since the work is in the model and its rules rather than in a user interface.</p>
+          <p>What you do find is the model-to-view half of the pattern, where the model tells a view to refresh after it changes. That half is the <Link prefetch={false} href="/machine-coding/design-patterns/observer" className="content-internal-link">Observer Pattern</Link>, and two problems show it clearly.</p>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/105-text-editor-undo-redo" className="content-internal-link">Text Editor with Undo and Redo</Link> treats <code>TextEditor</code> as the model and <code>StatusBar</code> as a stand-in for a view. The editor calls <code>onChange</code> on every registered <code>EditorObserver</code> after each change, and the status bar redraws what it last showed.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/17-cricbuzz-scoreboard" className="content-internal-link">Cricbuzz Scoreboard</Link> treats <code>MatchScorecard</code> as the model and <code>WebDashboardObserver</code> as a view. Each call to <code>recordBall</code> pushes the new score and projection to it, so the scorecard never knows how the dashboard draws them.</li>
+          </ul>
         </div>
       ),
     },
@@ -57,6 +74,7 @@ export const content: ProblemContent = {
       icon: "💻",
       content: (
         <div className="stack-md">
+          <p>Both tabs build a task model, a view and a controller. In the first tab the controller marks the task complete and then asks the view to redraw it, so the model and the view never hold a reference to each other. The second tab is the smallest version, where the controller only asks the view to show the current task.</p>
           <CodeTabs
             tabs={[
               {
@@ -64,12 +82,13 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A student details manager separating database tables from HTML UI widgets.
+// A task that can be marked complete, with its data kept apart from how it is
+// printed.
 //
 // WHERE THE MVC FITS IN:
-// StudentModel is the Model. StudentView represents the View.
-// StudentController acts as the Controller coordinating data updates and UI
-// rerenders.
+// TaskModel is the Model holding the title and completed flag. TaskView is
+// the View that prints a task. TaskController is the Controller that updates
+// the model and then asks the view to redraw.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Model ---
 class TaskModel {
@@ -130,12 +149,13 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: TASK LIST DASHBOARD MVC ────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A task dashboard widget separating task status and items from rendering
-// dashboards.
+// The smallest version of a task display, where the task title is kept apart
+// from how it is shown.
 //
 // WHERE THE MVC FITS IN:
-// TaskModel represents the Model. TaskView represents the View.
-// TaskController acts as the Controller.
+// TaskModel is the Model holding the title. TaskView is the View that prints
+// it. TaskController is the Controller whose updateView asks the view to show
+// the current task.
 // ────────────────────────────────────────────────────────────────────────────
 class TaskModel {
     private String title;

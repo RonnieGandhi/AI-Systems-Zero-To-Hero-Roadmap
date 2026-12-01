@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Bridge Pattern";
-export const summary = "Walkthrough of the Bridge Pattern design pattern.";
+export const summary = "Bridge splits a class that varies in two independent ways into an abstraction and an implementation joined by composition, so each side grows without multiplying subclasses. Reach for it when you can name two dimensions of variation, such as remote types and device types, and want to combine any pair at runtime.";
 
 export const content: ProblemContent = {
   slug: "bridge",
@@ -18,7 +19,8 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>When you have TWO orthogonal dimensions of variation. Example: different <code>Remote</code> types (Basic, Advanced) and different <code>Device</code> types (TV, Radio, Projector). Without Bridge, you'd create classes like <code>BasicTVRemote</code>, <code>AdvancedTVRemote</code>, <code>BasicRadioRemote</code>, <code>AdvancedRadioRemote</code> — combinatorial explosion. Bridge separates abstraction (remote) from implementation (device).</p>
+          <p>Bridge applies when a class varies along two independent dimensions. Take different <code>Remote</code> types (Basic, Advanced) and different <code>Device</code> types (TV, Radio, Projector). Without Bridge you would write <code>BasicTVRemote</code>, <code>AdvancedTVRemote</code>, <code>BasicRadioRemote</code> and <code>AdvancedRadioRemote</code>, and every new device or remote type multiplies the number of classes.</p>
+          <p>Bridge separates the abstraction (the remote) from the implementation (the device) and links them by composition. With 2 remotes and 3 devices you write 2 + 3 = 5 classes instead of 2 x 3 = 6, and the gap widens quickly as either side grows.</p>
         </div>
       ),
     },
@@ -28,6 +30,7 @@ export const content: ProblemContent = {
       icon: "⚖",
       content: (
         <div className="stack-md">
+          <p>Both patterns put one interface between a client and another class, so they look alike in a class diagram. The difference is intent and timing. Bridge is planned up front so two sides can vary, while Adapter is applied afterwards to make an existing class fit.</p>
           <ContentTable
             headers={[ "Aspect", "Bridge", "Adapter" ]}
             rows={[
@@ -39,7 +42,7 @@ export const content: ProblemContent = {
             {
               "Aspect": "**When**",
               "Bridge": "Designed upfront to allow variation on both sides",
-              "Adapter": "Used to integrate existing/legacy code"
+              "Adapter": "Applied afterwards to integrate existing or legacy code"
             },
             {
               "Aspect": "**Structure**",
@@ -48,6 +51,18 @@ export const content: ProblemContent = {
             }
             ]}
           />
+        </div>
+      ),
+    },
+    {
+      type: "additional-considerations",
+      title: "Where Bridge Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <p>No problem blueprint builds a full Bridge with a hierarchy of refined abstractions. Most problems vary along only one dimension, and that is handled by the <Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy Pattern</Link>.</p>
+          <p>The closest case is the <Link prefetch={false} href="/machine-coding/problems/15-logger-library" className="content-internal-link">Logger Library</Link>, where the output format and the output destination vary on separate axes. <code>TextFormatter</code> and <code>JsonFormatter</code> implement <code>LogFormatter</code>, <code>ConsoleSink</code> and <code>FileSink</code> implement <code>LogSink</code>, and <code>AsyncLogManager</code> combines one formatter with any number of sinks by composition. There is no <code>JsonConsoleLogger</code> style class for each pair. The problem describes this as Strategy because the manager is never subclassed into refined abstractions, so read it as the Bridge idea in a lighter form.</p>
+          <p>In an interview, reach for Bridge when you can name two lists of variants and the prompt implies every combination should work, for example notification types crossed with delivery channels or shapes crossed with renderers.</p>
         </div>
       ),
     },
@@ -64,12 +79,12 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A smart home network coupling multiple remote controllers with various home
-// TVs.
+// Remote controls that work with any device, here a TV and a Radio.
 //
 // WHERE THE PATTERN FITS IN:
-// RemoteControl is the Abstraction. TV is the Implementation interface.
-// Concrete classes like SonyTV and SamsungTV implement it independently.
+// Remote is the Abstraction, refined by BasicRemote and AdvancedRemote. Device
+// is the Implementation interface. TV and Radio are the concrete
+// Implementations. Either side can grow without touching the other.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Implementation interface ---
 interface Device {
@@ -146,12 +161,12 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: PAYMENT GATEWAY BRIDGE ──────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A checkout system matching different payment methods (Card, UPI) with
-// various gateway processors.
+// A checkout that pairs a payment type with a gateway processor. Only Card and
+// Stripe are written out, a UPI type or another gateway would be one new class.
 //
 // WHERE THE PATTERN FITS IN:
-// PaymentType acts as the Abstraction. PaymentProcessor acts as the
-// Implementation interface.
+// PaymentType is the Abstraction, refined by CardPayment. PaymentProcessor is
+// the Implementation interface, implemented by StripeProcessor.
 // ────────────────────────────────────────────────────────────────────────────
 interface PaymentProcessor { void process(double amount); }
 

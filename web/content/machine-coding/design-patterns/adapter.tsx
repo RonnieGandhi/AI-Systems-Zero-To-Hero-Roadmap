@@ -1,12 +1,12 @@
-import { RichText } from "@/components/rich-text";
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Adapter Pattern";
-export const summary = "Walkthrough of the Adapter Pattern design pattern.";
+export const summary = "Adapter wraps an existing class behind the interface your client already expects, so code you cannot change plugs into your design and the client never learns it is there. Reach for it when integrating a vendor SDK, a legacy class or any API whose method names and shapes do not match the interface you depend on.";
 
 export const content: ProblemContent = {
   slug: "adapter",
@@ -19,7 +19,8 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>You have an existing class with an interface that doesn't match what your client expects. You can't modify the existing class. Adapter wraps it with the interface your client needs.</p>
+          <p>You have an existing class whose interface does not match what your client expects, and you cannot modify that class. It might be a vendor SDK, a legacy component or a library with different method names. Adapter wraps it with the interface your client needs.</p>
+          <p>The client keeps depending on its own interface, and the adapter translates each call into the calls the existing class understands. Swapping to a different vendor later means writing one new adapter and leaving the client alone.</p>
         </div>
       ),
     },
@@ -29,23 +30,24 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>An adapter can reach the existing class through inheritance or through composition, and a rarer form works in both directions. The object adapter is the default choice because it does not tie you to the adaptee's class.</p>
           <ContentTable
             headers={["Variant", "How", "When"]}
             rows={[
               {
                 "Variant": "**Class Adapter**",
-                "How": "Multiple inheritance (Java: implementing interface while extending adaptee)",
-                "When": "When adaptee's interface is fixed and you control the adapter class"
+                "How": "Inheritance. In Java the adapter extends the adaptee and implements the target interface",
+                "When": "When the adaptee is not final and you control the adapter class"
               },
               {
                 "Variant": "**Object Adapter**",
-                "How": "Composition (adapter holds a reference to adaptee)",
-                "When": "More flexible, preferred"
+                "How": "Composition. The adapter holds a reference to the adaptee",
+                "When": "More flexible and preferred, because one adapter can wrap any subclass of the adaptee"
               },
               {
                 "Variant": "**Two-Way Adapter**",
-                "How": "Adapter works as both target and adaptee",
-                "When": "Unusual, rarely needed"
+                "How": "The adapter implements both the target and the adaptee interface",
+                "When": "Unusual and rarely needed"
               }
             ]}
           />
@@ -58,13 +60,9 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <RichText>
-            <ul>
-            <li>**Notification Service**: Adapter for Twilio, SendGrid, APNS — all implement <code>NotificationChannel</code></li>
-            <li>**External API integration** in any problem: wrap legacy or third-party interfaces</li>
-            <li>**DB connection**: Wrap JDBC, Redis, file-system with a <code>DataStore</code> interface</li>
-          </ul>
-          </RichText>
+          <p>No problem blueprint on this site builds an adapter, because every one of them simulates its external services instead of calling a real vendor. Adapter becomes necessary the moment you replace a simulation with a real SDK, so the useful thing to know is where the seam is.</p>
+          <p>The <Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> is the clearest seam. It defines a <code>NotificationChannel</code> interface with <code>SMSChannel</code>, <code>EmailChannel</code> and <code>PushChannel</code> behind it, and those three only print a line. Its out-of-scope list names Twilio and APNS as the real integrations it leaves out. To add them you would write a class that implements <code>NotificationChannel</code>, holds the vendor client and translates its <code>send</code> call into the vendor call, as <code>TwilioAdapter</code> does in the first code tab below. The service itself would not change.</p>
+          <p>In an interview, mention an adapter whenever the prompt says third-party, legacy or vendor, and keep the interface your own code depends on small. If you are the one designing both sides so they can vary independently, that is the <Link prefetch={false} href="/machine-coding/design-patterns/bridge" className="content-internal-link">Bridge Pattern</Link> instead.</p>
         </div>
       ),
     },

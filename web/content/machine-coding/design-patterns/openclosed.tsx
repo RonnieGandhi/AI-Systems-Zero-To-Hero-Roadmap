@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Open Closed Principle (OCP)";
-export const summary = "Walkthrough of the Open Closed Principle (OCP) design pattern.";
+export const summary = "The Open Closed Principle says a module should be open for extension and closed for modification, so new behavior arrives as new classes and not as edits to code that already works. Reach for it at every variation point you can name in advance, such as payment types, pricing rules or split types, and put a stable interface in front of each one.";
 
 export const content: ProblemContent = {
   slug: "openclosed",
@@ -18,7 +19,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>Software entities should be open for extension, closed for modification.</p>
+          <p>Software entities should be open for extension and closed for modification. You add behavior by writing a new class against a stable interface, and the code that uses the interface does not change.</p>
         </div>
       ),
     },
@@ -28,7 +29,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>Every new payment type requires modifying the <code>processPayment</code> switch in <code>PaymentProcessor</code>.</p>
+          <p>Imagine a <code>PaymentProcessor</code> whose <code>processPayment</code> method is one large switch on the payment type. Every new payment type requires modifying that switch, which means re-testing every existing branch and risking a break in a payment type that already worked.</p>
         </div>
       ),
     },
@@ -38,11 +39,12 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>A short script shows the principle in under a minute when the interviewer asks for a new payment type.</p>
           <ol>
             <li>Interviewer says "add NetBanking payment."</li>
             <li>Naive: "I'll add a case in the switch."</li>
             <li>Better: "With OCP, I already have a stable <code>PaymentHandler</code> interface. I add one new class <code>NetBankingPaymentHandler</code>, implement <code>process()</code>, and register it in the router."</li>
-            <li>Say: "Zero existing code modified. Just one new file added."</li>
+            <li>Say: "No existing handler changes. I add one new class and one registration line."</li>
           </ol>
         </div>
       ),
@@ -53,33 +55,34 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
+          <p>All five problems below stay open for extension the same way. A stable interface sits in front of the thing that varies, and the code that uses it never changes when a new implementation arrives. This is the <Link prefetch={false} href="/machine-coding/design-patterns/strategy" className="content-internal-link">Strategy Pattern</Link>, usually with a small lookup map in front of it.</p>
           <ContentTable
-            headers={[ "Problem", "Extension Point", "Pattern to Use" ]}
+            headers={[ "Problem", "Extension Point", "How the Code Supports It" ]}
             rows={[
             {
-              "Problem": "**Parking Lot (#1)**",
-              "Extension Point": "Add new pricing strategy (weekend surcharge, seasonal)",
-              "Pattern to Use": "Strategy (or a new PricingStrategy impl)"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link>,
+              "Extension Point": "A new way to split an expense, such as by ratio or by adjustment",
+              "How the Code Supports It": "`ExpenseSplitStrategy` is implemented by `EqualSplitStrategy`, `ExactSplitStrategy` and `PercentSplitStrategy`, and `ExpenseSplitStrategyFactory` keeps them in a map keyed by `SplitType`. A new type is one new strategy class, one new `SplitType` value and one registration line"
             },
             {
-              "Problem": "**Splitwise (#5)**",
-              "Extension Point": "Add new split type (ratio, adjustment)",
-              "Pattern to Use": "Strategy"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link>,
+              "Extension Point": "A new delivery channel beyond SMS, email and push",
+              "How the Code Supports It": "`NotificationChannel` is implemented by `SMSChannel`, `EmailChannel` and `PushChannel`, and `ChannelFactory` registers them in a map keyed by `ChannelType`. The sending loop only calls `getChannel(type).send(...)`, so it never learns about a new channel"
             },
             {
-              "Problem": "**Vending Machine (#7)**",
-              "Extension Point": "Add new payment method (coins, card, UPI)",
-              "Pattern to Use": "Strategy"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/90-discount-engine" className="content-internal-link">Discount Engine</Link>,
+              "Extension Point": "A new promotion type",
+              "How the Code Supports It": "`DiscountStrategy` is implemented by `PercentageDiscountStrategy`, `FlatDiscountStrategy`, `FreeShippingStrategy` and `BogoStrategy`, held in a `Map<PromotionType, DiscountStrategy>`. The engine looks up a strategy by the promotion's type and does not branch on it"
             },
             {
-              "Problem": "**Notification Service (#18)**",
-              "Extension Point": "Add new channel (SMS, push, email)",
-              "Pattern to Use": "Strategy / Observer"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link>,
+              "Extension Point": "A new pricing rule, such as a weekend surcharge or a seasonal rate",
+              "How the Code Supports It": "The lot depends on the `PricingStrategy` interface and accepts a new one through `setPricingStrategy`. The blueprint ships only `HourlyPricing`, so any other rule is a new class"
             },
             {
-              "Problem": "**Elevator (#3)**",
-              "Extension Point": "Add new scheduling algorithm (FCFS, SCAN, shortest seek)",
-              "Pattern to Use": "Strategy"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/03-elevator-system" className="content-internal-link">Elevator System</Link>,
+              "Extension Point": "A new way to choose which cabin answers a call",
+              "How the Code Supports It": "`ElevatorController` receives a `DispatchStrategy` in its constructor. The blueprint ships one, `OptimalDispatchStrategy`, which scores every cabin by cost, so another policy is a new class passed in at construction"
             }
             ]}
           />
@@ -92,11 +95,12 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>Four steps turn the principle into a design you can defend out loud.</p>
           <ol>
-            <li>Locate variation points — "what new thing could they ask me to add?"</li>
-            <li>Model as interface / abstract class with stable contract</li>
-            <li>Keep the resolver/registry simple (map lookup)</li>
-            <li>Show ONE extension path as proof — "adding a new type is one new class + one line registration"</li>
+            <li>Locate the variation points by asking what new thing the interviewer could ask you to add.</li>
+            <li>Model each one as an interface or abstract class with a stable contract.</li>
+            <li>Keep the resolver or registry simple, usually a map lookup.</li>
+            <li>Show one extension path as proof, for example "adding a new type is one new class and one line of registration".</li>
           </ol>
         </div>
       ),
@@ -108,7 +112,7 @@ export const content: ProblemContent = {
       content: (
         <>
         <div className="stack-md">
-          <p>Define a stable <code>PaymentHandler</code> interface. Each payment type is a new class implementing it. <code>PaymentRouter</code> resolves by type — no switch statement.</p>
+          <p>Define a stable <code>PaymentHandler</code> interface. Each payment type is a new class implementing it. <code>PaymentRouter</code> resolves a handler by type from a map, so there is no switch statement.</p>
         </div>
         <div className="stack-md">
           <CodeTabs
@@ -118,13 +122,14 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A payment processing system allowing new payment gateways to be added
-// without modifying existing checkout code.
+// A payment router that handles card, UPI and wallet payments through one
+// interface, so a new payment type needs no change to any existing handler.
 //
 // WHERE THE PRINCIPLE FITS IN:
-// The system defines a PaymentGateway interface that is open for extension
-// via StripePayment or PayPalPayment, but closed for modification in the
-// client PaymentService.
+// PaymentHandler is the stable interface, closed for modification. The card,
+// UPI and wallet handlers are the extensions, open for extension.
+// PaymentRouter looks a handler up by type in a map, so it has no switch.
+// Adding a type is one new class plus one registration line in the router.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Stable interface (closed for modification) ---
 interface PaymentHandler {
@@ -155,7 +160,7 @@ class PaymentRouter {
     private final java.util.Map<String, PaymentHandler> handlers = new java.util.HashMap<>();
 
     public PaymentRouter() {
-        // Register — one line per handler
+        // Register one line per handler
         handlers.put("CARD", new CardPaymentHandler());
         handlers.put("UPI", new UPIPaymentHandler());
         handlers.put("WALLET", new WalletPaymentHandler());
@@ -167,9 +172,10 @@ class PaymentRouter {
         return handler;
     }
 
-    // To add NetBanking: no existing class modified.
+    // To add NetBanking, no existing handler class changes.
     // Add NetBankingPaymentHandler implements PaymentHandler
-    // Register: handlers.put("NETBANKING", new NetBankingPaymentHandler())
+    // Then add one registration line to the constructor above:
+    // handlers.put("NETBANKING", new NetBankingPaymentHandler())
 }
 
 // --- Client ---

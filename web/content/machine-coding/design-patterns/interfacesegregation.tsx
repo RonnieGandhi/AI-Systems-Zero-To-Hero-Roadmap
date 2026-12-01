@@ -1,12 +1,12 @@
-import { RichText } from "@/components/rich-text";
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Interface Segregation Principle (ISP)";
-export const summary = "Walkthrough of the Interface Segregation Principle (ISP) design pattern.";
+export const summary = "The Interface Segregation Principle says a class should depend only on the methods it actually calls, so large interfaces are split into small role-based ones. Reach for it when consumers stub out methods they never use or recompile whenever an unrelated method changes.";
 
 export const content: ProblemContent = {
   slug: "interfacesegregation",
@@ -19,7 +19,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>Clients should not depend on methods they do not use.</p>
+          <p>Clients should not depend on methods they do not use. When one interface bundles several roles, every implementor must provide every method and every consumer is coupled to methods it never calls. The fix is to give each role its own small interface, so a class depends only on the contract it needs. A class that plays several roles can still implement several small interfaces.</p>
         </div>
       ),
     },
@@ -29,7 +29,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>A monolithic <code>UserRepository</code> interface forces every consumer to depend on methods they don't need.</p>
+          <p>A monolithic <code>UserRepository</code> interface that mixes lookups, writes, audit trails and exports forces every consumer to depend on methods they do not need. A read-only report service must still see <code>delete</code>, and any change to the export method touches every class that uses the interface.</p>
         </div>
       ),
     },
@@ -39,15 +39,16 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>Splitting every interface is as bad as never splitting. These four signals tell you when a split is worth the extra types.</p>
           <ContentTable
             headers={["Signal", "Action"]}
             rows={[
               {
                 "Signal": "Interface has \"and\" in its name",
-                "Action": "`UserReadAndWriteAndAudit` → split"
+                "Action": "Split `UserReadAndWriteAndAudit` into `UserReader`, `UserWriter` and `UserAuditor`"
               },
               {
-                "Signal": "A method is only used by 20% of consumers",
+                "Signal": "A method is used by only a small share of consumers",
                 "Action": "That method belongs in a separate interface"
               },
               {
@@ -60,6 +61,7 @@ export const content: ProblemContent = {
               }
             ]}
           />
+          <p>The last signal is also a break of the <Link prefetch={false} href="/machine-coding/design-patterns/liskovsubstitution" className="content-internal-link">Liskov Substitution Principle</Link>, because a caller cannot safely use that implementation wherever the interface is expected. Segregation also supports the <Link prefetch={false} href="/machine-coding/design-patterns/singleresponsibility" className="content-internal-link">Single Responsibility Principle</Link>, since each small interface describes one reason to change.</p>
         </div>
       ),
     },
@@ -69,11 +71,12 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>Use these four steps to apply the principle when you design a service layer in an interview.</p>
           <ol>
-            <li>Start from USE CASES (what each client needs), not ENTITIES</li>
-            <li>Design narrow interfaces around workflows</li>
-            <li>Inject the smallest required contract in each service</li>
-            <li>Combine interfaces only in concrete implementations (they implement multiple small interfaces)</li>
+            <li>Start from use cases, meaning what each client needs, and not from entities.</li>
+            <li>Design narrow interfaces around workflows.</li>
+            <li>Inject the smallest required contract into each service.</li>
+            <li>Combine interfaces only in concrete implementations, which can implement several small interfaces.</li>
           </ol>
         </div>
       ),
@@ -84,14 +87,11 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <RichText>
-            <ul>
-            <li>**Splitwise (#5)**: <code>ExpenseReader</code>, <code>ExpenseWriter</code>, <code>BalanceCalculator</code> (segregate from a monolithic <code>ExpenseManager</code>)</li>
-            <li>**ATM (#13)**: <code>CashDispenser</code>, <code>CardReader</code>, <code>AccountReader</code>, <code>TransactionWriter</code></li>
-            <li>**Library Management (#12)**: <code>BookCatalogReader</code>, <code>BorrowingManager</code>, <code>NotificationDispatcher</code></li>
-            <li>**Cab Sharing (#23)**: <code>TripReader</code>, <code>TripMatcher</code>, <code>PaymentCollector</code></li>
+          <p>Most LLD problems already use small interfaces, so few of them need an explicit split of a fat one. The clearest form of the principle in the problem set is the one-method role interface, where each collaborator sees only the single method it calls.</p>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/109-helpdesk-ticketing" className="content-internal-link">Helpdesk Ticketing System</Link> gives each collaborator its own narrow contract. <code>Dispatcher</code> asks only an <code>AssignmentStrategy</code> to <code>pick</code> an agent, <code>SlaTracker</code> notifies only an <code>SlaListener</code> through <code>onSlaEvent</code>, and the <code>Clock</code> interface exposes only <code>now</code>. <code>EscalationObserver</code> implements <code>SlaListener</code> alone, so it is never forced to provide assignment or time methods.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/106-traffic-signal-controller" className="content-internal-link">Traffic Signal Controller</Link> depends on three tiny contracts. <code>Clock</code> supplies only <code>nowMs</code>, <code>TimingPlan</code> supplies only <code>greenMs</code> so that <code>FixedTimePlan</code> and <code>ActuatedPlan</code> can be swapped, and <code>SignalListener</code> receives only <code>phaseChanged</code> with an immutable <code>Snapshot</code> instead of the mutable intersection.</li>
           </ul>
-          </RichText>
         </div>
       ),
     },
@@ -112,13 +112,14 @@ export const content: ProblemContent = {
                   language: "java",
                   code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A smart multifunction printer system where specialized machines implement
-// only what they actually do.
+// A user repository where each client depends only on the operations it uses.
 //
 // WHERE THE PRINCIPLE FITS IN:
-// Split the monolithic Machine interface into highly cohesive interfaces:
-// Printer, Scanner, and Fax. A basic printer implements only Printer,
-// preventing unused methods.
+// The fat UserRepository interface is split into cohesive interfaces:
+// UserReader, UserWriter, UserAuditReader and UserAnalyticsReader.
+// PostgresUserRepository implements all four. UserAuthService takes only a
+// UserReader, UserRegistrationService only a UserWriter and UserAdminService
+// only a UserAuditReader.
 // ────────────────────────────────────────────────────────────────────────────
 import java.util.List;
 

@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Factory Pattern";
-export const summary = "Walkthrough of the Factory Pattern design pattern.";
+export const summary = "A factory centralizes object creation behind one method, so callers ask for a type by name or enum and receive a product that implements a common interface. Reach for it when the concrete class depends on input such as a payment type, channel or strategy, and you do not want the same if-else chain repeated at every call site.";
 
 export const content: ProblemContent = {
   slug: "factory",
@@ -24,16 +25,17 @@ export const content: ProblemContent = {
     },
     {
       type: "additional-considerations",
-      title: "Naive (Without Factory) — DON'T",
+      title: "The Naive Approach Without a Factory",
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>Without a factory, the code that needs a product decides which class to build. The snippet below shows what that looks like for parking spots, and it is the shape you should avoid.</p>
           <pre className="p-4 rounded bg-[#0c1017] text-[#e2e8f0] overflow-x-auto my-4 font-mono text-sm leading-relaxed">
-            <code>{`if (type.equals("CAR")) spot = new CarSpot();
+            <code className="language-java">{`if (type.equals("CAR")) spot = new CarSpot();
 else if (type.equals("BIKE")) spot = new BikeSpot();
 else if (type.equals("TRUCK")) spot = new TruckSpot();`}</code>
           </pre>
-          <p>Every <code>if-else</code> chain repeated wherever spots are needed.</p>
+          <p>Every call site that needs a spot repeats this <code>if-else</code> chain, so adding a new vehicle type means finding and editing all of them.</p>
         </div>
       ),
     },
@@ -43,12 +45,13 @@ else if (type.equals("TRUCK")) spot = new TruckSpot();`}</code>
       icon: "⚖",
       content: (
         <div className="stack-md">
+          <p>Two forms of the pattern come up in interviews. A simple factory is one class with a creation method, and a factory method pushes creation into subclasses of an abstract creator. The table shows when each one fits.</p>
           <ContentTable
             headers={[ "Aspect", "Simple Factory", "Factory Method" ]}
             rows={[
             {
               "Aspect": "**Structure**",
-              "Simple Factory": "One factory class with a switch/registry",
+              "Simple Factory": "One factory class with a switch or registry",
               "Factory Method": "Abstract creator with subclass per product"
             },
             {
@@ -58,12 +61,12 @@ else if (type.equals("TRUCK")) spot = new TruckSpot();`}</code>
             },
             {
               "Aspect": "**Extension**",
-              "Simple Factory": "Add to the switch/registry",
+              "Simple Factory": "Add to the switch or registry",
               "Factory Method": "Add a new Creator subclass"
             },
             {
               "Aspect": "**Interview fit**",
-              "Simple Factory": "90% of LLD problems",
+              "Simple Factory": "Enough for most LLD problems",
               "Factory Method": "Use when different types need different setup"
             }
             ]}
@@ -77,18 +80,19 @@ else if (type.equals("TRUCK")) spot = new TruckSpot();`}</code>
       icon: "⚖",
       content: (
         <div className="stack-md">
+          <p>Interviewers look for three mistakes in a factory. Each row names the mistake, why it hurts, and the usual fix.</p>
           <ContentTable
             headers={[ "Trap", "Why", "Fix" ]}
             rows={[
             {
               "Trap": "Factory returns `null` on unknown type",
-              "Why": "Client forgets null check → NPE",
-              "Fix": "Throw explicit exception or return Optional"
+              "Why": "The client forgets the null check and hits a `NullPointerException` far from the cause",
+              "Fix": "Throw an explicit exception or return an `Optional`"
             },
             {
-              "Trap": "Factory depends on concrete types",
-              "Why": "Violates DIP — factory knows all types",
-              "Fix": "Registry-based factory avoids switch"
+              "Trap": "Factory is a growing `switch`",
+              "Why": <>Every new product means editing the factory, which breaks the <Link prefetch={false} href="/machine-coding/design-patterns/openclosed" className="content-internal-link">Open Closed Principle</Link></>,
+              "Fix": "Use a registry map of creators so a new type is one new entry"
             },
             {
               "Trap": "Factory does too much",
@@ -106,47 +110,49 @@ else if (type.equals("TRUCK")) spot = new TruckSpot();`}</code>
       icon: "🧩",
       content: (
         <div className="stack-md">
+          <p>These problems really contain a factory class in their Java blueprint. The table names the product interface the factory returns and the exact factory method, so you can compare each one with the examples below.</p>
           <ContentTable
             headers={[ "Problem", "Product", "Factory" ]}
             rows={[
             {
-              "Problem": "**Parking Lot (#1)**",
-              "Product": "ParkingSpot",
-              "Factory": "`ParkingSpotFactory.createSpot(type, id)`"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/01-parking-lot" className="content-internal-link">Parking Lot</Link>,
+              "Product": "`Payment`, built as `CashPayment`, `CardPayment` or `UPIPayment`",
+              "Factory": "`PaymentFactory.createPayment(type, amount)`, a `switch` over `PaymentType`"
             },
             {
-              "Problem": "**Chess (#9)**",
-              "Product": "ChessPiece",
-              "Factory": "`ChessPieceFactory.createPiece(type, color)`"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/21-task-planner" className="content-internal-link">Task Planner (Jira-lite)</Link>,
+              "Product": "`Task`, built as `BugTask` or `FeatureTask`",
+              "Factory": "`TaskFactory.createTask(type, id, title, storyPoints)`"
             },
             {
-              "Problem": "**Vending Machine (#7)**",
-              "Product": "Product / Payment",
-              "Factory": "`ProductFactory`, `PaymentHandlerFactory`"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/108-hit-counter" className="content-internal-link">Hit Counter</Link>,
+              "Product": "`HitCounter`, built as `QueueHitCounter` or `BucketHitCounter`",
+              "Factory": "`HitCounterFactory.create(strategy, windowSeconds, clock)`"
             },
             {
-              "Problem": "**Elevator (#3)**",
-              "Product": "Command",
-              "Factory": "`CommandFactory.create(type, params)`"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/05-splitwise" className="content-internal-link">Splitwise</Link>,
+              "Product": "`ExpenseSplitStrategy` for equal, exact or percent splits",
+              "Factory": "`ExpenseSplitStrategyFactory.getStrategy(type)`, a registry map keyed by `SplitType`"
             },
             {
-              "Problem": "**Splitwise (#5)**",
-              "Product": "Split Strategy",
-              "Factory": "`SplitStrategyFactory.create(type, amounts)`"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link>,
+              "Product": "`NotificationChannel`, as `SMSChannel`, `EmailChannel` or `PushChannel`",
+              "Factory": "`ChannelFactory.getChannel(type)`, a registry map keyed by `ChannelType`"
             },
             {
-              "Problem": "**Notification (#18)**",
-              "Product": "Channel",
-              "Factory": "`NotificationChannelFactory.create(channelType)`"
+              "Problem": <Link prefetch={false} href="/machine-coding/problems/57-email-client" className="content-internal-link">Email Client</Link>,
+              "Product": "`FilterStrategy` for sender and subject filters",
+              "Factory": "`FilterStrategyFactory.createSenderFilter(pattern)` and `createSubjectFilter(keyword)`"
             }
             ]}
           />
+          <p>Every row is a simple factory, meaning one class with a static creation method. None of these problems needs the factory method form, where each product has its own creator subclass.</p>
         </div>
       ),
     },
     {
       type: "code-blueprint",
-      title: "With Factory — DO",
+      title: "With a Factory",
       icon: "💻",
       content: (
         <div className="stack-md">
@@ -157,13 +163,13 @@ else if (type.equals("TRUCK")) spot = new TruckSpot();`}</code>
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A notifications delivery framework routing alerts via Email, SMS, or Push
-// channels.
+// A parking lot that creates a spot of the right kind (car, bike or truck) from
+// a type value, each with its own hourly rate.
 //
 // WHERE THE PATTERN FITS IN:
-// NotificationFactory acts as the Creator. EmailNotificationFactory and
-// SMSNotificationFactory represent Concrete Creators overriding the factory
-// method to return matching product subclasses.
+// ParkingSpotFactory is a simple (static) factory. Its createSpot() method
+// switches on SpotType and returns a CarSpot, BikeSpot or TruckSpot as the
+// ParkingSpot product, so the caller never uses new on a concrete spot class.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Products ---
 interface ParkingSpot {
@@ -221,11 +227,13 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: PLUGGABLE LOGGER FACTORY ──────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A pluggable logger factory outputting logs to console or system files.
+// A pluggable logger factory, shown with a console logger. A file logger would
+// be one more Concrete Creator.
 //
 // WHERE THE PATTERN FITS IN:
-// LoggerFactory is the Creator declaring createLogger(). ConsoleLoggerFactory
-// acts as the Concrete Creator returning a ConsoleLogger product.
+// LoggerFactory is the Creator declaring the factory method createLogger().
+// ConsoleLoggerFactory is the Concrete Creator returning a ConsoleLogger, which
+// implements the Logger product interface.
 // ────────────────────────────────────────────────────────────────────────────
 interface Logger { void log(String msg); }
 

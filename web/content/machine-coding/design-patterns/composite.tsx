@@ -1,12 +1,12 @@
-import { RichText } from "@/components/rich-text";
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Composite Pattern";
-export const summary = "Walkthrough of the Composite Pattern design pattern.";
+export const summary = "Composite gives the leaves and the containers of a tree one shared interface, so an operation such as getSize works the same on a single file or on a whole directory and a container just applies it to each child. Reach for it when a problem has nested groups and you want recursion without type checks.";
 
 export const content: ProblemContent = {
   slug: "composite",
@@ -19,7 +19,8 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>You have a tree structure (file system: directories contain files or subdirectories). Operations like <code>getSize()</code> or <code>display()</code> should work identically on a leaf (file) and a container (directory).</p>
+          <p>Many problems contain a tree with two kinds of node. Leaves do real work and containers hold other nodes. A file system is the classic case, where a directory contains files and other directories. Without a shared interface, every caller has to check whether a node is a file or a directory before it can ask for a size or print a name.</p>
+          <p>Composite gives both kinds of node the same interface. Operations such as <code>getSize()</code> or <code>display()</code> work identically on a leaf (a file) and on a container (a directory), and a container simply applies the operation to each of its children.</p>
         </div>
       ),
     },
@@ -29,14 +30,13 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <RichText>
-            <ul>
-            <li>**File System (#20)**: The entire problem IS a composite pattern — files (leaf) and directories (composite)</li>
-            <li>**Organization Hierarchy**: Employee (leaf) and Department (composite) with common <code>getSalary()</code> or <code>getHeadcount()</code></li>
-            <li>**Menu System**: MenuItem (leaf) and Menu (composite with sub-menus)</li>
-            <li>**HTML DOM**: HTML elements form a composite tree</li>
+          <p>Three problems genuinely build a composite. Each line names the classes that play the component, leaf and composite roles in the Java blueprint.</p>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/20-file-system" className="content-internal-link">File System (Unix-like)</Link> is the purest case. <code>FileSystemNode</code> is the component, <code>File</code> is the leaf and <code>Directory</code> is the composite. <code>Directory.getSize()</code> adds up <code>getSize()</code> over its children, so asking the root for its size needs no type checks.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/35-smart-home-system" className="content-internal-link">Smart Home System</Link> composes commands instead of nodes. <code>MacroCommand</code> implements <code>Command</code> and holds a list of other commands. Its <code>execute()</code> runs each child in order and its <code>undo()</code> runs them in reverse, so a Good Night scene reaches <code>RemoteControl</code> as one command. See the <Link prefetch={false} href="/machine-coding/design-patterns/command" className="content-internal-link">Command Pattern</Link> for the other half of this design.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/36-coupon-management" className="content-internal-link">Coupon Management System</Link> composes rules. <code>AndSpecification</code> implements <code>CouponSpecification</code> and holds a list of other specifications, and its <code>isSatisfiedBy</code> is true only when every child is. A <code>Coupon</code> can therefore hold one <code>MinAmountSpecification</code> or an <code>AndSpecification</code> of several without knowing the difference.</li>
           </ul>
-          </RichText>
+          <p>Tree shaped data alone is not Composite. The <Link prefetch={false} href="/machine-coding/problems/57-email-client" className="content-internal-link">Email Client</Link> and <Link prefetch={false} href="/machine-coding/problems/65-image-gallery" className="content-internal-link">Image Gallery</Link> keep folders in a map linked by parent ids, and <Link prefetch={false} href="/machine-coding/problems/83-quora-lld" className="content-internal-link">Quora (LLD)</Link> does the same for topics. Their nodes are plain data classes with no shared leaf and container interface, and any recursion lives in a service method, so they are ordinary trees.</p>
         </div>
       ),
     },
@@ -56,8 +56,8 @@ export const content: ProblemContent = {
 // A folder/file explorer calculating size on disk across nested structures.
 //
 // WHERE THE COMPONENT FITS IN:
-// FileSystemNode is the Component. File is the Leaf. Directory represents the
-// Composite containing lists of child nodes.
+// FileSystemNode is the Component. FileNode is the Leaf. DirectoryNode is the
+// Composite holding a list of child nodes.
 // ────────────────────────────────────────────────────────────────────────────
 import java.util.ArrayList;
 import java.util.List;
@@ -133,12 +133,11 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: ORG EMPLOYEES COMPOSITE ─────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// An organizational HR chart showing reporting structures and calculating
-// total payroll.
+// An organization chart that prints a manager and everyone reporting to them.
 //
 // WHERE THE COMPONENT FITS IN:
-// Employee is the Component interface. Developer is the Leaf. Manager acts as
-// the Composite managing lists of subordinate employees.
+// Employee is the Component interface. Developer is the Leaf. Manager is the
+// Composite holding a list of subordinate employees.
 // ────────────────────────────────────────────────────────────────────────────
 import java.util.*;
 

@@ -1,12 +1,12 @@
-import { RichText } from "@/components/rich-text";
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Facade Pattern";
-export const summary = "Walkthrough of the Facade Pattern design pattern.";
+export const summary = "A facade gives a group of cooperating classes one simple entry point, so callers perform a common task without knowing which subsystem objects are involved or in what order they run. Reach for it when a workflow touches several collaborators and the interface you expose should stay small.";
 
 export const content: ProblemContent = {
   slug: "facade",
@@ -19,7 +19,8 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>A subsystem has many classes with complex interactions. The client needs a simple, unified interface to perform a common task without knowing the internal complexity.</p>
+          <p>A subsystem has many classes with complex interactions. The client needs a simple, unified interface to perform a common task without knowing the internal complexity. A facade is a class that owns that sequence of calls, so callers make one request and the facade coordinates the inventory, payment and shipping style collaborators behind it.</p>
+          <p>A facade is not the same as an <Link prefetch={false} href="/machine-coding/design-patterns/adapter" className="content-internal-link">Adapter</Link>. An adapter converts one existing interface into another that a client expects, while a facade defines a new, smaller interface over several classes. The subsystem classes stay public, so advanced callers can still use them directly.</p>
         </div>
       ),
     },
@@ -29,13 +30,12 @@ export const content: ProblemContent = {
       icon: "🧩",
       content: (
         <div className="stack-md">
-          <RichText>
-            <ul>
-            <li>**Hotel Booking (#16)**: Facade combining search → pricing → booking → payment → confirmation</li>
-            <li>**Ecommerce (#61)**: Facade for add-to-cart → checkout → payment → shipping → notification</li>
-            <li>**Cab Sharing (#23)**: Facade for find-ride → match-driver → start-trip → complete → payment</li>
+          <p>These problems really expose one class that hides several collaborators. Each line names the facade and the pieces behind it so you can compare them with the order and checkout examples below.</p>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/109-helpdesk-ticketing" className="content-internal-link">Helpdesk Ticketing System</Link> is the clearest case. <code>Helpdesk</code> is the only class a caller needs. It creates tickets, arms their deadlines on the <code>SlaTracker</code>, assigns work through the <code>Dispatcher</code> and registers an <code>EscalationObserver</code>, so callers never touch those objects.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/105-text-editor-undo-redo" className="content-internal-link">Text Editor with Undo and Redo</Link> makes <code>TextEditor</code> the facade over the <code>Document</code>, the <code>UndoRedoManager</code> and the list of observers. A call to <code>type</code> builds a command, runs it through the history, and notifies observers in one step.</li>
+            <li><Link prefetch={false} href="/machine-coding/problems/104-git-version-control" className="content-internal-link">Git Version Control</Link> labels <code>Repository</code> as its facade. <code>add</code>, <code>commit</code> and <code>log</code> hide the <code>ObjectDatabase</code>, the staging index and the branch map behind three simple calls.</li>
           </ul>
-          </RichText>
         </div>
       ),
     },
@@ -52,12 +52,13 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A smart home cinema controller turning on projectors, adjusting lights, and
-// loading movies in one click.
+// An order placement flow that checks stock, takes payment, creates a shipment
+// and sends a confirmation behind one call.
 //
 // WHERE THE FACADE FITS IN:
-// HomeTheaterFacade acts as the Facade, wrapping complex subsystems
-// (Projector, SoundSystem, Lights) to expose a single watchMovie() method.
+// OrderFacade is the Facade. It wraps the subsystem classes InventoryService,
+// PaymentService, ShippingService and NotificationService and exposes a single
+// placeOrder() method.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Complex subsystem ---
 class InventoryService {
@@ -124,12 +125,12 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: E-COMMERCE CHECKOUT FACADE ────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A microservice order broker handling product inventory, card charges, and
-// shipping label printing.
+// A checkout that verifies stock, authorizes payment and ships the order in
+// one call.
 //
 // WHERE THE FACADE FITS IN:
-// CheckoutFacade acts as the Facade simplifying interaction with complex
-// components (PaymentGateway, Inventory, Shipping).
+// CheckoutFacade is the Facade. It simplifies interaction with the subsystem
+// classes PaymentGateway, Inventory and Shipping through one checkout() method.
 // ────────────────────────────────────────────────────────────────────────────
 class PaymentGateway { void pay() { System.out.println("Payment authorized."); } }
 class Inventory { boolean isAvailable() { return true; } }

@@ -1,11 +1,12 @@
 import type { ProblemContent } from "@/content/content-types";
 import { CodeTabs } from "@/content/components";
 import React from "react";
+import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { ContentTable } from "@/content/components/content-table";
 
 export const title = "Proxy Pattern";
-export const summary = "Walkthrough of the Proxy Pattern design pattern.";
+export const summary = "A proxy is a stand-in that has the same interface as a real object and controls access to it, by loading it lazily, checking permissions, caching results or guarding the call. Reach for it when you need to add control around an object without changing the object or its callers.";
 
 export const content: ProblemContent = {
   slug: "proxy",
@@ -18,7 +19,7 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
-          <p>You need to control access to an object. The proxy acts as a surrogate, doing something before/after delegating to the real object — lazy loading, access control, logging, caching, or remote communication.</p>
+          <p>Sometimes you need to control access to an object without changing the object itself. A proxy is a surrogate with the same interface as the real object, so callers cannot tell the difference. It does some work before or after it delegates to the real object, such as loading it lazily, checking access, logging, caching results or reaching it across a network.</p>
         </div>
       ),
     },
@@ -28,6 +29,7 @@ export const content: ProblemContent = {
       icon: "⚖",
       content: (
         <div className="stack-md">
+          <p>A proxy and a decorator both wrap an object that has the same interface, so they look alike in code. The difference is intent. A proxy controls access to its subject, and a decorator adds behavior to it.</p>
           <ContentTable
             headers={["Aspect", "Proxy", "Decorator"]}
             rows={[
@@ -62,12 +64,13 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <div className="stack-md">
+          <p>Proxies are named after the kind of control they add. Most designs need only one or two of these.</p>
           <ContentTable
             headers={["Type", "What It Does", "LLD Use"]}
             rows={[
               {
                 "Type": "**Virtual Proxy**",
-                "What It Does": "Lazy initialization — defers expensive object creation",
+                "What It Does": "Lazy initialization that defers expensive object creation",
                 "LLD Use": "Large images, DB connections"
               },
               {
@@ -96,6 +99,20 @@ export const content: ProblemContent = {
       ),
     },
     {
+      type: "additional-considerations",
+      title: "Where Proxy Appears in LLD Problems",
+      icon: "🧩",
+      content: (
+        <div className="stack-md">
+          <p>Only one problem in this set needs a proxy, because most LLD problems hand the real object to callers directly. It is a guard that stops a call from reaching its target.</p>
+          <ul>
+            <li><Link prefetch={false} href="/machine-coding/problems/38-circuit-breaker" className="content-internal-link">Circuit Breaker</Link> stands in front of an unreliable remote call, like a protection proxy. Callers send the call to <code>CircuitBreaker.execute(supplier, fallback)</code>. While the state object (<code>ClosedState</code>, <code>OpenState</code> or <code>HalfOpenState</code>) refuses the call, the breaker runs the <code>fallback</code> and never touches the real operation. One difference from the textbook form is that the real call arrives as a <code>Supplier</code> argument, so the breaker does not implement the same interface as the service it protects.</li>
+          </ul>
+          <p>Two other problems wrap an object that has the same interface, but both add behavior and so are decorators and not proxies. <Link prefetch={false} href="/machine-coding/problems/18-notification-service" className="content-internal-link">Notification Service</Link> stacks <code>EncryptedNotificationDecorator</code> and <code>TrackingNotificationDecorator</code> around a <code>SendableNotification</code>. <Link prefetch={false} href="/machine-coding/problems/108-hit-counter" className="content-internal-link">Hit Counter</Link> wraps its <code>Clock</code> in a <code>MonotonicClock</code> that raises a backwards reading to the highest second seen. Compare them with the <Link prefetch={false} href="/machine-coding/design-patterns/decorator" className="content-internal-link">Decorator Pattern</Link> page to see where the line falls.</p>
+        </div>
+      ),
+    },
+    {
       type: "code-blueprint",
       title: "Implementation",
       icon: "💻",
@@ -108,13 +125,14 @@ export const content: ProblemContent = {
                 language: "java",
                 code: `// ─── EXAMPLE 1 ──────────────────────────────────────────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A network video-loading gateway implementing an internal cache wrapper
-// around a slow cloud storage SDK.
+// An image that is slow to load from disk, shown through two proxies. One
+// delays the load until the first display and one blocks non-admin users.
 //
 // WHERE THE PROXY FITS IN:
-// VideoService is the Subject. RealVideoService is the Real Subject.
-// ProxyVideoService is the Cache Proxy controlling access and caching
-// results.
+// Image is the Subject. RealImage is the Real Subject with the expensive load.
+// ProxyImage is the Virtual Proxy that creates the RealImage lazily.
+// ProtectedImageProxy is the Protection Proxy that checks the role and then
+// delegates to a ProxyImage.
 // ────────────────────────────────────────────────────────────────────────────
 // --- Subject ---
 interface Image {
@@ -140,7 +158,7 @@ class RealImage implements Image {
     }
 }
 
-// --- Proxy (virtual proxy — lazy load) ---
+// --- Proxy (virtual proxy, lazy load) ---
 class ProxyImage implements Image {
     private final String filename;
     private RealImage realImage;
@@ -158,16 +176,18 @@ class ProxyImage implements Image {
 // --- Protection proxy ---
 class ProtectedImageProxy implements Image {
     private final ProxyImage proxyImage;
+    private final String filename;
     private final String userRole;
 
     public ProtectedImageProxy(String filename, String userRole) {
         this.proxyImage = new ProxyImage(filename);
+        this.filename = filename;
         this.userRole = userRole;
     }
 
     public void display() {
         if (!userRole.equals("ADMIN")) {
-            System.out.println("  [Proxy] Access denied: " + userRole + " cannot view " + proxyImage);
+            System.out.println("  [Proxy] Access denied: " + userRole + " cannot view " + filename);
             return;
         }
         proxyImage.display();
@@ -195,13 +215,13 @@ public class Main {
                 language: "java",
                 code: `// ─── EXAMPLE 2: ACCESS CONTROL PROTECTION PROXY ──────────────────────────
 // WHAT WE ARE IMPLEMENTING:
-// A security interceptor regulating access to administrative database control
-// panels.
+// A role check in front of a secured resource, where only an admin may fetch
+// the files.
 //
 // WHERE THE PROXY FITS IN:
 // AccessControl is the Subject. RealAccess is the Real Subject.
-// ProtectionProxy is the Protection Proxy checking roles before delegating
-// actions.
+// ProtectionProxy is the Protection Proxy that checks the role before
+// delegating to RealAccess.
 // ────────────────────────────────────────────────────────────────────────────
 interface AccessControl { void requestResource(); }
 

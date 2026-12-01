@@ -6,37 +6,43 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
 const capacityRows = [
-  { metric: "Data points / sec (ingestion)", calculation: "From Data points / day ÷ 86400 (+ peak factor in value)", value: "10M" },
-  { metric: "Unique time series (cardinality)", calculation: "Given (assumption documented in value)", value: "10M" },
-  { metric: "Avg tags per series", calculation: "Given (typical workload assumption)", value: "5 to 10" },
-  { metric: "Raw data point size", calculation: "Given (assumption documented in value)", value: "16 bytes (8B timestamp + 8B value)" },
-  { metric: "Compressed data point", calculation: "Given (assumption documented in value)", value: "2 to 4 bytes (Gorilla compression)" },
+  { metric: "Data points / sec (ingestion)", calculation: "Design target", value: "10M" },
+  { metric: "Unique time series (cardinality)", calculation: "Design target", value: "10M" },
+  { metric: "Implied sample interval", calculation: "10M points/sec ÷ 10M series (a 15 second scrape of 10M series would be only ~667K points/sec)", value: "1 point per series per second" },
+  { metric: "Avg tags per series", calculation: "Typical workload assumption", value: "5 to 10" },
+  { metric: "Raw data point size", calculation: "8B timestamp + 8B value", value: "16 bytes" },
+  { metric: "Compressed data point", calculation: "Gorilla averages 1.37 bytes (the best case, 16 ÷ 1.37 ≈ 12x), and the plan leaves headroom for noisy values and index overhead", value: "2 to 4 bytes (Gorilla compression)" },
   { metric: "Raw ingestion bandwidth", calculation: "10M x 16B", value: "160 MB/sec" },
-  { metric: "Compressed storage / day", calculation: "Given", value: "~3.5 TB/day" },
-  { metric: "Query rate", calculation: "Given (assumption documented in value)", value: "10K queries/sec" },
+  { metric: "Data points / day", calculation: "10M x 86,400 s", value: "864 billion" },
+  { metric: "Compressed storage / day", calculation: "864 billion points x 4 bytes, the top of the 2 to 4 byte range (about 1.7 TB at 2B and 1.2 TB at 1.37B), per copy", value: "~3.5 TB/day" },
+  { metric: "Raw tier (days 0 to 7)", calculation: "3.5 TB/day x 7 days", value: "~24 TB" },
+  { metric: "1-minute tier (days 7 to 90)", calculation: "10M series x 1,440 min x 4 aggregates x 83 days x 4B", value: "~19 TB" },
+  { metric: "1-hour tier (days 90 to 730)", calculation: "10M series x 24 h x 4 aggregates x 640 days x 4B", value: "~2.5 TB" },
+  { metric: "Total retained with downsampling", calculation: "24 TB + 19 TB + 2.5 TB", value: "~46 TB" },
+  { metric: "Query rate", calculation: "Design target", value: "10K queries/sec" },
 ];
 
+const kafkaEventDesign = `topics:
+  metrics-raw:
+    partitions: 256            # partition by hash(metric_name + sorted_tags)
+    retention: 24h             # ingestion buffer, blocks persist to S3 after the HEAD flush
+    replication_factor: 3
+    min_insync_replicas: 2
+    producers: [Write Gateway, Telegraf agents, Prometheus remote_write]
+    consumers: [Ingester nodes]   # replay on crash before the WAL catches up
 
+  compaction-events:
+    partitions: 32             # partition by shard_id
+    retention: 7d
+    producers: [Block Compactor]  # emits an event when a HEAD block is flushed to an immutable block
+    consumers: [Downsampler, Retention Manager]  # Downsampler builds the 1m and 1h tiers from raw
 
-const kafkaEventDesign = `Topic: metrics-raw
-  Partitions: 256 (partition by hash(metric_name + sorted_tags))
-  Retention: 24h (ingestion buffer; blocks persisted to S3 after flush)
-  Replication factor: 3, min.insync.replicas: 2
-  Producers: Write Gateway, Telegraf agents, Prometheus remote_write
-  Consumers: Ingester nodes (replay on crash before WAL catch-up)
+  out-of-order-drops:
+    description: low volume audit stream for points that arrive outside the allowed window
+    consumers: [cardinality guard alerts, client SDK telemetry]`;
 
-Topic: compaction-events
-  Partitions: 32 (partition by shard_id)
-  Retention: 7 days
-  Producers: Block Compactor (HEAD flushed → immutable block)
-  Consumers: Downsampler (15s → 1m → 1h tiers), Retention Manager
-
-Topic: out-of-order-drops
-  Low volume audit stream when points arrive outside allowed window
-  Consumers: cardinality guard alerts, client SDK telemetry
-
-Write path: HTTP ingest → local WAL → batch to metrics-raw → ingester assigns shard
-  Hot path returns 204 once WAL fsync completes; Kafka decouples burst from storage nodes`;
+const kafkaWritePath = `HTTP ingest -> local WAL -> batch to metrics-raw -> ingester assigns shard
+The hot path returns 204 once the WAL fsync completes, and Kafka decouples bursts from storage nodes`;
 
 const commonApiErrors = buildApiErrors([], []);
 export const content: ProblemContent = {
@@ -48,7 +54,7 @@ export const content: ProblemContent = {
       { choice: "WAL then in-memory HEAD block, flushed to immutable 2-hour blocks", why: "Writes append to one memory block, and immutable blocks are easy to cache, replicate and delete whole." },
       { choice: "Gorilla compression with delta-of-delta timestamps and XOR values", why: "Consecutive points are similar, so a regular scrape interval costs about 1 bit per timestamp." },
       { choice: "Inverted index from label to series IDs", why: "Two label filters become a bitwise AND of series ID bitsets instead of a scan over 10M series." },
-      { choice: "Rollups computed during compaction, tier picked by query range", why: "Long dashboard queries read pre-aggregated blocks, while raw data ages out under retention." },
+      { choice: "Rollups built from sealed blocks, tier picked by query range", why: "Long dashboard queries read pre-aggregated blocks, while raw data ages out under retention." },
       { choice: "Cardinality limiter at ingestion", why: "An unbounded label like `user_id` can create 100M series and about 100 GB of index, so new series get rejected." },
     ],
     numbers: [
@@ -71,69 +77,207 @@ export const content: ProblemContent = {
   category: "storage",
   difficulty: "hard",
   companies: ["InfluxData", "Datadog", "Prometheus", "AWS"],
-  relatedConcepts: ["06-sql-vs-nosql", "09-sharding-and-partitioning", "10-indexing-and-query-optimization", "23-wal-and-data-durability"],
+  relatedConcepts: ["06-sql-vs-nosql", "09-sharding-and-partitioning", "10-indexing-and-query-optimization", "23-wal-and-data-durability", "33-time-series-and-metrics-storage"],
   seniorDepth: {
-    "slug": "86-time-series-database",
-    "targetLevel": "staff",
-    "sheetGuidance": {
-      "arch25": "WAL → memtable → immutable blocks. Append-only writes, Gorilla compression.",
-      "arch50": "10M data points/sec ingestion, 10M series cardinality, 10K queries/sec.",
-      "arch75": "Downsampling tiers, retention policies, tag-based indexing, out-of-order handling."
+    slug: "86-time-series-database",
+    targetLevel: "staff",
+    sheetGuidance: {
+      arch25:
+        "Trace the write path end to end: WAL, in-memory HEAD block, immutable 2-hour blocks and Gorilla compression. Explain why append-only storage reaches 10M points/sec where a B-tree cannot, and show the capacity math (160 MB/sec raw, about 3.5 TB/day compressed).",
+      arch50:
+        "Add the label inverted index with bitset intersection, the cardinality limiter at ingestion, and the three retention tiers with their storage math (24 TB raw, 19 TB at 1-minute resolution, 2.5 TB at 1-hour resolution).",
+      arch75:
+        "Go deep on compaction backlog and what breaks at 10x, the 30 minute out-of-order window, tiered storage with blocks on S3 in the Cortex and Thanos style, and global dashboards over regional writes with query federation.",
     },
-    "preamble": {
-      "prompt": "Design a time-series database ingesting 10M data points/sec across 10M unique series, supporting 10K aggregation queries/sec with automatic downsampling and retention policies.",
-      "clarifyingQuestions": [
-        { "question": "Write-heavy (metrics/IoT) or balanced read/write?", "why": "Write-heavy favors LSM append-only; balanced may need columnar for analytics queries." },
-        { "question": "Query patterns: recent data only or historical range scans?", "why": "Drives retention tiers: raw 7 days, 5-min rollup 90 days, 1-hr rollup 2 years." },
-        { "question": "Cardinality limits: what happens with tag explosion?", "why": "10M series is manageable; unbounded labels (user_id as tag) kills any TSDB." },
-        { "question": "Out-of-order writes expected (network delays, batch uploads)?", "why": "IoT devices buffer and burst; TSDB must handle late-arriving data within tolerance window." }
+    preamble: {
+      prompt:
+        "Design a time-series database that ingests 10M data points per second across 10M unique series, answers 10K aggregation queries per second, and applies downsampling and retention policies automatically.",
+      clarifyingQuestions: [
+        {
+          question: "Is this a monitoring workload with regular scrape intervals, or IoT and tick data with irregular and bursty arrivals?",
+          why: "Regular intervals cost about 1 bit per timestamp under delta-of-delta encoding, so the 2 to 4 byte plan holds comfortably. Bursty or irregular data pushes the cost toward the top of that range and forces a real out-of-order write path.",
+        },
+        {
+          question: "What is the cardinality budget, and who owns a label that blows through it?",
+          why: "10M series is manageable, but one unbounded label such as user_id can create 100M series and about 100 GB of index. The answer decides whether the Write Gateway enforces a limit of 100K unique values per label and how metric owners get alerted.",
+        },
+        {
+          question: "How far back do queries go, and at what resolution?",
+          why: "This sets the retention tiers. Raw data for 7 days, 1-minute aggregates to day 90 and 1-hour aggregates to 2 years cost about 46 TB, compared with about 2.5 PB for two years of raw compressed data.",
+        },
+        {
+          question: "How late can a data point arrive, and is it acceptable to drop a late one?",
+          why: "Accepting late points inside a 30 minute window needs a separate out-of-order WAL that merges at compaction. Rejecting them is simpler but silently loses the data of IoT devices that upload batches after reconnecting.",
+        },
       ],
-      "inScope": [
-        "Write-optimized storage (LSM/columnar)",
-        "Downsampling",
-        "Rollup aggregation",
-        "Retention policies",
-        "Tag-based indexing",
-        "Out-of-order write handling"
+      inScope: [
+        "Ingestion path with WAL, in-memory HEAD block and Gorilla compression",
+        "Label inverted index and series filtering by tag combinations",
+        "Compaction, downsampling tiers and retention enforcement",
+        "Cardinality limits and out-of-order write handling",
+        "Query path with block pruning, chunk caching and result caching",
       ],
-      "outOfScope": [
-        "Detailed frontend/UI pixel implementation",
-        "Org structure, staffing, and hiring plan"
+      outOfScope: [
+        "Alert rule authoring and notification routing (the database only serves threshold queries)",
+        "Dashboard UI and PromQL parser internals",
+        "Tenant billing and quota management beyond per-tenant rate limits",
       ],
-      "assumptions": [
-        "Clarify scale (DAU, QPS, data volume) for time series database in the first 5 minutes",
-        "Standard reliability target 99.9% to 99.99% unless problem implies higher (payments, booking)",
-        "Managed cloud services (RDS, S3, Kafka, Redis) are acceptable building blocks"
-      ]
+      assumptions: [
+        "10M data points/sec across 10M unique series, so each series reports about once per second on average",
+        "Gorilla compression budgeted at 2 to 4 bytes per point, which gives about 3.5 TB/day at the 4 byte end",
+        "10K queries/sec, with p99 under 100ms for recent data and under 5s for large historical ranges",
+        "99.99% write availability and no data loss for acknowledged writes",
+        "Retention of 7 days raw, 90 days at 1-minute resolution and 2 years at 1-hour resolution",
+      ],
     },
-    "probes": [
-      { "question": "How would you design Write-optimized storage (LSM/columnar)?", "answer": "Invariant: 10M writes/sec without random I/O. WAL append for durability → in-memory HEAD block (sorted by series) → flush to immutable block on disk every 2h. Gorilla compression: 16B raw → 2-4B compressed. LSM leveled compaction merges blocks. 160 MB/sec raw ingestion bandwidth. Alternative (B-tree in-place updates) breaks at 10M writes/sec due to random I/O.", "level": "senior" },
-      { "question": "How would you design downsampling?", "answer": "Invariant: old data occupies less storage without losing trend visibility. Compaction job rolls 15s resolution → 5-min averages after 7 days → 1-hr averages after 90 days. Storage drops from ~3.5 TB/day raw to ~50 GB/day at 1-hr resolution. Query planner auto-selects resolution tier based on time range. Alert on compaction backlog > 24h.", "level": "senior" },
-      { "question": "How would you design rollup aggregation?", "answer": "Invariant: dashboard queries over 30-day ranges complete in < 1s. Pre-computed rollups stored alongside raw blocks. Query: SELECT avg(value) FROM metrics WHERE tag='cpu' AND time > now()-30d uses 5-min rollup (8,640 points) not raw (2.6M points). Rollup computed during compaction, not at query time. 10K queries/sec served from pre-aggregated blocks.", "level": "senior" },
-      { "question": "How would you design retention policies?", "answer": "Invariant: storage cost bounded despite infinite ingestion. Per-metric retention: raw 7d, 5-min rollup 90d, 1-hr rollup 2yr, then delete. TTL enforced during compaction (drop blocks older than retention). ~3.5 TB/day x 7 days raw + rollups = ~30 TB hot storage. Cold tier (S3) for 2yr rollups. Alert on storage growth rate exceeding projection.", "level": "staff" },
-      { "question": "How would you design tag-based indexing?", "answer": "Invariant: filter by any tag combination in < 100ms. Inverted index: tag_key → tag_value → [series_ids]. Postings list compressed with Roaring bitmaps. 10M series x 5-10 tags = 50-100M index entries. Cardinality guard: reject series with > 30 tags or tag values > 100K unique. Alternative (full scan) breaks at 10M series.", "level": "staff" },
-      { "question": "What is the first thing that breaks as traffic grows 10x?", "answer": "Compaction backlog: 100M writes/sec generates blocks faster than leveled compaction can merge them. Disk fills with L0 blocks; read amplification spikes query latency 10x. Fix: increase compaction parallelism, switch to tiered compaction (higher write amp, lower read amp), add nodes. Alert on L0 block count > 100.", "level": "senior" }
+    probes: [
+      {
+        question: "Why not just use PostgreSQL, and when would it be fine?",
+        answer:
+          "PostgreSQL stores each point as a 100+ byte row and updates a B-tree on every insert, so random page splits cap it near 10K writes/sec, which is three orders of magnitude below the 10M points/sec target. A time-series database appends to a WAL and an in-memory HEAD block and compresses to 2 to 4 bytes per point, so it also stores 25x to 50x less data. PostgreSQL with the TimescaleDB extension is the right call when volume stays under about 1K writes/sec or when you need joins with relational data.",
+        level: "senior",
+      },
+      {
+        question: "How does Gorilla reach about 1.37 bytes per point, and why do you plan for 2 to 4 bytes?",
+        answer:
+          "Timestamps use delta-of-delta encoding, so a regular scrape interval costs 1 bit, and values are XORed with the previous value, so a repeated value costs 1 bit and a slowly drifting one only a few bits. Facebook measured an average of 1.37 bytes per point, a 12x reduction from 16 bytes. Real fleets have noisy gauges and irregular intervals, so the capacity plan budgets 2 to 4 bytes. At 10M points/sec that is 1.7 to 3.5 TB/day per copy, and the sizing uses the 4 byte end so a noisy week does not blow the disk budget.",
+        level: "senior",
+      },
+      {
+        question: "How do you resolve a query with two label matchers quickly across 10M series?",
+        answer:
+          "Each label pair maps to a bitset of series IDs, so two matchers become a bitwise AND over two 10M-bit sets of about 1.25 MB each, instead of a scan over 10M series. The index holds 50M to 100M entries for 10M series with 5 to 10 tags. In the worked example the lookup returns about 50 series in roughly 2ms, block pruning limits a 24h query to 12 two-hour blocks, and the total p99 is about 800ms warm and 2.5s cold. The price is index memory, which is why cardinality is capped.",
+        level: "senior",
+      },
+      {
+        question: "An ingester crashes before it flushes the HEAD block. What is lost and how is it rebuilt?",
+        answer:
+          "Nothing acknowledged is lost. The client received its 204 only after the Write Gateway fsynced its WAL, and the ingester appends each batch to its own WAL before updating the HEAD block. On restart it replays the WAL segments to rebuild HEAD and then catches up from the metrics-raw topic, which keeps 24h at replication factor 3 with min.insync.replicas of 2. Replay time grows with WAL size, so the WAL is truncated after every 2-hour flush to keep restarts bounded.",
+        level: "staff",
+      },
+      {
+        question: "A deploy adds user_id as a label on a request metric. What happens, and how do you stop it?",
+        answer:
+          "With 1M users and 100 metrics that is 100M new series, about 100 GB of index and enough memory pressure to OOM the ingesters. The Write Gateway validates cardinality, so the limiter rejects new series once a label passes 100K unique values, the metric owner is alerted, and relabel config drops the label. A Bloom filter on series existence, about 1 GB for 100M series, lets the gateway check cheaply whether a series is new. Legitimately high-cardinality questions, such as per-user analytics, belong in ClickHouse or Druid instead.",
+        level: "staff",
+      },
+      {
+        question: "How do rollups work, and what do you give up by keeping 1-minute data instead of raw after day 7?",
+        answer:
+          "The compactor emits a compaction event when it seals a block, and the downsampler computes MAX, AVG, MIN and P95 per minute and later per hour, storing each aggregate as its own series. The tiers cost about 24 TB raw, 19 TB at 1-minute resolution and 2.5 TB at 1-hour resolution, about 46 TB in total instead of about 2.5 PB for raw compressed data. The query frontend picks the tier by range, so a dashboard spanning weeks reads the 1-minute tier at 1,440 points per series per day instead of 86,400 raw points, and a multi-month view reads the 1-hour tier at 24 points per day. You lose spikes shorter than a minute after day 7, and a P95 rolled up from minute P95 values is only an approximation.",
+        level: "staff",
+      },
+      {
+        question: "What is the first thing that breaks as traffic grows 10x?",
+        answer:
+          "Compaction breaks first, not ingestion. At 100M points/sec the raw stream is 1.6 GB/sec and about 35 TB/day compressed, and writes stay cheap appends, so ingesters keep accepting data while background merges fall behind. The count of uncompacted 2-hour blocks climbs, every query touches more blocks, read amplification raises latency and disks fill. The fix is more compaction workers and nodes, plus a temporary switch from leveled to tiered compaction, which accepts higher read amplification in exchange for lower write amplification, so each merge costs less while the backlog drains. Alert when the L0 block count passes 100 or compaction lag passes 4 hours.",
+        level: "senior",
+      },
+      {
+        question: "Why a 30 minute out-of-order window instead of accepting any late point?",
+        answer:
+          "Accepting arbitrarily late points means writing into blocks that are already sealed, which is why full out-of-order support in InfluxDB and VictoriaMetrics costs more memory. A 30 minute window fits inside the 2-hour HEAD block, so late points still land in memory, while anything older is rejected and recorded on the out-of-order-drops topic for audit. For an IoT batch upload, late points inside the window go to a separate WAL and merge at the next compaction, and uploaders are rate limited. The cost is that a device offline for longer than 30 minutes loses its oldest backlog.",
+        level: "staff",
+      },
+      {
+        question: "How do you serve one global dashboard when writes are regional?",
+        answer:
+          "Writes stay in the region that produces the metrics, so each region runs its own gateways, Kafka, ingesters and blocks and ingestion never crosses a WAN. A query federation layer fans the query out to every region, merges the partial results and caches them in Redis, which adds cross-region latency. That is fine for dashboards, and the rollup tiers keep it cheap because a weekly view reads 1-minute or 1-hour aggregates instead of raw points. Alert rules must evaluate inside the owning region so a broken inter-region link cannot blind them.",
+        level: "staff",
+      },
     ],
-    "evolution": [
-      { "phase": "Phase 1: Single-node TSDB", "description": "Prometheus-style: WAL + HEAD block + local disk. 1M writes/sec. Basic PromQL queries.", "components": ["WAL", "In-memory HEAD block", "Local SSD storage", "PromQL query engine"], "trigger": "Ingestion exceeds 1M/sec or retention > 30 days" },
-      { "phase": "Phase 2: Distributed ingestion", "description": "10M writes/sec via sharding by metric name hash. Compaction and downsampling. 10K queries/sec.", "components": ["Write sharding", "Compaction workers", "Downsampling pipeline", "Tag index service"], "trigger": "Query latency p99 > 500ms or storage > 30 TB" },
-      { "phase": "Phase 3: Multi-tier storage", "description": "Hot SSD for 7-day raw, warm for rollups, cold S3 for 2yr archive. Global query federation.", "components": ["Tiered storage (SSD/S3)", "Query federation layer", "Cardinality limiter", "Out-of-order write buffer"], "trigger": "Storage cost linear growth or compliance requires multi-year retention" }
+    evolution: [
+      {
+        phase: "Phase 1: Single-node Prometheus-style TSDB",
+        description:
+          "One node with a WAL, an in-memory HEAD block and local SSD blocks answers PromQL queries. It handles about 1M points/sec and stays under the rule-of-thumb ceiling of 1M series per instance.",
+        components: ["WAL", "In-memory HEAD block", "Local SSD storage", "PromQL query engine"],
+        trigger: "Ingestion passes 1M points/sec, active series approach 1M, or retention beyond 30 days outgrows one disk.",
+      },
+      {
+        phase: "Phase 2: Sharded ingestion with downsampling tiers",
+        description:
+          "Stateless Write Gateways validate cardinality and publish to the 256-partition metrics-raw topic, keyed by the hash of metric name plus sorted tags. At least 10 ingester shards own about 1M series each, compaction workers merge blocks, and the downsampler builds the 1-minute and 1-hour tiers to reach 10M points/sec and 10K queries/sec.",
+        components: ["Write Gateway with cardinality limiter", "Kafka metrics-raw", "Sharded ingesters", "Compaction workers", "Downsampler", "Query frontend with Redis cache"],
+        trigger: "Local SSD holding the 24 TB raw tier and the 19 TB 1-minute tier becomes the main cost, or cold range-query p99 approaches the 5 second target.",
+      },
+      {
+        phase: "Phase 3: Tiered storage and regional federation",
+        description:
+          "The 24 TB raw tier stays on SSD, the 1-minute tier moves to cheaper warm disk, and the 1-hour tier lives on S3 as uploaded blocks in the Cortex and Thanos style. A federation layer merges results across regions, and an out-of-order buffer absorbs IoT batch uploads.",
+        components: ["Tiered storage (SSD and S3)", "Query federation layer", "Out-of-order write buffer", "Regional Kafka clusters"],
+        trigger: "Storage cost grows linearly with retention requests, or compliance requires multi-year retention across regions.",
+      },
     ],
-    "operational": {
-      "slos": [
-        { "metric": "Write ingestion latency p99", "target": "< 10ms", "rationale": "10M data points/sec; WAL append must be fast" },
-        { "metric": "Query latency p99 (24h range)", "target": "< 500ms", "rationale": "10K queries/sec; dashboard refresh expectation" },
-        { "metric": "Data durability", "target": "99.999% (WAL + replication)", "rationale": "Metrics loss causes blind spots in alerting" },
-        { "metric": "Compaction lag", "target": "< 4 hours", "rationale": "Delayed compaction causes read amplification and disk pressure" }
+    operational: {
+      slos: [
+        {
+          metric: "Write acknowledgement latency p99",
+          target: "< 10ms",
+          rationale: "The acknowledgement follows a WAL fsync at the Write Gateway, so this bounds how long a client waits at 10M points/sec before it can move on safely.",
+        },
+        {
+          metric: "Recent-data query latency p99",
+          target: "< 100ms",
+          rationale: "Queries over the last 2 hours are answered from the in-memory HEAD block and the inverted index, which matches the non-functional target.",
+        },
+        {
+          metric: "Historical range query latency p99",
+          target: "< 5s",
+          rationale: "Large dashboard ranges read pruned blocks and rollup tiers, and the 24h worked example lands near 2.5s with a cold cache.",
+        },
+        {
+          metric: "Write availability",
+          target: "99.99%",
+          rationale: "A gap in metrics becomes a blind spot in alerting, so gateways are stateless and replicated, and Kafka buffers 24h behind an ingester outage.",
+        },
+        {
+          metric: "Acknowledged points lost on a single node failure",
+          target: "0",
+          rationale: "The WAL is fsynced before the 204, and metrics-raw uses replication factor 3 with min.insync.replicas of 2.",
+        },
+        {
+          metric: "Compaction lag",
+          target: "< 4 hours",
+          rationale: "Four hours is two 2-hour blocks of backlog, which is where read amplification starts hurting query latency and disk usage.",
+        },
       ],
-      "incidents": [
-        { "scenario": "Cardinality explosion from bad metric labels", "detection": "Active series count spikes beyond 10M; memory pressure on HEAD block", "mitigation": "Cardinality limiter rejects new series; alert metric owner; drop offending label via relabel config" },
-        { "scenario": "Compaction cannot keep up with ingestion", "detection": "L0 block count growing; disk usage accelerating; query latency spike", "mitigation": "Scale compaction workers; pause non-critical ingestion; switch to tiered compaction temporarily" },
-        { "scenario": "Out-of-order write storm from IoT batch upload", "detection": "Late-arriving data exceeds 1h tolerance window; HEAD block rewrite rate spikes", "mitigation": "Buffer out-of-order writes in separate WAL; merge during next compaction cycle; rate-limit batch uploaders" }
+      incidents: [
+        {
+          scenario: "Cardinality explosion from a bad metric label",
+          detection: "The new-series rate spikes, active series pass the 10M target, and HEAD block memory climbs on the ingesters.",
+          mitigation:
+            "The limiter rejects new series, the metric owner is alerted, and the offending label is dropped through relabel config. High-cardinality data is routed to ClickHouse or Druid.",
+        },
+        {
+          scenario: "Compaction cannot keep up with ingestion",
+          detection: "The L0 block count passes 100, compaction lag passes 4 hours, disk usage accelerates and query latency rises.",
+          mitigation:
+            "Scale compaction workers, pause non-critical ingestion, and switch to tiered compaction temporarily until the backlog drains.",
+        },
+        {
+          scenario: "Out-of-order write storm from an IoT batch upload",
+          detection: "The rate on the out-of-order-drops topic spikes and writes arrive older than the 30 minute window.",
+          mitigation:
+            "Buffer in-window late points in a separate WAL and merge them at the next compaction, and rate-limit the batch uploaders. Points older than the window are rejected and recorded on the out-of-order-drops topic for audit.",
+        },
+        {
+          scenario: "Ingester crashes before flushing its HEAD block",
+          detection: "The node misses heartbeats, its series ownership is reassigned, and consumer lag on its metrics-raw partitions grows.",
+          mitigation:
+            "The restarted ingester replays its WAL to rebuild HEAD and then catches up from Kafka, which retains 24h, so no acknowledged point is lost.",
+        },
       ],
-      "costDrivers": ["SSD storage for hot tier (~30 TB at steady state)", "Compaction compute (CPU-bound merges)", "S3 cold tier for 2yr rollups", "Network for cross-node replication"],
-      "multiRegion": "Write path regional (metrics stay near source). Query federation aggregates across regions for global dashboards. Replication for durability within region (RF=2). Cross-region query adds latency, which is acceptable for analytics but not for alerting."
-    }
+      costDrivers: [
+        "SSD for the 7-day raw tier, about 24 TB per copy before replication",
+        "Compaction CPU, because merges are CPU-bound and scale with block count",
+        "S3 for the 1-hour tier (about 2.5 TB) and for uploaded blocks",
+        "Kafka storage and network for 24h retention at replication factor 3 on metrics-raw",
+        "Query fan-out compute and the Redis results cache",
+      ],
+      multiRegion:
+        "Writes stay regional so metrics stay near their source, with each region running its own gateways, Kafka, ingesters and S3 buckets. Query federation merges results across regions for global dashboards, and the extra cross-region latency is acceptable for analytics but not for alerting, so alert rules evaluate in the region that owns the data. Cardinality limits and the 30 minute out-of-order window are enforced per region.",
+    },
   },
   title: "Design a Time-Series Database",
   order: 86,
@@ -144,16 +288,16 @@ export const content: ProblemContent = {
       icon: "✦",
       content: (
         <>
-          <p>Start by confirming write vs query workload with your interviewer. Ask about retention policies, downsampling tiers, and whether alerting integration is in scope.</p>
+          <p>Start by confirming the write and query workload with your interviewer. Ask about retention policies and downsampling tiers, and whether alerting integration is in scope.</p>
           <ul>
             <li>Ingest time-stamped data points at high throughput (metrics, IoT, financial ticks)</li>
             <li>Write format: <code>(metric_name, tags, timestamp, value)</code></li>
-            <li>Query by metric name + tag filters + time range</li>
-            <li>Aggregation queries: avg, sum, min, max, percentile over time windows</li>
-            <li>Downsampling: automatically roll up high-resolution data for older data</li>
-            <li>Retention policies: auto-delete data older than configured retention</li>
+            <li>Query by metric name, tag filters and time range</li>
+            <li>Aggregation queries: avg, sum, min, max and percentile over time windows</li>
+            <li>Downsampling: automatically roll up high-resolution data as it ages</li>
+            <li>Retention policies: auto-delete data older than the configured retention</li>
             <li>Tag-based indexing: efficiently filter by any combination of tags</li>
-            <li>Support rate, derivative, moving average, and other time-series functions</li>
+            <li>Support rate, derivative, moving average and other time-series functions</li>
             <li>Alerting integration: trigger alerts based on threshold queries</li>
           </ul>
         </>
@@ -165,15 +309,15 @@ export const content: ProblemContent = {
       icon: "◈",
       content: (
         <>
-          <p>Your interviewer will care most about write throughput and compression efficiency. TSDBs are 95% writes: call out Gorilla compression and block-based storage before they ask how you hit 10M points/sec.</p>
+          <p>Your interviewer will care most about write throughput and compression efficiency. A monitoring workload is overwhelmingly writes, so call out Gorilla compression and block-based storage before they ask how you hit 10M points/sec.</p>
           <ul>
             <li><strong>High Write Throughput</strong>: 10M+ data points/sec ingestion</li>
-            <li><strong>Low Query Latency</strong>: &lt; 100ms for recent data; &lt; 5s for large historical queries</li>
-            <li><strong>Storage Efficiency</strong>: 2 to 4 bytes per data point after compression</li>
+            <li><strong>Low Query Latency</strong>: &lt; 100ms for recent data and &lt; 5s for large historical queries</li>
+            <li><strong>Storage Efficiency</strong>: 2 to 4 bytes per data point after compression (Gorilla&apos;s published average of 1.37 bytes is the best case)</li>
             <li><strong>High Availability</strong>: 99.99% for writes</li>
             <li><strong>Horizontal Scalability</strong>: add nodes for more throughput and storage</li>
             <li><strong>Durability</strong>: no data loss for committed writes</li>
-            <li><strong>Write-Optimized</strong>: 95% writes, 5% reads (typical monitoring workload)</li>
+            <li><strong>Write-Optimized</strong>: 95% writes and 5% reads in a typical monitoring workload</li>
           </ul>
         </>
       ),
@@ -184,8 +328,10 @@ export const content: ProblemContent = {
       icon: "⊞",
       content: (
         <>
-          <p>Run this math before you size compression. Data points per second and retention window tell you disk growth; downsampling tiers reduce long-term storage by 10 to 100x.</p>
+          <p>Run this math before you size compression. Data points per second and the retention window tell you disk growth, and the downsampling tiers then shrink long-term storage by about 15x for the 1-minute tier and about 900x for the 1-hour tier compared with keeping raw data for the same days.</p>
           <CapacityTable rows={capacityRows} />
+          <h4>Reading the Numbers</h4>
+          <p>10M points/sec spread over 10M series means each series reports about once per second, so the raw tier holds one-second data. Gorilla&apos;s published average of 1.37 bytes per point (16 bytes ÷ 1.37 ≈ 12x) is the best case. The plan budgets 2 to 4 bytes to leave headroom for noisy values, irregular intervals and index overhead, and the ~3.5 TB/day figure uses the 4 byte end (10M x 86,400 s x 4B ≈ 3.46 TB). All storage figures are per copy, before replication.</p>
         </>
       ),
     },
@@ -195,7 +341,7 @@ export const content: ProblemContent = {
       icon: "⬡",
       content: (
         <>
-          <p>Walk your interviewer through the write path left to right. Time-series database architecture based on the Prometheus TSDB model: WAL → in-memory HEAD block → immutable blocks on disk → compaction → downsampling to object store. Each stage is labeled, including why metadata is written last for durability.</p>
+          <p>Walk your interviewer through the write path from left to right. The design follows the Prometheus TSDB model. A point is appended to the WAL and then to the in-memory HEAD block, which later becomes an immutable block on disk. Compaction merges those blocks, and the downsampler writes coarser tiers that age out under the retention manager. A single-node deployment skips Kafka, but at the 10M points/sec target the design uses it as the burst buffer and replay log (option B under Write Path Durability). Each stage is labeled, including why block metadata is written last for durability.</p>
           <AsciiDiagram diagram={architectureAscii} />
         </>
       ),
@@ -207,26 +353,34 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
-            <p className="text-sm text-muted">In the room: frame as append-only time-ordered writes, not OLTP: justify why PostgreSQL fails at 10M points/sec ingestion.</p>
+            <p className="text-sm text-muted">Interview tip: frame this as append-only, time-ordered writes rather than OLTP, and be ready to explain why PostgreSQL fails at 10M points/sec ingestion.</p>
           </div>
 
           <section>
-            <h3>Gorilla Compression (Facebook's Time-Series Compression)</h3>
-            <p>Delta-of-delta timestamps and XOR value encoding are the key insight: consecutive points in a series are similar.</p>
-            <p><strong>Key insight</strong>: consecutive data points in a time series are similar.</p>
-            <p><strong>Timestamp compression (Delta-of-Delta)</strong>: t0 stored full (64 bits), t1 stores delta (variable bits), t2 stores delta-of-delta (if regular interval → 1 bit). Most points: 1 bit per timestamp when scrape interval is regular.</p>
-            <p><strong>Value compression (XOR)</strong>: v0 stored full (64 bits), v1 stores XOR with v0 (only changed bits), v2 same as v1 → 1 bit. For slowly changing metrics: ~2 bits per value.</p>
-            <p><strong>Result</strong>: 16 bytes raw → 1.37 bytes average (12x compression). This is why TSDBs can handle 10M points/sec on modest hardware.</p>
+            <h3>Gorilla Compression (Facebook&apos;s Time-Series Compression)</h3>
+            <p>Gorilla works because consecutive points in a series are similar, so it stores how little each point changed instead of the point itself. Delta-of-delta encoding handles the timestamps and XOR encoding handles the values. The wider storage model around it is covered in <Link prefetch={false} href="/system-design/core-concepts/33-time-series-and-metrics-storage" className="content-internal-link">Time-Series and Metrics Storage</Link>.</p>
+            <p><strong>Timestamp compression (delta-of-delta)</strong>: the first timestamp t0 is stored in full (64 bits), t1 stores its delta from t0 in a variable number of bits, and t2 stores the delta-of-delta. When the scrape interval is regular the delta-of-delta is zero, so most points cost 1 bit per timestamp.</p>
+            <p><strong>Value compression (XOR)</strong>: the first value v0 is stored in full (64 bits), and v1 stores its XOR with v0 so that only the changed bits are kept. When v2 equals v1 the XOR is zero and costs 1 bit, so a slowly changing metric costs about 2 bits per value.</p>
+            <p><strong>Result</strong>: 16 bytes raw shrink to 1.37 bytes on average, which is 12x compression. The 1 bit and 2 bit costs above are best cases, and 1.37 bytes (about 11 bits) is Facebook&apos;s measured average over real series with mixed behavior. That gap is why the capacity plan budgets 2 to 4 bytes per point, and it is also why TSDBs can handle 10M points/sec on modest hardware.</p>
           </section>
 
           <section>
             <h3>Block-Based Storage (Prometheus TSDB Model)</h3>
-            <p>Block-based storage with 2-hour HEAD blocks is worth explaining: immutable blocks enable parallel scan, easy deletion, and independent caching.</p>
-            <p>Time axis is divided into 2-hour blocks. HEAD block: in-memory, accepts writes. After 2h: HEAD becomes immutable block on disk → new HEAD created. Compaction merges adjacent blocks up to max block duration (e.g., 48h). Benefits: writes go to single in-memory block (fast), immutable blocks are easy to cache/replicate/backup, deletion is entire-block delete, each block has its own index for parallel scan.</p>
+            <p>Block-based storage with 2-hour HEAD blocks is worth explaining because immutable blocks enable parallel scans, easy deletion and independent caching.</p>
+            <p>The time axis is divided into 2-hour blocks. The HEAD block lives in memory and accepts all writes. After 2 hours the HEAD becomes an immutable block on disk and a new HEAD is created. Compaction then merges adjacent blocks up to a maximum block duration, for example 48 hours. This design pays off in four ways. Writes go to a single in-memory block, so they are fast. Immutable blocks are easy to cache, replicate and back up. Deletion removes an entire block at once. Each block also has its own index, so blocks can be scanned in parallel.</p>
           </section>
+
+          <section>
+            <h3>Compaction, Downsampling and Retention Pipeline</h3>
+            <p>Three background workers turn finished blocks into the retention tiers. The Block Compactor flushes the HEAD every 2 hours, merges adjacent blocks, and publishes an event to the <code>compaction-events</code> topic whenever it seals a block. The Downsampler consumes those events and computes MAX, AVG, MIN and P95 per minute from the raw data, then the same aggregates per hour from the 1-minute data, and stores each result as a separate time series. The Retention Manager then deletes whole blocks once they pass their tier&apos;s retention, which is 7 days for raw data, 90 days for 1-minute aggregates and 2 years for 1-hour aggregates. The query frontend picks the tier by the age and length of the requested range, so a dashboard that reaches past day 7 reads the 1-minute or 1-hour tier instead of raw blocks.</p>
+          </section>
+
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <p>Kafka sits between the Write Gateway and the ingesters as the burst absorber and replay log. Partitioning <code>metrics-raw</code> by the hash of the metric name plus the sorted tags spreads even one very hot metric across partitions (see <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link>), and its 24h retention lets a crashed ingester replay whatever its WAL has not yet caught up on. The replication factor of 3 and <code>min.insync.replicas</code> of 2 follow the guarantees in <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>.</p>
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
+            <p>The write path through these topics looks like this.</p>
+            <CodeBlock language="text" code={kafkaWritePath} />
           </section>
 
         </div>
@@ -240,22 +394,24 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <section>
             <h3>Write API</h3>
-            <CodeBlock language="text" code={`POST /api/v1/write
+            <p>Agents push batches of samples to the Write Gateway, which returns 204 once the batch has been appended to the WAL and fsynced.</p>
+            <CodeBlock language="http" code={`POST /api/v1/write
 Content-Type: application/x-protobuf
 
-# Prometheus exposition format:
+# Samples shown decoded in Prometheus exposition format for readability
 cpu_usage{host="web-01", dc="us-east", env="prod"} 72.5 1710410700
 memory_used_bytes{host="web-01", dc="us-east"} 8589934592 1710410700
-http_requests_total{method="GET", path="/api", status="200"} 15234 1710410700`} />
+http_requests_total{method="GET", path="/api", status="200"} 15234 1710410700
+
+# Response: 204 No Content after the WAL fsync completes`} />
           </section>
           <section>
             <h3>Query API (PromQL-style)</h3>
-            <CodeBlock language="text" code={`GET /api/v1/query_range
+            <p>Range queries take a PromQL expression, a time window and a step, and return one matrix series per label set.</p>
+            <CodeBlock language="http" code={`GET /api/v1/query_range
   ?query=avg(cpu_usage{dc="us-east"}) by (host)
-  &start=1710324300 &end=1710410700 &step=60
-
-Response:
-{
+  &start=1710324300 &end=1710410700 &step=60`} />
+            <CodeBlock language="json" code={`{
   "status": "success",
   "data": {
     "resultType": "matrix",
@@ -268,10 +424,11 @@ Response:
           </section>
           <section>
             <h3>Admin APIs</h3>
-            <CodeBlock language="text" code={`POST /api/v1/admin/retention   → Configure retention policies
-POST /api/v1/admin/downsample  → Configure downsampling rules
-GET  /api/v1/admin/status      → Storage node health, disk usage
-POST /api/v1/admin/compact     → Trigger manual compaction`} />
+            <p>Operators use these endpoints to manage retention, downsampling and compaction.</p>
+            <CodeBlock language="text" code={`POST /api/v1/admin/retention   # configure retention policies
+POST /api/v1/admin/downsample  # configure downsampling rules
+GET  /api/v1/admin/status      # storage node health, disk usage
+POST /api/v1/admin/compact     # trigger manual compaction`} />
           </section>
           <section>
             <h3>Common Error Responses</h3>
@@ -289,31 +446,36 @@ POST /api/v1/admin/compact     → Trigger manual compaction`} />
         <div className="stack-md">
           <section>
             <h3>On-Disk Block Format (Prometheus TSDB)</h3>
-            <p>Each block is a directory (named by ULID timestamp) containing: <code>meta.json</code> (time range, sample counts), <code>index</code> (inverted index mapping labels to series IDs + series metadata), <code>chunks/</code> (Gorilla-compressed data files, max 512 MB each), and <code>tombstones</code> (deletion markers). A 2-hour block for 100K series with 15-second intervals ≈ 48M samples ≈ 66 MB.</p>
+            <p>Each block is a directory named by a ULID timestamp and contains four things. <code>meta.json</code> holds the time range and sample counts. <code>index</code> is the inverted index that maps labels to series IDs along with series metadata. <code>chunks/</code> holds Gorilla-compressed data files of at most 512 MB each, and <code>tombstones</code> holds deletion markers. A block is built under a temporary name with <code>meta.json</code> written last and is renamed into place only when complete, so a crash never leaves a half-written block that looks valid. A 2-hour block for 100K series with 15-second intervals holds about 48M samples (100K series x 480 samples) and takes about 66 MB, which is 48M x 1.37 bytes.</p>
           </section>
           <section>
             <h3>In-Memory (HEAD Block)</h3>
-            <CodeBlock language="text" code={`HashMap<SeriesID, HeadChunk>
+            <p>The HEAD block keeps one append-only Gorilla chunk per series plus an in-memory inverted index, so two label filters resolve with a single bitwise AND instead of a scan.</p>
+            <CodeBlock language="typescript" code={`// HEAD block: one chunk per series, held in memory
+type HeadBlock = Map<SeriesID, HeadChunk>;
 
-HeadChunk:
-  labels: {__name__="cpu_usage", host="web-01", dc="us-east"}
-  samples: Gorilla-compressed buffer (appends only)
-  min_time, max_time, num_samples
+interface HeadChunk {
+  labels: Record<string, string>; // {__name__="cpu_usage", host="web-01", dc="us-east"}
+  samples: bytes;                 // Gorilla-compressed buffer, appends only
+  minTime: number;
+  maxTime: number;
+  numSamples: number;
+}
 
-Inverted Index (in-memory):
-  label_name=label_value → BitSet of series IDs
-  Fast intersection: host="web-01" AND dc="us-east" → bitwise AND`} />
+// Inverted index (in memory): label_name=label_value maps to a bitset of series IDs
+type InvertedIndex = Map<string, BitSet>;
+// Fast intersection: host="web-01" AND dc="us-east" is a bitwise AND of the two bitsets`} />
           </section>
           <section>
             <h3>WAL (Write-Ahead Log)</h3>
-            <p>Durability guarantees follow the append-only log pattern discussed in <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">Write-Ahead Log (WAL) and Data Durability</Link>.</p>
+            <p>Durability guarantees follow the append-only log pattern discussed in <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">Write-Ahead Log (WAL) and Data Durability</Link>. On restart the WAL is replayed to rebuild the HEAD block, and WAL segments are truncated once the HEAD has been flushed to a persistent block.</p>
             <CodeBlock language="text" code={`WAL segments (sequential, append-only):
   segment-00001:
     [record_type=SERIES, series_id=1, labels={...}]
     [record_type=SAMPLES, series_id=1, t=1710410700, v=72.5]
     [record_type=SAMPLES, series_id=1, t=1710410715, v=73.1]
-On restart: replay WAL → rebuild HEAD block
-WAL truncated: after HEAD block is flushed to persistent block`} />
+On restart: replay the WAL to rebuild the HEAD block
+WAL truncated: after the HEAD block is flushed to a persistent block`} />
           </section>
         </div>
       ),
@@ -326,19 +488,27 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
         <div className="stack-md">
           <section>
             <h3>High Cardinality Problem</h3>
-            <p>Tags with unbounded values (user_id, request_id, IP) can create 100M unique series → 100 GB just for index. Solutions: cardinality limits (reject &gt; 100K unique tag values), pre-aggregation at ingestion, separate high-cardinality data into ClickHouse/Druid, tag value allowlisting.</p>
+            <p>Tags with unbounded values such as user_id, request_id and IP address can create 100M unique series, which takes about 100 GB for the index alone. There are four defenses. Cardinality limits reject any label with more than 100K unique values, pre-aggregation at ingestion collapses detail before it is stored, and high-cardinality data moves to a separate store such as ClickHouse or Druid. Tag value allowlisting then restricts which values may become labels. The Write Gateway applies these checks before the WAL, which is why the diagram shows it validating tag cardinality.</p>
           </section>
           <section>
             <h3>Write Path Durability</h3>
-            <p>Client → Write Gateway → WAL (fsync) → ACK client → batch to storage node → storage node WAL + in-memory HEAD. Replication options: A) Write to N replicas independently (simple, slight gaps). B) Kafka buffer → multiple consumers (no data loss). C) Storage-level replication with tiered storage like <Link prefetch={false} href="/system-design/problems/87-blob-storage-s3" className="content-internal-link">Blob Storage (S3-like Object Storage)</Link> as used in Cortex and Thanos.</p>
+            <p>The write path is ordered so that a client is acknowledged only after its data is on durable disk.</p>
+            <ol>
+              <li>The client sends a batch to a Write Gateway.</li>
+              <li>The gateway appends the batch to its WAL and fsyncs it.</li>
+              <li>The gateway acknowledges the client.</li>
+              <li>The gateway batches the points to the storage node, through the metrics-raw topic at scale.</li>
+              <li>The storage node writes them to its own WAL and to its in-memory HEAD block.</li>
+            </ol>
+            <p>There are three replication options. Option A writes to N replicas independently, which is simple but can leave slight gaps between replicas. Option B puts a Kafka buffer in front so that multiple consumers each read the full stream, which loses no data. Option C uses storage-level replication with tiered storage such as <Link prefetch={false} href="/system-design/problems/87-blob-storage-s3" className="content-internal-link">Blob Storage (S3-like Object Storage)</Link>, as Cortex and Thanos do. This design uses option B for the ingest path and option C for finished blocks.</p>
           </section>
           <section>
             <h3>Query Performance Optimization</h3>
-            <p>Block pruning (skip non-overlapping blocks), series filtering via inverted index, chunk LRU cache, query splitting into parallel sub-queries, step alignment to storage resolution, results caching in Redis, materialized views. Benchmark: 1M series, 6h query, 1m step → 30 seconds unoptimized → 200ms optimized.</p>
+            <p>Query speed comes from doing less work at each step. Block pruning skips blocks whose time range does not overlap the query, the inverted index filters series (see <Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing and Query Optimization</Link>), a chunk LRU cache avoids repeated disk reads, and the query frontend splits a long query into parallel sub-queries. Step alignment to the storage resolution avoids resampling, results caching in Redis answers repeated dashboard refreshes, and materialized views precompute common aggregations. In a benchmark with 1M series, a 6-hour range and a 1-minute step, these together bring a query from 30 seconds unoptimized to 200ms.</p>
           </section>
           <section>
             <h3>Out-of-Order Writes</h3>
-            <p>Options: Reject out-of-order (simple, loses data), accept with limited window (Prometheus v2.39+: within 1h), full out-of-order support (InfluxDB, VictoriaMetrics: higher memory). Recommendation: configurable out-of-order window (e.g., 30 min).</p>
+            <p>There are three options. Rejecting out-of-order points is simple but loses data. Accepting them within a limited window is the middle path, and Prometheus v2.39 and later allow a window of up to 1h. Full out-of-order support, as in InfluxDB and VictoriaMetrics, costs higher memory. The recommendation is a configurable window, for example 30 minutes, which fits inside the 2-hour HEAD block. Late points inside the window that arrive in bulk, such as an IoT batch upload, go to a separate out-of-order WAL and merge at the next compaction while the uploaders are rate limited. Points outside the window are rejected and recorded on the out-of-order-drops topic for audit.</p>
           </section>
         </div>
       ),
@@ -351,20 +521,21 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
         <div className="stack-md">
           <section>
             <h3>Comparison: TSDB vs General-Purpose DB</h3>
+            <p>A general-purpose database loses on every axis that matters for metrics. The background on when relational storage is still the right tool is in <Link prefetch={false} href="/system-design/core-concepts/06-sql-vs-nosql" className="content-internal-link">SQL vs NoSQL</Link>.</p>
             <ContentTable
               headers={["Aspect", "PostgreSQL", "TSDB"]}
               rows={[
-                { aspect: "Storage", pg: "Row-based → 100+ bytes/point", tsdb: "Column/chunk → 2-4 bytes/point (50x less)" },
-                { aspect: "Write pattern", pg: "B-tree index → write amplification", tsdb: "Append-only → no index maintenance during write" },
-                { aspect: "Compression", pg: "No time-series patterns", tsdb: "Gorilla compression → 12x" },
+                { aspect: "Storage", pg: "Row-based storage at 100+ bytes/point", tsdb: "Column and chunk storage at 2 to 4 bytes/point (25x to 50x less)" },
+                { aspect: "Write pattern", pg: "B-tree index maintenance causes write amplification", tsdb: "Append-only writes with no index maintenance during the write" },
+                { aspect: "Compression", pg: "No time-series patterns", tsdb: "Gorilla compression gives about 12x at best" },
                 { aspect: "Throughput", pg: "10K writes/sec max", tsdb: "10M writes/sec" },
               ]}
             />
-            <p>When PostgreSQL IS appropriate: low cardinality + low volume (&lt; 1K writes/sec), need joins with relational data. TimescaleDB extension bridges the gap.</p>
+            <p>PostgreSQL is the right choice when cardinality and volume are both low (under 1K writes/sec) or when you need joins with relational data. The TimescaleDB extension bridges the gap between the two.</p>
           </section>
           <section>
-            <h3>Multi-Tenancy & Isolation</h3>
-            <p>Strategies: Tenant ID as top-level label (simple but noisy neighbor), per-tenant ingester (better isolation, more overhead), per-tenant storage (best isolation, easy billing). Rate limiting per tenant: write rate, series cardinality, query rate and timeout.</p>
+            <h3>Multi-Tenancy and Isolation</h3>
+            <p>There are three isolation strategies. Using the tenant ID as a top-level label is the simplest but leaves you exposed to noisy neighbors. A per-tenant ingester gives better isolation at the cost of more overhead, and per-tenant storage gives the best isolation and makes billing easy. Whichever you choose, rate limit each tenant on write rate, series cardinality, query rate and query timeout.</p>
           </section>
           <section>
             <h3>Worked Query Latency Example</h3>
@@ -372,11 +543,11 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
               Query: <code>avg(cpu_usage) WHERE host=&quot;api-1&quot; AND region=&quot;us-east&quot; [last 24h, step=1m]</code>
             </p>
             <ul>
-              <li>Index lookup: label matchers → ~50 series IDs (~2ms)</li>
-              <li>Block pruning: 24h at 2h/block → 12 blocks x 50 series = 600 block reads</li>
-              <li>Cache hit (80%): ~120 disk reads x 5ms = 600ms; cache miss adds ~2s</li>
-              <li>Aggregation: 1,440 points/series x 50 series in-memory (~50ms)</li>
-              <li><strong>Total p99: ~800ms hot cache, ~2.5s cold</strong>, highlighting why downsampling to 5m resolution is critical for dashboards spanning weeks.</li>
+              <li>Index lookup: the label matchers resolve to about 50 series IDs in roughly 2ms.</li>
+              <li>Block pruning: 24h at 2h per block is 12 blocks, and 12 blocks x 50 series gives 600 block reads.</li>
+              <li>Cache hit (80%): the remaining 20% of reads, about 120 disk reads x 5ms, cost 600ms, and a fully cold cache adds about 2s.</li>
+              <li>Aggregation: 1,440 points/series x 50 series are aggregated in memory in about 50ms.</li>
+              <li><strong>Total p99: ~800ms hot cache, ~2.5s cold</strong>. This shows why dashboards spanning weeks should read the 1-minute and 1-hour downsampled tiers instead of raw data.</li>
             </ul>
           </section>
           <section>
@@ -385,22 +556,22 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
 
               <li>
                 <strong>25-minute cut</strong>
-                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Skip arch50/arch75 depth unless staff.</p>
+                <p className="text-sm text-[var(--muted)] mt-1 mb-0">Stay on the write path and storage engine, and keep tiered storage and multi-region federation for a staff-level follow-up.</p>
                 <ul className="minute-cut-list">
                   <li>Frame as append-only, not OLTP random writes (5 min)</li>
-                  <li>Gorilla compression: delta-of-delta + XOR encoding (6 min)</li>
-                  <li>Block storage: HEAD block → flush → compaction (5 min)</li>
-                  <li>WAL durability + inverted label index (5 min)</li>
-                  <li>High cardinality is the silent killer: cap labels (4 min)</li>
+                  <li>Gorilla compression: delta-of-delta and XOR encoding (6 min)</li>
+                  <li>Block storage: HEAD block, flush and compaction (5 min)</li>
+                  <li>WAL durability and the inverted label index (5 min)</li>
+                  <li>High cardinality is the silent killer, so cap labels (4 min)</li>
                 </ul>
               </li>
-              <li>Frame as fundamentally different from OLTP: append-only time-ordered writes, not random read/write on indexed rows: justify why PostgreSQL fails at 10M points/sec.</li>
-              <li>Explain Gorilla compression: delta-of-delta timestamps and XOR value encoding exploit temporal locality: ~12x compression vs raw storage.</li>
-              <li>Walk through block-based storage: in-memory HEAD block → flush immutable 2-hour blocks → background compaction merges adjacent blocks.</li>
-              <li>WAL for write durability; inverted index (label → series IDs) for query-time series filtering via bitwise AND on label matchers.</li>
-              <li>High cardinality is the silent killer: unbounded tags like <code>user_id</code> or <code>request_id</code> explode the index; enforce limits and route high-cardinality data to ClickHouse.</li>
-              <li>Query optimization: block pruning by time range, chunk LRU cache, parallel sub-queries, and step alignment to storage resolution.</li>
-              <li>Common pitfall: using a TSDB as a general-purpose database with joins: it excels at time-range scans, not relational queries across entities.</li>
+              <li>Frame the problem as fundamentally different from OLTP. It is append-only, time-ordered writes rather than random reads and writes on indexed rows, and that is why PostgreSQL fails at 10M points/sec.</li>
+              <li>Explain Gorilla compression. Delta-of-delta timestamps and XOR value encoding exploit temporal locality, which gives about 12x compression against raw storage at best and a 2 to 4 byte planning budget.</li>
+              <li>Walk through block-based storage. Writes go to the in-memory HEAD block, which is flushed into immutable 2-hour blocks, and background compaction then merges adjacent blocks.</li>
+              <li>Use the WAL for write durability, and use the inverted index from label to series IDs for query-time series filtering, where a bitwise AND resolves multiple label matchers.</li>
+              <li>Call out high cardinality as the silent killer. Unbounded tags such as <code>user_id</code> or <code>request_id</code> explode the index, so enforce limits and route high-cardinality data to ClickHouse.</li>
+              <li>Cover query optimization with block pruning by time range, a chunk LRU cache, parallel sub-queries and step alignment to the storage resolution.</li>
+              <li>Name the common pitfall of using a TSDB as a general-purpose database with joins, because it excels at time-range scans and not at relational queries across entities.</li>
             </ul>
           </section>
         </div>
@@ -414,23 +585,24 @@ WAL truncated: after HEAD block is flushed to persistent block`} />
         <div className="stack-md">
           <section>
             <h3>Write Path Optimization: LSM-Tree vs B-Tree for Time-Series</h3>
-            <p>Time-series stores trade query flexibility against ingestion throughput, contrasting wide events with a narrow metrics schema.</p>
-            <p><strong>B-Tree</strong> (PostgreSQL, MySQL): Good for random reads, but random writes cause page splits (write amplification). Not optimized for sequential time-range writes. At 10M writes/sec: too slow.</p>
-            <p><strong>LSM-Tree</strong> (Cassandra, InfluxDB, Prometheus): Write to in-memory MemTable (sorted by timestamp) → flush to immutable SSTable → background compaction merges and compresses. Sequential disk writes, perfect for ordered timestamps, high write throughput (in-memory buffer absorbs bursts). Gorilla compression achieves 1.37 bytes per data point. Read amplification is the trade-off (check multiple SSTables).</p>
+            <p>Time-series stores trade query flexibility against ingestion throughput, which is the contrast between wide events and a narrow metrics schema.</p>
+            <p><strong>B-Tree</strong> (PostgreSQL, MySQL) is good for random reads, but random writes cause page splits, which is write amplification. It is not optimized for sequential time-range writes, and at 10M writes/sec it is too slow.</p>
+            <p><strong>LSM-Tree</strong> (Cassandra, InfluxDB, and Prometheus, whose HEAD block, immutable blocks and compaction follow the same pattern) writes to an in-memory MemTable sorted by timestamp, flushes it to an immutable SSTable, and lets background compaction merge and compress the files. The disk writes are sequential, which suits ordered timestamps, and the in-memory buffer absorbs bursts, so write throughput is high. Gorilla compression averages 1.37 bytes per data point in the best case, and the capacity plan budgets 2 to 4 bytes. The trade-off is read amplification, because a read may have to check multiple SSTables.</p>
           </section>
 
           <section>
             <h3>Cardinality Explosion: The TSDB Killer</h3>
-            <p><strong>Low cardinality:</strong> <code>{"cpu_usage{host=\"web-01\"}"}</code> → 100 series for 100 hosts.</p>
-            <p><strong>High cardinality (dangerous):</strong> <code>{"http_requests{path=\"/api/users/12345\"}"}</code> → 500M unique paths. Cardinality bomb: adding user_id tag → 1M users x 100 metrics = 100M series → OOM crash.</p>
-            <p><strong>Solutions:</strong> label value limits (reject &gt; 10K unique values), label normalization (use cohort labels instead of user_id), hierarchical metrics (roll up to coarser granularity), Bloom filter on series existence (1 GB for 100M series, O(1) check). Rule of thumb: max 1M unique series per Prometheus instance.</p>
+            <p><strong>Low cardinality:</strong> <code>{"cpu_usage{host=\"web-01\"}"}</code> gives 100 series for 100 hosts.</p>
+            <p><strong>High cardinality (dangerous):</strong> <code>{"http_requests{path=\"/api/users/12345\"}"}</code> can produce 500M unique paths. A cardinality bomb is worse still. Adding a <code>user_id</code> tag with 1M users across 100 metrics gives 100M series, and the ingesters crash with an out-of-memory error.</p>
+            <p><strong>Solutions:</strong> apply label value limits that reject a label once it passes 100K unique values, normalize labels (use cohort labels instead of user_id), use hierarchical metrics that roll up to coarser granularity, and keep a Bloom filter on series existence (1 GB for 100M series, with an O(1) check). The rule of thumb is a maximum of 1M unique series per Prometheus instance, so the 10M series target needs at least 10 ingester shards.</p>
           </section>
 
           <section>
             <h3>Downsampling and Retention: The Storage Cost Equation</h3>
-            <p><strong>Tier 1 (0-7 days raw)</strong>: Every data point. 24 TB total.</p>
-            <p style={{ marginTop: "1rem" }}><strong>Tier 2 (7-90 days, 1-min aggregates)</strong>: MAX, AVG, MIN, P95 per minute. 28 GB (1000x compression).</p>
-            <p style={{ marginTop: "1rem" }}><strong>Tier 3 (90 days - 2 years, 1-hour aggregates)</strong>: ~1 GB. Total: ~25 TB vs ~10 PB without downsampling (400x reduction). Implementation: streaming aggregation via pipelines such as <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link> (Flink + Kafka), or TimescaleDB continuous aggregates.</p>
+            <p>Retention is tiered so that resolution drops as data ages. Every figure below is per copy and uses the 4 byte point budget from the capacity table.</p>
+            <p><strong>Tier 1 (0 to 7 days raw)</strong>: every data point is kept, at about 3.5 TB/day, so 24 TB in total.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Tier 2 (7 to 90 days, 1-minute aggregates)</strong>: MAX, AVG, MIN and P95 per minute for each of 10M series cost about 19 TB over 83 days, which is about 15x less than keeping raw data for the same days.</p>
+            <p style={{ marginTop: "1rem" }}><strong>Tier 3 (90 days to 2 years, 1-hour aggregates)</strong>: the same four aggregates per hour cost about 2.5 TB over 640 days, which is about 900x less than raw. The total is about 46 TB, compared with about 2.5 PB for two years of raw compressed data, a reduction of roughly 55x. Implementation can use streaming aggregation through pipelines such as <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link> (Flink and Kafka), or TimescaleDB continuous aggregates.</p>
           </section>
         </div>
       ),

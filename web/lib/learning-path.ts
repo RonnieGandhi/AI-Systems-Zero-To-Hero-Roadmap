@@ -75,7 +75,7 @@ export function getLearningPathPlan(timeline: StudyTimeline): LearningPathPlan {
           {
             label: "Core concepts (pick 3)",
             href: "/system-design/core-concepts/01-back-of-the-envelope-estimation",
-            description: "#01 Estimation, #04 Scaling, #31 Interview patterns",
+            description: "Estimation, scaling and interview patterns",
           },
           {
             label: "Arch 25 — start here",
@@ -100,7 +100,7 @@ export function getLearningPathPlan(timeline: StudyTimeline): LearningPathPlan {
           {
             label: "Week 1 — Core concepts",
             href: "/system-design/core-concepts",
-            description: "#01, #04, #05, #12, #31, #32",
+            description: "Estimation, scaling, consistent hashing, caching, interview patterns and API design",
           },
           {
             label: "Weeks 2–3 — Arch 25",

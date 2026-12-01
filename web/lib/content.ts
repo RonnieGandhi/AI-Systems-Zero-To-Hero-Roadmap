@@ -51,7 +51,7 @@ const SHEET_META: Record<HldSheetKey, Omit<Sheet, "problemIds">> = {
     key: "arch25",
     name: "Arch 25",
     description:
-      "Crash sheet for broad HLD readiness. Complete core concepts #01, #04, #05, #12, and #31 first — then tackle these 25 highest-frequency problems.",
+      "Crash sheet for broad HLD readiness. Complete the core concepts on estimation, scaling, consistent hashing, caching and interview patterns first, then tackle these 25 highest-frequency problems.",
   },
   arch50: {
     key: "arch50",

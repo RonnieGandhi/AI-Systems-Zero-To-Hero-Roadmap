@@ -25,10 +25,10 @@ export default function SystemDesignRoadmapPage() {
     {
       title: "Master the Core Concepts",
       description:
-        "Before designing large-scale systems, understand estimation, scaling, caching, Kafka, and interview patterns. Start with #01, #04, #05, #12, #31.",
+        "Before designing large-scale systems, understand estimation, scaling, caching, Kafka, and interview patterns. Start with estimation, scaling, consistent hashing, caching and interview patterns.",
       links: [
         { label: "Study all 36 Core System Design Concepts", href: "/system-design/core-concepts" },
-        { label: "Interview Patterns & 45-min pacing (#31)", href: "/system-design/core-concepts/31-system-design-interview-patterns" },
+        { label: "Interview Patterns and 45-minute pacing", href: "/system-design/core-concepts/31-system-design-interview-patterns" },
       ],
     },
     {

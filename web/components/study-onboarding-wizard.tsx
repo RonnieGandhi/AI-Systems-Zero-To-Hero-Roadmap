@@ -246,7 +246,7 @@ export function StudyOnboardingWizard() {
                   ))}
                 </ol>
                 <p className="text-xs text-[var(--muted)]">
-                  Tip: first pass each article in ~20 min — Setup → Diagram → Capacity → Probes. Details in concept #31.
+                  Tip: do a first pass of each article in about 20 minutes, covering Setup, then Diagram, then Capacity, then Probes. Details are in <Link prefetch={false} href="/system-design/core-concepts/31-system-design-interview-patterns" className="content-internal-link">System Design Interview Patterns</Link>.
                 </p>
               </>
             )}

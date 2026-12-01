@@ -8,10 +8,13 @@
  *   py    parses, runs with exit 0 and prints something
  *
  * Run: bun run validate:code-blueprints [--langs=java,ts,py] [--only=<slug-substring>] [--no-run] [--allow-missing-tools]
- *      [--no-baseline] [--update-baseline]
+ *      [--no-baseline] [--strict] [--update-baseline [--allow-grow]]
  *
  * Failures already listed in scripts/baselines/code-blueprints.json are tolerated so the gate blocks
- * regressions while known debt is paid down. The baseline can only shrink.
+ * regressions while known debt is paid down. A missing language tab counts as a failure too.
+ *   --strict       also fail when a baselined blueprint now passes, so the baseline must be tightened (CI)
+ *   --allow-grow   let --update-baseline record failures that are not in the current baseline
+ * Languages run one after another (4 processes at a time) so small CI runners do not hit the timeouts.
  */
 import { execFile, execFileSync, type ExecFileException } from "node:child_process";
 import fs from "node:fs";
@@ -46,7 +49,7 @@ interface RunResult {
 const ROOT = process.cwd();
 const PROBLEMS_DIR = path.join(ROOT, "content/machine-coding/problems");
 const CONST_NAME: Record<Lang, string> = { java: "javaCode", ts: "typescriptCode", py: "pythonCode" };
-const RUN_TIMEOUT_MS = 30_000;
+const RUN_TIMEOUT_MS = 45_000;
 const COMPILE_TIMEOUT_MS = 120_000;
 const CONCURRENCY = 4;
 const LANG_COUNT = 3;
@@ -60,21 +63,33 @@ const onlySlug = option("only");
 const skipRun = flag("no-run");
 const allowMissingTools = flag("allow-missing-tools");
 const updateBaseline = flag("update-baseline");
+const strict = flag("strict");
+const allowGrow = flag("allow-grow");
 const useBaseline = !flag("no-baseline");
 const BASELINE_FILE = path.join(ROOT, "scripts/baselines/code-blueprints.json");
-const warnings: string[] = [];
+const missingTabs: Failure[] = [];
 
-function extractTemplate(src: string, constName: string): { code: string; startLine: number } | null {
+if (updateBaseline && (onlySlug || skipRun || allowMissingTools || selectedLangs.length !== LANG_COUNT)) {
+  console.error("--update-baseline needs a full run: no --only, --langs, --no-run or --allow-missing-tools.");
+  process.exit(1);
+}
+
+function extractTemplate(src: string, constName: string, file: string): { code: string; startLine: number } | null {
   const re = new RegExp("const " + constName + "\\s*=\\s*`((?:\\\\[\\s\\S]|[^`\\\\])*)`");
   const match = re.exec(src);
   if (!match) return null;
   const raw = match[1];
   // A "${" is escaped only when preceded by an odd number of backslashes ("\\${x}" still interpolates).
   if (/(?<!\\)(?:\\\\)*\$\{/.test(raw)) {
-    throw new Error(`${constName} contains an unescaped \${...} interpolation`);
+    throw new Error(`${file}: ${constName} contains an unescaped \${...} interpolation`);
   }
   // Evaluating the literal applies exactly the escape rules the browser sees.
-  const code = new Function("return `" + raw + "`")() as string;
+  let code: string;
+  try {
+    code = new Function("return `" + raw + "`")() as string;
+  } catch (err) {
+    throw new Error(`${file}: ${constName} is not a valid template literal: ${(err as Error).message}`);
+  }
   return { code, startLine: src.slice(0, match.index).split("\n").length };
 }
 
@@ -89,9 +104,9 @@ function loadBlueprints(): Blueprint[] {
     if (onlySlug && !slug.includes(onlySlug)) continue;
     const src = fs.readFileSync(path.join(PROBLEMS_DIR, file), "utf8");
     for (const lang of selectedLangs) {
-      const extracted = extractTemplate(src, CONST_NAME[lang]);
+      const extracted = extractTemplate(src, CONST_NAME[lang], file);
       if (!extracted) {
-        warnings.push(`${slug}: no ${lang} blueprint tab`);
+        missingTabs.push({ slug, lang, stage: "tab", message: `no ${CONST_NAME[lang]} constant in the problem file` });
         continue;
       }
       blueprints.push({ slug, lang, ...extracted });
@@ -250,7 +265,7 @@ function parseTscErrors(output: string): Array<{ slug: string; line: number; cod
 
 async function validateJava(blueprints: Blueprint[], tmp: string, javac: string, java: string): Promise<Failure[]> {
   const results = await mapPool(blueprints, CONCURRENCY, async (bp): Promise<Failure | null> => {
-    const driver = /public\s+(?:final\s+)?class\s+(\w+)/.exec(bp.code)?.[1];
+    const driver = /^\s*public\s+(?:final\s+|abstract\s+)?class\s+(\w+)/m.exec(bp.code)?.[1];
     if (!driver) {
       return { slug: bp.slug, lang: "java", stage: "driver", message: "no public driver class with a main method" };
     }
@@ -294,31 +309,27 @@ async function main() {
     ["-version"],
   );
 
-  const tasks: Array<Promise<Failure[]>> = [];
+  const tasks: Array<() => Promise<Failure[]>> = [];
   const ofLang = (lang: Lang) => blueprints.filter((b) => b.lang === lang);
 
   if (selectedLangs.includes("py")) {
-    if (python) tasks.push(validatePython(ofLang("py"), tmp, python));
+    if (python) tasks.push(() => validatePython(ofLang("py"), tmp, python));
     else missing.push("python3");
   }
   if (selectedLangs.includes("ts")) {
-    if (tsc && tsx) tasks.push(validateTypeScript(ofLang("ts"), tmp, tsc, tsx));
+    if (tsc && tsx) tasks.push(() => validateTypeScript(ofLang("ts"), tmp, tsc, tsx));
     else missing.push("node_modules/.bin/tsc and tsx (run bun install)");
   }
   if (selectedLangs.includes("java")) {
-    if (javac && java) tasks.push(validateJava(ofLang("java"), tmp, javac, java));
+    if (javac && java) tasks.push(() => validateJava(ofLang("java"), tmp, javac, java));
     else missing.push("a JDK (javac and java on PATH, or set JAVA_HOME)");
   }
 
-  for (const f of await Promise.all(tasks)) failures.push(...f);
+  for (const task of tasks) failures.push(...(await task()));
+  failures.push(...missingTabs);
 
   const problems = new Set(blueprints.map((b) => b.slug)).size;
   console.log(`Checked ${blueprints.length} blueprints across ${problems} problems (${skipRun ? "compile only" : "compile and run"}).`);
-
-  if (warnings.length > 0) {
-    console.warn(`Warnings (${warnings.length}):`);
-    warnings.forEach((w) => console.warn(`  - ${w}`));
-  }
 
   if (missing.length > 0) {
     const label = allowMissingTools ? "Skipped (missing tools)" : "Missing tools";
@@ -335,8 +346,14 @@ async function main() {
   };
 
   if (updateBaseline) {
-    if (onlySlug || skipRun || selectedLangs.length !== LANG_COUNT) {
-      console.error("--update-baseline needs a full run (no --only, --langs or --no-run).");
+    const grown = diffAgainstBaseline(current, loadBaseline(BASELINE_FILE)).regressions;
+    if (missing.length > 0 || (grown.length > 0 && !allowGrow)) {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      if (missing.length > 0) console.error(`Refusing to update the baseline with missing tools: ${missing.join("; ")}`);
+      if (grown.length > 0 && !allowGrow) {
+        console.error(`Refusing to grow the baseline (${grown.length} new failure(s)). Fix them, or pass --allow-grow:`);
+        grown.sort().forEach((key) => console.error(`  - ${key}`));
+      }
       process.exit(1);
     }
     saveBaseline(BASELINE_FILE, current, "Known code blueprint failures. Entries may only be removed. Regenerate with: bun run validate:code-blueprints --update-baseline");
@@ -350,8 +367,15 @@ async function main() {
   const reportable = useBaseline ? failures.filter((f) => diff.regressions.includes(keyOf(f))) : failures;
 
   if (diff.known > 0) console.warn(`${diff.known} known failing blueprint(s) are in scripts/baselines/code-blueprints.json and were not re-reported.`);
+  let tighten = false;
   if (diff.improvements.length > 0 && !skipRun) {
-    console.warn(`${diff.improvements.length} baselined blueprint(s) now pass. Lock in the progress with --update-baseline.`);
+    const message = `${diff.improvements.length} baselined blueprint(s) now pass. Lock in the progress with --update-baseline and commit the baseline.`;
+    if (strict) {
+      tighten = true;
+      console.error(message);
+    } else {
+      console.warn(message);
+    }
   }
 
   if (reportable.length > 0) {
@@ -365,6 +389,7 @@ async function main() {
   }
 
   fs.rmSync(tmp, { recursive: true, force: true });
+  if (tighten) process.exit(1);
   if (process.exitCode) process.exit(process.exitCode);
   console.log("Code blueprint validation passed.");
 }

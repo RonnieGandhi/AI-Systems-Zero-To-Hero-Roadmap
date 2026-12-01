@@ -193,10 +193,29 @@ async function main() {
     }
   }
 
+  // An alias that points at several different pages (for example the bare "LLD" taken from
+  // "Pastebin (LLD)") links readers to an arbitrary one, so keep it only for the page whose own
+  // title is exactly that text and drop it everywhere else.
+  const dropAmbiguous = (list: Entry[]): Entry[] => {
+    const owners = new Map<string, Set<string>>();
+    for (const e of list) {
+      if (e.text.startsWith("#")) continue;
+      const key = e.text.toLowerCase();
+      if (!owners.has(key)) owners.set(key, new Set());
+      owners.get(key)!.add(e.href);
+    }
+    return list.filter((e) => {
+      if (e.text.startsWith("#")) return true;
+      const hrefs = owners.get(e.text.toLowerCase())!;
+      if (hrefs.size === 1) return true;
+      return e.slug !== undefined && slugToTitle(e.slug).toLowerCase() === e.text.toLowerCase();
+    });
+  };
+
   const sortEntries = (list: Entry[]) =>
     list.sort((a, b) => b.text.length - a.text.length || b.priority - a.priority);
-  sortEntries(entries);
-  sortEntries(mcEntries);
+  const finalEntries = sortEntries(dropAmbiguous(entries));
+  const finalMcEntries = sortEntries(dropAmbiguous(mcEntries));
 
   const body = `/** AUTO-GENERATED — run: npx tsx scripts/generate-internal-links.ts */
 // @ts-nocheck
@@ -208,14 +227,14 @@ export type InternalLinkEntry = {
   priority: number;
 };
 
-export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = ${JSON.stringify(entries, null, 2)};
+export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = ${JSON.stringify(finalEntries, null, 2)};
 
-export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = ${JSON.stringify(mcEntries, null, 2)};
+export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = ${JSON.stringify(finalMcEntries, null, 2)};
 `;
 
   fs.writeFileSync(OUT, body, "utf8");
   console.log(
-    `Generated ${entries.length} system-design + ${mcEntries.length} machine-coding internal link entries → lib/internal-links/data.generated.ts`,
+    `Generated ${finalEntries.length} system-design + ${finalMcEntries.length} machine-coding internal link entries → lib/internal-links/data.generated.ts`,
   );
 }
 

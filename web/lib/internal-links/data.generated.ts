@@ -11063,13 +11063,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 28
   },
   {
-    "text": "Instagram System Design",
-    "href": "/system-design/problems/06-news-feed-system",
-    "slug": "06-news-feed-system",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
     "text": "News Feed System Design",
     "href": "/system-design/problems/06-news-feed-system",
     "slug": "06-news-feed-system",
@@ -11108,13 +11101,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Twitter timeline",
     "href": "/system-design/problems/08-twitter-timeline",
     "slug": "08-twitter-timeline",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
-    "text": "Instagram System Design",
-    "href": "/system-design/problems/09-instagram",
-    "slug": "09-instagram",
     "wordBoundary": true,
     "priority": 28
   },
@@ -11420,13 +11406,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 27
   },
   {
-    "text": "Instagram Architecture",
-    "href": "/system-design/problems/06-news-feed-system",
-    "slug": "06-news-feed-system",
-    "wordBoundary": true,
-    "priority": 27
-  },
-  {
     "text": "News Feed Architecture",
     "href": "/system-design/problems/06-news-feed-system",
     "slug": "06-news-feed-system",
@@ -11444,13 +11423,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "WhatsApp System Design",
     "href": "/system-design/problems/07-real-time-chat",
     "slug": "07-real-time-chat",
-    "wordBoundary": true,
-    "priority": 27
-  },
-  {
-    "text": "Instagram Architecture",
-    "href": "/system-design/problems/09-instagram",
-    "slug": "09-instagram",
     "wordBoundary": true,
     "priority": 27
   },
@@ -13359,13 +13331,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 21
   },
   {
-    "text": "Design Instagram",
-    "href": "/system-design/problems/06-news-feed-system",
-    "slug": "06-news-feed-system",
-    "wordBoundary": true,
-    "priority": 21
-  },
-  {
     "text": "Design News Feed",
     "href": "/system-design/problems/06-news-feed-system",
     "slug": "06-news-feed-system",
@@ -13397,13 +13362,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Twitter timeline",
     "href": "/system-design/problems/08-twitter-timeline",
     "slug": "08-twitter-timeline",
-    "wordBoundary": true,
-    "priority": 21
-  },
-  {
-    "text": "Design Instagram",
-    "href": "/system-design/problems/09-instagram",
-    "slug": "09-instagram",
     "wordBoundary": true,
     "priority": 21
   },
@@ -14467,13 +14425,6 @@ export const INTERNAL_LINK_ENTRIES: InternalLinkEntry[] = [
     "slug": "111-document-qa-platform-rag",
     "wordBoundary": true,
     "priority": 15
-  },
-  {
-    "text": "Instagram",
-    "href": "/system-design/problems/06-news-feed-system",
-    "slug": "06-news-feed-system",
-    "wordBoundary": true,
-    "priority": 14
   },
   {
     "text": "News Feed",
@@ -17014,13 +16965,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 42
   },
   {
-    "text": "Inventory Management Low Level Design",
-    "href": "/machine-coding/problems/24-inventory-management",
-    "slug": "24-inventory-management",
-    "wordBoundary": true,
-    "priority": 42
-  },
-  {
     "text": "Stock Brokerage System Machine Coding",
     "href": "/machine-coding/problems/29-stock-brokerage",
     "slug": "29-stock-brokerage",
@@ -17094,13 +17038,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "On Call Pager / Escalation System LLD",
     "href": "/machine-coding/problems/77-oncall-pager",
     "slug": "77-oncall-pager",
-    "wordBoundary": true,
-    "priority": 42
-  },
-  {
-    "text": "Inventory Management Low Level Design",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
     "wordBoundary": true,
     "priority": 42
   },
@@ -17406,13 +17343,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 40
   },
   {
-    "text": "Inventory Management Machine Coding",
-    "href": "/machine-coding/problems/24-inventory-management",
-    "slug": "24-inventory-management",
-    "wordBoundary": true,
-    "priority": 40
-  },
-  {
     "text": "Search Engine Trie Low Level Design",
     "href": "/machine-coding/problems/25-search-engine-trie",
     "slug": "25-search-engine-trie",
@@ -17526,13 +17456,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Inventory Management (Advanced) LLD",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 40
-  },
-  {
-    "text": "Inventory Management Machine Coding",
     "href": "/machine-coding/problems/86-inventory-advanced",
     "slug": "86-inventory-advanced",
     "wordBoundary": true,
@@ -18673,13 +18596,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 36
   },
   {
-    "text": "Digital Wallet Low Level Design",
-    "href": "/machine-coding/problems/19-digital-wallet",
-    "slug": "19-digital-wallet",
-    "wordBoundary": true,
-    "priority": 36
-  },
-  {
     "text": "Design Task Planner (Jira-lite)",
     "href": "/machine-coding/problems/21-task-planner",
     "slug": "21-task-planner",
@@ -18893,13 +18809,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Inventory Management (Advanced)",
     "href": "/machine-coding/problems/86-inventory-advanced",
     "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 36
-  },
-  {
-    "text": "Digital Wallet Low Level Design",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
     "priority": 36
   },
@@ -19534,13 +19443,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 34
   },
   {
-    "text": "Digital Wallet Machine Coding",
-    "href": "/machine-coding/problems/19-digital-wallet",
-    "slug": "19-digital-wallet",
-    "wordBoundary": true,
-    "priority": 34
-  },
-  {
     "text": "Task Planner Low Level Design",
     "href": "/machine-coding/problems/21-task-planner",
     "slug": "21-task-planner",
@@ -19752,13 +19654,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Digital Wallet (Advanced) LLD",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
-    "wordBoundary": true,
-    "priority": 34
-  },
-  {
-    "text": "Digital Wallet Machine Coding",
     "href": "/machine-coding/problems/92-digital-wallet-advanced",
     "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
@@ -20339,13 +20234,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 32
   },
   {
-    "text": "Design Inventory Management",
-    "href": "/machine-coding/problems/24-inventory-management",
-    "slug": "24-inventory-management",
-    "wordBoundary": true,
-    "priority": 32
-  },
-  {
     "text": "Search Engine with Trie LLD",
     "href": "/machine-coding/problems/25-search-engine-trie",
     "slug": "25-search-engine-trie",
@@ -20440,13 +20328,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Shopping Cart (Guest Merge)",
     "href": "/machine-coding/problems/85-shopping-cart-merge",
     "slug": "85-shopping-cart-merge",
-    "wordBoundary": true,
-    "priority": 32
-  },
-  {
-    "text": "Design Inventory Management",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
     "wordBoundary": true,
     "priority": 32
   },
@@ -21081,13 +20962,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 30
   },
   {
-    "text": "Advanced Low Level Design",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 30
-  },
-  {
     "text": "Design Inventory Advanced",
     "href": "/machine-coding/problems/86-inventory-advanced",
     "slug": "86-inventory-advanced",
@@ -21096,13 +20970,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
   },
   {
     "text": "Digital Wallet (Advanced)",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
-    "wordBoundary": true,
-    "priority": 30
-  },
-  {
-    "text": "Advanced Low Level Design",
     "href": "/machine-coding/problems/92-digital-wallet-advanced",
     "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
@@ -21305,13 +21172,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 29
   },
   {
-    "text": "Inventory Management LLD",
-    "href": "/machine-coding/problems/24-inventory-management",
-    "slug": "24-inventory-management",
-    "wordBoundary": true,
-    "priority": 29
-  },
-  {
     "text": "Distributed ID Generator",
     "href": "/machine-coding/problems/30-distributed-id-gen",
     "slug": "30-distributed-id-gen",
@@ -21427,13 +21287,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Sharded Low Level Design",
     "href": "/machine-coding/problems/74-like-count-sharded",
     "slug": "74-like-count-sharded",
-    "wordBoundary": true,
-    "priority": 29
-  },
-  {
-    "text": "Inventory Management LLD",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
     "wordBoundary": true,
     "priority": 29
   },
@@ -21711,23 +21564,9 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 28
   },
   {
-    "text": "Advanced Machine Coding",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
     "text": "Price Comparison Engine",
     "href": "/machine-coding/problems/89-price-compare",
     "slug": "89-price-compare",
-    "wordBoundary": true,
-    "priority": 28
-  },
-  {
-    "text": "Advanced Machine Coding",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
     "priority": 28
   },
@@ -22215,13 +22054,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 26
   },
   {
-    "text": "Design Digital Wallet",
-    "href": "/machine-coding/problems/19-digital-wallet",
-    "slug": "19-digital-wallet",
-    "wordBoundary": true,
-    "priority": 26
-  },
-  {
     "text": "Design Coffee Machine",
     "href": "/machine-coding/problems/26-coffee-machine",
     "slug": "26-coffee-machine",
@@ -22393,13 +22225,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Glicko Machine Coding",
     "href": "/machine-coding/problems/82-tinder-advanced",
     "slug": "82-tinder-advanced",
-    "wordBoundary": true,
-    "priority": 26
-  },
-  {
-    "text": "Design Digital Wallet",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
     "priority": 26
   },
@@ -22757,13 +22582,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Design Shopping Cart",
     "href": "/machine-coding/problems/85-shopping-cart-merge",
     "slug": "85-shopping-cart-merge",
-    "wordBoundary": true,
-    "priority": 25
-  },
-  {
-    "text": "Inventory Management",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
     "wordBoundary": true,
     "priority": 25
   },
@@ -23251,13 +23069,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 23
   },
   {
-    "text": "Digital Wallet LLD",
-    "href": "/machine-coding/problems/19-digital-wallet",
-    "slug": "19-digital-wallet",
-    "wordBoundary": true,
-    "priority": 23
-  },
-  {
     "text": "Design File System",
     "href": "/machine-coding/problems/20-file-system",
     "slug": "20-file-system",
@@ -23457,13 +23268,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Inventory Advanced",
     "href": "/machine-coding/problems/86-inventory-advanced",
     "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 23
-  },
-  {
-    "text": "Digital Wallet LLD",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
     "priority": 23
   },
@@ -24287,23 +24091,9 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 20
   },
   {
-    "text": "Design Advanced",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 20
-  },
-  {
     "text": "Discount Engine",
     "href": "/machine-coding/problems/90-discount-engine",
     "slug": "90-discount-engine",
-    "wordBoundary": true,
-    "priority": 20
-  },
-  {
-    "text": "Design Advanced",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
     "priority": 20
   },
@@ -24577,13 +24367,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Eta Calculator",
     "href": "/machine-coding/problems/80-eta-calculator",
     "slug": "80-eta-calculator",
-    "wordBoundary": true,
-    "priority": 19
-  },
-  {
-    "text": "Digital Wallet",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
     "priority": 19
   },
@@ -24971,20 +24754,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 17
   },
   {
-    "text": "Advanced LLD",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 17
-  },
-  {
-    "text": "Advanced LLD",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
-    "wordBoundary": true,
-    "priority": 17
-  },
-  {
     "text": "Email Search",
     "href": "/machine-coding/problems/94-email-search",
     "slug": "94-email-search",
@@ -25323,20 +25092,6 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "text": "Pastebin",
     "href": "/machine-coding/problems/64-pastebin-lld",
     "slug": "64-pastebin-lld",
-    "wordBoundary": true,
-    "priority": 13
-  },
-  {
-    "text": "Advanced",
-    "href": "/machine-coding/problems/86-inventory-advanced",
-    "slug": "86-inventory-advanced",
-    "wordBoundary": true,
-    "priority": 13
-  },
-  {
-    "text": "Advanced",
-    "href": "/machine-coding/problems/92-digital-wallet-advanced",
-    "slug": "92-digital-wallet-advanced",
     "wordBoundary": true,
     "priority": 13
   },
@@ -26266,30 +26021,9 @@ export const MACHINE_CODING_LINK_ENTRIES: InternalLinkEntry[] = [
     "priority": 8
   },
   {
-    "text": "LLD",
-    "href": "/machine-coding/problems/64-pastebin-lld",
-    "slug": "64-pastebin-lld",
-    "wordBoundary": true,
-    "priority": 8
-  },
-  {
     "text": "Elo",
     "href": "/machine-coding/problems/82-tinder-advanced",
     "slug": "82-tinder-advanced",
-    "wordBoundary": true,
-    "priority": 8
-  },
-  {
-    "text": "LLD",
-    "href": "/machine-coding/problems/83-quora-lld",
-    "slug": "83-quora-lld",
-    "wordBoundary": true,
-    "priority": 8
-  },
-  {
-    "text": "LLD",
-    "href": "/machine-coding/problems/84-video-rec-engine",
-    "slug": "84-video-rec-engine",
     "wordBoundary": true,
     "priority": 8
   },

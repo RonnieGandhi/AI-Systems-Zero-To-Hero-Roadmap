@@ -16,6 +16,7 @@
     "103-banking-ledger:ts": 1,
     "104-git-version-control:java": 1,
     "104-git-version-control:py": 1,
+    "104-git-version-control:ts": 1,
     "11-pub-sub:ts": 1,
     "12-library-management:py": 1,
     "12-library-management:ts": 1,

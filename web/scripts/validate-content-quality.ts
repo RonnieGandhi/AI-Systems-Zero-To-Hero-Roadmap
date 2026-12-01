@@ -14,7 +14,14 @@
  *   - prose-arrow            arrow chains in rendered prose
  *   - raw-number-ref         "#18" style references instead of descriptive Link elements
  *
- * Run: bun run validate:content-quality [--no-baseline] [--update-baseline]
+ * Run: bun run validate:content-quality [--links-only] [--strict] [--no-baseline] [--update-baseline [--allow-grow]]
+ *
+ *   --links-only   only the hard-fail link check. `build` uses this so style ratchets never block a deploy.
+ *   --strict       also fail when a baselined count improved, so the baseline must be tightened. CI uses this.
+ *   --allow-grow   let --update-baseline record a higher count than the current baseline.
+ *
+ * The prose checks are a lower bound: they only see JSX text that sits directly between tags, not text
+ * split up by {expressions}.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -25,6 +32,9 @@ const CONTENT = path.join(ROOT, "content");
 const BASELINE_FILE = path.join(ROOT, "scripts/baselines/content-quality.json");
 const useBaseline = !process.argv.includes("--no-baseline");
 const updateBaseline = process.argv.includes("--update-baseline");
+const linksOnly = process.argv.includes("--links-only");
+const strict = process.argv.includes("--strict");
+const allowGrow = process.argv.includes("--allow-grow");
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -119,14 +129,25 @@ function main() {
     brokenLinks.forEach((l) => console.error(`  - ${l}`));
   }
 
+  if (linksOnly) {
+    if (!failed) console.log("Internal link validation passed.");
+    process.exit(failed ? 1 : 0);
+  }
+
   if (updateBaseline) {
+    if (failed) process.exit(1);
+    const grown = diffAgainstBaseline(counts, loadBaseline(BASELINE_FILE)).regressions;
+    if (grown.length > 0 && !allowGrow) {
+      console.error(`Refusing to grow the baseline (${grown.length} entries would get worse). Fix the content, or pass --allow-grow:`);
+      grown.sort().forEach((key) => console.error(`  - ${key}`));
+      process.exit(1);
+    }
     saveBaseline(
       BASELINE_FILE,
       counts,
       "Known content quality violations per check and file. Counts may only go down. Regenerate with: bun run validate:content-quality --update-baseline",
     );
     console.log(`Baseline updated: ${Object.keys(counts).length} file/check entries, ${Object.values(counts).reduce((a, b) => a + b, 0)} violations.`);
-    if (failed) process.exit(1);
     return;
   }
 
@@ -154,7 +175,13 @@ function main() {
       .join(", ") || "no violations"} (${diff.known} baselined file/check pairs).`,
   );
   if (diff.improvements.length > 0) {
-    console.log(`${diff.improvements.length} baselined entries improved. Lock in the progress with --update-baseline.`);
+    const message = `${diff.improvements.length} baselined entries improved. Lock in the progress with --update-baseline and commit the baseline.`;
+    if (strict) {
+      failed = true;
+      console.error(message);
+    } else {
+      console.log(message);
+    }
   }
 
   if (failed) process.exit(1);

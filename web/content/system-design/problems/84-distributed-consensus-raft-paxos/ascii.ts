@@ -31,7 +31,7 @@ export const architectureAscii = `
 │         │  │   [1: set x=1 │ term 40]   │   │                         │
 │         │  │   [2: set y=2 │ term 40]   │   │                         │
 │         │  │   [3: del x   │ term 41]   │   │                         │
-│         │  │   [4: set z=3 │ term 42]   │   │ ← commit index = 3      │
+│         │  │   [4: set z=3 │ term 42]   │   │ ← commit index = 4      │
 │         │  │   [5: set w=4 │ term 42]   │   │ ← uncommitted           │
 │         │  └─────────────┬──────────────┘   │                         │
 │         │                │                  │                         │
@@ -39,7 +39,7 @@ export const architectureAscii = `
 │         │  │   State Machine             │  │                         │
 │         │  │   (Key-Value Store,         │  │                         │
 │         │  │    Config Store, etc.)      │  │                         │
-│         │  │   Applied through index 3   │  │                         │
+│         │  │   Applied through index 4   │  │                         │
 │         │  └─────────────────────────────┘  │                         │
 │         │                                   │                         │
 │         │  ┌─────────────────────────────┐  │                         │
@@ -72,6 +72,12 @@ export const architectureAscii = `
 │  Commit rule: entry committed when replicated to majority (3 of 5)    │
 │  Entry 4: on nodes 1,2,4,5 → 4/5 = majority → COMMITTED               │
 │  Entry 5: on nodes 1,4 → 2/5 = not majority → UNCOMMITTED             │
+│  Followers learn commit index 4 from the next heartbeat, so they      │
+│  still show applied: 3 until it arrives                               │
+│                                                                       │
+│  Timing: heartbeat 50 to 100ms, election timeout 150 to 300ms         │
+│  Failover: ~500ms worst case for detection and election,              │
+│  < 30s SLO for client-visible recovery (find leader, retry)           │
 │                                                                       │
 └───────────────────────────────────────────────────────────────────────┘
 `;

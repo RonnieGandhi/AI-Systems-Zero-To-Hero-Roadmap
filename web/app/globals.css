@@ -2986,7 +2986,7 @@ html:not([data-theme="dark"]) .token.inserted {
 .problem-content-layout {
   display: flex;
   flex-direction: column;
-  gap: 1.1rem;
+  gap: 1.25rem;
   font-family: var(--font-prose), Georgia, "Times New Roman", serif;
   font-size: var(--problem-text-size);
   line-height: var(--problem-text-leading);
@@ -3070,6 +3070,10 @@ html:not([data-theme="dark"]) .token.inserted {
   box-sizing: border-box;
   margin-bottom: 1.25rem;
   padding-top: 0.5rem;
+}
+
+.problem-content-layout > .problem-section-wrapper {
+  margin-bottom: 0;
 }
 
 /* 1. Functional Requirements */
@@ -3191,7 +3195,8 @@ html:not([data-theme="dark"]) .token.inserted {
 /* 3. Capacity Estimations: Clean dashed border grid for engineering sizing maths */
 /* removed old capacity container override */
 
-.problem-section-capacity h4 {
+.problem-section-capacity h4,
+.capacity-card h4 {
   font-family: var(--font-sans), sans-serif;
   font-size: 0.95rem;
   font-weight: 700;
@@ -3200,7 +3205,8 @@ html:not([data-theme="dark"]) .token.inserted {
   margin-bottom: 0.4rem;
 }
 
-.problem-section-capacity ul>li::before {
+.problem-section-capacity ul>li::before,
+.capacity-card ul>li::before {
   content: "📊";
   font-size: 0.75rem;
 }
@@ -3284,28 +3290,129 @@ html:not([data-theme="dark"]) .token.inserted {
   border-radius: 12px;
 }
 
-/* Quick recall card: always visible above the collapsible sections */
+/* Quick recall card: collapsible accordion above the sections (collapsed by default) */
 .quick-card {
+  --quick-card-accent: var(--accent);
   position: relative;
-  margin: 0 0 1.5rem;
-  padding: 1.1rem 1.35rem 1.2rem;
-  border: 1px solid color-mix(in srgb, var(--accent), var(--line) 70%);
-  border-left: 3px solid var(--accent);
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  border: 1px solid color-mix(in srgb, var(--quick-card-accent), var(--line) 70%);
+  border-left: 3px solid var(--quick-card-accent);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--bg-panel), var(--accent) 4%);
+  background: color-mix(in srgb, var(--bg-panel), var(--quick-card-accent) 4%);
+  overflow: hidden;
+}
+
+.quick-card.related-concepts-card {
+  --quick-card-accent: var(--accent-2);
+}
+
+.quick-card.capacity-card {
+  --quick-card-accent: #4f46e5;
+}
+
+html[data-theme="dark"] .quick-card.capacity-card {
+  --quick-card-accent: #818cf8;
+}
+
+.prose-layout .quick-card > .quick-card-heading,
+.quick-card > .quick-card-heading {
+  margin: 0;
+  padding: 0;
+  border: none;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: 1;
+  letter-spacing: normal;
+}
+
+.quick-card-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.55rem 1.25rem;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-sora), sans-serif;
+  line-height: 1.25;
+  cursor: pointer;
+  text-align: left;
+  transition: background 120ms ease, padding 150ms ease;
+}
+
+.quick-card-toggle:hover {
+  background: color-mix(in srgb, var(--quick-card-accent), transparent 94%);
+}
+
+.quick-card-open > .quick-card-toggle,
+.quick-card-open > .quick-card-heading > .quick-card-toggle {
+  padding: 0.72rem 1.25rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--quick-card-accent), var(--line) 78%);
+}
+
+.quick-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 1.15rem;
+  font-size: 0.95rem;
+  line-height: 1;
+  color: var(--quick-card-accent);
 }
 
 .quick-card-badge {
-  display: inline-block;
-  margin-bottom: 0.6rem;
-  padding: 0.15rem 0.6rem;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0.18rem 0.6rem;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--accent), transparent 85%);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--quick-card-accent), transparent 85%);
+  color: var(--quick-card-accent);
   font-size: 0.72rem;
   font-weight: 800;
+  line-height: 1.25;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.quick-card-hint {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.quick-card-caret {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  transition: transform 180ms ease;
+}
+
+.quick-card-caret svg {
+  width: 14px;
+  height: 14px;
+}
+
+.quick-card-open .quick-card-caret {
+  transform: rotate(180deg);
+}
+
+.quick-card-body {
+  padding: 0.95rem 1.25rem 1.15rem;
+}
+
+.quick-card-body[hidden] {
+  display: none;
 }
 
 .quick-card-lead {
@@ -3419,6 +3526,20 @@ html:not([data-theme="dark"]) .token.inserted {
 }
 
 @media (max-width: 768px) {
+  .quick-card-toggle {
+    padding: 0.55rem 1rem;
+    gap: 0.5rem;
+  }
+
+  .quick-card-open > .quick-card-toggle,
+  .quick-card-open > .quick-card-heading > .quick-card-toggle {
+    padding: 0.7rem 1rem;
+  }
+
+  .quick-card-body {
+    padding: 0.85rem 1rem 1rem;
+  }
+
   .quick-card-grid {
     grid-template-columns: 1fr;
   }
@@ -3426,8 +3547,8 @@ html:not([data-theme="dark"]) .token.inserted {
 
 /* Variant banner: how this problem relates to the base problem it builds on */
 .variant-banner {
-  margin: -0.75rem 0 1.5rem;
-  padding: 0.9rem 1.35rem 1rem;
+  margin: 0;
+  padding: 0.9rem 1.25rem 1rem;
   border: 1px solid color-mix(in srgb, #3b82f6, var(--line) 70%);
   border-left: 3px solid #3b82f6;
   border-radius: 12px;

@@ -76,7 +76,7 @@ function ProblemContentInner({
       type: "related-concepts",
       title: meta.title,
       icon: meta.icon,
-      content: <RelatedConceptsBlock slugs={relatedSlugs} />,
+      content: null,
       defaultOpen: getHldSectionDefaultOpen("related-concepts"),
       wrapperClass: getHldSectionWrapperClass("related-concepts"),
     };
@@ -99,16 +99,37 @@ function ProblemContentInner({
           {content.variantOf && (
             <VariantBanner variant={content.variantOf} area={section === "machine-coding" ? "machine-coding" : "system-design"} />
           )}
-          {sections.map((sec, i) => (
-            <ContentSection
-              key={`${sec.type}-${i}`}
-              icon={sec.icon}
-              title={sec.title}
-              className={`problem-section-wrapper ${sec.wrapperClass}`}
-            >
-              <RichText>{sec.content}</RichText>
-            </ContentSection>
-          ))}
+          {sections.map((sec, i) =>
+            sec.type === "related-concepts" && relatedSlugs.length > 0 ? (
+              <RelatedConceptsBlock
+                key={`${sec.type}-${i}`}
+                slugs={relatedSlugs}
+                title={sec.title}
+                icon={sec.icon}
+              />
+            ) : sec.type === "capacity-estimations" ? (
+              <ContentSection
+                key={`${sec.type}-${i}`}
+                icon={sec.icon}
+                title={sec.title}
+                collapsible
+                defaultOpen={false}
+                hint="Traffic, storage, memory & bandwidth math"
+                cardClassName="capacity-card"
+              >
+                <RichText>{sec.content}</RichText>
+              </ContentSection>
+            ) : (
+              <ContentSection
+                key={`${sec.type}-${i}`}
+                icon={sec.icon}
+                title={sec.title}
+                className={`problem-section-wrapper ${sec.wrapperClass}`}
+              >
+                <RichText>{sec.content}</RichText>
+              </ContentSection>
+            ),
+          )}
           <div className="mt-4 pt-4 border-t border-[var(--line)]">
             <h2 id="feedback" className="sr-only">
               <span className="prose-section-icon">💬</span>

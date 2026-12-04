@@ -38,7 +38,7 @@ export interface Section {
 }
 
 /**
- * Always-visible recall card rendered above the sections. Limits are enforced by
+ * Collapsible quick recall card rendered above the sections (collapsed by default). Limits are enforced by
  * scripts/validate-quick-cards.ts, so keep entries terse and grounded in the article below.
  */
 export interface HldQuickCard {

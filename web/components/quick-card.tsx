@@ -1,5 +1,8 @@
+"use client";
+
 import type { ReactNode } from "react";
 import type { HldQuickCard, LldQuickCard, QuickCard } from "@/content/content-types";
+import { CollapsibleCard } from "./collapsible-card";
 
 /** Renders `code` spans so identifiers in card text keep their monospace look. */
 function inline(text: string): ReactNode[] {
@@ -95,10 +98,19 @@ function LldCard({ card }: { card: LldQuickCard }) {
 
 export function QuickCardView({ card }: { card: QuickCard }) {
   const badge = card.kind === "hld" ? "60-second recall" : "30-second recall";
+  const hint =
+    card.kind === "hld"
+      ? "Key decisions, numbers, failures & follow-ups"
+      : "Core classes, patterns, hazard & extensions";
+
   return (
-    <aside className={`quick-card quick-card-${card.kind}`} aria-label={badge}>
-      <span className="quick-card-badge">{badge}</span>
+    <CollapsibleCard
+      className={`quick-card-${card.kind}`}
+      ariaLabel={badge}
+      badge={badge}
+      hint={hint}
+    >
       {card.kind === "hld" ? <HldCard card={card} /> : <LldCard card={card} />}
-    </aside>
+    </CollapsibleCard>
   );
 }

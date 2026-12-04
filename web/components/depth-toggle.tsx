@@ -7,7 +7,7 @@ export function DepthToggle() {
   const { depth, setDepth } = useDepth();
 
   return (
-    <div className="flex items-center gap-6 border-b border-[var(--line)] mb-6">
+    <div className="flex items-center gap-6 border-b border-[var(--line)] mb-1">
       <span className="text-sm font-semibold text-[var(--text-secondary)] uppercase tracking-wider hidden sm:inline-block">Level Expected:</span>
       <div className="flex gap-4">
         <button

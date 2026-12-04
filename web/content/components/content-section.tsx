@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { CollapsibleCard } from "@/components/collapsible-card";
 
 type Props = {
   icon: string;
   title: string;
   children: ReactNode;
   className?: string;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+  hint?: string;
+  cardClassName?: string;
 };
 
 function walkAndBoldDOM(element: HTMLElement) {
@@ -44,7 +49,16 @@ function walkAndBoldDOM(element: HTMLElement) {
   }
 }
 
-export function ContentSection({ icon, title, children, className = "" }: Props) {
+export function ContentSection({
+  icon,
+  title,
+  children,
+  className = "",
+  collapsible = false,
+  defaultOpen = true,
+  hint = "",
+  cardClassName = "",
+}: Props) {
   const id = `section-${title.toLowerCase().replace(/\s+/g, "-")}`;
   const sectionRef = useRef<HTMLDivElement>(null);
 
@@ -53,6 +67,26 @@ export function ContentSection({ icon, title, children, className = "" }: Props)
       walkAndBoldDOM(sectionRef.current);
     }
   }, [children]);
+
+  if (collapsible) {
+    return (
+      <CollapsibleCard
+        as="section"
+        className={cardClassName}
+        headingId={id}
+        ariaLabel={title}
+        icon={icon}
+        badge={title}
+        hint={hint}
+        defaultOpen={defaultOpen}
+        keepMounted
+      >
+        <div className="prose-section-body" ref={sectionRef}>
+          {children}
+        </div>
+      </CollapsibleCard>
+    );
+  }
 
   return (
     <section id={id} className={`prose-section-open ${className}`}>

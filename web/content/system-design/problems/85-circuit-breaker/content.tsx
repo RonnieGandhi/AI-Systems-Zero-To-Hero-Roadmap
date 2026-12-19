@@ -356,7 +356,7 @@ class CircuitBreaker<T> {
           <section>
             <h3>Prometheus Metrics</h3>
             <p>Each breaker exposes 5 series (state plus the four outcome counters), which is what drives the 250K series estimate. The transitions counter below is sparse, so it is not counted.</p>
-            <CodeBlock language="text" code={`# Circuit breaker state (0=closed, 1=open, 2=half-open)
+            <CodeBlock language="prometheus" code={`# Circuit breaker state (0=closed, 1=open, 2=half-open)
 circuit_breaker_state{service="payment", endpoint="/charge"} 1
 
 # Call outcomes

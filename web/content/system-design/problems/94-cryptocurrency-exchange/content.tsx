@@ -2,7 +2,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Registered users / daily active users", calculation: "Given", value: "50M / 5M" },
@@ -22,122 +22,6 @@ const capacityRows = [
   { metric: "On-chain wallet transactions / day", calculation: "Given 1M deposits and withdrawals, then 1M ÷ 86,400", value: "1M (~12 / sec)" },
   { metric: "Hot wallet share of assets", calculation: "Given target, with a refill floor of 2%", value: "5%" },
 ];
-
-const orderLifecycle = `1. POST /api/v1/orders {pair: BTC_USDT, side: buy, type: limit, price: 50000, quantity: 0.5}
-   with Idempotency-Key = client_order_id
-
-2. Order Service validates: user authenticated, pair active, price on the tick grid, quantity above the minimum,
-   price inside the pair's price band
-
-3. Reserve funds in ONE PostgreSQL transaction on the user's shard (user_id mod 16):
-   UPDATE balances SET available = available - 25037.50, reserved = reserved + 25037.50
-    WHERE user_id = ? AND currency = 'USDT' AND available >= 25037.50
-   INSERT INTO orders (..., status = 'open')    -- UNIQUE (user_id, client_order_id) rejects a duplicate
-   (25,037.50 = 0.5 x 50,000 plus the worst-case 0.15% taker fee of 37.50. Zero rows updated means reject with 422.)
-
-4. Send the order to the pair's engine. The sequencer stamps the next sequence number, appends to the journal,
-   replicates it to the hot standby, and only then acknowledges "accepted" to the client.
-
-5. Matching engine (single thread for this pair):
-   a. Cross against the best ask: buy at 50,000 meets the ask at 49,950, so the trade executes at the maker's price 49,950
-   b. Cost is 0.5 x 49,950 = 24,975. Taker fee 0.15% x 24,975 = 37.46. The unused 25,037.50 - 24,975 - 37.46 = 25.04 is released.
-   c. Emit trade(pair, seq, trade_id, price, qty, maker_order_id, taker_order_id) to the output stream
-
-6. The output stream is published to Kafka (trade-events, order-events). Settlement and market data consume from there.
-
-7. Settlement (asynchronous, typically within tens of milliseconds): moves balances, charges fees, releases price improvement.
-   Newly bought coins become sellable when settlement lands.`;
-
-const matchingEngine = `Order book for one pair
-  Bids: sorted map of price level to FIFO queue, best (highest) price first
-  Asks: sorted map of price level to FIFO queue, best (lowest) price first
-  Index: hash map order_id to its node in the queue, so a cancel is O(1)
-  Cached best bid and best ask pointers, so the common match touches no tree at all
-
-Cost: matching at the best level is O(1) per fill. Adding a new price level is O(log P) for P active levels.
-  Cancel is O(1) through the index. A market order sweeps levels from the best price outward.
-
-Price-time priority: best price first, and at the same price the earlier order fills first (FIFO).
-  The trade price is always the resting (maker) order's price.
-
-Threading: ONE thread owns each book, so there are no locks and no cache-line contention.
-  500 books are packed onto a few dozen cores, and the busiest pairs (20K orders/sec) get a pinned core each.
-  A well-built single-threaded book handles far more than the 20K/sec assumed for the busiest pair.
-
-Determinism: the engine is a pure state machine over the sequenced input journal.
-  Same journal in, same trades out. That one property gives crash recovery, hot standby and shadow testing.
-
-Cancels travel through the same journal, so a cancel racing a match is ordered by sequence number.
-  If the order already filled, the cancel is rejected. If it partially filled, the remainder is cancelled.
-
-Order types: limit, market, stop (held in a separate stop book and converted when the last trade price crosses
-  the trigger), plus post-only (rejected if it would cross), IOC and FOK.`;
-
-const depositWithdraw = `DEPOSIT
-  1. Derive a unique address per user per chain from an HD wallet (BIP-32), so no key is stored per user
-  2. The Blockchain Watcher scans each new block for payments to deposit addresses
-  3. Show the deposit as pending with its confirmation count until the threshold is reached
-     (BTC 3 confirmations, about 30 min. ETH 12 blocks, about 2.4 min. SOL finalized commitment, about 13 sec)
-  4. Credit in one PostgreSQL transaction: INSERT the ledger row (UNIQUE on chain, tx_hash, output_index) and
-     UPDATE balances SET available = available + amount, so a re-scan can never credit twice
-  5. Batch-sweep the deposit address into the hot wallet (needed on account-based chains such as Ethereum)
-
-WITHDRAWAL
-  1. User submits the request with 2FA and a whitelisted address. A 24h lock follows a password change.
-  2. One PostgreSQL transaction moves the amount from available to a pending withdrawal and writes the request row
-  3. Risk checks: per-user and global limits, address screening, anomaly score
-  4. Under the auto-approve limit (for example $10K) and covered by the hot wallet balance: sign right away.
-     Above it: manual review queue, then sign.
-  5. The hot wallet service builds the transaction and the HSMs produce 2-of-3 signatures
-  6. Broadcast, then track confirmations. On a stuck transaction, replace it with a higher fee.
-  7. Mark the withdrawal complete. A failed one returns the amount to available.
-  8. If the hot wallet holds less than the amount or falls below 2% of assets: queue the withdrawal and request a
-     cold-to-hot refill (3-of-5 signing ceremony, hours, with human approval)`;
-
-const exchangeHackPrevention = `1. Hot wallet holds 5% of assets, so a full breach loses at most that slice
-   (illustration: with $1B of customer assets the hot wallet holds $50M and refills when it drops under $20M)
-2. Signing needs a quorum: 2-of-3 for the hot wallet and 3-of-5 for cold. Bitcoin supports this natively as multi-sig.
-   Account-based chains such as Ethereum typically use threshold signing (MPC) or a smart-contract wallet instead.
-3. Keys live in HSMs (hardware security modules) and never appear in application memory
-4. Withdrawal anomaly detection freezes the account and opens a human review
-5. Address whitelisting with a delay before a new address can receive funds
-6. 24h withdrawal lock after a password or 2FA change
-7. Kill switch: one operator action stops all withdrawals and signing
-8. Proof of Reserves: Merkle tree of user balances published periodically for public audit`;
-
-const inMemoryVsDb = `Option 1: Database-backed order book
-  Matching in PostgreSQL: SELECT the best opposite order FOR UPDATE, then insert the trade and update both orders
-  + Durable and simple to audit
-  - Every match takes row locks on the best price level, so the hot level serializes everything
-  - Each match is several round trips (milliseconds), so it saturates in the low thousands of matches per second per pair
-
-Option 2: Pure in-memory engine
-  Sorted price levels with FIFO queues, one thread per pair
-  + Microsecond matching and no lock contention
-  - State is lost on a crash unless every input is journaled first
-
-Option 3: In-memory engine plus a replicated input journal (what this design uses)
-  Journal every sequenced order and cancel, replicate to a hot standby, snapshot the book about every 1 second
-  + Microsecond matching with no acknowledged order lost
-  + Recovery is snapshot plus a short replay, and the standby is already warm
-  - Needs sequencing, fencing and an operations story for the journal
-  PostgreSQL still holds orders, trades and balances, but it is never on the match path.`;
-
-const raceConditions = `1. Double-spend: user holds 1 BTC and submits two sell orders of 1 BTC at once
-   Both run UPDATE balances SET available = available - 1 WHERE available >= 1 on the same row.
-   Row locking serializes them, so the second matches zero rows and is rejected. CHECK (available >= 0) is the backstop.
-
-2. Cancel during matching
-   Cancels are journaled like orders, so the sequence number decides who wins.
-   Cancel first: the order never fills. Fill first: the cancel is rejected, or cancels only the unfilled remainder.
-
-3. Withdraw while an order is open
-   The order holds its funds in reserved, and a withdrawal can only take from available.
-   Both live on the same balance row inside one PostgreSQL transaction.
-
-4. Replayed events
-   Settlement keys each half of a trade by (trade_id, side) under a UNIQUE constraint, so a Kafka redelivery
-   changes nothing the second time.`;
 
 const pgSchema = `CREATE TABLE balances (
     user_id     UUID NOT NULL,
@@ -205,28 +89,6 @@ POST   /api/v1/wallet/withdrawals                 requires 2FA, a whitelisted ad
 # WebSocket streams
 WS /ws/v1/market/{pair}    public order book deltas (conflated to 250 ms) and trades, each with a sequence number
 WS /ws/v1/user             private order updates and balance changes, pushed immediately`;
-
-const kafkaEventDesign = `Topic: trade-events
-  Partitions: 128, key = trading pair (preserves per-pair order, a pair always lands in one partition)
-  Replication factor 3, acks=all, min.insync.replicas=2
-  Retention: 7 days. Compliance copies go to object storage and the trades table.
-  Payload: {trade_id, pair, pair_seq, price, qty, maker_order_id, taker_order_id, buyer_id, seller_id}
-  Producer: the engine's output publisher, after the journal entry is durable
-  Consumers: settlement, market data publisher, audit archive, surveillance
-  Dedupe: consumers track the last (pair, pair_seq) they applied and skip anything at or below it
-
-Topic: order-events
-  Partitions: 64, key = order_id
-  Events: accepted, partially_filled, filled, cancelled, rejected
-  Consumers: Order Service state sync, private user WebSocket push
-
-Topic: wallet-events
-  Events: deposit_pending, deposit_confirmed, deposit_reversed, withdrawal_requested,
-          withdrawal_broadcast, withdrawal_confirmed
-  Consumers: Blockchain Watcher, AML monitoring, Proof of Reserves aggregator
-
-Path: journal append (replicated to the standby) -> match -> output stream -> Kafka -> settlement
-  A crash between the match and the publish is repaired by republishing from the last published pair_seq.`;
 
 export const content: ProblemContent = {
   slug: "94-cryptocurrency-exchange",
@@ -510,7 +372,15 @@ export const content: ProblemContent = {
             <p>
               The Order Service reserves funds in PostgreSQL before the matching engine sees the order, so a failed reservation returns an error without touching the book. A reservation is a conditional update on one row, and the same transaction inserts the order with a UNIQUE (user_id, client_order_id), which makes a client retry safe. The reserve includes the worst-case fee, and whatever the match does not use is released at settlement.
             </p>
-            <CodeBlock language="text" code={orderLifecycle} />
+            <FlowList items={[
+              { title: "Submit.", children: <><code>POST /api/v1/orders</code> with <code>{"{pair: BTC_USDT, side: buy, type: limit, price: 50000, quantity: 0.5}"}</code> and <code>Idempotency-Key = client_order_id</code>.</> },
+              { title: "Validate.", children: "Order Service validates: user authenticated, pair active, price on the tick grid, quantity above the minimum, price inside the pair's price band." },
+              { title: "Reserve funds.", children: <>In ONE PostgreSQL transaction on the user&apos;s shard (<code>user_id mod 16</code>), run <code>UPDATE balances SET available = available - 25037.50, reserved = reserved + 25037.50 WHERE user_id = ? AND currency = &apos;USDT&apos; AND available &gt;= 25037.50</code> and <code>INSERT INTO orders (..., status = &apos;open&apos;)</code>. <code>UNIQUE (user_id, client_order_id)</code> rejects a duplicate. 25,037.50 = 0.5 x 50,000 plus the worst-case 0.15% taker fee of 37.50. Zero rows updated means reject with 422.</> },
+              { title: "Journal and acknowledge.", children: "Send the order to the pair's engine. The sequencer stamps the next sequence number, appends to the journal, replicates it to the hot standby, and only then acknowledges \"accepted\" to the client." },
+              { title: "Match.", children: <>The single-threaded pair engine crosses against the best ask: buy at 50,000 meets the ask at 49,950, so the trade executes at the maker&apos;s price 49,950. Cost is 0.5 x 49,950 = 24,975. Taker fee 0.15% x 24,975 = 37.46. The unused 25,037.50 - 24,975 - 37.46 = 25.04 is released. Emit <code>trade(pair, seq, trade_id, price, qty, maker_order_id, taker_order_id)</code> to the output stream.</> },
+              { title: "Publish.", children: "The output stream is published to Kafka (trade-events, order-events). Settlement and market data consume from there." },
+              { title: "Settle.", children: "Settlement (asynchronous, typically within tens of milliseconds) moves balances, charges fees, and releases price improvement. Newly bought coins become sellable when settlement lands." },
+            ]} />
           </section>
 
           <section>
@@ -518,7 +388,20 @@ export const content: ProblemContent = {
             <p>
               Price-time priority means the best bid meets the best ask at the maker&apos;s price, with FIFO order inside a price level. One thread per pair removes lock contention and makes the cancel-during-match case deterministic, because the sequence number decides who wins.
             </p>
-            <CodeBlock language="text" code={matchingEngine} />
+            <ContentTable
+              headers={["Order-book structure", "Purpose"]}
+              rows={[
+                { "Order-book structure": "Bids: sorted map of price level to FIFO queue", purpose: "Best (highest) price first" },
+                { "Order-book structure": "Asks: sorted map of price level to FIFO queue", purpose: "Best (lowest) price first" },
+                { "Order-book structure": "Index: hash map order_id to its node in the queue", purpose: "Cancel is O(1)" },
+                { "Order-book structure": "Cached best bid and best ask pointers", purpose: "The common match touches no tree at all" },
+              ]}
+            />
+            <p>Matching at the best level is O(1) per fill. Adding a new price level is O(log P) for P active levels. Cancel is O(1) through the index. A market order sweeps levels from the best price outward.</p>
+            <p>Price-time priority means best price first, and at the same price the earlier order fills first (FIFO). The trade price is always the resting (maker) order&apos;s price.</p>
+            <p>ONE thread owns each book, so there are no locks and no cache-line contention. 500 books are packed onto a few dozen cores, and the busiest pairs (20K orders/sec) get a pinned core each. A well-built single-threaded book handles far more than the 20K/sec assumed for the busiest pair.</p>
+            <p>The engine is a pure state machine over the sequenced input journal: same journal in, same trades out. That one property gives crash recovery, hot standby and shadow testing. Cancels travel through the same journal, so a cancel racing a match is ordered by sequence number. If the order already filled, the cancel is rejected. If it partially filled, the remainder is cancelled.</p>
+            <p>Order types: limit, market, stop (held in a separate stop book and converted when the last trade price crosses the trigger), plus post-only (rejected if it would cross), IOC and FOK.</p>
           </section>
 
           <section>
@@ -543,7 +426,25 @@ export const content: ProblemContent = {
             <p>
               A deposit waits for chain confirmations before crediting, and a withdrawal is debited first and signed later. Small withdrawals that the hot wallet can cover are signed automatically, while large ones wait for review and may need a cold refill.
             </p>
-            <CodeBlock language="text" code={depositWithdraw} />
+            <h4>Deposit</h4>
+            <FlowList items={[
+              { title: "Derive an address.", children: "Derive a unique address per user per chain from an HD wallet (BIP-32), so no key is stored per user." },
+              { title: "Watch the chain.", children: "The Blockchain Watcher scans each new block for payments to deposit addresses." },
+              { title: "Wait for confirmations.", children: "Show the deposit as pending with its confirmation count until the threshold is reached (BTC 3 confirmations, about 30 min. ETH 12 blocks, about 2.4 min. SOL finalized commitment, about 13 sec)." },
+              { title: "Credit once.", children: <>In one PostgreSQL transaction, INSERT the ledger row (<code>UNIQUE on chain, tx_hash, output_index</code>) and <code>UPDATE balances SET available = available + amount</code>, so a re-scan can never credit twice.</> },
+              { title: "Sweep.", children: "Batch-sweep the deposit address into the hot wallet (needed on account-based chains such as Ethereum)." },
+            ]} />
+            <h4>Withdrawal</h4>
+            <FlowList items={[
+              { title: "Authenticate.", children: "User submits the request with 2FA and a whitelisted address. A 24h lock follows a password change." },
+              { title: "Reserve.", children: "One PostgreSQL transaction moves the amount from available to a pending withdrawal and writes the request row." },
+              { title: "Check risk.", children: "Risk checks: per-user and global limits, address screening, anomaly score." },
+              { title: "Approve.", children: "Under the auto-approve limit (for example $10K) and covered by the hot wallet balance: sign right away. Above it: manual review queue, then sign." },
+              { title: "Sign.", children: "The hot wallet service builds the transaction and the HSMs produce 2-of-3 signatures." },
+              { title: "Broadcast.", children: "Broadcast, then track confirmations. On a stuck transaction, replace it with a higher fee." },
+              { title: "Complete.", children: "Mark the withdrawal complete. A failed one returns the amount to available." },
+              { title: "Refill when needed.", children: "If the hot wallet holds less than the amount or falls below 2% of assets: queue the withdrawal and request a cold-to-hot refill (3-of-5 signing ceremony, hours, with human approval)." },
+            ]} />
           </section>
 
           <section>
@@ -551,7 +452,12 @@ export const content: ProblemContent = {
             <p>
               Double-spend, cancel during matching, and withdrawal while an order is open are the classic failure modes. Each is closed by a conditional update on one balance row, or by the journal sequence number.
             </p>
-            <CodeBlock language="text" code={raceConditions} />
+            <FlowList items={[
+              { title: "Double-spend.", children: <>User holds 1 BTC and submits two sell orders of 1 BTC at once. Both run <code>UPDATE balances SET available = available - 1 WHERE available &gt;= 1</code> on the same row. Row locking serializes them, so the second matches zero rows and is rejected. <code>CHECK (available &gt;= 0)</code> is the backstop.</> },
+              { title: "Cancel during matching.", children: "Cancels are journaled like orders, so the sequence number decides who wins. Cancel first: the order never fills. Fill first: the cancel is rejected, or cancels only the unfilled remainder." },
+              { title: "Withdraw while an order is open.", children: "The order holds its funds in reserved, and a withdrawal can only take from available. Both live on the same balance row inside one PostgreSQL transaction." },
+              { title: "Replayed events.", children: <>Settlement keys each half of a trade by <code>(trade_id, side)</code> under a UNIQUE constraint, so a Kafka redelivery changes nothing the second time.</> },
+            ]} />
           </section>
 
           <section>
@@ -571,7 +477,15 @@ export const content: ProblemContent = {
             <p>
               Trade events are keyed by trading pair, so a pair always lands in one partition and stays in order. Settlement, market data, audit and surveillance read the same durable stream. The engine journal, not Kafka, is the recovery source for the order book, and Kafka is the distribution layer, so a publish lag never risks an acknowledged order. See <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <ContentTable
+              headers={["Topic", "Partitioning and retention", "Events and consumers"]}
+              rows={[
+                { topic: "trade-events", "Partitioning and retention": "128 partitions, key = trading pair (preserves per-pair order, a pair always lands in one partition). Replication factor 3, acks=all, min.insync.replicas=2. Retention: 7 days. Compliance copies go to object storage and the trades table", "Events and consumers": "Payload: {trade_id, pair, pair_seq, price, qty, maker_order_id, taker_order_id, buyer_id, seller_id}. Producer: the engine's output publisher, after the journal entry is durable. Consumers: settlement, market data publisher, audit archive, surveillance. Dedupe: consumers track the last (pair, pair_seq) they applied and skip anything at or below it" },
+                { topic: "order-events", "Partitioning and retention": "64 partitions, key = order_id", "Events and consumers": "Events: accepted, partially_filled, filled, cancelled, rejected. Consumers: Order Service state sync, private user WebSocket push" },
+                { topic: "wallet-events", "Partitioning and retention": "Not specified", "Events and consumers": "Events: deposit_pending, deposit_confirmed, deposit_reversed, withdrawal_requested, withdrawal_broadcast, withdrawal_confirmed. Consumers: Blockchain Watcher, AML monitoring, Proof of Reserves aggregator" },
+              ]}
+            />
+            <p>Path: <code>journal append (replicated to the standby) -&gt; match -&gt; output stream -&gt; Kafka -&gt; settlement</code>. A crash between the match and the publish is repaired by republishing from the last published <code>pair_seq</code>.</p>
           </section>
 
         </div>
@@ -631,7 +545,16 @@ SET orderbook:BTC_USDT '{"seq":88213412,"bids":[...],"asks":[...]}' EX 1`} />
           />
           <section>
             <h3>Exchange Hack Prevention</h3>
-            <CodeBlock language="text" code={exchangeHackPrevention} />
+            <FlowList items={[
+              { title: "Limit the hot wallet.", children: "Hot wallet holds 5% of assets, so a full breach loses at most that slice (illustration: with $1B of customer assets the hot wallet holds $50M and refills when it drops under $20M)." },
+              { title: "Require a signing quorum.", children: "2-of-3 for the hot wallet and 3-of-5 for cold. Bitcoin supports this natively as multi-sig. Account-based chains such as Ethereum typically use threshold signing (MPC) or a smart-contract wallet instead." },
+              { title: "Protect keys.", children: "Keys live in HSMs (hardware security modules) and never appear in application memory." },
+              { title: "Detect anomalies.", children: "Withdrawal anomaly detection freezes the account and opens a human review." },
+              { title: "Whitelist addresses.", children: "Address whitelisting with a delay before a new address can receive funds." },
+              { title: "Lock after credential changes.", children: "24h withdrawal lock after a password or 2FA change." },
+              { title: "Keep a kill switch.", children: "One operator action stops all withdrawals and signing." },
+              { title: "Publish Proof of Reserves.", children: "Merkle tree of user balances published periodically for public audit." },
+            ]} />
           </section>
         </div>
       ),
@@ -690,7 +613,15 @@ SET orderbook:BTC_USDT '{"seq":88213412,"bids":[...],"asks":[...]}' EX 1`} />
           <section>
             <h3>Matching Engine: In-Memory vs Database-Backed</h3>
             <p>Exchanges trade matching latency against durability. The design here keeps matching in memory and gets durability from a replicated input journal, so neither side is given up.</p>
-            <CodeBlock language="text" code={inMemoryVsDb} />
+            <ContentTable
+              headers={["Option", "How it works", "Advantages", "Costs"]}
+              rows={[
+                { option: "1. Database-backed order book", "How it works": "Matching in PostgreSQL: SELECT the best opposite order FOR UPDATE, then insert the trade and update both orders", advantages: "Durable and simple to audit", costs: "Every match takes row locks on the best price level, so the hot level serializes everything. Each match is several round trips (milliseconds), so it saturates in the low thousands of matches per second per pair" },
+                { option: "2. Pure in-memory engine", "How it works": "Sorted price levels with FIFO queues, one thread per pair", advantages: "Microsecond matching and no lock contention", costs: "State is lost on a crash unless every input is journaled first" },
+                { option: "3. In-memory engine plus a replicated input journal (what this design uses)", "How it works": "Journal every sequenced order and cancel, replicate to a hot standby, snapshot the book about every 1 second", advantages: "Microsecond matching with no acknowledged order lost. Recovery is snapshot plus a short replay, and the standby is already warm", costs: "Needs sequencing, fencing and an operations story for the journal" },
+              ]}
+            />
+            <p>PostgreSQL still holds orders, trades and balances, but it is never on the match path.</p>
           </section>
 
           <section>

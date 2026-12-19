@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FormulaList, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -370,25 +370,21 @@ export const content: ProblemContent = {
           <section>
             <h3>ML Model Architecture: Ensemble</h3>
             <p>Three signals combine into one score, and only the first two run on the payment path.</p>
-            <CodeBlock language="text" code={`1. XGBoost (primary, supervised):
-   Trained on labeled data with all 200 features
-   Output: P(fraud) 0.0-1.0, budgeted at 5 ms in-process on CPU
-
-2. Autoencoder (anomaly detection, unsupervised):
-   Trained on legitimate transactions only
-   High reconstruction error = anomaly = potential fraud
-   Catches NEW fraud patterns not in labeled training data
-   Budgeted at 10 ms in-process on CPU
-
-3. Graph risk (network analysis, precomputed nightly):
-   Louvain communities over shared devices, cards, addresses and IPs
-   (Spark has no built-in Louvain, so this is a custom or library job. GraphFrames label propagation is a simpler option)
-   Scoring does HGET graph:risk:{user_id}, under 1 ms. A missing key means 0.
-
-Scoring:
-  final_score = 0.5 * xgboost_score + 0.3 * autoencoder_anomaly + 0.2 * graph_risk
-  score < 0.3: ALLOW,  score 0.3-0.7: REVIEW,  score > 0.7: BLOCK
-  A rule that asks for review or block can make the outcome stricter, never looser.`} />
+            <ContentTable
+              headers={["Signal", "Training or computation", "Scoring behavior"]}
+              rows={[
+                { Signal: "XGBoost (primary, supervised)", "Training or computation": "Trained on labeled data with all 200 features", "Scoring behavior": "Output: P(fraud) 0.0-1.0, budgeted at 5 ms in-process on CPU" },
+                { Signal: "Autoencoder (anomaly detection, unsupervised)", "Training or computation": "Trained on legitimate transactions only. High reconstruction error = anomaly = potential fraud", "Scoring behavior": "Catches NEW fraud patterns not in labeled training data. Budgeted at 10 ms in-process on CPU" },
+                { Signal: "Graph risk (network analysis, precomputed nightly)", "Training or computation": "Louvain communities over shared devices, cards, addresses and IPs. Spark has no built-in Louvain, so this is a custom or library job. GraphFrames label propagation is a simpler option", "Scoring behavior": "HGET graph:risk:{user_id}, under 1 ms. A missing key means 0" },
+              ]}
+            />
+            <Formula>{String.raw`\mathrm{final\_score} = 0.5 \times \mathrm{xgboost\_score} + 0.3 \times \mathrm{autoencoder\_anomaly} + 0.2 \times \mathrm{graph\_risk}`}</Formula>
+            <ul>
+              <li><code>score &lt; 0.3</code>: ALLOW</li>
+              <li><code>score 0.3-0.7</code>: REVIEW</li>
+              <li><code>score &gt; 0.7</code>: BLOCK</li>
+            </ul>
+            <p>A rule that asks for review or block can make the outcome stricter, never looser.</p>
           </section>
 
           <section>
@@ -498,7 +494,7 @@ CREATE TABLE fraud_cases (
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Every decision becomes an event, and four consumer groups use it without touching the payment path.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -514,13 +510,14 @@ CREATE TABLE fraud_cases (
           <section>
             <h3>Fail-Open vs Fail-Close</h3>
             <p>When the whole scoring service is unreachable or slower than 100 ms, the payment caller applies this policy by amount and account age. It applies only at this last degradation level, because a stale feature or a failed model degrades the score first.</p>
-            <CodeBlock language="text" code={`Hybrid (recommended):
-  if transaction.amount < 50 AND user.account_age_days > 90:
-    allow (low risk, fail-open)
-  elif transaction.amount > 500:
-    decline (high risk, fail-close)
-  else:
-    authorize and queue for async review (medium risk, capture held until reviewed)`} />
+            <CodeBlock language="python" code={`# Hybrid (recommended)
+if transaction.amount < 50 and user.account_age_days > 90:
+    allow()  # low risk, fail-open
+elif transaction.amount > 500:
+    decline()  # high risk, fail-close
+else:
+    authorize_and_queue_for_async_review()
+    # medium risk, capture held until reviewed`} />
           </section>
         </div>
       ),
@@ -557,41 +554,30 @@ CREATE TABLE fraud_cases (
           <section>
             <h3>Why Both Rules AND ML</h3>
             <p>The two layers cover different failure modes, so each is a safety net for the other.</p>
-            <CodeBlock language="text" code={`Rules: deterministic, explainable, instant deployment for known patterns.
-  "Block all transactions from sanctioned countries" -> rule, not ML.
-
-ML: catches novel patterns, handles complex feature interactions.
-  "User's spending pattern changed subtly over 3 weeks" -> ML, not rules.
-
-Together: Rules catch known fraud immediately. ML catches new fraud patterns.
-  Defense in depth: if ML misses it, rules may catch it (and vice versa).`} />
+            <ContentTable headers={["Layer", "Strength", "Example"]} rows={[
+              { Layer: "Rules", Strength: "Deterministic, explainable, instant deployment for known patterns.", Example: "\"Block all transactions from sanctioned countries\" -> rule, not ML." },
+              { Layer: "ML", Strength: "Catches novel patterns, handles complex feature interactions.", Example: "\"User's spending pattern changed subtly over 3 weeks\" -> ML, not rules." },
+            ]} />
+            <p>Together, rules catch known fraud immediately and ML catches new fraud patterns. This is defense in depth: if ML misses it, rules may catch it (and vice versa).</p>
           </section>
 
           <section>
             <h3>Feature Freshness & Staleness Handling</h3>
             <p>A per-key timestamp cannot tell a lagging pipeline from an idle user, so staleness is detected at the pipeline and the response is graded.</p>
-            <CodeBlock language="text" code={`Detection: Flink writes feature_pipeline:watermark every second
-  At scoring time: stale = now() - watermark > 30 s
-
-Strategy 1: Conservative bias
-  If velocity features are stale -> add 0.15 to fraud score
-  Rationale: "I can't see recent activity -> assume higher risk"
-
-Strategy 2: Default substitution
-  Replace a minor stale feature with the population median
-
-Strategy 3: Feature importance gating
-  If top-5 most important features are stale -> route to REVIEW (skip ML)`} />
+            <p>Flink writes <code>feature_pipeline:watermark</code> every second. At scoring time:</p>
+            <Formula>{String.raw`\mathrm{stale} = \mathrm{now}() - \mathrm{watermark} > 30\ \mathrm{s}`}</Formula>
+            <FlowList ordered={false} items={[
+              { title: "Conservative bias.", children: "If velocity features are stale, add 0.15 to the fraud score. Rationale: \"I can't see recent activity, so assume higher risk.\"" },
+              { title: "Default substitution.", children: "Replace a minor stale feature with the population median." },
+              { title: "Feature importance gating.", children: "If the top-5 most important features are stale, route to REVIEW and skip ML." },
+            ]} />
           </section>
 
           <section>
             <h3>Weekly vs Daily Model Retraining</h3>
             <p>The base model retrains weekly while rules react within hours, so a new pattern is covered long before the model learns it.</p>
-            <CodeBlock language="text" code={`Hybrid approach (recommended):
-  Base model: retrained weekly (stable foundation)
-  Rule engine: updated within HOURS for known new patterns
-  Analyst spots new pattern, creates rule, dry-runs it on logged traffic, deploys in ~30 min
-  Rule catches new fraud immediately while the model takes a week to learn`} />
+            <p>The recommended hybrid retrains the <strong>base model</strong> weekly as a stable foundation and updates the <strong>rule engine</strong> within <strong>hours</strong> for known new patterns.</p>
+            <p>An analyst spots a new pattern, creates a rule, dry-runs it on logged traffic and deploys in ~30 min. The rule catches new fraud immediately while the model takes a week to learn.</p>
           </section>
         </div>
       ),
@@ -605,64 +591,47 @@ Strategy 3: Feature importance gating
           <section>
             <h3>Model Version Management During Canary Deploys</h3>
             <p>Fraud systems balance false positives against false negatives, so every model change goes through shadow scoring and a staged rollout. The whole cycle takes about a week, which matches the weekly retrain.</p>
-            <CodeBlock language="text" code={`Two models always loaded in memory:
-  Champion: current production model (v12)
-  Challenger: candidate model (v13)
-
-Dual scoring: every transaction scored by BOTH models
-  Only the champion's decision is enforced during shadow mode
-  Both scores logged to ClickHouse for offline comparison
-
-Rollout stages (one challenger in flight at a time):
-  Days 1-3: Shadow mode (champion enforced, challenger logged only)
-  Day 4:    1% canary (challenger enforced on 1% of traffic)
-  Day 5:    10%
-  Day 6:    50%
-  Day 7:    100% promotion, and the next weekly retrain starts
-
-Auto-rollback: auto-block rate above 2x baseline reverts to the champion
-Rollback mechanism: config flag in Redis flipped from "v13" to "v12", effective in seconds`} />
+            <p>Two models always stay loaded in memory: the <strong>champion</strong>, current production model (v12), and the <strong>challenger</strong>, candidate model (v13).</p>
+            <p>Dual scoring scores every transaction with <strong>both</strong> models. Only the champion&apos;s decision is enforced during shadow mode, and both scores are logged to ClickHouse for offline comparison.</p>
+            <ContentTable headers={["Rollout stage (one challenger in flight at a time)", "Traffic and behavior"]} rows={[
+              { "Rollout stage (one challenger in flight at a time)": "Days 1-3", "Traffic and behavior": "Shadow mode (champion enforced, challenger logged only)" },
+              { "Rollout stage (one challenger in flight at a time)": "Day 4", "Traffic and behavior": "1% canary (challenger enforced on 1% of traffic)" },
+              { "Rollout stage (one challenger in flight at a time)": "Day 5", "Traffic and behavior": "10%" },
+              { "Rollout stage (one challenger in flight at a time)": "Day 6", "Traffic and behavior": "50%" },
+              { "Rollout stage (one challenger in flight at a time)": "Day 7", "Traffic and behavior": "100% promotion, and the next weekly retrain starts" },
+            ]} />
+            <p>An auto-block rate above 2x baseline automatically reverts to the champion. The rollback mechanism flips the config flag in Redis from &quot;v13&quot; to &quot;v12&quot;, effective in seconds.</p>
           </section>
 
           <section>
             <h3>Graph Risk: Nightly Ring Detection</h3>
             <p>Ring detection runs as an offline batch pipeline, outside the real-time scoring path. A graph neural network is a possible later step, but this design uses classic community detection.</p>
-            <CodeBlock language="text" code={`Nightly pipeline (Spark), budgeted at about 4 hours:
-  1. Build the transaction graph: ~500M nodes, ~2B edges (shared device, card
-     fingerprint, shipping address, IP). Down-weight or drop hub nodes such as a
-     carrier NAT with thousands of accounts, or one giant community forms.
-  2. Community detection (Louvain): detect fraud rings
-  3. Score communities: at least 5 accounts and confirmed-fraud rate above 10%
-     -> all members HIGH risk
-  4. Write to Redis only for flagged members: HSET graph:risk:{user_id} score 0.85
-
-At scoring time: graph_risk = HGET graph:risk:{user_id} -> under 1 ms lookup
-  A missing key means graph_risk = 0
-  Cost: the Spark cluster for about 4 hours a night
-  Value: catches fraud rings that individual-transaction models miss`} />
+            <p>The nightly Spark pipeline is budgeted at about 4 hours:</p>
+            <FlowList items={[
+              { title: "Build the transaction graph.", children: "Use ~500M nodes and ~2B edges (shared device, card fingerprint, shipping address, IP). Down-weight or drop hub nodes such as a carrier NAT with thousands of accounts, or one giant community forms." },
+              { title: "Detect communities.", children: "Use Louvain community detection to detect fraud rings." },
+              { title: "Score communities.", children: "For at least 5 accounts and a confirmed-fraud rate above 10%, mark all members HIGH risk." },
+              { title: "Write only flagged members.", children: <>Write to Redis with <code>HSET graph:risk:{"{user_id}"} score 0.85</code>.</> },
+            ]} />
+            <p>At scoring time, <code>graph_risk = HGET graph:risk:{"{user_id}"}</code> is an under 1 ms lookup. A missing key means <code>graph_risk = 0</code>.</p>
+            <p>The cost is the Spark cluster for about 4 hours a night. The value is catching fraud rings that individual-transaction models miss.</p>
           </section>
 
           <section>
             <h3>Fail-Open vs Fail-Close: Threshold-Based Decision</h3>
             <p>This illustration compares three policies on 1,000,000 transactions during an outage. Every input is an assumption chosen for the example.</p>
-            <CodeBlock language="text" code={`Assumed mix per 1,000,000 transactions:
-  Small trusted (under $50, account older than 90 days): 700,000 at $25 average, fraud 0.05%
-  Middle band ($50 to $500, or newer accounts):          280,000 at $150 average, fraud 1.5%
-  Large (above $500):                                     20,000 at $800 average, fraud 2.5%
-  Total volume: 17.5M + 42M + 16M = $75.5M, about 5,000 fraud payments (0.5%)
-
-Fail-close (decline everything):
-  Declines all $75.5M of volume, fraud loss $0
-
-Fail-open (allow everything):
-  Declines nothing. Fraud loss = 350 x $25 + 4,200 x $150 + 500 x $800
-                              = $8,750 + $630,000 + $400,000 = about $1.04M
-
-Hybrid (allow small, authorize and review the middle band, decline large):
-  Fraud exposure = $8,750 + $630,000 = about $0.64M, before async review recovers any
-  Declines $16M, which is 21% of volume, and avoids $400K of fraud
-  Result: 38% less fraud exposure than fail-open for about a fifth of the declines of
-  fail-close, which is why it is the recommended compromise`} />
+            <ContentTable headers={["Assumed mix per 1,000,000 transactions", "Count and average amount", "Fraud rate"]} rows={[
+              { "Assumed mix per 1,000,000 transactions": "Small trusted (under $50, account older than 90 days)", "Count and average amount": "700,000 at $25 average", "Fraud rate": "0.05%" },
+              { "Assumed mix per 1,000,000 transactions": "Middle band ($50 to $500, or newer accounts)", "Count and average amount": "280,000 at $150 average", "Fraud rate": "1.5%" },
+              { "Assumed mix per 1,000,000 transactions": "Large (above $500)", "Count and average amount": "20,000 at $800 average", "Fraud rate": "2.5%" },
+            ]} />
+            <FormulaList items={[
+              { label: "Total volume", formula: String.raw`\$17.5\mathrm{M} + \$42\mathrm{M} + \$16\mathrm{M} = \$75.5\mathrm{M}`, note: "About 5,000 fraud payments (0.5%)." },
+              { label: "Fail-open fraud loss", formula: String.raw`350 \times \$25 + 4{,}200 \times \$150 + 500 \times \$800 = \$8{,}750 + \$630{,}000 + \$400{,}000 \approx \$1.04\mathrm{M}` },
+              { label: "Hybrid fraud exposure", formula: String.raw`\$8{,}750 + \$630{,}000 \approx \$0.64\mathrm{M}`, note: "Before async review recovers any." },
+            ]} />
+            <p><strong>Fail-close</strong> declines all $75.5M of volume, with fraud loss $0. <strong>Fail-open</strong> declines nothing and incurs the fraud loss above.</p>
+            <p>The <strong>hybrid</strong> allows small transactions, authorizes and reviews the middle band, and declines large ones. It declines $16M, which is 21% of volume, and avoids $400K of fraud. The result is 38% less fraud exposure than fail-open for about a fifth of the declines of fail-close, which is why it is the recommended compromise.</p>
           </section>
         </div>
       ),

@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, checkoutFlowAscii, asyncPipelineAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "SKUs", calculation: "Given", value: "500M" },
@@ -24,49 +24,6 @@ const faultToleranceRows = [
   { concern: "Search index lag", solution: "A 1 to 5 second discovery lag is typical, with longer lag possible during backlog. Checkout always revalidates authoritative price and live inventory" },
   { concern: "Flash sale stampede", solution: "Redis admission control, per user rate limits, a virtual waiting room, and Kafka buffering absorb bursts without making Redis the inventory source of truth" },
 ];
-
-const eavVsNoSql = `Product data is inherently heterogeneous:
-  - Apparel attributes: size, color, fabric, fit
-  - Electronics attributes: RAM, CPU, screen size, GPU, battery life
-  - Book attributes: ISBN, author, publisher, page count, language
-  
-Relational Database Approaches (MySQL / PostgreSQL):
-  Option A: Single wide table with 200+ nullable columns
-    Result: Sparse data layout, high storage overhead, and less efficient indexing.
-  Option B: Entity Attribute Value (EAV) pattern
-    Result: Poor query latency, weak schema-level type enforcement, and multiple JOIN operations per attribute lookup.
-  Option C: Native JSON column
-    Result: Better schema flexibility, but query optimization and secondary indexing become harder to manage at very large catalog scale.
-  
-Document Database Approach (MongoDB / DynamoDB):
-  - Each product record encapsulates only its relevant attributes without NULL padding.
-  - Category expansions do not require relational table schema migrations, although new indexes may still need separate rollout work.
-  - Rich queries over nested attribute structures: db.products.find({"attributes.RAM": "16GB"})
-  - Secondary indexes support high cardinality filtered searches.
-
-  // Apparel document structure:
-  {
-    "product_id": "prod_102",
-    "title": "Running Crewneck",
-    "category": "clothing",
-    "attributes": { "size": ["S", "M", "L", "XL"], "color": "Navy", "fabric": "Cotton" }
-  }
-  
-  // Electronics document structure:
-  {
-    "product_id": "prod_504",
-    "title": "Developer Laptop Pro",
-    "category": "electronics",
-    "attributes": { "RAM": "32GB", "CPU": "M3 Max", "screen": "16-inch", "GPU": "30-core" }
-  }
-
-Workloads Requiring Relational Databases:
-  - Orders: ACID transaction guarantees spanning orders, line items, and payment references.
-  - Inventory: Strict consistency with CHECK (quantity >= 0) constraints.
-  - User accounts: Relational integrity across users, delivery addresses, and saved payment profiles.
-  
-Recommendation:
-  Use PostgreSQL or MySQL for transactional order and inventory domains, and MongoDB or DynamoDB for the product catalog.`;
 
 const inventoryTradeoffsSql = `-- Concurrency challenge:
 -- 100 users click "Buy Now" simultaneously for the last remaining item in stock.
@@ -126,145 +83,6 @@ return redis.call('DECR', KEYS[1])
 -- Use Approach 2 for standard catalog purchasing.
 -- Use Approach 3 for limited-quantity flash sales and high velocity promotional drops.`;
 
-
-const sagaVs2pc = `Order placement spans multiple distributed services:
-  1. Inventory Service (reserve stock)
-  2. Order Service (create the order in PAYMENT_PENDING)
-  3. Payment Service (authorize payment)
-  4. Inventory Service (commit the reservation)
-  5. Order Service (move the order to PAYMENT_AUTHORIZED and start fulfillment)
-  6. Payment Service (capture payment after shipment)
-  7. Notification Service (send confirmation)
-
-Two Phase Commit (2PC):
-  Coordinator asks all participants: "Can you commit?"
-  All respond YES: Coordinator broadcasts "COMMIT"
-  Any responds NO: Coordinator broadcasts "ABORT"
-
-  Limitations:
-  - Blocking: If the coordinator crashes after the prepare phase, participants can hold locks until recovery.
-  - High latency caused by synchronous multi phase coordination.
-  - Tight coupling across heterogeneous microservice databases.
-
-Saga Pattern (Recommended):
-  Each step commits locally and defines an explicit compensating action for a later failure.
-
-  Step 1: Reserve Inventory                  <-- Compensate: Release Inventory
-  Step 2: Create Order (PENDING)             <-- Compensate: Cancel Order
-  Step 3: Authorize Payment                  <-- Compensate: Void Authorization
-  Step 4: Commit Inventory + Start Fulfillment <-- Compensate: Void Authorization + release inventory if required
-  Step 5: Capture Payment after Shipment     <-- Compensate: Refund if capture must be reversed
-  Step 6: Send Notification                  <-- No compensation required
-
-  Failure Scenario:
-  If Step 3 fails:
-    1. Cancel the pending order if required.
-    2. Release the inventory reservation.
-    3. Return a descriptive payment failure response to the user.
-
-Coordination Models:
-  Orchestration (Recommended for order workflows):
-    Order Service acts as the centralized orchestrator.
-    It invokes each service sequentially and executes compensating transactions upon failure.
-    Benefits: Explicit state machine, clear operational tracing, centralized error handling.
-    Trade-off: The orchestrator coordinates all steps and requires durable execution state.
-
-  Choreography (Event-driven):
-    Services publish events to Kafka, and downstream services react autonomously.
-    Benefits: Loosely coupled service architecture.
-    Trade-offs: Cross service workflows become harder to trace, and compensations across event handlers become more complex.`;
-
-
-const esVsDbSearch = `MySQL FULLTEXT Index:
-  Strengths:
-    - Simple operational model without additional cluster infrastructure.
-  Limitations:
-    - Limited relevance scoring and ranking customizability.
-    - Not designed to sustain low latency faceted aggregations across brand, price range, and rating at this catalog scale.
-    - Lacks fuzzy matching for typographical errors (for example, matching "iphne" to "iPhone").
-    - No autocomplete prefix suggesters.
-    - Query latency becomes harder to keep predictable at 500M SKUs under high concurrent search traffic.
-
-Elasticsearch (Recommended):
-  Strengths:
-    - BM25 relevance scoring tuned with term frequency and document length normalization.
-    - High performance multi dimensional faceted search using bucket aggregations.
-    - Fuzzy matching, synonym dictionaries, and language-specific stemming.
-    - Low latency autocomplete using prefix completion suggesters.
-    - Horizontal scalability through shard distribution across worker nodes.
-    - Near real time indexing with typical document visibility within 1 to 5 seconds from the database write.
-  Trade-offs:
-    - Additional infrastructure footprint and cluster management overhead.
-    - Not a primary source of truth, requiring continuous synchronization from transactional databases.
-  
-  Synchronization Architecture:
-    Catalog database changes stream through Kafka using Change Data Capture or an equivalent change stream.
-    Elasticsearch consumer workers ingest events and index documents asynchronously.
-    Typical end-to-end sync latency is 1 to 5 seconds under normal load.`;
-
-const cartDesign = `Client Side Storage (localStorage):
-  Strengths:
-    - Zero backend server compute or storage load.
-    - Fully operational during offline periods.
-  Limitations:
-    - Cart is lost upon device switch, browser cache clearance, or private browsing sessions.
-    - No cross device synchronization.
-    - Vulnerable to client tampering, requiring mandatory price revalidation.
-  Best for: Unauthenticated guest browsing before session creation.
-
-Relational Database (PostgreSQL or MySQL):
-  Strengths:
-    - Persistent across sessions and devices.
-    - Strict ACID transaction guarantees.
-  Limitations:
-    - Incurs a database write for every cart item addition, modification, or removal.
-    - Higher resource overhead for ephemeral sessions where many carts are abandoned.
-  Best for: Carts requiring stronger durability or recovery guarantees than the session cache provides.
-
-Redis Hash (Recommended):
-  Strengths:
-    - Sub-millisecond read and write latency.
-    - Append Only File (AOF) persistence can preserve state across process restarts when configured durably.
-    - Automatic expiration using TTL (auto-expires abandoned carts after 30 days).
-    - Native hash data structure: HSET cart:{user_id} {product_id} {quantity}
-  Limitations:
-    - In-memory storage still requires replication and careful cluster sizing. A separate durable cart store is only needed when business requirements exceed Redis recovery guarantees.
-  Best for: Authenticated users at high scale.
-
-Hybrid Architecture (Industry Standard):
-  1. Guest users: Cart state persists in browser localStorage.
-  2. Authentication: Guest cart merges into Redis session store upon user login.
-  3. Logged-in browsing: Redis serves as the primary low latency cart store.
-  4. Checkout initiation: Line item prices, discounts, and inventory stock are re-validated against the primary database.`;
-
-const cqrsPattern = `Without CQRS:
-  A single database handles both catalog browsing (reads) and checkout processing (writes).
-  Problem: During sales events, spikes in checkout write traffic saturate database connections,
-  causing product browsing pages to slow down and reducing customer conversion.
-
-With CQRS (Command Query Responsibility Segregation):
-  Write Model:
-    PostgreSQL clusters manage orders and inventory with ACID transactions and CHECK constraints.
-  Read Model:
-    Elasticsearch handles full text search and faceted filtering.
-    Redis caches hot product detail pages.
-    MongoDB read replicas serve catalog browsing queries.
-  
-  Synchronization:
-    Transactional writes record domain events in an outbox, and an outbox relay publishes them to Kafka so read models update asynchronously.
-  
-  Benefits:
-    - Reads and writes scale independently according to traffic asymmetry. In this baseline, 5B product page views vs 10M daily orders represents roughly 500 product page views per order, which illustrates the much heavier browsing workload.
-    - Each database technology is optimized for its specific access pattern.
-    - Write database load during peak flash sales is isolated from catalog read capacity, reducing the chance that checkout spikes degrade browsing latency.
-  Trade-offs:
-    - Eventual consistency between write and read models introduces a transient sync lag.
-    - Increased architectural and operational complexity.
-  
-  Mitigating the Consistency Gap:
-    When a product price is updated, Kafka normally synchronizes Elasticsearch within 1 to 5 seconds.
-    To prevent checkout with stale catalog data, the checkout orchestrator always re-fetches
-    authoritative pricing and stock directly from the write database before charging the customer.`;
 
 const kafkaEventDesign = `topics:
   product_events:
@@ -812,21 +630,24 @@ COMMIT;`} />
               Coordinates distributed order checkout workflows across inventory, pricing, payment, and notification boundaries without two phase commit locks.
             </p>
             <AsciiDiagram diagram={checkoutFlowAscii} />
-            <CodeBlock language="text" code={`1. Validate Cart       --> Cart Service (verify line items and quantities)
-2. Calculate Total     --> Pricing Service (apply promotions, taxes, and shipping fees)
-3. Reserve Inventory   --> Inventory Service (hold stock with 15 minute TTL)
-4. Persist Order       --> Order Service (create order record in PAYMENT_PENDING state)
-5. Authorize Payment   --> Payment Service (request authorization hold from gateway)
-6. Commit Inventory    --> Inventory Service (finalize the reservation and transition the order to PAYMENT_AUTHORIZED)
-7. Start Fulfillment   --> Order Service (emit the fulfillment event after durable authorization and inventory commit)
-8. Capture Payment     --> Payment Service (capture after shipment confirmation and transition the order to PAID)
-9. Dispatch Alerts     --> Notification Service (send confirmation email and SMS asynchronously)
-
-Compensating Actions:
-- If Order persistence fails after reservation: Release the inventory hold (Step 3)
-- If Payment authorization fails: Release the inventory hold and cancel the pending order
-- If inventory commit fails after payment authorization: Void the authorization, release the reservation if possible, and mark the order cancelled
-- If payment capture fails after shipment: Retry idempotently and reconcile with the payment provider before marking the order PAID`} />
+            <FlowList items={[
+              { title: "Validate Cart", children: "Cart Service verifies line items and quantities." },
+              { title: "Calculate Total", children: "Pricing Service applies promotions, taxes, and shipping fees." },
+              { title: "Reserve Inventory", children: "Inventory Service holds stock with 15 minute TTL." },
+              { title: "Persist Order", children: "Order Service creates the order record in PAYMENT_PENDING state." },
+              { title: "Authorize Payment", children: "Payment Service requests an authorization hold from the gateway." },
+              { title: "Commit Inventory", children: "Inventory Service finalizes the reservation and transitions the order to PAYMENT_AUTHORIZED." },
+              { title: "Start Fulfillment", children: "Order Service emits the fulfillment event after durable authorization and inventory commit." },
+              { title: "Capture Payment", children: "Payment Service captures after shipment confirmation and transitions the order to PAID." },
+              { title: "Dispatch Alerts", children: "Notification Service sends confirmation email and SMS asynchronously." },
+            ]} />
+            <h4>Compensating Actions</h4>
+            <ul>
+              <li>If Order persistence fails after reservation: Release the inventory hold (Step 3).</li>
+              <li>If Payment authorization fails: Release the inventory hold and cancel the pending order.</li>
+              <li>If inventory commit fails after payment authorization: Void the authorization, release the reservation if possible, and mark the order cancelled.</li>
+              <li>If payment capture fails after shipment: Retry idempotently and reconcile with the payment provider before marking the order PAID.</li>
+            </ul>
           </section>
 
           <section>
@@ -1289,7 +1110,45 @@ SET flash:stock:sel_54321:prod_98721 1000
             <p>
               Balancing consistency guarantees, latency SLAs, and partition tolerance across product catalogs, inventory management, distributed transactions, and search infrastructure. The first comparison evaluates document databases against relational schemas for highly variable product category attributes.
             </p>
-            <CodeBlock language="text" code={eavVsNoSql} />
+            <p>Product data is inherently heterogeneous. Apparel has size, color, fabric, and fit attributes. Electronics has RAM, CPU, screen size, GPU, and battery life. Books have ISBN, author, publisher, page count, and language.</p>
+            <ContentTable
+              headers={["Relational approach", "Result"]}
+              rows={[
+                { "Relational approach": "Option A: Single wide table with 200+ nullable columns", "Result": "Sparse data layout, high storage overhead, and less efficient indexing." },
+                { "Relational approach": "Option B: Entity Attribute Value (EAV) pattern", "Result": "Poor query latency, weak schema-level type enforcement, and multiple JOIN operations per attribute lookup." },
+                { "Relational approach": "Option C: Native JSON column", "Result": "Better schema flexibility, but query optimization and secondary indexing become harder to manage at very large catalog scale." },
+              ]}
+              caption="Relational Database Approaches (MySQL / PostgreSQL)"
+            />
+            <h4>Document Database Approach (MongoDB / DynamoDB)</h4>
+            <ul>
+              <li>Each product record encapsulates only its relevant attributes without NULL padding.</li>
+              <li>Category expansions do not require relational table schema migrations, although new indexes may still need separate rollout work.</li>
+              <li>Rich queries over nested attribute structures: <code>{'db.products.find({"attributes.RAM": "16GB"})'}</code>.</li>
+              <li>Secondary indexes support high cardinality filtered searches.</li>
+            </ul>
+            <CodeBlock language="json" code={`// Apparel document structure:
+{
+  "product_id": "prod_102",
+  "title": "Running Crewneck",
+  "category": "clothing",
+  "attributes": { "size": ["S", "M", "L", "XL"], "color": "Navy", "fabric": "Cotton" }
+}
+
+// Electronics document structure:
+{
+  "product_id": "prod_504",
+  "title": "Developer Laptop Pro",
+  "category": "electronics",
+  "attributes": { "RAM": "32GB", "CPU": "M3 Max", "screen": "16-inch", "GPU": "30-core" }
+}`} />
+            <h4>Workloads Requiring Relational Databases</h4>
+            <ul>
+              <li><strong>Orders:</strong> ACID transaction guarantees spanning orders, line items, and payment references.</li>
+              <li><strong>Inventory:</strong> Strict consistency with <code>CHECK (quantity &gt;= 0)</code> constraints.</li>
+              <li><strong>User accounts:</strong> Relational integrity across users, delivery addresses, and saved payment profiles.</li>
+            </ul>
+            <p><strong>Recommendation:</strong> Use PostgreSQL or MySQL for transactional order and inventory domains, and MongoDB or DynamoDB for the product catalog.</p>
           </section>
 
           <section>
@@ -1306,7 +1165,40 @@ SET flash:stock:sel_54321:prod_98721 1000
             <p>
               Compares distributed coordination patterns across autonomous microservice databases.
             </p>
-            <CodeBlock language="text" code={sagaVs2pc} />
+            <p>Order placement spans multiple distributed services:</p>
+            <FlowList items={[
+              { title: "Inventory Service", children: "Reserve stock." },
+              { title: "Order Service", children: "Create the order in PAYMENT_PENDING." },
+              { title: "Payment Service", children: "Authorize payment." },
+              { title: "Inventory Service", children: "Commit the reservation." },
+              { title: "Order Service", children: "Move the order to PAYMENT_AUTHORIZED and start fulfillment." },
+              { title: "Payment Service", children: "Capture payment after shipment." },
+              { title: "Notification Service", children: "Send confirmation." },
+            ]} />
+            <h4>Two Phase Commit (2PC)</h4>
+            <p>The coordinator asks all participants, &quot;Can you commit?&quot; If all respond YES, the coordinator broadcasts COMMIT. If any responds NO, the coordinator broadcasts ABORT.</p>
+            <ul>
+              <li><strong>Blocking:</strong> If the coordinator crashes after the prepare phase, participants can hold locks until recovery.</li>
+              <li>High latency caused by synchronous multi phase coordination.</li>
+              <li>Tight coupling across heterogeneous microservice databases.</li>
+            </ul>
+            <h4>Saga Pattern (Recommended)</h4>
+            <p>Each step commits locally and defines an explicit compensating action for a later failure.</p>
+            <ContentTable
+              headers={["Step", "Compensation"]}
+              rows={[
+                { "Step": "1. Reserve Inventory", "Compensation": "Release Inventory" },
+                { "Step": "2. Create Order (PENDING)", "Compensation": "Cancel Order" },
+                { "Step": "3. Authorize Payment", "Compensation": "Void Authorization" },
+                { "Step": "4. Commit Inventory + Start Fulfillment", "Compensation": "Void Authorization + release inventory if required" },
+                { "Step": "5. Capture Payment after Shipment", "Compensation": "Refund if capture must be reversed" },
+                { "Step": "6. Send Notification", "Compensation": "No compensation required" },
+              ]}
+            />
+            <p><strong>Failure scenario:</strong> If Step 3 fails, cancel the pending order if required, release the inventory reservation, and return a descriptive payment failure response to the user.</p>
+            <h4>Coordination Models</h4>
+            <p><strong>Orchestration (Recommended for order workflows):</strong> Order Service acts as the centralized orchestrator. It invokes each service sequentially and executes compensating transactions upon failure. Benefits are an explicit state machine, clear operational tracing, and centralized error handling. The trade-off is that the orchestrator coordinates all steps and requires durable execution state.</p>
+            <p><strong>Choreography (Event-driven):</strong> Services publish events to Kafka, and downstream services react autonomously. This provides a loosely coupled service architecture. The trade-offs are that cross service workflows become harder to trace, and compensations across event handlers become more complex.</p>
           </section>
 
           <section>
@@ -1314,7 +1206,15 @@ SET flash:stock:sel_54321:prod_98721 1000
             <p>
               Compares native relational text indexing with dedicated distributed search clusters.
             </p>
-            <CodeBlock language="text" code={esVsDbSearch} />
+            <ContentTable
+              headers={["Search engine", "Strengths", "Limitations or trade-offs"]}
+              rows={[
+                { "Search engine": "MySQL FULLTEXT Index", "Strengths": "Simple operational model without additional cluster infrastructure", "Limitations or trade-offs": "Limited relevance scoring and ranking customizability. Not designed to sustain low latency faceted aggregations across brand, price range, and rating at this catalog scale. Lacks fuzzy matching for typographical errors (for example, matching iphne to iPhone). No autocomplete prefix suggesters. Query latency becomes harder to keep predictable at 500M SKUs under high concurrent search traffic" },
+                { "Search engine": "Elasticsearch (Recommended)", "Strengths": "BM25 relevance scoring tuned with term frequency and document length normalization. High performance multi dimensional faceted search using bucket aggregations. Fuzzy matching, synonym dictionaries, and language-specific stemming. Low latency autocomplete using prefix completion suggesters. Horizontal scalability through shard distribution across worker nodes. Near real time indexing with typical document visibility within 1 to 5 seconds from the database write", "Limitations or trade-offs": "Additional infrastructure footprint and cluster management overhead. Not a primary source of truth, requiring continuous synchronization from transactional databases" },
+              ]}
+            />
+            <h4>Synchronization Architecture</h4>
+            <p>Catalog database changes stream through Kafka using Change Data Capture or an equivalent change stream. Elasticsearch consumer workers ingest events and index documents asynchronously. Typical end-to-end sync latency is 1 to 5 seconds under normal load.</p>
           </section>
 
           <section>
@@ -1322,7 +1222,21 @@ SET flash:stock:sel_54321:prod_98721 1000
             <p>
               Compares session storage tiers for shopping cart persistence, latency, and recovery.
             </p>
-            <CodeBlock language="text" code={cartDesign} />
+            <ContentTable
+              headers={["Storage tier", "Strengths", "Limitations", "Best for"]}
+              rows={[
+                { "Storage tier": "Client Side Storage (localStorage)", "Strengths": "Zero backend server compute or storage load. Fully operational during offline periods", "Limitations": "Cart is lost upon device switch, browser cache clearance, or private browsing sessions. No cross device synchronization. Vulnerable to client tampering, requiring mandatory price revalidation", "Best for": "Unauthenticated guest browsing before session creation" },
+                { "Storage tier": "Relational Database (PostgreSQL or MySQL)", "Strengths": "Persistent across sessions and devices. Strict ACID transaction guarantees", "Limitations": "Incurs a database write for every cart item addition, modification, or removal. Higher resource overhead for ephemeral sessions where many carts are abandoned", "Best for": "Carts requiring stronger durability or recovery guarantees than the session cache provides" },
+                { "Storage tier": "Redis Hash (Recommended)", "Strengths": "Sub-millisecond read and write latency. Append Only File (AOF) persistence can preserve state across process restarts when configured durably. Automatic expiration using TTL (auto-expires abandoned carts after 30 days). Native hash data structure: HSET cart:{user_id} {product_id} {quantity}", "Limitations": "In-memory storage still requires replication and careful cluster sizing. A separate durable cart store is only needed when business requirements exceed Redis recovery guarantees", "Best for": "Authenticated users at high scale" },
+              ]}
+            />
+            <h4>Hybrid Architecture (Industry Standard)</h4>
+            <FlowList items={[
+              { title: "Guest users", children: "Cart state persists in browser localStorage." },
+              { title: "Authentication", children: "Guest cart merges into Redis session store upon user login." },
+              { title: "Logged-in browsing", children: "Redis serves as the primary low latency cart store." },
+              { title: "Checkout initiation", children: "Line item prices, discounts, and inventory stock are re-validated against the primary database." },
+            ]} />
           </section>
 
           <section>
@@ -1330,7 +1244,19 @@ SET flash:stock:sel_54321:prod_98721 1000
             <p>
               Isolates read heavy catalog browsing from write heavy order processing to maintain predictable conversion performance.
             </p>
-            <CodeBlock language="text" code={cqrsPattern} />
+            <p><strong>Without CQRS:</strong> A single database handles both catalog browsing reads and checkout processing writes. During sales events, spikes in checkout write traffic saturate database connections, causing product browsing pages to slow down and reducing customer conversion.</p>
+            <h4>With CQRS (Command Query Responsibility Segregation)</h4>
+            <p><strong>Write Model:</strong> PostgreSQL clusters manage orders and inventory with ACID transactions and CHECK constraints.</p>
+            <p><strong>Read Model:</strong> Elasticsearch handles full text search and faceted filtering. Redis caches hot product detail pages. MongoDB read replicas serve catalog browsing queries.</p>
+            <p><strong>Synchronization:</strong> Transactional writes record domain events in an outbox, and an outbox relay publishes them to Kafka so read models update asynchronously.</p>
+            <h4>Benefits</h4>
+            <ul>
+              <li>Reads and writes scale independently according to traffic asymmetry. In this baseline, 5B product page views vs 10M daily orders represents roughly 500 product page views per order, which illustrates the much heavier browsing workload.</li>
+              <li>Each database technology is optimized for its specific access pattern.</li>
+              <li>Write database load during peak flash sales is isolated from catalog read capacity, reducing the chance that checkout spikes degrade browsing latency.</li>
+            </ul>
+            <p><strong>Trade-offs:</strong> Eventual consistency between write and read models introduces a transient sync lag, and architectural and operational complexity increases.</p>
+            <p><strong>Mitigating the Consistency Gap:</strong> When a product price is updated, Kafka normally synchronizes Elasticsearch within 1 to 5 seconds. To prevent checkout with stale catalog data, the checkout orchestrator always re-fetches authoritative pricing and stock directly from the write database before charging the customer.</p>
           </section>
         </div>
       ),

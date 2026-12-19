@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { CodeBlock, CapacityTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -20,95 +20,6 @@ const capacityRows = [
   { metric: "Metadata", calculation: "60 trillion × 1 KB per message", value: "60 PB (about 0.4% of 15 EB)" },
   { metric: "Search queries", calculation: "Assumed 5 per user per day = 5B, ÷ 86,400", value: "58K/s average, 100K/s peak" },
 ];
-
-const emailSendFlow = `1. User clicks "Send" -> POST /api/messages/send with an Idempotency-Key header
-2. Validate: recipients are well formed, attachments total under 25 MB (else 413), rate limit
-3. Store body and attachments to the Blob Store, metadata row to the wide-column store
-4. Enqueue a pointer to Kafka topic outgoing-emails, keyed by recipient domain
-5. Return 202 Accepted to the client. The message now shows in Sent.
-6. SMTP sender worker consumes from the queue, per recipient domain:
-   a. If the recipient is on our service: skip DNS and SMTP, enqueue to the inbound queue
-      (it still passes spam and malware checks)
-   b. DNS MX lookup to find the receiving mail server
-   c. Open a connection, upgrade with STARTTLS
-   d. Sign the headers and body with the DKIM private key for the sender domain
-   e. Transmit with MAIL FROM, RCPT TO, DATA
-   f. 2xx reply: mark delivered
-   g. 5xx reply: permanent failure, send a delivery status notification (bounce) to the sender
-   h. 4xx reply or timeout: retry with exponential backoff, starting at 1 minute
-7. After about 5 days of retries (RFC 5321 suggests at least 4 to 5 days), mark the failure
-   permanent and send a bounce`;
-
-const incomingFlow = `BEFORE the 250 OK (synchronous, can reject)
-1. External MTA connects to our gateway (found through MX records), TLS if offered.
-2. Layer 1 on connect: IP reputation and DNS blocklists, per-IP rate limit (421 if exceeded),
-   forward-confirmed reverse DNS.
-3. EHLO, MAIL FROM (SPF check on the sender domain), RCPT TO (550 if the user does not exist).
-4. DATA: stream the MIME message. Verify the DKIM signature and evaluate DMARC.
-5. Layer 2: content rules, URL reputation, signature antivirus. Clear attacks get a 550.
-6. Write the raw MIME to a staging blob and the pointer to Kafka incoming-emails
-   (key = recipient user_id, replication factor 3, acks=all, min.insync.replicas=2).
-7. Return 250 OK. If step 6 failed or timed out, return 451 and the sender retries.
-
-AFTER the 250 OK (asynchronous, can only file the message)
-8. Layer 3: ML score. Above 0.85 goes to Spam, 0.5 to 0.85 goes to the inbox with a warning banner,
-   below 0.5 goes to the inbox.
-9. MDA parses the MIME, writes the body and the attachments (content-addressed) to the Blob Store,
-   writes the mail row and the label, thread and Message-ID index rows, applies user filters,
-   assigns the thread_id, then deletes the staging blob.
-10. Emit a change event for the search indexer and send a push signal to the user's devices.`;
-
-const spamFilterLayers = `Layer 1: Connection level (under 1 ms per connection)
-  - IP reputation against DNS blocklists such as Spamhaus ZEN.
-  - Rate limits, for example at most 1,000 messages per hour per unknown IP.
-  - Forward-confirmed reverse DNS: the sending IP must resolve to a hostname that resolves back to it.
-  Planning assumption: stops 150B of the 300B daily attempts (60% of the spam).
-
-Layer 2: Authentication and content (10 to 50 ms per message)
-  - SPF, DKIM and DMARC results.
-  - Heuristic rules for known phishing text, deceptive HTML and obfuscated links.
-  - URL reputation lookups and signature-based antivirus on attachments.
-  Planning assumption: stops another 75B per day (30% of the spam).
-
-Layer 3: Machine learning (100 to 300 ms per message, after the 250 OK)
-  - Transformer model over subject and body text.
-  - Behavioral features: sender domain age, history with this recipient, user reports.
-  - Score above 0.85 goes to Spam, 0.5 to 0.85 shows a banner, below 0.5 goes to the inbox.
-  Sees the remaining 75B per day, which is about 870K per second.
-
-Target: under 0.01% of legitimate messages end up in Spam.`;
-
-const storageArch = `Scale: 60 trillion messages across 1B users.
-
-Option 1: Wide-column store (Bigtable or Cassandra) [chosen]
-  Mail row key: user_id:reverse_timestamp:email_id
-  - A prefix scan returns a user's inbox newest first with no sorting.
-  - Capacity scales out by adding nodes, into the petabytes of metadata.
-  - Label, thread and Message-ID views are extra index rows written with the message.
-  - Limitation: no joins and no text search, so full-text needs a separate index.
-
-Option 2: Sharded relational database (MySQL or PostgreSQL)
-  - ACID transactions and flexible queries for labels and folders.
-  - Rebalancing shards and migrating schemas becomes an operational burden at this size.
-  - Heavy write amplification with large secondary indexes under constant inserts.
-
-Decision: wide-column for message rows, blob storage for bodies and attachments,
-a search index for text, and a relational database only for small account data.`;
-
-const attachmentDedup = `Content-addressable storage (per tenant):
-  1. Compute the SHA-256 digest of the attachment.
-  2. Look up tenant_id:sha256. If present, link the email to that blob and increment ref_count.
-  3. If absent, upload the payload keyed by tenant_id and digest, then create the row with ref_count 1.
-  4. Store the blob reference in the message's metadata row.
-
-  Example: 50,000 recipients in one company of the same 10 MB PDF store one object.
-
-Operational controls:
-  - Reference counts use atomic conditional updates. When a count reaches 0 we do not delete
-    at once. The blob gets a 24 hour grace period, then a sweeper recounts references and
-    deletes only if the count is still 0.
-  - Each tenant has its own envelope encryption key, which is why dedup stops at the tenant.
-  - Verify the SHA-256 on read and repair a mismatch from a replica.`;
 
 const emailApi = `# Mailbox and message operations
 GET    /api/messages?label=INBOX&page_token=...    -> List emails with cursor pagination
@@ -306,20 +217,73 @@ export const content: ProblemContent = {
           <section>
             <h3>Email Send Flow</h3>
             <p>The submission service validates the request, stores the message once, and queues it for delivery. Sender workers then do the SMTP work, and a retry policy separates temporary failures from permanent ones.</p>
-            <CodeBlock language="text" code={emailSendFlow} />
+            <FlowList items={[
+              { title: "Submit the message.", children: <>The user clicks &quot;Send&quot;, issuing <code>POST /api/messages/send</code> with an <code>Idempotency-Key</code> header.</> },
+              { title: "Validate the request.", children: "Check that recipients are well formed, attachments total under 25 MB (else 413), and the rate limit permits the send." },
+              { title: "Store the message.", children: "Write the body and attachments to the Blob Store and the metadata row to the wide-column store." },
+              { title: "Queue delivery.", children: <>Enqueue a pointer to the Kafka topic <code>outgoing-emails</code>, keyed by recipient domain.</> },
+              { title: "Acknowledge submission.", children: "Return 202 Accepted to the client. The message now shows in Sent." },
+            ]} />
+            <p>An SMTP sender worker consumes from the queue, per recipient domain:</p>
+            <ol>
+              <li>If the recipient is on our service, skip DNS and SMTP and enqueue to the inbound queue. It still passes spam and malware checks.</li>
+              <li>Perform a DNS MX lookup to find the receiving mail server.</li>
+              <li>Open a connection and upgrade with STARTTLS.</li>
+              <li>Sign the headers and body with the DKIM private key for the sender domain.</li>
+              <li>Transmit with MAIL FROM, RCPT TO, DATA.</li>
+              <li>For a 2xx reply, mark delivered.</li>
+              <li>For a 5xx reply, treat it as a permanent failure and send a delivery status notification (bounce) to the sender.</li>
+              <li>For a 4xx reply or timeout, retry with exponential backoff, starting at 1 minute.</li>
+            </ol>
+            <p>After about 5 days of retries (RFC 5321 suggests at least 4 to 5 days), mark the failure permanent and send a bounce.</p>
           </section>
 
           <section>
             <h3>Incoming Email Flow (SMTP Receive)</h3>
             <p>The inbound path is split at the 250 OK. Everything before it is cheap and synchronous and can still reject the message. Everything after it is asynchronous, because after 250 OK we can no longer refuse the message, only file it.</p>
-            <CodeBlock language="text" code={incomingFlow} />
+            <h4>BEFORE the 250 OK (synchronous, can reject)</h4>
+            <FlowList items={[
+              { title: "Accept the connection.", children: "An external MTA connects to our gateway (found through MX records), using TLS if offered." },
+              { title: "Apply layer 1 on connect.", children: "Check IP reputation and DNS blocklists, enforce the per-IP rate limit (421 if exceeded), and verify forward-confirmed reverse DNS." },
+              { title: "Process the SMTP envelope.", children: "Handle EHLO and MAIL FROM (SPF check on the sender domain), then RCPT TO (550 if the user does not exist)." },
+              { title: "Receive and authenticate DATA.", children: "Stream the MIME message, verify the DKIM signature, and evaluate DMARC." },
+              { title: "Apply layer 2.", children: "Run content rules, URL reputation and signature antivirus. Clear attacks get a 550." },
+              { title: "Make the message durable.", children: <>Write the raw MIME to a staging blob and the pointer to Kafka <code>incoming-emails</code> (key = recipient <code>user_id</code>, replication factor 3, <code>acks=all</code>, <code>min.insync.replicas=2</code>).</> },
+              { title: "Acknowledge only after durability.", children: "Return 250 OK. If step 6 failed or timed out, return 451 and the sender retries." },
+            ]} />
+            <h4>AFTER the 250 OK (asynchronous, can only file the message)</h4>
+            <FlowList items={[
+              { title: "Apply layer 3.", children: "Compute the ML score. Above 0.85 goes to Spam, 0.5 to 0.85 goes to the inbox with a warning banner, and below 0.5 goes to the inbox." },
+              { title: "Write the mailbox state.", children: <>The MDA parses the MIME, writes the body and attachments (content-addressed) to the Blob Store, writes the mail row and the label, thread and Message-ID index rows, applies user filters, assigns the <code>thread_id</code>, then deletes the staging blob.</> },
+              { title: "Notify downstream consumers.", children: "Emit a change event for the search indexer and send a push signal to the user's devices." },
+            ]} />
             <p>Rejecting during the SMTP session matters for a practical reason. If we accepted a forged message and bounced it later, the bounce would go to the innocent person whose address was forged. That unwanted bounce traffic is called backscatter. So layers 1 and 2 run before the 250 OK, and only the slower ML layer runs after it.</p>
           </section>
 
           <section>
             <h3>Spam Filtering Architecture</h3>
             <p>Three layers are ordered by cost, so that the expensive model sees as little traffic as possible. The catch rates below are planning assumptions that fit the capacity table, not measured values.</p>
-            <CodeBlock language="text" code={spamFilterLayers} />
+            <h4>Layer 1: Connection level (under 1 ms per connection)</h4>
+            <ul>
+              <li>IP reputation against DNS blocklists such as Spamhaus ZEN.</li>
+              <li>Rate limits, for example at most 1,000 messages per hour per unknown IP.</li>
+              <li>Forward-confirmed reverse DNS: the sending IP must resolve to a hostname that resolves back to it.</li>
+            </ul>
+            <p>Planning assumption: stops 150B of the 300B daily attempts (60% of the spam).</p>
+            <h4>Layer 2: Authentication and content (10 to 50 ms per message)</h4>
+            <ul>
+              <li>SPF, DKIM and DMARC results.</li>
+              <li>Heuristic rules for known phishing text, deceptive HTML and obfuscated links.</li>
+              <li>URL reputation lookups and signature-based antivirus on attachments.</li>
+            </ul>
+            <p>Planning assumption: stops another 75B per day (30% of the spam).</p>
+            <h4>Layer 3: Machine learning (100 to 300 ms per message, after the 250 OK)</h4>
+            <ul>
+              <li>Transformer model over subject and body text.</li>
+              <li>Behavioral features: sender domain age, history with this recipient, user reports.</li>
+              <li>Score above 0.85 goes to Spam, 0.5 to 0.85 shows a banner, below 0.5 goes to the inbox.</li>
+            </ul>
+            <p>This layer sees the remaining 75B per day, which is about 870K per second. The target is for under 0.01% of legitimate messages to end up in Spam.</p>
           </section>
 
           <section>
@@ -362,28 +326,38 @@ export const content: ProblemContent = {
           <section>
             <h3>Email Metadata Storage (Bigtable or Cassandra)</h3>
             <p>Applying <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">sharding and partitioning</Link> by user_id keeps one user&apos;s mailbox together, and the reverse timestamp in the key makes the newest mail come first in a scan. A single ordering cannot also serve per-label listings, so each message also writes small index rows for its labels, its thread and its Message-ID.</p>
-            <CodeBlock language="text" code={`Mail row (one per message)
-  Row key: user_id:reverse_timestamp:email_id
-  Columns:
-    metadata:subject, metadata:from, metadata:to, metadata:cc, metadata:bcc,
-    metadata:snippet, metadata:thread_id, metadata:is_read,
-    metadata:is_starred, metadata:has_attachment,
-    refs:body_blob_id, refs:attachment_ids
+            <CodeBlock language="yaml" code={`# Mail row (one per message)
+mail_row:
+  row_key: "user_id:reverse_timestamp:email_id"
+  columns: [
+    "metadata:subject", "metadata:from", "metadata:to", "metadata:cc", "metadata:bcc",
+    "metadata:snippet", "metadata:thread_id", "metadata:is_read",
+    "metadata:is_starred", "metadata:has_attachment",
+    "refs:body_blob_id", "refs:attachment_ids"
+  ]
 
-Label index (one row per message per label, so INBOX listing is one prefix scan)
-  Row key: user_id:label:reverse_timestamp:email_id
+# Label index (one row per message per label, so INBOX listing is one prefix scan)
+label_index:
+  row_key: "user_id:label:reverse_timestamp:email_id"
 
-Thread index (GET /threads/{id} is one prefix scan)
-  Row key: user_id:thread_id:reverse_timestamp:email_id
+# Thread index (GET /threads/{id} is one prefix scan)
+thread_index:
+  row_key: "user_id:thread_id:reverse_timestamp:email_id"
 
-Message-ID index (threading lookup)
-  Row key: user_id:rfc822_message_id  ->  thread_id, email_id
+# Message-ID index (threading lookup)
+message_id_index:
+  row_key: "user_id:rfc822_message_id"
+  values: ["thread_id", "email_id"]
 
-Attachment reference
-  Row key: tenant_id:sha256  ->  blob_id, ref_count, created_at
+# Attachment reference
+attachment_reference:
+  row_key: "tenant_id:sha256"
+  values: ["blob_id", "ref_count", "created_at"]
 
-Cassandra variant: partition key (user_id, month), clustering key (reverse_timestamp, email_id),
-so a heavy user never builds one unbounded partition.`} />
+# Cassandra variant: a heavy user never builds one unbounded partition.
+cassandra_variant:
+  partition_key: ["user_id", "month"]
+  clustering_key: ["reverse_timestamp", "email_id"]`} />
             <p>Changing a label is a delete and an insert in the label index plus one update of the mail row, so label changes are cheap and the inbox list never filters in memory.</p>
           </section>
           <section>
@@ -419,7 +393,20 @@ so a heavy user never builds one unbounded partition.`} />
           <section>
             <h3>Attachment Content Deduplication</h3>
             <p>Content-addressable storage hashes each attachment with SHA-256 and stores one object per hash. Dedup is scoped to a tenant, because each tenant has its own encryption key and the same bytes encrypted under two keys cannot match. A single company that receives the same file thousands of times keeps one copy, but two companies still keep two. Deleting is the hard part, so the controls below matter.</p>
-            <CodeBlock language="text" code={attachmentDedup} />
+            <h4>Content-addressable storage (per tenant)</h4>
+            <FlowList items={[
+              { title: "Hash the attachment.", children: "Compute the SHA-256 digest of the attachment." },
+              { title: "Look for an existing blob.", children: <>Look up <code>tenant_id:sha256</code>. If present, link the email to that blob and increment <code>ref_count</code>.</> },
+              { title: "Upload a new blob if needed.", children: <>If absent, upload the payload keyed by <code>tenant_id</code> and digest, then create the row with <code>ref_count</code> 1.</> },
+              { title: "Reference the blob.", children: "Store the blob reference in the message's metadata row." },
+            ]} />
+            <p>For example, 50,000 recipients in one company of the same 10 MB PDF store one object.</p>
+            <h4>Operational controls</h4>
+            <ul>
+              <li>Reference counts use atomic conditional updates. When a count reaches 0 we do not delete at once. The blob gets a 24 hour grace period, then a sweeper recounts references and deletes only if the count is still 0.</li>
+              <li>Each tenant has its own envelope encryption key, which is why dedup stops at the tenant.</li>
+              <li>Verify the SHA-256 on read and repair a mismatch from a replica.</li>
+            </ul>
           </section>
           <section>
             <h3>Interview Walkthrough</h3>
@@ -456,7 +443,22 @@ so a heavy user never builds one unbounded partition.`} />
           <section>
             <h3>Storage Architecture: Wide-Column vs Sharded Relational</h3>
             <p>The mailbox is a per-user, write-heavy, scan-by-time workload, which suits wide-column stores. The comparison below lists what each option gives and costs.</p>
-            <CodeBlock language="text" code={storageArch} />
+            <p>The scale is 60 trillion messages across 1B users.</p>
+            <h4>Option 1: Wide-column store (Bigtable or Cassandra) [chosen]</h4>
+            <p>The mail row key is <code>user_id:reverse_timestamp:email_id</code>.</p>
+            <ul>
+              <li>A prefix scan returns a user&apos;s inbox newest first with no sorting.</li>
+              <li>Capacity scales out by adding nodes, into the petabytes of metadata.</li>
+              <li>Label, thread and Message-ID views are extra index rows written with the message.</li>
+              <li>Limitation: no joins and no text search, so full-text needs a separate index.</li>
+            </ul>
+            <h4>Option 2: Sharded relational database (MySQL or PostgreSQL)</h4>
+            <ul>
+              <li>ACID transactions and flexible queries for labels and folders.</li>
+              <li>Rebalancing shards and migrating schemas becomes an operational burden at this size.</li>
+              <li>Heavy write amplification with large secondary indexes under constant inserts.</li>
+            </ul>
+            <p><strong>Decision:</strong> wide-column for message rows, blob storage for bodies and attachments, a search index for text, and a relational database only for small account data.</p>
             <p>
               <strong>Interview alignment:</strong> A simpler design would use PostgreSQL for everything, and that is fine below a few hundred million messages. At this scale the message rows go to a wide-column store, while PostgreSQL or a similar relational database still holds account settings, filters and billing.
             </p>
@@ -483,4 +485,3 @@ so a heavy user never builds one unbounded partition.`} />
     },
   ],
 };
-

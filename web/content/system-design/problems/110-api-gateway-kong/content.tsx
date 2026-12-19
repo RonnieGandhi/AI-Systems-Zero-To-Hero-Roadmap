@@ -116,27 +116,6 @@ const capacityRows = [
   { metric: "Sampled global Redis checks/sec", calculation: "5M checks x 10% reconciliation", value: "~500K ops/s with bounded overshoot" },
 ];
 
-const mtlsWafSection = `mTLS (service to service):
-  - The edge security layer filters public traffic before the gateway.
-  - The gateway routes to upstream microservices over mTLS using SPIFFE/SPIRE or an equivalent workload PKI.
-  - The gateway validates the workload identity in the certificate against the expected service identity.
-  - Backend services accept gateway traffic only over the authenticated channel.
-  - This limits lateral movement if a pod is compromised.
-
-WAF / edge protection:
-  Layer 1: Anycast CDN/WAF
-    OWASP Top 10 rules, SQLi/XSS blocking, geo-blocking, bot scoring, and volumetric DDoS absorption.
-    If the WAF terminates TLS, it re-encrypts traffic to the gateway. Otherwise the gateway terminates client TLS.
-  Layer 2: Gateway plugins
-    IP rate limiting, JWT validation, request size caps, and circuit breaking.
-  Layer 3: Backend
-    Resource authorization remains in the backend service. The gateway authenticates the caller but does not replace resource authorization.
-
-Rate limiting policy:
-  - Strict global limits use an atomic Redis decision.
-  - Latency sensitive endpoints may use bounded local token buckets with asynchronous reconciliation when the policy permits controlled overshoot.
-  - Availability oriented endpoints may fail open on Redis outage. Security sensitive endpoints may fail closed.`;
-
 const commonApiErrors = `HTTP/1.1 401 Unauthorized
 {
   "error": "invalid_or_expired_token"
@@ -495,7 +474,7 @@ export const content: ProblemContent = {
             </p>
             <AsciiDiagram diagram={authAscii} />
             <p>
-              Because the JWT is cryptographically signed with asymmetric keys such as RS256, the gateway can verify the token's authenticity offline using cached JWKS keys. It trusts only validated claims such as <code>user_id</code> and <code>roles</code>. The gateway first strips any client supplied identity headers, then injects its own authenticated identity headers over the mTLS protected upstream connection. Backend services still enforce authorization based on the trusted identity and resource policy.
+              Because the JWT is cryptographically signed with asymmetric keys such as RS256, the gateway can verify the token&apos;s authenticity offline using cached JWKS keys. It trusts only validated claims such as <code>user_id</code> and <code>roles</code>. The gateway first strips any client supplied identity headers, then injects its own authenticated identity headers over the mTLS protected upstream connection. Backend services still enforce authorization based on the trusted identity and resource policy.
             </p>
           </section>
 
@@ -505,7 +484,7 @@ export const content: ProblemContent = {
               Circuit breakers prevent a failing upstream from exhausting the gateway connection pool and causing cascading failure across the entire API platform.
             </p>
             <p>
-              If the "Order Service" goes down, the gateway might queue up thousands of requests waiting for it to respond, eventually exhausting the gateway's own connection pool and causing a catastrophic cascading failure across the entire API platform.
+              If the &ldquo;Order Service&rdquo; goes down, the gateway might queue up thousands of requests waiting for it to respond, eventually exhausting the gateway&apos;s own connection pool and causing a catastrophic cascading failure across the entire API platform.
             </p>
             <ul>
               <li>The Circuit Breaker tracks failure rates, such as 50% failures occurring in 10 seconds.</li>
@@ -518,7 +497,26 @@ export const content: ProblemContent = {
             <p>
               Defense in depth spans three layers. The edge WAF blocks OWASP attacks, bot floods, and volumetric traffic. Gateway plugins enforce authentication, request limits, and circuit breaking. mTLS and workload identity protect the gateway to service path. Rate limiting can fail open where endpoint policy permits it, while authentication failures fail closed.
             </p>
-            <CodeBlock language="text" code={mtlsWafSection} />
+            <h4>mTLS between services</h4>
+            <ul>
+              <li>The edge security layer filters public traffic before the gateway.</li>
+              <li>The gateway routes to upstream microservices over mTLS using SPIFFE/SPIRE or an equivalent workload PKI.</li>
+              <li>The gateway validates the workload identity in the certificate against the expected service identity.</li>
+              <li>Backend services accept gateway traffic only over the authenticated channel.</li>
+              <li>This limits lateral movement if a pod is compromised.</li>
+            </ul>
+            <h4>WAF and edge protection</h4>
+            <ContentTable headers={["Layer", "Responsibility"]} rows={[
+              { Layer: "Anycast CDN/WAF", Responsibility: "OWASP Top 10 rules, SQLi/XSS blocking, geo-blocking, bot scoring, and volumetric DDoS absorption. If the WAF terminates TLS, it re-encrypts traffic to the gateway. Otherwise the gateway terminates client TLS." },
+              { Layer: "Gateway plugins", Responsibility: "IP rate limiting, JWT validation, request size caps, and circuit breaking." },
+              { Layer: "Backend", Responsibility: "Resource authorization remains in the backend service. The gateway authenticates the caller but does not replace resource authorization." },
+            ]} />
+            <h4>Rate-limiting policy</h4>
+            <ul>
+              <li>Strict global limits use an atomic Redis decision.</li>
+              <li>Latency sensitive endpoints may use bounded local token buckets with asynchronous reconciliation when the policy permits controlled overshoot.</li>
+              <li>Availability oriented endpoints may fail open on Redis outage. Security sensitive endpoints may fail closed.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -621,7 +619,7 @@ export const content: ProblemContent = {
           <section>
             <h3>API Gateway vs Service Mesh (Istio)</h3>
             <p>
-              An API Gateway handles "north south" traffic (external clients entering the datacenter). A Service Mesh handles "east west" traffic (internal microservices talking to each other). While they share technologies (Envoy is often used for both), they serve different purposes. Gateways focus on Edge security (WAF, OAuth), while Service Meshes focus on internal mTLS, distributed tracing, and complex routing between hundreds of internal pods.
+              An API Gateway handles &ldquo;north south&rdquo; traffic (external clients entering the datacenter). A Service Mesh handles &ldquo;east west&rdquo; traffic (internal microservices talking to each other). While they share technologies (Envoy is often used for both), they serve different purposes. Gateways focus on Edge security (WAF, OAuth), while Service Meshes focus on internal mTLS, distributed tracing, and complex routing between hundreds of internal pods.
             </p>
           </section>
         </div>

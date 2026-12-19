@@ -1,6 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
 import Link from "@/components/link";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, reconciliationAscii, schedulerPipelineAscii } from "./ascii";
 
@@ -56,67 +56,6 @@ const ftRows = [
       "Level triggered controllers re queue with rate limiting through the workqueue. Use exponential backoff on errors. Disable automatic synchronization during restore, then stage controllers according to the restore runbook, starting with foundational controllers before dependent controllers. Verify that watches can relist and controllers converge after restore",
   },
 ];
-
-const watchFanOutDesign = `Watch architecture at 500K pods / 15K subscribers:
-
-API Server (per replica):
-  - In memory watch cache (indexed by resource type + namespace)
-  - Serves LIST from cache when resourceVersion within window
-  - New watch: initialize from the API server watch cache when possible, then stream subsequent changes through the API server watch path
-
-Subscriber breakdown (large cluster):
-  - 10K kubelets (scenario count of logical watcher sources)
-  - 2K controllers (Deployment, RS, Node, EndpointSlice, ...)
-  - 2K operators (Prometheus, Istio, custom CRDs)
-  - 1K kubectl and CI/CD platform long polls
-  Note: one process can maintain multiple watch streams, so 15K is a scenario scale for logical watch streams, not a universal Kubernetes limit.
-
-Reconnect storm mitigation:
-  - Request resourceVersion bookmarks. A 5 min target is illustrative because bookmark delivery is not guaranteed at a fixed interval
-  - APF: separate flow treatment for watch and mutating request traffic
-  - Scenario quota: max 500 inflight watches per user identity
-
-etcd does NOT fan out to 15K clients because the API server serves as the fan out hub`;
-
-const admissionWebhookFlow = `CREATE Pod request flow through admission:
-
-1. Authentication (x509 client cert / OIDC bearer token)
-2. Authorization (RBAC: can user create Pods in namespace?)
-3. Mutating admission phase (matching mutating webhooks run serially):
-   - inject sidecar (service mesh)
-   - set default resources / labels
-   - apply other configured mutations
-4. API field and schema validation:
-   - OpenAPI based field and schema validation
-5. Validating admission phase (matching validating webhooks are called in parallel, where any rejection rejects the request):
-   - PodSecurity admission for namespace security standards
-   - OPA/Gatekeeper policy (no :latest tag, require limits)
-   - image signature verification (cosign) as an example validating policy
-   - other configured validating webhooks or admission policies
-6. Persist through the API server into etcd
-   - resourceVersion is used for optimistic concurrency on applicable updates, not for ordinary object creation
-7. Return 201 to client
-
-failurePolicy:
-  - Fail: reject request on webhook error (secure, availability risk)
-  - Ignore: proceed if webhook down (available, policy gap)
-
-Timeout: Kubernetes allows 1 to 30 seconds. This scenario tunes webhooks to 2 to 5 seconds, with asynchronous audit for slow policy checks`;
-
-const multiTenantIsolation = `Multi tenant isolation layers (shared cluster):
-
-1. Namespace: logical boundary and name uniqueness per cluster
-2. ResourceQuota: max pods, CPU, memory, PVCs per namespace
-3. LimitRange: default, min, and max per-container resources
-4. NetworkPolicy: L3/L4 rules. Create default deny ingress and egress policies, then add explicit allows
-5. RBAC: Role and RoleBinding scoped to namespace
-6. PodSecurityAdmission: restricted, baseline, and privileged levels
-7. Node pools: dedicated nodes via taints (tenant=acme:NoSchedule). Admission policy should prevent tenants from selecting another tenant pool by granting arbitrary tolerations
-
-Fleet level (1000 clusters):
-  - One cluster per regulated tenant OR shared multi tenant with the controls above
-  - Fleet RBAC maps each organization to its cluster list
-  - Hub config sync for policy bundles across the fleet`;
 
 export const content: ProblemContent = {
   slug: "119-kubernetes-control-plane",
@@ -536,7 +475,7 @@ export const content: ProblemContent = {
               </li>
               <li>
                 <strong>List pagination</strong>: <code>limit</code> and <code>continue</code> token parameters are mandatory at scale by platform policy.
-                <code>resourceVersion=0</code> requests the "Any" consistency semantic for GET or LIST and can be served from the watch cache. A GET with no resourceVersion requests the most recent state, while LIST consistency depends on the <code>resourceVersion</code> and <code>resourceVersionMatch</code> combination. Clients must handle an expired continue token or stale watch <code>resourceVersion</code> by handling HTTP 410 Gone. For a stale watch, relist and then resume from the returned resourceVersion. For an expired paginated LIST token, follow the API server's 410 response semantics or restart the LIST when appropriate.
+                <code>resourceVersion=0</code> requests the &quot;Any&quot; consistency semantic for GET or LIST and can be served from the watch cache. A GET with no resourceVersion requests the most recent state, while LIST consistency depends on the <code>resourceVersion</code> and <code>resourceVersionMatch</code> combination. Clients must handle an expired continue token or stale watch <code>resourceVersion</code> by handling HTTP 410 Gone. For a stale watch, relist and then resume from the returned resourceVersion. For an expired paginated LIST token, follow the API server&apos;s 410 response semantics or restart the LIST when appropriate.
               </li>
               <li>
                 <strong>APF</strong>: Classifies requests into configured priority levels and flow schemas, with fair queuing preventing
@@ -621,7 +560,23 @@ export const content: ProblemContent = {
           <section>
             <h3>5. Admission Webhooks + RBAC</h3>
             <p>Mutating webhooks can inject defaults or sidecars, while validating webhooks and admission policies enforce security requirements. With failurePolicy set to Fail, a webhook communication error can reject matching API requests until the dependency recovers.</p>
-            <CodeBlock language="text" code={admissionWebhookFlow} />
+            <FlowList items={[
+              { title: "Authenticate", children: "Authenticate the client with an x509 client certificate or OIDC bearer token." },
+              { title: "Authorize", children: "Use RBAC to check whether the user can create Pods in the namespace." },
+              { title: "Run mutating admission", children: "Matching mutating webhooks run serially to inject a service mesh sidecar, set default resources and labels, and apply other configured mutations." },
+              { title: "Validate the object", children: "Perform OpenAPI based API field and schema validation." },
+              { title: "Run validating admission", children: "Matching validating webhooks are called in parallel, and any rejection rejects the request. Checks include PodSecurity namespace security standards, OPA/Gatekeeper policy such as no :latest tag and required limits, image signature verification with cosign, and other configured validating webhooks or admission policies." },
+              { title: "Persist", children: <>Persist through the API server into etcd. <code>resourceVersion</code> is used for optimistic concurrency on applicable updates, not for ordinary object creation.</> },
+              { title: "Return", children: "Return 201 to the client." },
+            ]} />
+            <ContentTable
+              headers={["failurePolicy", "Behavior", "Trade-off"]}
+              rows={[
+                { failurePolicy: "Fail", behavior: "Reject the request on webhook error", tradeOff: "Secure, with availability risk" },
+                { failurePolicy: "Ignore", behavior: "Proceed if the webhook is down", tradeOff: "Available, with a policy gap" },
+              ]}
+            />
+            <p>Kubernetes allows a timeout from 1 to 30 seconds. This scenario tunes webhooks to 2 to 5 seconds, with asynchronous audit for slow policy checks.</p>
             <CodeBlock
               language="yaml"
               code={`# RBAC example: developer can deploy in namespace
@@ -652,13 +607,46 @@ roleRef:
           <section>
             <h3>6. Multi Tenant Isolation</h3>
             <p>Namespaces alone do not provide multi tenant isolation. ResourceQuota, LimitRange, NetworkPolicy, Pod Security Admission, and RBAC collectively define the tenant boundary.</p>
-            <CodeBlock language="text" code={multiTenantIsolation} />
+            <ContentTable
+              headers={["Isolation Layer", "Control"]}
+              rows={[
+                { isolationLayer: "Namespace", control: "Logical boundary and name uniqueness per cluster" },
+                { isolationLayer: "ResourceQuota", control: "Maximum pods, CPU, memory, and PVCs per namespace" },
+                { isolationLayer: "LimitRange", control: "Default, minimum, and maximum per-container resources" },
+                { isolationLayer: "NetworkPolicy", control: "L3/L4 rules with default deny ingress and egress policies, followed by explicit allows" },
+                { isolationLayer: "RBAC", control: "Role and RoleBinding scoped to the namespace" },
+                { isolationLayer: "PodSecurityAdmission", control: "Restricted, baseline, and privileged levels" },
+                { isolationLayer: "Node pools", control: "Dedicated nodes via taints such as tenant=acme:NoSchedule. Admission policy prevents tenants from selecting another tenant pool by granting arbitrary tolerations" },
+              ]}
+            />
+            <p>At fleet level across 1,000 clusters:</p>
+            <ul>
+              <li>Use one cluster per regulated tenant or shared multi tenant clusters with the controls above.</li>
+              <li>Fleet RBAC maps each organization to its cluster list.</li>
+              <li>Hub config sync distributes policy bundles across the fleet.</li>
+            </ul>
           </section>
 
           <section>
             <h3>7. Watch Fan Out at Scale</h3>
             <p>etcd delivers changes to the API server, which fans them out through its watch cache and watch path rather than sending updates directly to 15K clients. Bookmarks can reduce relist work on reconnect but are sent at server discretion.</p>
-            <CodeBlock language="text" code={watchFanOutDesign} />
+            <p>Each API server replica uses an in memory watch cache indexed by resource type and namespace. It serves LIST from cache when the resourceVersion is within the window. A new watch initializes from the API server watch cache when possible, then streams subsequent changes through the API server watch path.</p>
+            <ContentTable
+              headers={["Subscriber Source", "Scenario Count"]}
+              rows={[
+                { subscriberSource: "kubelets", scenarioCount: "10K" },
+                { subscriberSource: "Controllers: Deployment, RS, Node, EndpointSlice, and others", scenarioCount: "2K" },
+                { subscriberSource: "Operators: Prometheus, Istio, and custom CRDs", scenarioCount: "2K" },
+                { subscriberSource: "kubectl and CI/CD platform long polls", scenarioCount: "1K" },
+              ]}
+            />
+            <p>One process can maintain multiple watch streams, so 15K is a scenario scale for logical watch streams, not a universal Kubernetes limit.</p>
+            <ul>
+              <li>Request <code>resourceVersion</code> bookmarks. A 5 min target is illustrative because bookmark delivery is not guaranteed at a fixed interval.</li>
+              <li>APF provides separate flow treatment for watch and mutating request traffic.</li>
+              <li>The scenario quota allows at most 500 inflight watches per user identity.</li>
+            </ul>
+            <p>etcd does not fan out to 15K clients because the API server serves as the fan out hub.</p>
           </section>
 
           <section>
@@ -805,22 +793,17 @@ spec:
           <section>
             <h3>etcd Key Layout (simplified)</h3>
             <CodeBlock
-              language="text"
-              code={`/registry/pods/{namespace}/{name}           -> Pod spec + status
-/registry/deployments/{namespace}/{name}    -> Deployment
-/registry/nodes/{name}                      -> Node
-/registry/rolebindings/{namespace}/{name}   -> RBAC bindings
-
-Each value: serialized API object, typically using protobuf for storage
-metadata.resourceVersion -> storage revision used for optimistic concurrency
-metadata.uid            -> globally unique identifier`}
+              language="yaml"
+              code={`/registry/pods/{namespace}/{name}: Pod spec + status
+/registry/deployments/{namespace}/{name}: Deployment
+/registry/nodes/{name}: Node
+/registry/rolebindings/{namespace}/{name}: RBAC bindings`}
             />
+            <p>Each value is a serialized API object, typically using protobuf for storage. <code>metadata.resourceVersion</code> is the storage revision used for optimistic concurrency, and <code>metadata.uid</code> is the globally unique identifier.</p>
           </section>
           <section>
             <h3>Core Object Relationships</h3>
-            <CodeBlock
-              language="text"
-              code={`Deployment (desired: replicas=50, template)
+            <AsciiDiagram diagram={`Deployment (desired: replicas=50, template)
     └── ReplicaSet (hash abc123, replicas=50)
             └── Pod x 50 (nodeName, phase, conditions)
                     └── bound to Node (allocatable CPU/mem)
@@ -828,22 +811,22 @@ metadata.uid            -> globally unique identifier`}
 
 Service (selector: app=checkout)
     └── EndpointSlice (IP:port endpoints from ready pods)
-            └── kube-proxy + CoreDNS (Service Discovery)`}
-            />
+            └── kube-proxy + CoreDNS (Service Discovery)`} />
           </section>
           <section>
             <h3>Lease Objects (coordination)</h3>
             <CodeBlock
-              language="text"
-              code={`coordination.k8s.io/v1 Lease:
+              language="yaml"
+              code={`apiVersion: coordination.k8s.io/v1
+kind: Lease
+uses:
   - kube-scheduler leader election (Replication and Leader Election)
   - kube-controller manager leader election
   - Cloud controller manager HA
   - Custom operator leader election
-
-Holder identity + renewTime + leaseDurationSeconds
-Only leader runs active reconciliation to avoid duplicate work`}
+fields: [holder identity, renewTime, leaseDurationSeconds]`}
             />
+            <p>Only the leader runs active reconciliation to avoid duplicate work.</p>
           </section>
           <section>
             <h3>Fleet Registry (managed service metadata)</h3>

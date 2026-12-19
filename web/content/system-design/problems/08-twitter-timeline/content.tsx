@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Daily active users (DAU)", calculation: "Given product scale assumption", value: "400M" },
@@ -242,37 +242,36 @@ const elasticSchema = `{
   "language": "en"
 }`;
 
-const kafkaEventDesign = `Topic Architecture and Consumer Groups:
+const kafkaEventDesign = `topics:
+  tweet-events:
+    description: "New tweet creations, deletions, native retweets, and quote tweets"
+    producer: "Cassandra CDC connector tailing committed on-disk CommitLog mutations"
+    partitions: 128
+    partition_key: author_id # ensures ordered event processing per author across partition workers
+    retention: 7 days
+    replication_factor: 3
+    min_insync_replicas: 2
+  like-events:
+    description: "Like and unlike actions on tweets"
+    producer: "Owning Interaction Service using reliable transactional outbox/CDC publication mechanisms"
+  follow-events:
+    description: "Follow and unfollow graph mutations"
+    producer: "Owning Social Graph Service using reliable transactional outbox/CDC publication mechanisms"
+  mention-events:
+    description: "User mention notifications and alerts"
+    producer: "Owning service using reliable transactional outbox/CDC publication mechanisms"
 
-Topics:
-  tweet-events:       New tweet creations, deletions, native retweets, and quote tweets
-  like-events:        Like and unlike actions on tweets
-  follow-events:      Follow and unfollow graph mutations
-  mention-events:     User mention notifications and alerts
+consumer_groups:
+  fan-out-worker: "Pushes tweet_id via ZADD to follower Redis home timelines (< 10K followers)"
+  list-fanout: "Pushes tweet_id to list timeline caches for lists containing the creator"
+  search-indexer: "Indexes tweet documents into Elasticsearch cluster"
+  notification: "Dispatches push notifications for mentions, replies, and retweets via APNs and FCM"
+  analytics: "Streams engagement events through Flink to ClickHouse"
 
-Producer Configuration:
-  - tweet-events: Driven by Cassandra CDC connector tailing committed on-disk CommitLog mutations
-  - like-events, follow-events, mention-events: Published by their respective owning services (Interaction Service, Social Graph Service) using reliable transactional outbox/CDC publication mechanisms
-
-Topic Configuration (tweet-events):
-  Partitions: 128
-  Partition key: author_id (ensures ordered event processing per author across partition workers)
-  Retention: 7 days
-  Replication factor: 3, min.insync.replicas: 2
-
-Consumer Groups:
-  1. fan-out-worker:   Pushes tweet_id via ZADD to follower Redis home timelines (< 10K followers)
-  2. list-fanout:      Pushes tweet_id to list timeline caches for lists containing the creator
-  3. search-indexer:   Indexes tweet documents into Elasticsearch cluster
-  4. notification:     Dispatches push notifications for mentions, replies, and retweets via APNs and FCM
-  5. analytics:        Streams engagement events through Flink to ClickHouse
-
-Synchronous Ingress Path:
-  Validate payload -> Append tweet record to authoritative Cassandra store -> Return HTTP 201 Created
-
-Asynchronous Event Pipeline:
-  Cassandra CDC connector reads committed CommitLog mutations from disk -> Publishes event to tweet-events in Kafka -> Downstream consumer groups execute fan-out, search indexing, and push alerts without blocking the tweet creation path.
-  Dead Letter Queue: tweet-events-dlq triggered after 3 retries, with alerts when consumer lag exceeds 60 seconds.`;
+execution_paths:
+  synchronous: "Validate payload -> Append tweet record to authoritative Cassandra store -> Return HTTP 201 Created"
+  asynchronous: "Cassandra CDC connector reads committed CommitLog mutations from disk -> Publishes event to tweet-events in Kafka -> Downstream consumer groups execute fan-out, search indexing, and push alerts without blocking the tweet creation path"
+  dlq: "tweet-events-dlq triggered after 3 retries, with alerts when consumer lag exceeds 60 seconds"`;
 
 export const content: ProblemContent = {
   slug: "08-twitter-timeline",
@@ -644,7 +643,7 @@ export const content: ProblemContent = {
             <ol>
               <li><strong>Candidate Generation</strong>: Fetches a bounded window of ~200 precomputed tweet IDs from the user&apos;s Redis timeline sorted set (<code>timeline:home:{'{'}user_id{'}'}</code>) for normal followees, and queries the latest ~100 recent tweet IDs from followed celebrity caches (<code>timeline:user:{'{'}celeb_id{'}'}</code>) in parallel, assembling roughly 300 candidate tweet IDs.</li>
               <li><strong>Visibility Filtering</strong>: Checks cached follow graph sets, mute lists, and block lists in Redis to filter out content from users no longer accessible.</li>
-              <li><strong>Celebrity Merge</strong>: Merges the precomputed candidate list with the celebrity tweet streams using an in-memory multi-way merge ($O(C \log S)$ where $C$ is the total candidate items consumed, roughly 300 items, and $S$ is the number of sorted candidate streams).</li>
+              <li><strong>Celebrity Merge</strong>: Merges the precomputed candidate list with the celebrity tweet streams using an in-memory multi-way merge in <Formula inline>{String.raw`O(C \log S)`}</Formula> time, where <Formula inline>C</Formula> is the total candidate items consumed, roughly 300 items, and <Formula inline>S</Formula> is the number of sorted candidate streams.</li>
               <li><strong>Retweet Deduplication</strong>: Identifies duplicate entries where a user received both the original tweet and a retweet of that same tweet, collapsing them into a single entry displaying a retweet attribution badge.</li>
               <li><strong>Ranking</strong>: Passes the consolidated candidate pool through the ML Ranking Service to score tweets by engagement velocity and author affinity (or sorts strictly by timestamp if the user selected the chronological &quot;Latest Tweets&quot; view).</li>
               <li><strong>Hydration</strong>: Extracts only the top 20 candidate tweet IDs for the requested page and hydrates full tweet metadata, media URLs, real-time like/retweet counts, and author profiles from the Redis Tweet Cache (falling back to authoritative Cassandra records on cache miss).</li>
@@ -746,7 +745,7 @@ export const content: ProblemContent = {
             <p>
               The event bus decouples write ingestion from fan-out workers and background indexers.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -1042,92 +1041,58 @@ Scores:  trend_velocity_score`} />
 
           <section>
             <h3>Home Timeline Assembly: The 7-Stage Read Walkthrough</h3>
-            <CodeBlock language="text" code={`Scenario: User B opens the home feed. User B follows 300 normal creators and 5 celebrities.
-
-Stage 1: Candidate Generation (Illustrative ~1 to 2 ms budget)
-  - Precomputed Normal Tweets: ZREVRANGEBYSCORE timeline:home:{B} +inf -inf LIMIT 0 200
-    Returns ~200 recent tweet IDs from Redis home timeline cache (which stores up to 800 entries subject to a sliding 48-hour TTL).
-  - Celebrity Pull: 5 parallel Redis queries (ZREVRANGEBYSCORE timeline:user:{celeb_id} {now} {now - 24h} LIMIT 0 20)
-    Returns ~100 recent tweet IDs from the 5 followed celebrities via fan-out-on-read (up to latest 100 tweets per celebrity within the freshness window).
-  - Total working candidate pool: ~300 candidate tweet IDs.
-
-Stage 2: Visibility Filtering (Illustrative < 1 ms budget)
-  - Checks User B's cached follow graph, block set, and mute lists in Redis.
-  - Drops candidates from unfollowed, blocked, or muted accounts.
-
-Stage 3: Celebrity Merge (Illustrative ~2 ms budget)
-  - Merges 200 precomputed candidates + 100 celebrity candidates (300 total) using an in-memory multi-way merge with O(C log S) complexity where C is candidates consumed and S is sorted streams.
-
-Stage 4: Retweet Deduplication (Illustrative < 1 ms budget)
-  - Collapses duplicate original/retweet candidate pairs into a single entry with a retweet attribution badge.
-
-Stage 5: Ranking & Scoring (Illustrative ~5 ms budget)
-  - For algorithmic feeds: Gradient-boosted decision tree scores each of the remaining ~280 candidates:
-    score = (alpha * recency) + (beta * engagement) + (gamma * affinity) + (delta * content_type)
-    Sorts candidates and selects the top 20 items.
-  - For chronological feeds: Skips ML scoring and sorts directly by timestamp ("Latest Tweets").
-
-Stage 6: Hydration (Illustrative ~3 ms budget)
-  - Fetches full tweet objects for ONLY the top 20 candidates from Tweet Object Cache (Redis Hash: HGETALL tweet:{tweet_id}) and real-time counts from Redis Hash (tweet:counters:{tweet_id}).
-  - Validates is_deleted = false from cache tombstone; falls back to authoritative Cassandra row on cache miss or invalidation.
-  - If deleted, drops the item and takes the next candidate.
-
-Stage 7: Response Assembly (Illustrative < 1 ms budget)
-  - Encodes pagination cursor (opaque ranking watermark or chronological tweet_id) and returns the top 20 hydrated tweets.
-  - Total illustrative internal serving budget: ~12 to 15 ms under healthy warm-cache conditions with local network hops (distinct from the formal production SLO of p99 < 200 ms, which accommodates cold caches, cross-region replication, and peak load).`} />
+            <p>Scenario: User B opens the home feed. User B follows 300 normal creators and 5 celebrities.</p>
+            <FlowList items={[
+              { title: "Candidate Generation (Illustrative ~1 to 2 ms budget).", children: <>Precomputed normal tweets use <code>ZREVRANGEBYSCORE timeline:home:{"{B}"} +inf -inf LIMIT 0 200</code>, returning ~200 recent tweet IDs from the Redis home timeline cache, which stores up to 800 entries subject to a sliding 48-hour TTL. The celebrity pull runs 5 parallel Redis queries, <code>ZREVRANGEBYSCORE timeline:user:{"{celeb_id}"} {"{now}"} {"{now - 24h}"} LIMIT 0 20</code>, returning ~100 recent tweet IDs from the 5 followed celebrities via fan-out-on-read, up to latest 100 tweets per celebrity within the freshness window. The total working candidate pool is ~300 candidate tweet IDs.</> },
+              { title: "Visibility Filtering (Illustrative < 1 ms budget).", children: <>Check User B&apos;s cached follow graph, block set, and mute lists in Redis. Drop candidates from unfollowed, blocked, or muted accounts.</> },
+              { title: "Celebrity Merge (Illustrative ~2 ms budget).", children: <>Merge 200 precomputed candidates + 100 celebrity candidates, 300 total, using an in-memory multi-way merge with O(C log S) complexity where C is candidates consumed and S is sorted streams.</> },
+              { title: "Retweet Deduplication (Illustrative < 1 ms budget).", children: <>Collapse duplicate original/retweet candidate pairs into a single entry with a retweet attribution badge.</> },
+              { title: "Ranking & Scoring (Illustrative ~5 ms budget).", children: <>For algorithmic feeds, a gradient-boosted decision tree scores each of the remaining ~280 candidates, then sorts them and selects the top 20 items. For chronological feeds, skip ML scoring and sort directly by timestamp for &quot;Latest Tweets&quot;.</> },
+              { title: "Hydration (Illustrative ~3 ms budget).", children: <>Fetch full tweet objects for ONLY the top 20 candidates from Tweet Object Cache with Redis Hash <code>HGETALL tweet:{"{tweet_id}"}</code> and real-time counts from Redis Hash <code>tweet:counters:{"{tweet_id}"}</code>. Validate <code>is_deleted = false</code> from the cache tombstone, falling back to the authoritative Cassandra row on cache miss or invalidation. If deleted, drop the item and take the next candidate.</> },
+              { title: "Response Assembly (Illustrative < 1 ms budget).", children: <>Encode the pagination cursor, either an opaque ranking watermark or chronological tweet_id, and return the top 20 hydrated tweets. The total illustrative internal serving budget is ~12 to 15 ms under healthy warm-cache conditions with local network hops, distinct from the formal production SLO of p99 &lt; 200 ms, which accommodates cold caches, cross-region replication, and peak load.</> },
+            ]} />
+            <Formula>{String.raw`\mathrm{score} = (\alpha \times \mathrm{recency}) + (\beta \times \mathrm{engagement}) + (\gamma \times \mathrm{affinity}) + (\delta \times \mathrm{content\_type})`}</Formula>
           </section>
 
           <section>
             <h3>The Celebrity Threshold: Dynamic Workload Calibration</h3>
-            <CodeBlock language="text" code={`Fan-Out Write Cost per Tweet (Illustrative Sizing Assumptions with Pipelining):
-  Write operations per tweet = 1 tweet * N followers (Redis ZADD operations)
-
-  - 100 followers:    100 ZADDs -> < 1 ms (illustrative sizing assumption)
-  - 10,000 followers: 10,000 ZADDs -> ~10 ms (illustrative sizing assumption with pipelining)
-  - 100,000 followers: 100,000 ZADDs -> ~100 ms (begins creating consumer queue lag)
-  - 50,000,000 followers: 50,000,000 ZADDs -> ~50 seconds (unacceptable linear write amplification)
-
-Threshold Evaluation:
-  - Below 10K followers: Accounts for 99.9% of users, and fan-out completes within acceptable worker queue latency.
-  - Above 10K followers: Accounts for ~0.1% of users, but generates over 80% of potential write amplification.
-
-Adaptive Threshold Control:
-  - Off-Peak Traffic (e.g. overnight): Threshold can be raised to 50K followers to maximize precomputation.
-  - Peak Live Events (e.g. Super Bowl, breaking news): Threshold dynamically lowers to 5K followers to protect fan-out worker queues.
-
-Queue Lag Fallback:
-  If fan-out consumer lag grows during unexpected traffic surges, the Timeline Service detects timeline staleness and automatically falls back to fan-out on read across followees and celebrity caches to preserve freshness as much as possible until queues clear.`} />
+            <Formula>{String.raw`\mathrm{Write\ operations\ per\ tweet} = 1\mathrm{\ tweet} \times N\mathrm{\ followers\ (Redis\ ZADD\ operations)}`}</Formula>
+            <ContentTable
+              headers={["Followers", "Fan-out cost", "Illustrative effect with pipelining"]}
+              rows={[
+                { followers: "100", cost: "100 ZADDs", effect: "< 1 ms (illustrative sizing assumption)" },
+                { followers: "10,000", cost: "10,000 ZADDs", effect: "~10 ms (illustrative sizing assumption with pipelining)" },
+                { followers: "100,000", cost: "100,000 ZADDs", effect: "~100 ms (begins creating consumer queue lag)" },
+                { followers: "50,000,000", cost: "50,000,000 ZADDs", effect: "~50 seconds (unacceptable linear write amplification)" },
+              ]}
+            />
+            <p>Below 10K followers, which accounts for 99.9% of users, fan-out completes within acceptable worker queue latency. Above 10K followers accounts for ~0.1% of users but generates over 80% of potential write amplification.</p>
+            <p>The threshold adapts to workload. During off-peak traffic, such as overnight, it can be raised to 50K followers to maximize precomputation. During peak live events, such as the Super Bowl or breaking news, it dynamically lowers to 5K followers to protect fan-out worker queues.</p>
+            <p>If fan-out consumer lag grows during unexpected traffic surges, the Timeline Service detects timeline staleness and automatically falls back to fan-out on read across followees and celebrity caches to preserve freshness as much as possible until queues clear.</p>
           </section>
 
           <section>
             <h3>Dual-Write Mitigation: Cassandra CommitLog CDC vs Direct Dual-Write</h3>
-            <CodeBlock language="text" code={`The Dual-Write Problem:
-  Tweet Service writes to Database -> Database write succeeds.
-  Tweet Service publishes to Kafka -> Kafka network timeout or broker failure occurs.
-  Result: Tweet exists in database but is never fanned out to follower timelines (Ghost Tweet).
-
-Cassandra CommitLog CDC Solution:
-  1. Tweet Service writes tweet record directly to authoritative Cassandra table.
-  2. Cassandra appends mutation to its sequential on-disk CommitLog and returns write success.
-  3. Tweet Service returns HTTP 201 Created immediately to the user.
-  4. Cassandra CDC connector tails the commit log on disk and publishes events to Kafka with connector-level at-least-once delivery (subject to connector health and commit-log retention).
-  5. Downstream workers process events idempotently using natural ZADD idempotency and tweet_id deduplication.`} />
+            <p>The dual-write problem occurs when Tweet Service writes to the database and the write succeeds, then publishes to Kafka and a network timeout or broker failure occurs. The tweet exists in the database but is never fanned out to follower timelines, creating a Ghost Tweet.</p>
+            <FlowList items={[
+              { title: "Write the tweet.", children: <>Tweet Service writes the tweet record directly to the authoritative Cassandra table.</> },
+              { title: "Commit durably.", children: <>Cassandra appends the mutation to its sequential on-disk CommitLog and returns write success.</> },
+              { title: "Respond.", children: <>Tweet Service returns HTTP 201 Created immediately to the user.</> },
+              { title: "Publish through CDC.", children: <>The Cassandra CDC connector tails the commit log on disk and publishes events to Kafka with connector-level at-least-once delivery, subject to connector health and commit-log retention.</> },
+              { title: "Consume idempotently.", children: <>Downstream workers process events idempotently using natural ZADD idempotency and tweet_id deduplication.</> },
+            ]} />
           </section>
 
           <section>
             <h3>Feed Pagination: Chronological Snowflake vs Opaque Ranking Cursors</h3>
-            <CodeBlock language="text" code={`Chronological Feed Pagination (Latest Tweets):
-  - Uses the 64-bit Snowflake tweet_id of the last item on the page as cursor:
-    GET /api/v1/timeline/home?type=latest&cursor=1541815603606036400&limit=20
-  - For the home timeline, the next page resumes the Redis home-timeline sorted set below the cursor's timestamp/Snowflake boundary (ZREVRANGEBYSCORE timeline:home:{user_id} (cursor_score -inf LIMIT 0 20), merging with celebrity cache streams).
-  - For direct user profile timelines, the next page queries Cassandra partition rows where tweet_id < cursor.
-  - Deterministic, stateless, and naturally immune to drift.
-
-Algorithmically Ranked Feed Pagination (Home Feed):
-  - Because ML ranking scores change dynamically as engagement accrues, simple offset or tweet ID pagination causes duplicate tweets or skipped content across pages.
-  - Solution: Opaque cursor encoding ranking score watermark, generation timestamp, and seen item offsets:
-    GET /api/v1/timeline/home?type=ranked&cursor=eyJzY29yZSI6MTQ4LjIsImdlbl90cyI6MTcxMDMyMDAwMH0&limit=20
-  - Carries ranking watermark and state to reduce duplicate or skipped items across pages without requiring heavy server-side session state (best-effort consistent under dynamic feature changes, while chronological pagination is naturally deterministic).`} />
+            <h4>Chronological Feed Pagination (Latest Tweets)</h4>
+            <p>This uses the 64-bit Snowflake tweet_id of the last item on the page as the cursor:</p>
+            <CodeBlock language="http" code={`GET /api/v1/timeline/home?type=latest&cursor=1541815603606036400&limit=20`} />
+            <p>For the home timeline, the next page resumes the Redis home-timeline sorted set below the cursor&apos;s timestamp/Snowflake boundary with <code>ZREVRANGEBYSCORE timeline:home:{"{user_id}"} (cursor_score -inf LIMIT 0 20</code>, merging with celebrity cache streams. For direct user profile timelines, the next page queries Cassandra partition rows where <code>tweet_id &lt; cursor</code>. Pagination is deterministic, stateless, and naturally immune to drift.</p>
+            <h4>Algorithmically Ranked Feed Pagination (Home Feed)</h4>
+            <p>Because ML ranking scores change dynamically as engagement accrues, simple offset or tweet ID pagination causes duplicate tweets or skipped content across pages. The solution is an opaque cursor encoding a ranking score watermark, generation timestamp, and seen item offsets:</p>
+            <CodeBlock language="http" code={`GET /api/v1/timeline/home?type=ranked&cursor=eyJzY29yZSI6MTQ4LjIsImdlbl90cyI6MTcxMDMyMDAwMH0&limit=20`} />
+            <p>The cursor carries ranking watermark and state to reduce duplicate or skipped items across pages without requiring heavy server-side session state. It is best-effort consistent under dynamic feature changes, while chronological pagination is naturally deterministic.</p>
           </section>
         </div>
       ),

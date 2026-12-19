@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -55,23 +55,20 @@ Response: 200 OK
 { "merged_items": 3, "conflicts_resolved": 1 }`;
 
 const redisCartModel = `# User cart (Hash)
-cart:{user_id} -> Hash {
-  SKU-456: '{"qty":2,"price_at_add":29.99,"seller_id":"s-1","added_at":"2026-03-14T10:00:00Z"}',
-  SKU-789: '{"qty":1,"price_at_add":14.99,"seller_id":"s-2","added_at":"2026-03-14T10:05:00Z"}'
-}
-TTL: 2592000 (30 days, refreshed on activity)
+HSET cart:{user_id} SKU-456 '{"qty":2,"price_at_add":29.99,"seller_id":"s-1","added_at":"2026-03-14T10:00:00Z"}'
+HSET cart:{user_id} SKU-789 '{"qty":1,"price_at_add":14.99,"seller_id":"s-2","added_at":"2026-03-14T10:05:00Z"}'
+EXPIRE cart:{user_id} 2592000  # 30 days, refreshed on activity
 
-# Guest cart
-cart:guest-{session_id} -> Hash (same structure)
-TTL: 86400 (1 day, shorter TTL for anonymous guests)
+# Guest cart (same Hash structure, shorter TTL for anonymous guests)
+EXPIRE cart:guest-{session_id} 86400  # 1 day
 
 # Saved for later
-saved:{user_id} -> Hash { SKU-123: '{"saved_at":"...","price":29.99}' }
-TTL: 7776000 (90 days)
+HSET saved:{user_id} SKU-123 '{"saved_at":"...","price":29.99}'
+EXPIRE saved:{user_id} 7776000  # 90 days
 
 # Cart item count (for badge display to avoid HLEN on every page)
-cart_count:{user_id} -> INT
-TTL: 2592000`;
+SET cart_count:{user_id} 3
+EXPIRE cart_count:{user_id} 2592000`;
 
 const pgCartBackup = `CREATE TABLE cart_snapshots (
     user_id         UUID NOT NULL,
@@ -87,9 +84,6 @@ const pgCartBackup = `CREATE TABLE cart_snapshots (
 -- Asynchronous sync from Redis to PostgreSQL every 5 minutes
 -- Used for: analytics (abandonment analysis) and Redis disaster recovery`;
 
-const kafkaTopicsCart = `Topic: cart-events (actions: add, remove, update, checkout, abandon)
-  Consumed by: analytics pipeline, recommendation engine ("frequently added together")`;
-
 const ftRows = [
   { concern: "Redis node failure", solution: "Redis Cluster with 6 or more nodes, AOF persistence, and data replicated across shards." },
   { concern: "Redis total failure", solution: "Fall back to PostgreSQL backup with slightly stale state, then rebuild Redis keys from PostgreSQL." },
@@ -99,81 +93,6 @@ const ftRows = [
   { concern: "Race condition during merge", solution: "Redis Lua script for atomic merge so concurrent merge attempts cannot collide." },
   { concern: "Abandoned cart recovery", solution: "Kafka event published after 1 hour of cart inactivity to trigger notification workflows." },
 ];
-
-const deepDiveRedisDynamo = `Redis (Recommended):
-  ✓ Sub-millisecond latency
-  ✓ Hash data structure matches cart operations directly
-  ✓ Native TTL for automatic expiration
-  ✓ Lua scripting for atomic operations (merge, validate)
-  ✗ In-memory storage (requires AOF and RDB for persistence)
-  ✗ Higher RAM cost at 100 GB scale
-
-DynamoDB:
-  ✓ Fully managed persistence and replication
-  ✓ Pay-per-request pricing suitable for variable loads
-  ✓ Automatic scaling
-  ✗ Higher latency (5 to 10 ms compared to sub-millisecond Redis)
-  ✗ No TTL granularity per hash field (TTL applies per item)
-  ✗ Item size limit of 400 KB
-
-Server-side session (e.g., PostgreSQL):
-  ✓ Fully durable with ACID guarantees
-  ✗ Much higher latency (10 to 50 ms)
-  ✗ Frequent cart reads create a database bottleneck
-  ✗ Relational schemas are suboptimal for rapid key-value access
-
-Client-side (localStorage):
-  ✓ Zero server cost for guest carts
-  ✓ Operates offline
-  ✗ Does not synchronize across devices
-  ✗ Lost if browser data is cleared
-  ✗ Lacks server-side analytics visibility
-
-Best practice:
-  Guest carts: localStorage on client with asynchronous backup to Redis on key actions
-  Logged-in carts: Redis as primary store with asynchronous backup to PostgreSQL
-  This strategy minimizes Redis memory consumption while sustaining low read latency.`;
-
-const deepDiveAbandonment = `Industry benchmark: approximately 70% of shopping carts are abandoned without checkout.
-
-Detection:
-  Cart contains items with no checkout activity for 1 hour -> Flagged as abandoned.
-  
-  Kafka event: { user_id, cart_items, total_value, abandoned_at }
-  Triggers downstream workflows:
-    1. Email reminder after 1 hour: "You left items in your cart"
-    2. Push notification after 4 hours: "Your cart is waiting"
-    3. Email with discount after 24 hours: "10% off your cart with code COMEBACK10"
-    4. Final reminder after 72 hours: "Items in your cart may sell out soon"
-  
-  Suppression rules:
-    - User has opted out of marketing communications.
-    - Cart total value is under $10 (email cost exceeds expected margin).
-    - User has completed an order since the abandonment event.
-
-Analytics:
-  Track conversion rates at each checkout funnel stage (cart to shipping to payment to confirmation).
-  Identify the specific drop-off step with highest friction.
-  Conduct A/B testing on cart layouts and incentives to lift conversion rates.`;
-
-const kafkaEventDesign = `Topic: cart-events
-  Partitions: 64
-  Partition key: user_id (preserves per-user cart event ordering)
-  Retention: 7 days
-  Replication factor: 3, min.insync.replicas: 2
-
-Producer: Cart Service on mutation (idempotent producer)
-  Event: { event_id, user_id, action: "add" | "remove" | "update" | "checkout" | "abandon", items[], total_value, timestamp }
-
-Consumer groups:
-  1. abandonment-recovery: triggers recovery emails if no checkout occurs within 1 hour (suppressed if purchased or cart < $10)
-  2. analytics: ingests cart funnels into ClickHouse to evaluate drop-offs
-  3. recommendation: mines "frequently added together" co-occurrence patterns
-  4. pg-backup: asynchronous snapshots from Redis cart to PostgreSQL every 5 minutes
-
-Sync path: cart CRUD in Redis executes in under 5 ms; cart service publishes event asynchronously.
-Async path: abandonment emails and analytics processing never block the add-to-cart request.
-DLQ: cart-events-dlq, alerting when abandonment consumer lag exceeds 300 seconds.`;
 
 export const content: ProblemContent = {
   slug: "67-shopping-cart-system",
@@ -341,7 +260,15 @@ export const content: ProblemContent = {
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Cart state changes stream asynchronously to Kafka for analytics and relational snapshots, completely decoupled from the latency-sensitive add-to-cart path.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <p><strong>Topic: cart-events.</strong> 64 partitions. Partition key: <code>user_id</code> (preserves per-user cart event ordering). Retention: 7 days. Replication factor: 3, <code>min.insync.replicas: 2</code>.</p>
+            <p>Producer: Cart Service on mutation (idempotent producer). Event: <code>{'{ event_id, user_id, action: "add" | "remove" | "update" | "checkout" | "abandon", items[], total_value, timestamp }'}</code>.</p>
+            <FlowList items={[
+              { title: "abandonment-recovery.", children: "Triggers recovery emails if no checkout occurs within 1 hour (suppressed if purchased or cart < $10)." },
+              { title: "analytics.", children: "Ingests cart funnels into ClickHouse to evaluate drop-offs." },
+              { title: "recommendation.", children: "Mines \"frequently added together\" co-occurrence patterns." },
+              { title: "pg-backup.", children: "Asynchronous snapshots from Redis cart to PostgreSQL every 5 minutes." },
+            ]} />
+            <p>Sync path: cart CRUD in Redis executes in under 5 ms, and the cart service publishes events asynchronously. Async path: abandonment emails and analytics processing never block the add-to-cart request. DLQ: <code>cart-events-dlq</code>, alerting when abandonment consumer lag exceeds 300 seconds.</p>
           </section>
         </div>
       ),
@@ -356,27 +283,22 @@ export const content: ProblemContent = {
             <h3>Atomic Merge Workflow</h3>
             <p>Merging guest carts into existing user carts is a critical edge case. Interviewers expect an atomic transaction model rather than vulnerable read-modify-write patterns that risk race conditions.</p>
             <p>When a guest with 3 items signs in to an account that already contains 2 items, the service merges entries by taking the maximum quantity for overlapping SKUs. Executing this logic via a Redis Lua script ensures complete atomicity against concurrent login sessions.</p>
-            <CodeBlock language="text" code={`Scenario:
-  1. Guest adds 3 items to cart (stored by session_id):
-     cart:guest-session-abc -> { SKU-1: qty 1, SKU-2: qty 2, SKU-3: qty 1 }
-
-  2. Guest logs in as user-123 with existing cart:
-     cart:user-123 -> { SKU-2: qty 1, SKU-4: qty 3 }
-
-  3. Merge strategy:
-     For items present in BOTH carts (SKU-2):
-       Option A: Keep higher quantity -> qty = max(2, 1) = 2
-       Option B: Sum quantities -> qty = 2 + 1 = 3
-       Option C: Retain guest cart quantity as most recent intent -> qty = 2
-       
-       Standard e-commerce convention selects Option A (max quantity) for optimal user experience.
-
-     For items only in guest cart: insert into user cart
-     For items only in user cart: retain unchanged
-
-     Result: cart:user-123 -> { SKU-1: qty 1, SKU-2: qty 2, SKU-3: qty 1, SKU-4: qty 3 }
-
-  4. Delete guest cart: DEL cart:guest-session-abc`} />
+            <FlowList items={[
+              { title: "Build the guest cart.", children: <>Guest adds 3 items to cart (stored by <code>session_id</code>): <code>cart:guest-session-abc -&gt; {"{ SKU-1: qty 1, SKU-2: qty 2, SKU-3: qty 1 }"}</code>.</> },
+              { title: "Log in.", children: <>Guest logs in as user-123 with existing cart: <code>cart:user-123 -&gt; {"{ SKU-2: qty 1, SKU-4: qty 3 }"}</code>.</> },
+              { title: "Merge.", children: "For items only in the guest cart, insert into the user cart. For items only in the user cart, retain unchanged." },
+              { title: "Delete the guest cart.", children: "DEL cart:guest-session-abc." },
+            ]} />
+            <p>For items present in BOTH carts (SKU-2), the choices are:</p>
+            <ContentTable
+              headers={["Option", "Quantity rule", "Result"]}
+              rows={[
+                { option: "Option A", "Quantity rule": "Keep higher quantity", result: "qty = max(2, 1) = 2" },
+                { option: "Option B", "Quantity rule": "Sum quantities", result: "qty = 2 + 1 = 3" },
+                { option: "Option C", "Quantity rule": "Retain guest cart quantity as most recent intent", result: "qty = 2" },
+              ]}
+            />
+            <p>Standard e-commerce convention selects Option A (max quantity) for optimal user experience. Result: <code>cart:user-123 -&gt; {"{ SKU-1: qty 1, SKU-2: qty 2, SKU-3: qty 1, SKU-4: qty 3 }"}</code>.</p>
           </section>
         </div>
       ),
@@ -391,17 +313,16 @@ export const content: ProblemContent = {
             <h3>Checkout Price Verification</h3>
             <p>Shopping carts frequently sit untouched for days or weeks, making product price changes and inventory depletion inevitable. Clarify your stale-pricing policy before detailing batch lookup flows.</p>
             <p>The system adopts a hybrid resolution policy: capture item price at initial add time, then reconcile against current catalog rates during checkout. If the current price is lower, the customer receives the discount. If higher, the UI flags the increase and prompts confirmation before charging.</p>
-            <CodeBlock language="text" code={`Implementation:
-  On cart page load:
-    cart_items = redis.hgetall("cart:user-123")
-    current_prices = catalog_service.batch_get_prices([sku_ids])
-    
-    for item in cart_items:
-      item.current_price = current_prices[item.sku_id]
-      item.price_changed = (item.current_price != item.price_at_add)
-      item.in_stock = inventory_service.check_stock(item.sku_id)
-    
-    return cart with annotations`} />
+            <p>On cart page load:</p>
+            <CodeBlock language="python" code={`cart_items = redis.hgetall("cart:user-123")
+current_prices = catalog_service.batch_get_prices([sku_ids])
+
+for item in cart_items:
+    item.current_price = current_prices[item.sku_id]
+    item.price_changed = (item.current_price != item.price_at_add)
+    item.in_stock = inventory_service.check_stock(item.sku_id)
+
+# Return cart with annotations`} />
           </section>
         </div>
       ),
@@ -438,7 +359,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Redis Primary Cart Store</h3>
             <p>User and guest carts utilize Redis Hash structures to provide O(1) mutations and reads per line item without serializing the full cart array.</p>
-            <CodeBlock language="text" code={redisCartModel} />
+            <CodeBlock language="redis" code={redisCartModel} />
           </section>
           <section>
             <h3>PostgreSQL Backup and Analytics Schema</h3>
@@ -448,7 +369,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Kafka Event Streaming Specifications</h3>
             <p>Cart state transitions publish to streaming topics to feed recommendation systems and customer recovery campaigns.</p>
-            <CodeBlock language="text" code={kafkaTopicsCart} />
+            <p><strong>Topic: cart-events</strong> (actions: add, remove, update, checkout, abandon). Consumed by the analytics pipeline and recommendation engine (&quot;frequently added together&quot;).</p>
           </section>
         </div>
       ),
@@ -500,12 +421,30 @@ export const content: ProblemContent = {
           <section>
             <h3>Storage Engine Comparison</h3>
             <p>Cart storage balances durability against throughput, leveraging Redis for hot mutation paths and PostgreSQL for audit trails and abandoned-cart analytics.</p>
-            <CodeBlock language="text" code={deepDiveRedisDynamo} />
+            <ContentTable
+              headers={["Storage", "Advantages", "Disadvantages"]}
+              rows={[
+                { storage: "Redis (Recommended)", advantages: "Sub-millisecond latency. Hash data structure matches cart operations directly. Native TTL for automatic expiration. Lua scripting for atomic operations (merge, validate)", disadvantages: "In-memory storage (requires AOF and RDB for persistence). Higher RAM cost at 100 GB scale" },
+                { storage: "DynamoDB", advantages: "Fully managed persistence and replication. Pay-per-request pricing suitable for variable loads. Automatic scaling", disadvantages: "Higher latency (5 to 10 ms compared to sub-millisecond Redis). No TTL granularity per hash field (TTL applies per item). Item size limit of 400 KB" },
+                { storage: "Server-side session (e.g., PostgreSQL)", advantages: "Fully durable with ACID guarantees", disadvantages: "Much higher latency (10 to 50 ms). Frequent cart reads create a database bottleneck. Relational schemas are suboptimal for rapid key-value access" },
+                { storage: "Client-side (localStorage)", advantages: "Zero server cost for guest carts. Operates offline", disadvantages: "Does not synchronize across devices. Lost if browser data is cleared. Lacks server-side analytics visibility" },
+              ]}
+            />
+            <p>Best practice: guest carts use localStorage on the client with asynchronous backup to Redis on key actions, and logged-in carts use Redis as primary store with asynchronous backup to PostgreSQL. This strategy minimizes Redis memory consumption while sustaining low read latency.</p>
           </section>
           <section>
             <h3>Cart Abandonment Strategy</h3>
             <p>Recovering abandoned carts requires identifying inactivity thresholds and orchestrating targeted notification workflows without generating spam.</p>
-            <CodeBlock language="text" code={deepDiveAbandonment} />
+            <p>Industry benchmark: approximately 70% of shopping carts are abandoned without checkout. A cart containing items with no checkout activity for 1 hour is flagged as abandoned.</p>
+            <p>The Kafka event is <code>{"{ user_id, cart_items, total_value, abandoned_at }"}</code>. It triggers these downstream workflows:</p>
+            <FlowList items={[
+              { title: "Email reminder after 1 hour.", children: "\"You left items in your cart\"" },
+              { title: "Push notification after 4 hours.", children: "\"Your cart is waiting\"" },
+              { title: "Email with discount after 24 hours.", children: "\"10% off your cart with code COMEBACK10\"" },
+              { title: "Final reminder after 72 hours.", children: "\"Items in your cart may sell out soon\"" },
+            ]} />
+            <p>Suppression rules skip a user who has opted out of marketing communications, a cart whose total value is under $10 (email cost exceeds expected margin), and a user who has completed an order since the abandonment event.</p>
+            <p>Analytics track conversion rates at each checkout funnel stage (cart to shipping to payment to confirmation), identify the specific drop-off step with highest friction, and support A/B testing on cart layouts and incentives to lift conversion rates.</p>
           </section>
         </div>
       ),

@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, gslbDiagram, connTable } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FormulaList, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -16,41 +16,6 @@ const capacityRows = [
   { metric: "Health checks / sec", calculation: "1,000 servers ÷ 5s interval", value: "200" },
 ];
 
-const l4NatExample = `Client -> LB (VIP: 10.0.0.1:80) -> LB DNATs destination to backend (10.0.1.5:8080)
-LB SNATs the client source to its internal address so backend responses return through the LB
-Backend -> LB -> LB reverses NAT -> Client
-
-Client perspective: Communicates exclusively with 10.0.0.1 while backend IPs remain internal`;
-
-const dsrExample = `Client -> LB -> LB forwards packet to backend (rewrites Layer 2 MAC address without changing IP headers)
-Backend -> Responds DIRECTLY to client (bypasses load balancer completely on the return path)
-
-Throughput Advantage: Load balancer avoids return-path processing, reducing LB bandwidth load substantially.
-                    In the illustrative 1 KB request vs 100 KB response mix, the LB handles roughly 100x less
-                    response traffic than NAT mode because outbound responses are much larger than requests`;
-
-const l7Routing = `Rule 1: /api/v1/users/*   -> User Service (servers 1 through 5)
-Rule 2: /api/v1/orders/*  -> Order Service (servers 6 through 10)
-Rule 3: /static/*         -> CDN or Static Asset Server
-Rule 4: /admin/*          -> Admin Service (servers 11 through 12)
-Default:                  -> Frontend Web Service`;
-
-const weightedRR = `Weights: S1 = 3, S2 = 1, S3 = 2
-Routing Sequence: S1, S1, S1, S2, S3, S3, S1, S1, S1, S2, S3, S3, ...`;
-
-const leastConn = `Server 1: 150 active connections, weight 3 -> effective load = 50
-Server 2: 80 active connections, weight 1 -> effective load = 80
-Server 3: 90 active connections, weight 2 -> effective load = 45 (routed here because effective load is lowest)`;
-
-const healthCheck = `Evaluation Interval: Every 5 seconds
-Probing Workflow:
-  For each backend server in pool:
-    Dispatch HTTP GET /health
-    If response 200 OK arrives within 2 seconds: Mark probe successful
-    If 3 consecutive probes fail: Mark server UNHEALTHY and stop routing traffic
-    Detection completes within at most 15 seconds under the stated 5-second probe interval
-    If 2 consecutive probes succeed while unhealthy: Mark server HEALTHY and resume traffic distribution`;
-
 const vrrpDiagram = `LB 1 (Active Node)  <--- VRRP Heartbeat Exchange --->  LB 2 (Passive Standby)
        |                                                         |
   Virtual IP: 10.0.0.1                                      Virtual IP: Standby State
@@ -59,17 +24,6 @@ Failover Behavior:
   LB 2 detects 3 consecutively missed heartbeats (within about 3 seconds)
   LB 2 claims Virtual IP 10.0.0.1 by broadcasting gratuitous ARP
   New connections continue using the same Virtual IP. Established NAT flows may reset unless connection state is synchronized`;
-
-const crashTimeline = `Timeline of Backend Failure Handling:
-  T=0s:  Server 3 experiences a hardware crash.
-  T=0s:  In-flight requests to Server 3 encounter connection reset, prompting the load balancer to retry idempotent requests on Server 1 or 2.
-  T=5s:  Active synthetic health check probe fails (first failed probe recorded).
-  T=10s: Active synthetic health check probe fails (second failed probe recorded).
-  T=15s: Active synthetic health check probe fails (third consecutive failure), causing Server 3 to be marked UNHEALTHY.
-  T=15s: All subsequent incoming client traffic is dispatched exclusively to Server 1 and 2.
-  
-Passive Anomaly Detection Alternative:
-  T=0s to 2s: Over 50% of real client requests routed to Server 3 return 5xx server errors, causing outlier detection to trip the circuit breaker and mark Server 3 UNHEALTHY immediately.`;
 
 const loadBalancerApiSignatures = `// Load Balancer Control Plane and Ingress Interface Signatures
 
@@ -209,30 +163,6 @@ Content-Type: application/json
   ]
 }`;
 
-const backendPoolYaml = `# Active routing pool topology and backend targets
-pool_name: "api-servers"
-algorithm: "LEAST_CONNECTIONS"
-backends:
-  - address: "10.0.1.5:8080"
-    weight: 3
-    status: "HEALTHY"
-    connections: 150
-  - address: "10.0.1.6:8080"
-    weight: 3
-    status: "HEALTHY"
-    connections: 142
-  - address: "10.0.1.7:8080"
-    weight: 2
-    status: "UNHEALTHY"
-    connections: 0
-
-routing_rules:
-  - pattern: "/api/v1/users/*"
-    pool: "user-service"
-  - pattern: "/api/v1/orders/*"
-    pool: "order-service"
-  - default: "frontend-service"`;
-
 const stickyStoreYaml = `# Cookie-based session persistence (L7 HTTP Header)
 cookie_header: "Set-Cookie: SERVERID=b_10015; Path=/; Max-Age=3600; HttpOnly; Secure"
 
@@ -284,195 +214,6 @@ const lbComparisonRows = [
   { solution: "Maglev", type: "Software (Google)", layer: "L3/L4", scale: "Millions of pps", useCase: "Google's internal LB" },
 ];
 
-const l4Walkthrough = `Layer 4 Load Balancer (NAT Mode) Packet Flow:
-
-  1. Client sends initial packet:
-     Source: 198.51.100.5:4321
-     Destination: 10.0.0.1:80 (Virtual IP)
-     
-  2. Load balancer receives packet and selects Server 2 (10.0.1.6:8080):
-     Rewrites destination address from 10.0.0.1:80 to 10.0.1.6:8080 (Destination NAT)
-     Rewrites the client source to 10.0.0.254:55000 (Source NAT) so the response returns through the LB
-     Stores flow mapping in connection table:
-       {198.51.100.5:4321, 10.0.0.1:80} -> {10.0.1.6:8080, 10.0.0.254:55000}
-     Forwards packet to backend network:
-       Source: 10.0.0.254:55000
-       Destination: 10.0.1.6:8080
-     
-  3. Server 2 produces response:
-     Source: 10.0.1.6:8080
-     Destination: 10.0.0.254:55000
-     
-  4. Load balancer intercepts return packet and consults connection table:
-     Reverses source and destination NAT, restoring the client-facing tuple:
-       Source: 10.0.0.1:80
-       Destination: 198.51.100.5:4321
-     Forwards packet to client.
-     
-  Client Transparency:
-    Client communicates only with 10.0.0.1:80 and remains unaware of the internal backend topology.
-  
-  Operational Trade-offs:
-    Per-packet cost: Two address rewrites per packet (inbound DNAT and outbound SNAT).
-    Throughput: Kernel-level routing can process millions of packets per second with appropriately tuned hardware.
-    Bottleneck: The load balancer must process all inbound and outbound traffic, creating a bandwidth constraint for egress-heavy workloads such as media streaming.`;
-
-const dsrWalkthrough = `Layer 4 Load Balancer (Direct Server Return / DSR Mode) Packet Flow:
-
-  1. Client sends initial packet:
-     Source: 198.51.100.5:4321
-     Destination: 10.0.0.1:80 (Virtual IP)
-     
-  2. Load balancer receives packet and selects Server 2:
-     Rewrites the Layer 2 Ethernet frame MAC address to Server 2 MAC address.
-     Leaves the Layer 3 IP headers completely unmodified.
-     Packet arrives at Server 2 with Destination still set to 10.0.0.1:80.
-     (Server 2 must have the Virtual IP configured on a local loopback interface with ARP disabled).
-     
-  3. Server 2 responds DIRECTLY to the client:
-     Source: 10.0.0.1:80 (Virtual IP)
-     Destination: 198.51.100.5:4321
-     Return packets travel across the network switch directly to the client gateway, bypassing the load balancer entirely.
-     
-  Operational Advantages:
-    Asymmetric bandwidth optimization: In typical web traffic, incoming requests average 1 KB while outgoing responses exceed 100 KB.
-    The load balancer avoids return-path processing, so in the illustrative 1 KB request vs 100 KB response mix it handles roughly 100x less response traffic than NAT mode.
-    
-  Network Constraints:
-    Classic ARP-based DSR typically requires the load balancer and backend servers to share a Layer 2 broadcast domain.
-    Routed or tunneled DSR variants can relax this constraint. DSR still depends on the load balancer for the inbound path.`;
-
-const l7Walkthrough = `Layer 7 Load Balancer (Full Application Inspection) Request Flow:
-
-  1. Client initiates connection:
-     Client conducts TLS handshake with the load balancer.
-     The load balancer terminates TLS and decrypts HTTP payload.
-     Parses request: GET /api/v1/users/123 with Host: api.example.com
-     
-  2. Load balancer evaluates application routing rules:
-     Path matches prefix "/api/v1/users/*" and routes to pool "user-service".
-     Least-connections algorithm selects Server 3 because it has the lowest active connection count.
-     
-  3. Load balancer establishes an upstream TCP connection to Server 3:
-     Source: Load_Balancer_Internal_IP
-     Destination: 10.0.1.7:8080
-     Injects proxy headers: X-Forwarded-For: 198.51.100.5, X-Forwarded-Proto: https
-     Sends proxied request over a trusted private network or an HTTPS/mTLS upstream connection.
-     
-  4. Server 3 processes request and replies to load balancer:
-     Load balancer receives upstream HTTP response, compresses payload where configured, re-encrypts over the client TLS session, and transmits response to client.
-  
-  Operational Trade-offs:
-    Overhead: Full TCP connection termination, TLS cryptographic decryption, and HTTP parsing on every request.
-    Throughput: Approximately 100K requests per second per instance in this illustrative comparison, vs millions of packets per second for tuned Layer 4 forwarding.
-    Capabilities: Enables content-based routing, header rewriting, response caching, compression, and Web Application Firewall inspection.`;
-
-const connTableScaling = `Scaling the Layer 4 NAT Connection Table:
-
-Memory Footprint Calculation:
-  At 10M concurrent connections with 128 bytes per connection state record:
-  10,000,000 connections * 128 bytes = 1.28 GB RAM.
-  
-Connection Table Operations:
-  Insert: O(1) hash table insertion upon receiving initial TCP SYN packet.
-  Lookup: O(1) hash lookup per packet indexed by 5-tuple: (src_ip, dst_ip, src_port, dst_port, protocol).
-  Delete: O(1) removal upon TCP FIN/RST or inactivity timeout expiry.
-  
-Memory Bus and Cache Pressure:
-  While 1.28 GB easily fits into physical RAM, a 10M-entry hash table causes continuous CPU L1/L2/L3 cache misses under random traffic access.
-  Processing 1M packets per second requires 1M random memory lookups per second, which can create memory bus pressure and CPU cache thrashing under this access pattern.
-  
-High-Performance Solution: DPDK and XDP:
-  DPDK can bypass the operating system network stack and process raw packets in user space using poll-mode drivers.
-  XDP executes very early in the Linux networking path inside the kernel, reducing per-packet overhead without being a full user-space bypass.
-  Pre-allocate connection table memory within huge pages (2 MB / 1 GB pages) to reduce Translation Lookaside Buffer (TLB) misses.
-  Pin worker threads to dedicated CPU cores to reduce scheduler and context-switch overhead.
-  Result: Can target 10M+ packets per second on appropriately tuned commodity server hardware, depending on packet size, NIC, CPU, and rule complexity.
-
-Connection Inactivity Timeouts:
-  TCP Established state: 300 seconds is an illustrative default.
-  TCP TIME_WAIT state: 120 seconds is an illustrative value and is operating-system dependent.
-  UDP stream state: 30 seconds is an illustrative default.
-  Aggressive timeouts reclaim table capacity quickly, but risk resetting connections for slow or idle clients.
-
-SNAT Port Exhaustion:
-  NAT mode consumes source ports for each source-IP and destination tuple. At high fan-out, use multiple source IPs or equivalent port allocation strategies and monitor available SNAT ports to avoid ephemeral-port exhaustion.
-
-Connection Table High Availability Synchronization:
-  The active load balancer replicates active connection state records to the standby node through a dedicated low-latency state replication channel.
-  A production design can target synchronization for more than 99% of established connection states, but any unsynchronized flows may still reset during failover.
-  Any missing connection states receive TCP RST packets, prompting clean client-side reconnection.
-  Under Direct Server Return (DSR), no return connection table is maintained at the load balancer, simplifying failover mechanics while the inbound path still depends on the active node.`;
-
-const maglevHashing = `Maglev Lookup and Bounded Loads:
-
-Limitations of Standard Ring Consistent Hashing:
-  Standard hash rings can produce significant imbalance when a node sits after a large gap on the ring.
-  For example, Server S3 might receive 40% of traffic while S1 and S2 each receive 30%.
-  While adding virtual nodes improves balance, it requires 100 to 200 virtual nodes per server, increasing memory and requiring O(log N) binary searches per lookup.
-
-Google Maglev Lookup Table Construction:
-  Precompute a lookup table of prime size M, typically M = 65537 entries.
-  Each backend server generates a deterministic permutation preference list across table indices:
-    preference[i] = (offset + i * skip) mod M
-    offset = hash1(backend_name) mod M
-    skip = hash2(backend_name) mod (M - 1) + 1
-    
-Table Population Algorithm:
-  Iterate round robin through all backend servers, allowing each server to claim its next preferred unoccupied table index until all M slots are filled:
-    Iteration 0: Backend A claims its highest preference available slot.
-    Iteration 1: Backend B claims its highest preference available slot.
-    Iteration 2: Backend C claims its highest preference available slot.
-    Continue round-robin allocation until all M slots are occupied.
-    
-Packet Routing Lookup:
-  backend = table[hash(5-tuple) mod M]
-  
-Key Architectural Properties:
-  Minimal Disruption: Adding or removing 1 backend out of N instances moves only roughly 1/N of total table entries.
-  Near-Perfect Uniformity: Each backend receives approximately floor(M/N) or ceil(M/N) table entries for an evenly built table.
-  Sub-Microsecond Speed: Direct array indexing provides O(1) lookup time. A 65,537-entry table can remain cache-friendly when the stored backend reference is compact.
-
-Bounded Loads Enforcement:
-  Enforces a target upper load bound: no backend server should receive more than (1 + epsilon) * average_load, where epsilon is typically 0.25 (targeting a cap of 25% over average when capacity allows).
-  If the hashed backend target exceeds its capacity bound:
-    The load balancer walks sequentially to the next backend in the preference list.
-    Repeats until locating an instance operating below the capacity threshold.
-  Outcome: Limits workload skew while retaining the connection stability of consistent hashing. If every backend is at capacity, admission control and load shedding still protect the tier.`;
-
-const defenseInDepth = `Defense in Depth: Reducing Single Points of Failure
-
-Tier 1: Local Active-Passive Redundancy (VRRP and Keepalived)
-  Two load balancer nodes share a common Virtual IP address (VIP).
-  The active node processes all incoming network traffic.
-  The passive standby node monitors the active instance using heartbeats sent every 1 second.
-  If the active node fails, the passive node broadcasts a gratuitous ARP to claim the VIP within about 3 seconds.
-  New connections resume through the same VIP. Established NAT flows can still reset unless connection state is synchronized.
-  Advantages: Simple and widely used operational model.
-  Trade-offs: Standby node remains idle during normal operations (50% hardware utilization), and failover can cause a 1 to 3 second drop in active TCP connections.
-
-Tier 2: Active-Active Clustering with DNS Round Robin
-  Authoritative DNS returns multiple load balancer IP addresses (for example, 10.0.0.1 and 10.0.0.2).
-  All load balancer nodes process production traffic simultaneously.
-  If a node fails, automated DNS health probes remove the failing IP address from the record set.
-  Advantages: 100% hardware utilization across all provisioned nodes under normal operation.
-  Trade-offs: Recursive resolver and client DNS caching can delay failover until cached records expire, and DNS round robin does not adapt dynamically to backend load variations.
-
-Tier 3: Anycast BGP Routing
-  Multiple load balancer clusters advertise the identical public IP address using Border Gateway Protocol (BGP).
-  Internet routers select a path according to routing policy and network topology, which often brings traffic to a nearby healthy load balancer cluster.
-  If an entire cluster fails, BGP route withdrawals cause upstream routers to reconverge traffic to the next nearest cluster.
-  Advantages: Automated, network-level failover within 10 to 30 seconds with natural geographic distribution.
-  Trade-offs: Requires BGP-capable network infrastructure, and convergence time depends on the network and policy configuration. The illustrative design assumes 10 to 30 seconds during routing shifts.
-  Commonly used by large-scale edge networks and implemented by several infrastructure platforms. Cloud providers may abstract the same global routing ideas behind managed products.
-
-Tier 4: Distributed Sidecar Data Plane (Service Mesh)
-  Augments centralized internal load balancing with decentralized Envoy sidecar proxies deployed alongside each application instance.
-  Client applications dispatch requests to their local sidecar, which performs client-side load balancing, service discovery, and circuit breaking directly.
-  Advantages: Moves much of the east-west load balancing and resiliency work into the service data plane, reducing centralized proxy bottlenecks for internal traffic.
-  Trade-offs: Increases operational complexity and consumes additional CPU and memory resources per container pod.
-  Commonly deployed in Kubernetes environments with service mesh control planes such as Istio or Linkerd.`;
-
 const tlsTermination = `Client <==== HTTPS (Encrypted) ====> Load Balancer <==== HTTPS / mTLS (Preferred) ====> Backend Servers
                                   |
                                   +==== HTTP only on a trusted private network when policy permits ====> Backend Servers
@@ -481,16 +222,6 @@ Architectural Advantages:
 1. Cryptographic Offloading: Frees backend compute instances from CPU-intensive TLS handshakes and session key negotiations.
 2. Centralized Certificate Management: Certificates and renewal cycles are maintained at the load balancer rather than replicated across hundreds of backend servers.
 3. Deep Layer 7 Inspection: Enables the load balancer to inspect decrypted HTTP headers, paths, and cookies for intelligent routing decisions.`;
-
-const serviceMesh = `Service A Instance -> Envoy Sidecar Proxy -> Envoy Sidecar Proxy -> Service B Instance
-
-Each microservice container pod runs a dedicated Envoy sidecar handling:
-1. Client-side load balancing with latency-aware routing
-2. Dynamic service discovery via control plane integration
-3. Outlier detection and automated circuit breaking
-4. Request retries, timeouts, and deadline propagation
-5. Mutual TLS (mTLS) authentication and encryption between services
-6. Distributed tracing, metrics export, and access logging`;
 
 export const content: ProblemContent = {
   slug: "30-load-balancer",
@@ -799,9 +530,18 @@ export const content: ProblemContent = {
             <p>
               In Layer 4 NAT mode, the load balancer receives incoming client flows, maintains flow state, performs destination and source address translation, and reverses the translation on returning responses. It does not terminate the application session in the Layer 4 sense.
             </p>
-            <CodeBlock language="text" code={l4NatExample} />
+            <FlowList items={[
+              { title: "Client request", children: "Client -> LB (VIP: 10.0.0.1:80) -> LB DNATs destination to backend (10.0.1.5:8080)." },
+              { title: "Source translation", children: "LB SNATs the client source to its internal address so backend responses return through the LB." },
+              { title: "Backend response", children: "Backend -> LB -> LB reverses NAT -> Client." }
+            ]} />
+            <p><strong>Client perspective:</strong> Communicates exclusively with 10.0.0.1 while backend IPs remain internal.</p>
             <p><strong>Direct Server Return (DSR) Optimization:</strong></p>
-            <CodeBlock language="text" code={dsrExample} />
+            <FlowList items={[
+              { title: "Client request", children: "Client -> LB -> LB forwards packet to backend (rewrites Layer 2 MAC address without changing IP headers)." },
+              { title: "Backend response", children: "Backend -> Responds DIRECTLY to client (bypasses load balancer completely on the return path)." }
+            ]} />
+            <p><strong>Throughput Advantage:</strong> Load balancer avoids return-path processing, reducing LB bandwidth load substantially. In the illustrative 1 KB request vs 100 KB response mix, the LB handles roughly 100x less response traffic than NAT mode because outbound responses are much larger than requests.</p>
           </section>
 
           <section>
@@ -817,7 +557,16 @@ export const content: ProblemContent = {
               <li><strong>Common implementations</strong>: AWS Application Load Balancer (ALB), NGINX, HAProxy, and Envoy Proxy.</li>
             </ul>
             <p><strong>Content-Based Path Routing:</strong></p>
-            <CodeBlock language="text" code={l7Routing} />
+            <ContentTable
+              headers={["Rule", "Path", "Destination"]}
+              rows={[
+                { Rule: "Rule 1", Path: "/api/v1/users/*", Destination: "User Service (servers 1 through 5)" },
+                { Rule: "Rule 2", Path: "/api/v1/orders/*", Destination: "Order Service (servers 6 through 10)" },
+                { Rule: "Rule 3", Path: "/static/*", Destination: "CDN or Static Asset Server" },
+                { Rule: "Rule 4", Path: "/admin/*", Destination: "Admin Service (servers 11 through 12)" },
+                { Rule: "Default", Path: "", Destination: "Frontend Web Service" }
+              ]}
+            />
           </section>
 
           <section>
@@ -841,7 +590,8 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Target use cases</strong>: Heterogeneous server environments combining differing CPU core counts or memory configurations.</li>
             </ul>
-            <CodeBlock language="text" code={weightedRR} />
+            <p><strong>Weights:</strong> S1 = 3, S2 = 1, S3 = 2</p>
+            <p><strong>Routing Sequence:</strong> S1, S1, S1, S2, S3, S3, S1, S1, S1, S2, S3, S3, ...</p>
 
             <h4>3. Least Connections (Recommended for Long-Lived Connections)</h4>
             <p>
@@ -851,7 +601,11 @@ export const content: ProblemContent = {
               <li><strong>Architectural value</strong>: Mitigates hotspots when transaction processing times vary significantly across requests.</li>
               <li><strong>Weighted formula</strong>: Computes effective load as <code>effective_load = active_connections / weight</code>, routing to the lowest resulting value.</li>
             </ul>
-            <CodeBlock language="text" code={leastConn} />
+            <FormulaList items={[
+              { label: "Server 1: 150 active connections, weight 3", formula: String.raw`\mathrm{effective\_load} = 150 / 3 = 50` },
+              { label: "Server 2: 80 active connections, weight 1", formula: String.raw`\mathrm{effective\_load} = 80 / 1 = 80` },
+              { label: "Server 3: 90 active connections, weight 2", formula: String.raw`\mathrm{effective\_load} = 90 / 2 = 45`, note: "Routed here because effective load is lowest." }
+            ]} />
 
             <h4>4. IP Hash and Consistent Hashing</h4>
             <p>
@@ -896,8 +650,13 @@ export const content: ProblemContent = {
             <p>
               Health checks isolate failing backend instances before client requests hit dead nodes, combining active probes with passive anomaly detection.
             </p>
-            <p><strong>Active Health Checking:</strong></p>
-            <CodeBlock language="text" code={healthCheck} />
+            <p><strong>Active Health Checking:</strong> Evaluation Interval: Every 5 seconds.</p>
+            <FlowList items={[
+              { title: "Probe every backend", children: "For each backend server in pool, dispatch HTTP GET /health." },
+              { title: "Evaluate the response", children: "If response 200 OK arrives within 2 seconds: Mark probe successful." },
+              { title: "Mark failed backends unhealthy", children: "If 3 consecutive probes fail: Mark server UNHEALTHY and stop routing traffic. Detection completes within at most 15 seconds under the stated 5-second probe interval." },
+              { title: "Restore recovered backends", children: "If 2 consecutive probes succeed while unhealthy: Mark server HEALTHY and resume traffic distribution." }
+            ]} />
             <p><strong>Passive Health Checking (Outlier Detection):</strong></p>
             <ul>
               <li><strong>Traffic analysis</strong>: Observes real-time client transactions without injecting synthetic probe traffic.</li>
@@ -1025,7 +784,17 @@ export const content: ProblemContent = {
           />
           <section>
             <h3>Graceful Backend Crash Detection and Recovery</h3>
-            <CodeBlock language="text" code={crashTimeline} />
+            <h4>Timeline of Backend Failure Handling</h4>
+            <FlowList items={[
+              { title: "T=0s: Backend crashes", children: "Server 3 experiences a hardware crash." },
+              { title: "T=0s: In-flight requests fail", children: "In-flight requests to Server 3 encounter connection reset, prompting the load balancer to retry idempotent requests on Server 1 or 2." },
+              { title: "T=5s: First failed probe", children: "Active synthetic health check probe fails (first failed probe recorded)." },
+              { title: "T=10s: Second failed probe", children: "Active synthetic health check probe fails (second failed probe recorded)." },
+              { title: "T=15s: Backend marked unhealthy", children: "Active synthetic health check probe fails (third consecutive failure), causing Server 3 to be marked UNHEALTHY." },
+              { title: "T=15s: Traffic shifted", children: "All subsequent incoming client traffic is dispatched exclusively to Server 1 and 2." }
+            ]} />
+            <h4>Passive Anomaly Detection Alternative</h4>
+            <p><strong>T=0s to 2s:</strong> Over 50% of real client requests routed to Server 3 return 5xx server errors, causing outlier detection to trip the circuit breaker and mark Server 3 UNHEALTHY immediately.</p>
           </section>
         </div>
       ),
@@ -1065,7 +834,16 @@ export const content: ProblemContent = {
             <p>
               In modern microservices architectures, centralized load balancers can be augmented by decentralized sidecar proxies deployed alongside each container pod. For east-west traffic, sidecars can perform discovery, balancing, retries, and circuit breaking locally:
             </p>
-            <CodeBlock language="text" code={serviceMesh} />
+            <p>Service A Instance -&gt; Envoy Sidecar Proxy -&gt; Envoy Sidecar Proxy -&gt; Service B Instance</p>
+            <p>Each microservice container pod runs a dedicated Envoy sidecar handling:</p>
+            <ol>
+              <li>Client-side load balancing with latency-aware routing</li>
+              <li>Dynamic service discovery via control plane integration</li>
+              <li>Outlier detection and automated circuit breaking</li>
+              <li>Request retries, timeouts, and deadline propagation</li>
+              <li>Mutual TLS (mTLS) authentication and encryption between services</li>
+              <li>Distributed tracing, metrics export, and access logging</li>
+            </ol>
             <ul>
               <li><strong>Production implementations</strong>: Istio and Linkerd provide robust service mesh control planes.</li>
               <li><strong>Data plane engine</strong>: Envoy runs as an out-of-process sidecar proxy handling Layer 4 and Layer 7 traffic routing.</li>
@@ -1196,24 +974,206 @@ export const content: ProblemContent = {
           </p>
           <section>
             <h3>Layer 4 vs Layer 7 Packet Path Walkthrough</h3>
-            <CodeBlock language="text" code={l4Walkthrough} />
-            <CodeBlock language="text" code={dsrWalkthrough} />
-            <CodeBlock language="text" code={l7Walkthrough} />
+            <h4>Layer 4 Load Balancer (NAT Mode) Packet Flow</h4>
+            <FlowList items={[
+              {
+                title: "1. Client sends initial packet",
+                children: <>Source: <code>198.51.100.5:4321</code>. Destination: <code>10.0.0.1:80</code> (Virtual IP).</>
+              },
+              {
+                title: "2. Load balancer receives packet and selects Server 2 (10.0.1.6:8080)",
+                children: <>Rewrites destination address from <code>10.0.0.1:80</code> to <code>10.0.1.6:8080</code> (Destination NAT). Rewrites the client source to <code>10.0.0.254:55000</code> (Source NAT) so the response returns through the LB. Stores flow mapping in connection table: <code>{"{198.51.100.5:4321, 10.0.0.1:80} -> {10.0.1.6:8080, 10.0.0.254:55000}"}</code>. Forwards packet to backend network with Source: <code>10.0.0.254:55000</code> and Destination: <code>10.0.1.6:8080</code>.</>
+              },
+              {
+                title: "3. Server 2 produces response",
+                children: <>Source: <code>10.0.1.6:8080</code>. Destination: <code>10.0.0.254:55000</code>.</>
+              },
+              {
+                title: "4. Load balancer intercepts return packet and consults connection table",
+                children: <>Reverses source and destination NAT, restoring the client-facing tuple: Source: <code>10.0.0.1:80</code>; Destination: <code>198.51.100.5:4321</code>. Forwards packet to client.</>
+              }
+            ]} />
+            <p><strong>Client Transparency:</strong> Client communicates only with 10.0.0.1:80 and remains unaware of the internal backend topology.</p>
+            <p><strong>Operational Trade-offs:</strong></p>
+            <ul>
+              <li><strong>Per-packet cost</strong>: Two address rewrites per packet (inbound DNAT and outbound SNAT).</li>
+              <li><strong>Throughput</strong>: Kernel-level routing can process millions of packets per second with appropriately tuned hardware.</li>
+              <li><strong>Bottleneck</strong>: The load balancer must process all inbound and outbound traffic, creating a bandwidth constraint for egress-heavy workloads such as media streaming.</li>
+            </ul>
+
+            <h4>Layer 4 Load Balancer (Direct Server Return / DSR Mode) Packet Flow</h4>
+            <FlowList items={[
+              {
+                title: "1. Client sends initial packet",
+                children: <>Source: <code>198.51.100.5:4321</code>. Destination: <code>10.0.0.1:80</code> (Virtual IP).</>
+              },
+              {
+                title: "2. Load balancer receives packet and selects Server 2",
+                children: "Rewrites the Layer 2 Ethernet frame MAC address to Server 2 MAC address. Leaves the Layer 3 IP headers completely unmodified. Packet arrives at Server 2 with Destination still set to 10.0.0.1:80. (Server 2 must have the Virtual IP configured on a local loopback interface with ARP disabled)."
+              },
+              {
+                title: "3. Server 2 responds DIRECTLY to the client",
+                children: "Source: 10.0.0.1:80 (Virtual IP). Destination: 198.51.100.5:4321. Return packets travel across the network switch directly to the client gateway, bypassing the load balancer entirely."
+              }
+            ]} />
+            <p><strong>Operational Advantages:</strong></p>
+            <ul>
+              <li><strong>Asymmetric bandwidth optimization</strong>: In typical web traffic, incoming requests average 1 KB while outgoing responses exceed 100 KB.</li>
+              <li>The load balancer avoids return-path processing, so in the illustrative 1 KB request vs 100 KB response mix it handles roughly 100x less response traffic than NAT mode.</li>
+            </ul>
+            <p><strong>Network Constraints:</strong> Classic ARP-based DSR typically requires the load balancer and backend servers to share a Layer 2 broadcast domain. Routed or tunneled DSR variants can relax this constraint. DSR still depends on the load balancer for the inbound path.</p>
+
+            <h4>Layer 7 Load Balancer (Full Application Inspection) Request Flow</h4>
+            <FlowList items={[
+              {
+                title: "1. Client initiates connection",
+                children: <>Client conducts TLS handshake with the load balancer. The load balancer terminates TLS and decrypts HTTP payload. Parses request: <code>GET /api/v1/users/123</code> with <code>Host: api.example.com</code>.</>
+              },
+              {
+                title: "2. Load balancer evaluates application routing rules",
+                children: <>Path matches prefix <code>/api/v1/users/*</code> and routes to pool <code>user-service</code>. Least-connections algorithm selects Server 3 because it has the lowest active connection count.</>
+              },
+              {
+                title: "3. Load balancer establishes an upstream TCP connection to Server 3",
+                children: <>Source: <code>Load_Balancer_Internal_IP</code>. Destination: <code>10.0.1.7:8080</code>. Injects proxy headers: <code>X-Forwarded-For: 198.51.100.5</code>, <code>X-Forwarded-Proto: https</code>. Sends proxied request over a trusted private network or an HTTPS/mTLS upstream connection.</>
+              },
+              {
+                title: "4. Server 3 processes request and replies to load balancer",
+                children: "Load balancer receives upstream HTTP response, compresses payload where configured, re-encrypts over the client TLS session, and transmits response to client."
+              }
+            ]} />
+            <p><strong>Operational Trade-offs:</strong></p>
+            <ul>
+              <li><strong>Overhead</strong>: Full TCP connection termination, TLS cryptographic decryption, and HTTP parsing on every request.</li>
+              <li><strong>Throughput</strong>: Approximately 100K requests per second per instance in this illustrative comparison, vs millions of packets per second for tuned Layer 4 forwarding.</li>
+              <li><strong>Capabilities</strong>: Enables content-based routing, header rewriting, response caching, compression, and Web Application Firewall inspection.</li>
+            </ul>
           </section>
 
           <section>
             <h3>Connection Table Scaling</h3>
-            <CodeBlock language="text" code={connTableScaling} />
+            <p>Scaling the Layer 4 NAT Connection Table:</p>
+            <h4>Memory Footprint Calculation</h4>
+            <p>At 10M concurrent connections with 128 bytes per connection state record:</p>
+            <Formula>{String.raw`10{,}000{,}000\ \mathrm{connections} \times 128\ \mathrm{bytes} = 1.28\ \mathrm{GB\ RAM}`}</Formula>
+
+            <h4>Connection Table Operations</h4>
+            <ContentTable
+              headers={["Operation", "Complexity and Trigger"]}
+              rows={[
+                { Operation: "Insert", "Complexity and Trigger": "O(1) hash table insertion upon receiving initial TCP SYN packet." },
+                { Operation: "Lookup", "Complexity and Trigger": "O(1) hash lookup per packet indexed by 5-tuple: (src_ip, dst_ip, src_port, dst_port, protocol)." },
+                { Operation: "Delete", "Complexity and Trigger": "O(1) removal upon TCP FIN/RST or inactivity timeout expiry." }
+              ]}
+            />
+
+            <h4>Memory Bus and Cache Pressure</h4>
+            <p>While 1.28 GB easily fits into physical RAM, a 10M-entry hash table causes continuous CPU L1/L2/L3 cache misses under random traffic access.</p>
+            <p>Processing 1M packets per second requires 1M random memory lookups per second, which can create memory bus pressure and CPU cache thrashing under this access pattern.</p>
+
+            <h4>High-Performance Solution: DPDK and XDP</h4>
+            <ul>
+              <li>DPDK can bypass the operating system network stack and process raw packets in user space using poll-mode drivers.</li>
+              <li>XDP executes very early in the Linux networking path inside the kernel, reducing per-packet overhead without being a full user-space bypass.</li>
+              <li>Pre-allocate connection table memory within huge pages (2 MB / 1 GB pages) to reduce Translation Lookaside Buffer (TLB) misses.</li>
+              <li>Pin worker threads to dedicated CPU cores to reduce scheduler and context-switch overhead.</li>
+            </ul>
+            <p><strong>Result:</strong> Can target 10M+ packets per second on appropriately tuned commodity server hardware, depending on packet size, NIC, CPU, and rule complexity.</p>
+
+            <h4>Connection Inactivity Timeouts</h4>
+            <ContentTable
+              headers={["State", "Illustrative Timeout"]}
+              rows={[
+                { State: "TCP Established state", "Illustrative Timeout": "300 seconds is an illustrative default." },
+                { State: "TCP TIME_WAIT state", "Illustrative Timeout": "120 seconds is an illustrative value and is operating-system dependent." },
+                { State: "UDP stream state", "Illustrative Timeout": "30 seconds is an illustrative default." }
+              ]}
+            />
+            <p>Aggressive timeouts reclaim table capacity quickly, but risk resetting connections for slow or idle clients.</p>
+
+            <h4>SNAT Port Exhaustion</h4>
+            <p>NAT mode consumes source ports for each source-IP and destination tuple. At high fan-out, use multiple source IPs or equivalent port allocation strategies and monitor available SNAT ports to avoid ephemeral-port exhaustion.</p>
+
+            <h4>Connection Table High Availability Synchronization</h4>
+            <p>The active load balancer replicates active connection state records to the standby node through a dedicated low-latency state replication channel.</p>
+            <p>A production design can target synchronization for more than 99% of established connection states, but any unsynchronized flows may still reset during failover. Any missing connection states receive TCP RST packets, prompting clean client-side reconnection.</p>
+            <p>Under Direct Server Return (DSR), no return connection table is maintained at the load balancer, simplifying failover mechanics while the inbound path still depends on the active node.</p>
           </section>
 
           <section>
             <h3>Maglev Lookup and Bounded Load Spillover</h3>
-            <CodeBlock language="text" code={maglevHashing} />
+            <h4>Limitations of Standard Ring Consistent Hashing</h4>
+            <p>Standard hash rings can produce significant imbalance when a node sits after a large gap on the ring. For example, Server S3 might receive 40% of traffic while S1 and S2 each receive 30%.</p>
+            <p>While adding virtual nodes improves balance, it requires 100 to 200 virtual nodes per server, increasing memory and requiring O(log N) binary searches per lookup.</p>
+
+            <h4>Google Maglev Lookup Table Construction</h4>
+            <p>Precompute a lookup table of prime size M, typically M = 65537 entries. Each backend server generates a deterministic permutation preference list across table indices:</p>
+            <FormulaList items={[
+              { formula: String.raw`\mathrm{preference}[i] = (\mathrm{offset} + i \times \mathrm{skip}) \bmod M` },
+              { formula: String.raw`\mathrm{offset} = \mathrm{hash1}(\mathrm{backend\_name}) \bmod M` },
+              { formula: String.raw`\mathrm{skip} = \mathrm{hash2}(\mathrm{backend\_name}) \bmod (M - 1) + 1` }
+            ]} />
+
+            <h4>Table Population Algorithm</h4>
+            <p>Iterate round robin through all backend servers, allowing each server to claim its next preferred unoccupied table index until all M slots are filled:</p>
+            <FlowList items={[
+              { title: "Iteration 0", children: "Backend A claims its highest preference available slot." },
+              { title: "Iteration 1", children: "Backend B claims its highest preference available slot." },
+              { title: "Iteration 2", children: "Backend C claims its highest preference available slot." },
+              { title: "Continue", children: "Continue round-robin allocation until all M slots are occupied." }
+            ]} />
+
+            <h4>Packet Routing Lookup</h4>
+            <Formula>{String.raw`\mathrm{backend} = \mathrm{table}[\mathrm{hash}(\mathrm{5\text{-}tuple}) \bmod M]`}</Formula>
+
+            <h4>Key Architectural Properties</h4>
+            <ul>
+              <li><strong>Minimal Disruption</strong>: Adding or removing 1 backend out of N instances moves only roughly 1/N of total table entries.</li>
+              <li><strong>Near-Perfect Uniformity</strong>: Each backend receives approximately floor(M/N) or ceil(M/N) table entries for an evenly built table.</li>
+              <li><strong>Sub-Microsecond Speed</strong>: Direct array indexing provides O(1) lookup time. A 65,537-entry table can remain cache-friendly when the stored backend reference is compact.</li>
+            </ul>
+
+            <h4>Bounded Loads Enforcement</h4>
+            <p>Enforces a target upper load bound: no backend server should receive more than (1 + epsilon) * average_load, where epsilon is typically 0.25 (targeting a cap of 25% over average when capacity allows).</p>
+            <FlowList items={[
+              { title: "Check capacity", children: "If the hashed backend target exceeds its capacity bound, the load balancer walks sequentially to the next backend in the preference list." },
+              { title: "Find available capacity", children: "Repeats until locating an instance operating below the capacity threshold." }
+            ]} />
+            <p><strong>Outcome:</strong> Limits workload skew while retaining the connection stability of consistent hashing. If every backend is at capacity, admission control and load shedding still protect the tier.</p>
           </section>
 
           <section>
             <h3>Defense in Depth: Reducing Single Points of Failure</h3>
-            <CodeBlock language="text" code={defenseInDepth} />
+            <h4>Tier 1: Local Active-Passive Redundancy (VRRP and Keepalived)</h4>
+            <p>Two load balancer nodes share a common Virtual IP address (VIP). The active node processes all incoming network traffic. The passive standby node monitors the active instance using heartbeats sent every 1 second.</p>
+            <p>If the active node fails, the passive node broadcasts a gratuitous ARP to claim the VIP within about 3 seconds. New connections resume through the same VIP. Established NAT flows can still reset unless connection state is synchronized.</p>
+            <ul>
+              <li><strong>Advantages</strong>: Simple and widely used operational model.</li>
+              <li><strong>Trade-offs</strong>: Standby node remains idle during normal operations (50% hardware utilization), and failover can cause a 1 to 3 second drop in active TCP connections.</li>
+            </ul>
+
+            <h4>Tier 2: Active-Active Clustering with DNS Round Robin</h4>
+            <p>Authoritative DNS returns multiple load balancer IP addresses (for example, 10.0.0.1 and 10.0.0.2). All load balancer nodes process production traffic simultaneously. If a node fails, automated DNS health probes remove the failing IP address from the record set.</p>
+            <ul>
+              <li><strong>Advantages</strong>: 100% hardware utilization across all provisioned nodes under normal operation.</li>
+              <li><strong>Trade-offs</strong>: Recursive resolver and client DNS caching can delay failover until cached records expire, and DNS round robin does not adapt dynamically to backend load variations.</li>
+            </ul>
+
+            <h4>Tier 3: Anycast BGP Routing</h4>
+            <p>Multiple load balancer clusters advertise the identical public IP address using Border Gateway Protocol (BGP). Internet routers select a path according to routing policy and network topology, which often brings traffic to a nearby healthy load balancer cluster. If an entire cluster fails, BGP route withdrawals cause upstream routers to reconverge traffic to the next nearest cluster.</p>
+            <ul>
+              <li><strong>Advantages</strong>: Automated, network-level failover within 10 to 30 seconds with natural geographic distribution.</li>
+              <li><strong>Trade-offs</strong>: Requires BGP-capable network infrastructure, and convergence time depends on the network and policy configuration. The illustrative design assumes 10 to 30 seconds during routing shifts.</li>
+            </ul>
+            <p>Commonly used by large-scale edge networks and implemented by several infrastructure platforms. Cloud providers may abstract the same global routing ideas behind managed products.</p>
+
+            <h4>Tier 4: Distributed Sidecar Data Plane (Service Mesh)</h4>
+            <p>Augments centralized internal load balancing with decentralized Envoy sidecar proxies deployed alongside each application instance. Client applications dispatch requests to their local sidecar, which performs client-side load balancing, service discovery, and circuit breaking directly.</p>
+            <ul>
+              <li><strong>Advantages</strong>: Moves much of the east-west load balancing and resiliency work into the service data plane, reducing centralized proxy bottlenecks for internal traffic.</li>
+              <li><strong>Trade-offs</strong>: Increases operational complexity and consumes additional CPU and memory resources per container pod.</li>
+            </ul>
+            <p>Commonly deployed in Kubernetes environments with service mesh control planes such as Istio or Linkerd.</p>
           </section>
         </div>
       ),

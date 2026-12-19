@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1, diagram2 } from "./ascii";
@@ -102,7 +102,7 @@ export const content: ConceptContent = {
           </div>
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Don't recite "pick two of three" and stop. Interviewers want to hear which operations are CP vs AP in your design. A shopping cart can be AP while the payment ledger stays CP. Mention PACELC if they push on normal-operation latency.</p>
+            <p className="concept-subsection">Don&apos;t recite &ldquo;pick two of three&rdquo; and stop. Interviewers want to hear which operations are CP vs AP in your design. A shopping cart can be AP while the payment ledger stays CP. Mention PACELC if they push on normal-operation latency.</p>
           </div>
         </div>
       )
@@ -137,7 +137,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: quorum overlap. <strong>Step 1 (normal path):</strong> the client writes to W nodes and reads from R nodes, and when R + W &gt; N, reads see the latest write. <strong>Step 2 (partition hits):</strong> the network splits replicas into minority and majority camps. <strong>Step 3 (CP choice):</strong> minority-side writes fail, so clients get errors but no stale commits. <strong>Step 4 (AP choice):</strong> both sides accept writes, and reconciliation happens after the heal. <strong>Step 5 (name per operation):</strong> the cart is AP and the payment ledger is CP, which gives mixed models in one system.</p>
+          <p>Evaluate quorum overlap and the CP or AP choice for each operation when a partition occurs.</p>
+          <FlowList
+            items={[
+              { title: "Normal path.", children: <>The client writes to W nodes and reads from R nodes, and when R + W &gt; N, reads see the latest write.</> },
+              { title: "Partition hits.", children: "The network splits replicas into minority and majority camps." },
+              { title: "CP choice.", children: "Minority-side writes fail, so clients get errors but no stale commits." },
+              { title: "AP choice.", children: "Both sides accept writes, and reconciliation happens after the heal." },
+              { title: "Name per operation.", children: "The cart is AP and the payment ledger is CP, which gives mixed models in one system." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
 
           <h3>CAP Under Network Partition</h3>
@@ -165,7 +174,7 @@ export const content: ConceptContent = {
         
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Do not recite "pick two of three" and stop. Say which operations are CP vs AP in your design, because that single move separates memorization from engineering judgment.</p>
+            <p className="concept-subsection">Do not recite &ldquo;pick two of three&rdquo; and stop. Say which operations are CP vs AP in your design, because that single move separates memorization from engineering judgment.</p>
           </div>
         </div>
       )

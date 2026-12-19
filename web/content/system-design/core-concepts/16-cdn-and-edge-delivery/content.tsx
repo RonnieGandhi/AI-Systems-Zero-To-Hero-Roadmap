@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1, diagram2, diagram3 } from "./ascii";
@@ -133,7 +133,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: a cache miss and hit. <strong>Step 1 (DNS):</strong> geo-DNS or Anycast resolves to the nearest edge PoP. <strong>Step 2 (edge lookup):</strong> the PoP checks its local cache for the object key. <strong>Step 3 (cache hit):</strong> serve from the edge, so the origin is never touched. <strong>Step 4 (cache miss):</strong> the edge fetches from an origin shield or the origin directly, then stores with a TTL. <strong>Step 5 (invalidation):</strong> use a purge API or versioned URLs when content changes.</p>
+          <p>A request takes the edge-hit path or fetches through the origin on a miss.</p>
+          <FlowList
+            items={[
+              { title: "DNS", children: "Geo-DNS or Anycast resolves to the nearest edge PoP." },
+              { title: "Edge lookup", children: "The PoP checks its local cache for the object key." },
+              { title: "Cache hit", children: "Serve from the edge, so the origin is never touched." },
+              { title: "Cache miss", children: "The edge fetches from an origin shield or the origin directly, then stores with a TTL." },
+              { title: "Invalidation", children: "Use a purge API or versioned URLs when content changes." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
           
           <h3>The Request Flow</h3>
@@ -257,10 +266,10 @@ export const content: ConceptContent = {
           <h3>Cache Key Normalization & Vary Headers</h3>
           <p >The primary way to optimize CDN hit ratio is normalized cache keys. If clients send varied query params (like tracking analytics tokens: <code>?utm_source=x</code>), the CDN will treat each as a separate key, dropping your hit ratio to 0%.</p>
           <p ><strong>Normalization:</strong> At the edge, the proxy rewrites incoming request keys, stripping tracking parameters and sorting the remaining arguments before checking the cache.</p>
-          <p ><strong>Vary Headers:</strong> When serving dynamic responses (like compression formats <code>gzip</code> vs <code>brotli</code>), the origin returns <code>Vary: Accept-Encoding</code>. This instructs the CDN to cache distinct variants for the exact same URL based on the client's capabilities.</p>
+          <p ><strong>Vary Headers:</strong> When serving dynamic responses (like compression formats <code>gzip</code> vs <code>brotli</code>), the origin returns <code>Vary: Accept-Encoding</code>. This instructs the CDN to cache distinct variants for the exact same URL based on the client&apos;s capabilities.</p>
           
           <h3>Anycast Routing Mechanics</h3>
-          <p >Anycast is a network routing technique where multiple physical machines globally advertise the exact same IP address using the BGP (Border Gateway Protocol) routing mesh. When a user requests your site, internet routers naturally forward the packets to the topologically closest hop. This routes users to a nearby PoP in network terms without relying on geo-DNS, although BGP "closest" is not always geographically closest, and a route change can shift a user mid-connection.</p>
+          <p >Anycast is a network routing technique where multiple physical machines globally advertise the exact same IP address using the BGP (Border Gateway Protocol) routing mesh. When a user requests your site, internet routers naturally forward the packets to the topologically closest hop. This routes users to a nearby PoP in network terms without relying on geo-DNS, although BGP &ldquo;closest&rdquo; is not always geographically closest, and a route change can shift a user mid-connection.</p>
 
           <h3>Edge Compute & Serverless Functions</h3>
           <p >Modern CDNs (Cloudflare Workers, Fastly Compute, AWS Lambda@Edge) allow running lightweight JavaScript/Rust code directly inside Edge PoPs. Rather than just returning cached files, you can execute logic at the edge: (1) authenticating API tokens, (2) performing A/B testing splits, (3) dynamically resizing images, or (4) stitching personalized HTML templates (SSI) with low added latency.</p>

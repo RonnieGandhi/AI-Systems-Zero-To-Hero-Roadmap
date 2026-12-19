@@ -15,20 +15,21 @@ const capacityRows = [
   { metric: "Target latency", calculation: "Given", value: "2-5 seconds (LL-HLS)" },
 ];
 
-const kafkaEventDesign = `Topic: live-stream-events
-  Partitions: 64 (partition by stream_id)
-  Key: stream_id
-  Retention: 3 days
+const kafkaEventDesign = `topic: live-stream-events
+  partitions: 64
+  partition_key: stream_id
+  retention: 3 days
 
-Producer: Ingest server → publishes stream-started, stream-stopped, quality-dropped
-Consumers:
-  1. chat-fanout: Flink 100ms tumbling window batch → push to WS subscribers
-  2. moderation: auto-flag banned words, spam velocity → moderation-events
-  3. vod-archive: persist chat alongside VOD recording in S3
+producer: Ingest server → publishes stream-started, stream-stopped, quality-dropped
+consumer_groups:
+  chat-fanout: Flink 100ms tumbling window batch → push to WS subscribers
+  moderation: auto-flag banned words, spam velocity → moderation-events
+  vod-archive: persist chat alongside VOD recording in S3
 
-Topic: chat-messages (partition by channel_id, 256 partitions)
-Topic: clip-requests: async highlight clip generation
-Topic: stream-metrics (ingest bitrate, dropped frames, viewer count)`;
+related_topics:
+  chat-messages: partition by channel_id, 256 partitions
+  clip-requests: async highlight clip generation
+  stream-metrics: ingest bitrate, dropped frames, viewer count`;
 
 export const content: ProblemContent = {
   slug: "61-live-streaming-platform",
@@ -153,7 +154,7 @@ export const content: ProblemContent = {
             <li><strong>High Availability</strong>: 99.99% for video playback. Stream MUST NOT drop during failover</li>
             <li><strong>Massive Scalability</strong>: 100K concurrent streams, 50M concurrent viewers</li>
             <li><strong>Cost Efficient</strong>: Video bandwidth is the primary cost center. Optimize CDN usage</li>
-            <li><strong>Smooth Playback</strong>: Zero buffering, with ABR smoothly adapts to viewer's network</li>
+            <li><strong>Smooth Playback</strong>: Zero buffering, with ABR smoothly adapts to viewer&apos;s network</li>
             <li><strong>Chat Consistency</strong>: Chat messages in chronological order. Rate-limited per user</li>
           </ul>
         </>
@@ -237,9 +238,9 @@ export const content: ProblemContent = {
             <p><strong>How to reduce</strong>:</p>
             <ol>
               <li><strong>Shorter segments</strong> (2s instead of 6): Reduces segment wait from 6s to 2s, but adds more HTTP requests and less CDN cache efficiency.</li>
-              <li><strong>LL-HLS with Partial Segments ⭐</strong>: Push 200ms "partial" segments instead of waiting for full 2-second segments. Client downloads partials as produced. Latency: encoder buffer (2s) + partial (0.2s) + CDN (0.5s) + player (0.5s) = ~3 seconds.</li>
+              <li><strong>LL-HLS with Partial Segments ⭐</strong>: Push 200ms &quot;partial&quot; segments instead of waiting for full 2-second segments. Client downloads partials as produced. Latency: encoder buffer (2s) + partial (0.2s) + CDN (0.5s) + player (0.5s) = ~3 seconds.</li>
               <li><strong>HTTP/2 Server Push</strong>: Server pushes new partials without client polling.</li>
-              <li><strong>Preload hints</strong>: Client pre-connects and waits for the next partial before it's ready.</li>
+              <li><strong>Preload hints</strong>: Client pre-connects and waits for the next partial before it&apos;s ready.</li>
             </ol>
             <ContentTable
               headers={["Method", "Latency"]}
@@ -268,13 +269,13 @@ export const content: ProblemContent = {
 
           <section>
             <h3>VOD: Automatic Stream Archive</h3>
-            <p>During live stream: HLS segments are copied to S3 "vod-archive" bucket. After stream ends: generate complete HLS manifest, DASH manifest, thumbnail, optionally split into chapters, run content moderation, and make available for on-demand playback.</p>
+            <p>During live stream: HLS segments are copied to S3 &quot;vod-archive&quot; bucket. After stream ends: generate complete HLS manifest, DASH manifest, thumbnail, optionally split into chapters, run content moderation, and make available for on-demand playback.</p>
             <p>Storage: 800 TB/day. Retention: 60 days (Twitch standard). Cost optimization: first 7 days on S3 Standard, 7-60 days on S3 Infrequent Access (50% cheaper).</p>
-            <p><strong>Clips</strong>: When a viewer clicks "Clip", the system captures the last 60 seconds from the HLS segments, concatenates them into an MP4, transcodes it to the clip format, and stores it permanently.</p>
+            <p><strong>Clips</strong>: When a viewer clicks &quot;Clip&quot;, the system captures the last 60 seconds from the HLS segments, concatenates them into an MP4, transcodes it to the clip format, and stores it permanently.</p>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
 
         </div>
@@ -410,20 +411,30 @@ CREATE TABLE streams (
           </section>
           <section>
             <h3>Redis: Live State</h3>
-            <CodeBlock language="text" code={`stream:{channel_id}    → Hash { stream_id, title, category, started_at, ingest_server, manifest_url, status }
-viewers:{stream_id}    → INT (INCR/DECR on connect/disconnect)
-stream_key:{key}       → channel_id
-chat_rate:{user_id}:{channel_id}  → INT (INCR, check < 1 per 1.5 sec)
-chat_banned:{channel_id}  → SET of user_ids
-live_streams:{category}  → Sorted Set { channel_id: viewer_count }`} />
+            <ContentTable
+              headers={["Key", "Type and value"]}
+              rows={[
+                { Key: "stream:{channel_id}", "Type and value": "Hash { stream_id, title, category, started_at, ingest_server, manifest_url, status }" },
+                { Key: "viewers:{stream_id}", "Type and value": "INT (INCR/DECR on connect/disconnect)" },
+                { Key: "stream_key:{key}", "Type and value": "channel_id" },
+                { Key: "chat_rate:{user_id}:{channel_id}", "Type and value": "INT (INCR, check < 1 per 1.5 sec)" },
+                { Key: "chat_banned:{channel_id}", "Type and value": "SET of user_ids" },
+                { Key: "live_streams:{category}", "Type and value": "Sorted Set { channel_id: viewer_count }" },
+              ]}
+            />
           </section>
           <section>
             <h3>Kafka Topics</h3>
-            <CodeBlock language="text" code={`Topic: stream-events         (stream started, ended, title changed)
-Topic: chat-messages          (partitioned by channel_id for ordering)
-Topic: viewer-events          (join, leave: for viewer count)
-Topic: clip-requests          (async clip generation)
-Topic: moderation-events      (ban, timeout, message delete)`} />
+            <ContentTable
+              headers={["Topic", "Purpose"]}
+              rows={[
+                { Topic: "stream-events", Purpose: "Stream started, ended, title changed" },
+                { Topic: "chat-messages", Purpose: "Partitioned by channel_id for ordering" },
+                { Topic: "viewer-events", Purpose: "Join, leave: for viewer count" },
+                { Topic: "clip-requests", Purpose: "Async clip generation" },
+                { Topic: "moderation-events", Purpose: "Ban, timeout, message delete" },
+              ]}
+            />
           </section>
           <section>
             <h3>S3: Video Storage</h3>
@@ -528,9 +539,9 @@ Bucket: clips (permanent)
           </section>
 
           <section>
-            <h3>Viewer Count: Why It's Harder Than You Think</h3>
+            <h3>Viewer Count: Why It&apos;s Harder Than You Think</h3>
             <p><strong>Approach 1: Central counter (Redis INCR/DECR)</strong>: 50M viewers connecting/disconnecting causes millions of Redis ops/sec. WebSocket crashes inflate count (no DECR). Not recommended.</p>
-            <p><strong>Approach 2: Periodic sweep ⭐ (Twitch's approach)</strong>: Each WS server reports per-stream count every 10 seconds. Aggregator sums reports. Self-correcting (if server crashes, it stops reporting). 10-second staleness is acceptable ("145K viewers" doesn't need to be exact).</p>
+            <p><strong>Approach 2: Periodic sweep ⭐ (Twitch&apos;s approach)</strong>: Each WS server reports per-stream count every 10 seconds. Aggregator sums reports. Self-correcting (if server crashes, it stops reporting). 10-second staleness is acceptable (&quot;145K viewers&quot; doesn&apos;t need to be exact).</p>
             <p><strong>Approach 3: HyperLogLog</strong>: For unique viewer count (not concurrent). 12 KB per stream regardless of viewer count, ±0.81% error.</p>
           </section>
 

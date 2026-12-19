@@ -2,20 +2,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, znodeTreeAscii, zabAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
-
-const readWritePaths = `Write Path:
-1. Client sends write to any node.
-2. If node is a Follower, it forwards the write to the Leader.
-3. Leader executes ZAB protocol (Propose -> Ack -> Commit).
-4. Once committed, Leader applies it to memory and replies to the client.
-
-Read Path:
-1. Client sends read to the node it is connected to (Leader, Follower, or Observer).
-2. The node reads directly from its local in memory Znode tree.
-3. Reads are fast, but a follower may return slightly stale data until it processes the latest commit.
-   (If the client needs the latest committed state before a read, it can issue 'sync()' to synchronize that server first).`;
-
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 
 const zkApiExample = `// 1. Authenticate, then create an Ephemeral ZNode
 // CREATOR_ALL_ACL grants permissions to the authenticated creator
@@ -367,7 +354,7 @@ export const content: ProblemContent = {
             <p>
               ZAB is ZooKeeper&apos;s leader based atomic broadcast protocol for replicating an ordered transaction history across the ensemble. It combines leader establishment, recovery, and broadcast. See our guide on <Link prefetch={false} href="/system-design/core-concepts/08-replication-failover-and-leader-election" className="content-internal-link">Replication, Failover, and Leader Election</Link>.
             </p>
-            <CodeBlock language="text" code={zabAscii} />
+            <AsciiDiagram diagram={zabAscii} />
             <p>
               During leader recovery, the new leader establishes the current epoch and reconciles follower histories before new proposals are accepted. Normal transaction broadcasting resumes only after recovery completes, which prevents an old leader from advancing a conflicting history.
             </p>
@@ -381,7 +368,19 @@ export const content: ProblemContent = {
             <p>
               Write and read paths provide distinct consistency guarantees. Updates are totally ordered and committed through the Leader, while reads from Followers may be slightly stale unless the client synchronizes the target server first. Explore the trade-offs further in <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and Consistency Models</Link>.
             </p>
-            <CodeBlock language="text" code={readWritePaths} />
+            <h4>Write Path</h4>
+            <FlowList items={[
+              { title: "Send the write", children: "The client sends a write to any node." },
+              { title: "Forward to the Leader", children: "If the node is a Follower, it forwards the write to the Leader." },
+              { title: "Replicate with ZAB", children: "The Leader executes the ZAB protocol through proposal, acknowledgement, and commit." },
+              { title: "Apply and reply", children: "Once committed, the Leader applies the write to memory and replies to the client." },
+            ]} />
+            <h4>Read Path</h4>
+            <FlowList items={[
+              { title: "Read the connected node", children: "The client sends a read to its connected Leader, Follower, or Observer." },
+              { title: "Read local memory", children: "The node reads directly from its local in memory Znode tree." },
+              { title: "Account for replication lag", children: <>Reads are fast, but a Follower may return slightly stale data until it processes the latest commit. If the client needs the latest committed state before a read, it can issue <code>sync()</code> to synchronize that server first.</> },
+            ]} />
             <p>
               <strong>Wait, aren&apos;t reads stale?</strong> Yes. ZooKeeper provides <em>Sequential Consistency</em> rather than simultaneous identical views for all clients. A follower or Observer can return older state than the Leader, but a client does not observe an update it has already seen being rolled back. When the client needs the latest committed state before a read, it can call <code>sync()</code> and then read from that server.
             </p>
@@ -448,7 +447,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>ZooKeeper provides a simple, file system like API. These primitives are combined to build distributed mechanisms such as locks, leader election, service discovery, and configuration management.</p>
-          <CodeBlock language="text" code={zkApiExample} />
+          <CodeBlock language="java" code={zkApiExample} />
           <ul>
             <li><strong>Watches</strong>: Classic watches are one time triggers. Persistent watches can remain installed across multiple changes.</li>
             <li><strong>Versions</strong>: A client can pass the last known version for compare and set semantics. If another client modified the znode concurrently, the conditional write fails.</li>
@@ -465,7 +464,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>The entire data tree is stored in RAM for extreme read performance. Each node in the tree is called a <strong>ZNode</strong>.</p>
-          <CodeBlock language="text" code={znodeDataModel} />
+          <CodeBlock language="cpp" code={znodeDataModel} />
           <ul>
             <li><strong>Ephemeral Nodes</strong>: Tied to the client session. If the client crashes and its session expires after missed heartbeats, ZooKeeper automatically deletes the node. Crucial for Service Discovery.</li>
             <li><strong>Sequential Naming</strong>: ZooKeeper appends a monotonically increasing 10 digit sequence suffix within the same parent namespace. Distributed lock contenders use that ordering and watch only their immediate predecessor.</li>
@@ -549,7 +548,7 @@ export const content: ProblemContent = {
             <h3>ZAB vs. Raft vs. Paxos</h3>
             <p>
               <strong>Paxos</strong>: A family of consensus protocols that establishes the core quorum based safety model, but is often harder to implement and explain than Raft. <br />
-              <strong>Raft (etcd)</strong>: Designed for understandability. Membership changes go through the log one server at a time (etcd uses single step changes, while joint consensus is the paper's other option). Strongly consistent reads by default. <br />
+              <strong>Raft (etcd)</strong>: Designed for understandability. Membership changes go through the log one server at a time (etcd uses single step changes, while joint consensus is the paper&apos;s other option). Strongly consistent reads by default. <br />
               <strong>ZAB (ZooKeeper)</strong>: A leader based atomic broadcast protocol tailored to ZooKeeper&apos;s primary backup state machine replication model. It orders transactions through the leader and uses a recovery phase to reconcile follower histories before new proposals resume after leadership changes.
             </p>
           </section>

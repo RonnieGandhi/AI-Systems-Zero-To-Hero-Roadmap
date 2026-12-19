@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, Formula } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -85,7 +85,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="mb-2">A single SHA-256 of a 1 TB file changes if <em>any</em> byte changes, but comparing two hashes cannot pinpoint <em>where</em> they diverge. Merkle trees enable O(log N) divergence detection. The <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> problem uses Merkle trees for anti-entropy repair across replicas.</p>
+          <p className="mb-2">A single SHA-256 of a 1 TB file changes if <em>any</em> byte changes, but comparing two hashes cannot pinpoint <em>where</em> they diverge. Merkle trees enable <Formula inline>{String.raw`O(\log N)`}</Formula> divergence detection. The <Link prefetch={false} href="/system-design/problems/03-key-value-store" className="content-internal-link">Key-Value Store</Link> problem uses Merkle trees for anti-entropy repair across replicas.</p>
           <div >
             <div >
               <p className="font-bold concept-subsection">👑 Root Hash Identity</p>
@@ -97,7 +97,7 @@ export const content: ConceptContent = {
             </div>
             <div >
               <p className="font-bold concept-subsection">🛡️ Lightweight Verification</p>
-              <p className="concept-subsection">Prove block membership (Merkle Proof) to a client by sending only $O(\log N)$ sibling hashes along the path to the root, saving bandwidth.</p>
+              <p className="concept-subsection">Prove block membership (Merkle Proof) to a client by sending only <Formula inline>{String.raw`O(\log N)`}</Formula> sibling hashes along the path to the root, saving bandwidth.</p>
             </div>
           </div>
           <div className="concept-subsection">
@@ -137,12 +137,19 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: anti-entropy sync. <strong>Step 1 (build tree):</strong> compute leaf hashes per key or block, where each parent is hash(left || right). <strong>Step 2 (compare roots):</strong> replicas exchange root hashes, and a match means identical. <strong>Step 3 (descend):</strong> on a mismatch, compare child hashes to find the divergent subtree. <strong>Step 4 (sync):</strong> transfer only the differing blocks, which is O(log n) comparisons rather than an O(n) full scan. <strong>Step 5 (verify):</strong> the client verifies the inclusion proof along the path to the root.</p>
+          <p>Anti-entropy sync has five steps:</p>
+          <ol>
+            <li><strong>Build the tree</strong>: Hash each key or block, then hash each pair of child hashes to form its parent.</li>
+            <li><strong>Compare roots</strong>: Replicas exchange root hashes. Matching roots mean the datasets agree.</li>
+            <li><strong>Descend on mismatch</strong>: Compare child hashes only along branches that differ.</li>
+            <li><strong>Sync changed blocks</strong>: Transfer only the differing leaves instead of scanning the full dataset.</li>
+            <li><strong>Verify the proof</strong>: The client checks the sibling hashes along the path to the root.</li>
+          </ol>
           <AsciiDiagram diagram={diagram1} />
         
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Contrast it with a full checksum scan by saying "compare root hashes first, descend only on mismatch." That O(log n) argument is what interviewers want.</p>
+            <p className="concept-subsection">A full checksum detects that a file changed but not where it changed. Compare root hashes first and descend only on mismatch to avoid transferring the whole dataset.</p>
           </div>
         </div>
       )
@@ -237,16 +244,16 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>Merkle Log Membership Proofs</h3>
-          <p >To verify that a specific transaction block $T$ is present in a huge database ledger without downloading all transactions, Merkle Trees generate a **Log Membership Proof**:</p>
+          <p >To verify that a specific transaction block <Formula inline>T</Formula> is present in a huge database ledger without downloading all transactions, Merkle Trees generate a **Log Membership Proof**:</p>
           <ol className="list-decimal pl-4 space-y-1">
-            <li>Suppose a client holds <strong>Block B</strong> (leaf hash $H_B$) and wants to verify inclusion against the trusted root.</li>
-            <li>The server returns only <strong>sibling hashes</strong> along the path: $H_A$ (sibling leaf) and $H_CD$ (sibling branch).</li>
+            <li>Suppose a client holds <strong>Block B</strong> (leaf hash <Formula inline>H_B</Formula>) and wants to verify inclusion against the trusted root.</li>
+            <li>The server returns only <strong>sibling hashes</strong> along the path: <Formula inline>H_A</Formula> (sibling leaf) and <Formula inline>{String.raw`H_{CD}`}</Formula> (sibling branch).</li>
             <li>The client computes:
-              <CodeBlock language="text" code="H_AB  = H(H_A ‖ H_B)\nComputed_Root = H(H_AB ‖ H_CD)" />
+              <Formula>{String.raw`H_{AB} = H(H_A \parallel H_B), \qquad \mathrm{Computed\_Root} = H(H_{AB} \parallel H_{CD})`}</Formula>
             </li>
             <li>If `Computed_Root` matches the trusted public Root Hash, the client has proof of block inclusion, which holds as long as the hash function is collision resistant.</li>
           </ol>
-          <p >For a tree of $N$ blocks, this proof payload is small, requiring only $O(\log_2 N)$ sibling hashes. With N = 1,000,000 blocks the tree has about 20 levels, so the proof is 20 hashes. At 32 bytes per SHA-256 hash that is 640 bytes, vs downloading all 1,000,000 blocks. With N = 4 as in the diagram, the proof is 2 hashes, which matches the example above.</p>
+          <p >For a tree of <Formula inline>N</Formula> blocks, this proof payload is small, requiring only <Formula inline>{String.raw`O(\log_2 N)`}</Formula> sibling hashes. With N = 1,000,000 blocks the tree has about 20 levels, so the proof is 20 hashes. At 32 bytes per SHA-256 hash that is 640 bytes, vs downloading all 1,000,000 blocks. With N = 4 as in the diagram, the proof is 2 hashes, which matches the example above.</p>
         </div>
       )
     }

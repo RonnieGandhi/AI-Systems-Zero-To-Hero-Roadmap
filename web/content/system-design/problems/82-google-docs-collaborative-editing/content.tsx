@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -373,15 +373,14 @@ export const content: ProblemContent = {
             <p>
               A session starts when a user opens the document and ends when the last editor leaves. The steps below follow one document from cold start to eviction.
             </p>
-            <CodeBlock language="text" code={`1. User opens doc -> authenticate and authorize -> gateway routes by hash(doc_id) to the shard's owner
-2. If doc not in memory -> load latest snapshot from PostgreSQL
-                         -> replay ops from Cassandra since snapshot_seq (at most 1,000)
-                         -> build in-memory state
-3. User types -> client applies locally and sends an op over WebSocket (one batch in flight)
-4. Server dedupes by client_seq, transforms against ops since base_server_seq, assigns server_seq,
-   writes to Cassandra (LOCAL_QUORUM), acknowledges the sender, then broadcasts
-5. Every 1,000 ops or 5 min -> write a snapshot (with per-client high-water marks)
-6. Last user leaves -> after 5 min idle, snapshot and evict from memory`} />
+            <FlowList items={[
+              { title: "Open the document.", children: <>Authenticate and authorize, then the gateway routes by <code>hash(doc_id)</code> to the shard&apos;s owner.</> },
+              { title: "Cold-start if needed.", children: <>If the doc is not in memory, load the latest snapshot from PostgreSQL, replay ops from Cassandra since <code>snapshot_seq</code> (at most 1,000), then build in-memory state.</> },
+              { title: "Edit locally and send.", children: "When the user types, the client applies locally and sends an op over WebSocket (one batch in flight)." },
+              { title: "Order, persist and broadcast.", children: <>The server dedupes by <code>client_seq</code>, transforms against ops since <code>base_server_seq</code>, assigns <code>server_seq</code>, writes to Cassandra (<code>LOCAL_QUORUM</code>), acknowledges the sender, then broadcasts.</> },
+              { title: "Checkpoint.", children: "Every 1,000 ops or 5 min, write a snapshot with per-client high-water marks." },
+              { title: "Evict.", children: "After the last user leaves and 5 min idle, snapshot and evict from memory." },
+            ]} />
           </section>
         </div>
       ),
@@ -397,44 +396,32 @@ export const content: ProblemContent = {
             <p>
               Operational Transformation shifts one operation so it still means the same thing after a concurrent operation has been applied. The server applies operations in arrival order, assigns server_seq, and transforms each incoming operation against the ones it has not seen. Each client also transforms incoming operations against its own unacknowledged ones. The example shows both sides converging.
             </p>
-            <CodeBlock language="text" code={`Document at revision 100: "abcdefgh"
-  User A: insert("X", 5)   based on revision 100
-  User B: delete(3, len 1) based on revision 100   (removes "d")
-
-Server order:
-  A arrives first -> applied as server_seq 101 -> "abcdeXfgh"
-  B arrives second, based on 100 -> transform against A's insert:
-    3 is before 5, so delete(3) is unchanged -> applied as server_seq 102 -> "abceXfgh"
-
-Clients:
-  A's client has "abcdeXfgh" and receives delete(3) -> "abceXfgh"
-  B's client has "abcefgh" (already deleted) and receives insert("X", 5)
-    transforms it against its own delete(3): 5 is after 3, so it becomes insert("X", 4) -> "abceXfgh"
-
-Both converge to "abceXfgh". Two inserts at the same position need a tie-break such as user id.`} />
+            <p>The document starts at revision 100 as <code>abcdefgh</code>. User A submits <code>insert(&quot;X&quot;, 5)</code> and User B submits <code>delete(3, len 1)</code>, both based on revision 100. The delete removes <code>d</code>.</p>
+            <FlowList items={[
+              { title: "Apply A on the server.", children: <>A arrives first and is applied as <code>server_seq 101</code>, producing <code>abcdeXfgh</code>.</> },
+              { title: "Transform B on the server.", children: <>B arrives second, based on revision 100. Position 3 is before A&apos;s insert at 5, so <code>delete(3)</code> is unchanged. It is applied as <code>server_seq 102</code>, producing <code>abceXfgh</code>.</> },
+              { title: "Apply B to A&apos;s client.", children: <>A&apos;s client has <code>abcdeXfgh</code> and receives <code>delete(3)</code>, producing <code>abceXfgh</code>.</> },
+              { title: "Transform A on B&apos;s client.", children: <>B&apos;s client already deleted the character and has <code>abcefgh</code>. It transforms A&apos;s insert against its own delete: position 5 is after 3, so it becomes <code>insert(&quot;X&quot;, 4)</code>, producing <code>abceXfgh</code>.</> },
+            ]} />
+            <p>Both sides converge to <code>abceXfgh</code>. Two inserts at the same position need a tie-break such as user id.</p>
           </section>
           <section>
             <h3>CRDT Alternative (RGA)</h3>
             <p>
-              A CRDT removes the ordering server by giving every character a stable identity. In the RGA (Replicated Growable Array) design, each element is (uniqueID, value, isDeleted, parentID), and the uniqueID is (siteID, lamportClock), so it is unique and totally ordered. The cost is the metadata on every character and tombstones for deleted text.
+              A CRDT removes the ordering server by giving every character a stable identity. In the RGA (Replicated Growable Array) design, each character is <code>{"(uniqueID, value, isDeleted, parentID)"}</code>, where <code>uniqueID = (siteID, lamportClock)</code> is unique per replica and totally ordered. The cost is the metadata on every character and tombstones for deleted text.
             </p>
-            <CodeBlock language="text" code={`Each character = (uniqueID, value, isDeleted, parentID)
-  uniqueID = (siteID, lamportClock), unique per replica and totally ordered
-
-Two inserts after the same parent: the higher Lamport clock goes first, siteID breaks ties
-Result: the same order on ALL replicas, with no ordering server
-
-Tombstone GC:
-  A deleted character stays as a tombstone until every replica has seen the delete.
-  A client that stays offline holds back cleanup for everyone.`} />
+            <p>For two inserts after the same parent, the higher Lamport clock goes first and <code>siteID</code> breaks ties. The result is the same order on <strong>all</strong> replicas, with no ordering server.</p>
+            <p>A deleted character stays as a tombstone until every replica has seen the delete. A client that stays offline holds back cleanup for everyone.</p>
           </section>
           <section>
             <h3>Collaboration Server Memory Model</h3>
             <p>Per-document memory and the eviction policy matter at scale. Take a snapshot before evicting so a cold start does not replay the whole history.</p>
-            <CodeBlock language="text" code={`In memory: document tree + op log tail (last N ops) + highest client_seq per client_id
-On cold start: PostgreSQL snapshot, then replay Cassandra ops since snapshot_seq
-Hot doc (200 editors): batch ops every 50 ms, send presence batches every 100 ms
-Eviction: LRU after 5 min idle, with a snapshot before the eviction`} />
+            <ContentTable headers={["State or event", "Behavior"]} rows={[
+              { "State or event": "In memory", Behavior: "Document tree + op log tail (last N ops) + highest client_seq per client_id" },
+              { "State or event": "On cold start", Behavior: "PostgreSQL snapshot, then replay Cassandra ops since snapshot_seq" },
+              { "State or event": "Hot doc (200 editors)", Behavior: "Batch ops every 50 ms, send presence batches every 100 ms" },
+              { "State or event": "Eviction", Behavior: "LRU after 5 min idle, with a snapshot before the eviction" },
+            ]} />
           </section>
           <section>
             <h3>Cursor and Presence Sync</h3>
@@ -546,22 +533,21 @@ POST   /api/docs/{doc_id}/export?fmt=pdf Start an async export job`} />
             <p>
               The log is bucketed by document and sequence range so a heavily edited document never creates an unbounded partition. With 1M operations per bucket at about 100 B each, a partition is about 100 MB, which is a common guideline for the largest comfortable partition. A hot document at 1,000 ops per second starts a new bucket about every 1,000 seconds, and a typical document at 10 ops per second needs about 28 hours to fill one. Recovery starts at the snapshot sequence and reads only the buckets it needs. The log does not enforce deduplication, because its primary key is seq_num. Deduplication is done by the collaboration server, using the per-client high-water mark.
             </p>
-            <CodeBlock language="text" code={`Table: operation_log
-  Partition Key: (doc_id, seq_bucket)
-  Clustering Key: seq_num (ASC)
+            <CodeBlock language="sql" code={`CREATE TABLE operation_log (
+  seq_bucket   BIGINT,    -- floor(seq_num / 1,000,000)
+  doc_id       TEXT,
+  seq_num      BIGINT,
+  epoch        BIGINT,    -- shard ownership epoch of the writer
+  user_id      TEXT,
+  op_type      TEXT,      -- 'insert' | 'delete' | 'format'
+  op_data      BLOB,      -- Serialized operation (protobuf)
+  timestamp    TIMESTAMP,
+  client_id    TEXT,
+  client_seq   INT,
+  PRIMARY KEY ((doc_id, seq_bucket), seq_num)
+) WITH CLUSTERING ORDER BY (seq_num ASC);
 
-  seq_bucket   BIGINT   -- floor(seq_num / 1,000,000)
-  doc_id       TEXT
-  seq_num      BIGINT
-  epoch        BIGINT   -- shard ownership epoch of the writer
-  user_id      TEXT
-  op_type      TEXT  -- 'insert' | 'delete' | 'format'
-  op_data      BLOB  -- Serialized operation (protobuf)
-  timestamp    TIMESTAMP
-  client_id    TEXT
-  client_seq   INT
-
-  # Dedupe rule: apply only if client_seq > highest applied for (doc_id, client_id)`} />
+-- Dedupe rule: apply only if client_seq > highest applied for (doc_id, client_id)`} />
           </section>
 
           <section>
@@ -610,16 +596,16 @@ SET shard:owner:{shard_id} "collab-server-17" EX 300`} />
             <p>
               Failure is detected by ZooKeeper, not by the gateway, because only ZooKeeper can fence the old owner. The steps below run per shard, and each document in the shard loads lazily when its first client reconnects.
             </p>
-            <CodeBlock language="text" code={`1. The server's ZooKeeper session expires (about 3 s timeout)
-2. ZooKeeper bumps the epoch of each of its shards and assigns them to other servers
-3. Gateways refresh the shard map, and clients reconnect with exponential backoff and jitter
-4. The new owner loads the latest snapshot from PostgreSQL
-5. It replays operations from Cassandra where seq_num > snapshot_seq (at most about 1,000)
-6. It discards rows with an older epoch beyond what it read, then starts at the next server_seq
-7. Clients resend pending operations, which are deduped by client_seq and transformed
-
-Recovery target: about 5 seconds (3 s detection, then snapshot load and replay)
-A shorter timeout recovers faster but causes false failovers during long GC pauses.`} />
+            <FlowList items={[
+              { title: "Detect the failure.", children: "The server's ZooKeeper session expires (about 3 s timeout)." },
+              { title: "Reassign ownership.", children: "ZooKeeper bumps the epoch of each of its shards and assigns them to other servers." },
+              { title: "Reconnect.", children: "Gateways refresh the shard map, and clients reconnect with exponential backoff and jitter." },
+              { title: "Load the snapshot.", children: "The new owner loads the latest snapshot from PostgreSQL." },
+              { title: "Replay the log.", children: <>It replays operations from Cassandra where <code>seq_num &gt; snapshot_seq</code> (at most about 1,000).</> },
+              { title: "Fence stale writes.", children: <>It discards rows with an older epoch beyond what it read, then starts at the next <code>server_seq</code>.</> },
+              { title: "Resend pending edits.", children: <>Clients resend pending operations, which are deduped by <code>client_seq</code> and transformed.</> },
+            ]} />
+            <p>The recovery target is about 5 seconds (3 s detection, then snapshot load and replay). A shorter timeout recovers faster but causes false failovers during long GC pauses.</p>
           </section>
 
           <section>
@@ -640,13 +626,15 @@ A shorter timeout recovers faster but causes false failovers during long GC paus
           <section>
             <h3>Collaborative Undo/Redo</h3>
             <p>Maintain a per-user undo stack that records that user&apos;s intent rather than a copy of the document. Undo creates a new inverse operation against the current document state, so it does not erase edits made by other users. Permission checks still apply to the generated operation.</p>
-            <CodeBlock language="text" code={`1. User A inserts "X" -> append the operation to A's undo stack
-2. User B edits the same document -> the document state advances
-3. User A presses Undo -> create an inverse operation for A's insert
-4. OT: transform the inverse against the intervening operations before applying
-5. CRDT: emit a new operation that reverts A's mutation while preserving later edits from others
-6. Persist the undo operation in the normal op log so history stays durable
-7. Redo emits another forward operation. Never restore an old snapshot wholesale`} />
+            <FlowList items={[
+              { title: "Record the intent.", children: "User A inserts \"X\", so append the operation to A's undo stack." },
+              { title: "Advance the document.", children: "User B edits the same document, advancing its state." },
+              { title: "Request undo.", children: "When user A presses Undo, create an inverse operation for A's insert." },
+              { title: "Transform under OT.", children: "Transform the inverse against the intervening operations before applying." },
+              { title: "Revert under CRDT.", children: "Emit a new operation that reverts A's mutation while preserving later edits from others." },
+              { title: "Persist normally.", children: "Persist the undo operation in the normal op log so history stays durable." },
+              { title: "Redo as a new edit.", children: "Redo emits another forward operation. Never restore an old snapshot wholesale." },
+            ]} />
           </section>
 
           <section>
@@ -667,14 +655,17 @@ A shorter timeout recovers faster but causes false failovers during long GC paus
             <p>
               Presence is the one place where fan-out can overwhelm a document of 200 editors, so it gets its own arithmetic and its own channel.
             </p>
-            <CodeBlock language="text" code={`Problem: 200 users in a doc, each sending cursor updates at 10/sec
-Raw inbound updates: 200 x 10 = 2K cursor updates/sec
-Naive fanout: 2K x 199 other editors = about 398K outbound deliveries/sec
-Solution:
-- Cursor throttling (client side): one update per 100 ms per user
-- Cursor batching (server side): aggregate all 200 positions, broadcast every 100 ms
-- Batched fanout: 10 batches/sec x 199 recipients = 1,990 outbound messages/sec
-- Message count falls about 200x. Bytes fall less, since each batch carries every position.`} />
+            <p>For 200 users in a doc, each sending cursor updates at 10/sec:</p>
+            <FormulaList items={[
+              { label: "Raw inbound updates", formula: String.raw`200 \times 10 = 2\mathrm{K\ cursor\ updates/sec}` },
+              { label: "Naive fanout", formula: String.raw`2\mathrm{K} \times 199\ \mathrm{other\ editors} \approx 398\mathrm{K\ outbound\ deliveries/sec}` },
+              { label: "Batched fanout", formula: String.raw`10\ \mathrm{batches/sec} \times 199\ \mathrm{recipients} = 1{,}990\ \mathrm{outbound\ messages/sec}` },
+            ]} />
+            <ul>
+              <li><strong>Cursor throttling (client side)</strong>: one update per 100 ms per user</li>
+              <li><strong>Cursor batching (server side)</strong>: aggregate all 200 positions, broadcast every 100 ms</li>
+            </ul>
+            <p>Message count falls about 200x. Bytes fall less, since each batch carries every position.</p>
           </section>
 
           <section>
@@ -712,21 +703,14 @@ Solution:
           <section>
             <h3>OT vs CRDT: The Core Collaborative Editing Decision</h3>
             <p>Collaborative editing balances implementation risk against offline support. OT vs CRDT is the defining trade-off.</p>
-            <CodeBlock language="text" code={`Operational Transformation (OT):
-  + Compact operations and no per-character metadata
-  + Natural for text (insert and delete)
-  - A central server per document is required for canonical ordering
-  - Correctness is notoriously hard to get right, especially for rich text
-  - Offline edits need rebasing on reconnect
-
-CRDT:
-  + Merges without an ordering authority, which suits offline-first and peer-to-peer
-  + Convergence follows from the data type and its merge rules
-  - Metadata per character, and tombstones that accumulate after heavy editing
-  - Cleanup must wait until every replica has seen a delete
-
-Design choice: pick OT when a central server is acceptable, and CRDT when offline-first
-or decentralized merge is a hard requirement.`} />
+            <ContentTable
+              headers={["Approach", "Advantages", "Costs"]}
+              rows={[
+                { Approach: "Operational Transformation (OT)", Advantages: "Compact operations and no per-character metadata. Natural for text (insert and delete)", Costs: "A central server per document is required for canonical ordering. Correctness is notoriously hard to get right, especially for rich text. Offline edits need rebasing on reconnect" },
+                { Approach: "CRDT", Advantages: "Merges without an ordering authority, which suits offline-first and peer-to-peer. Convergence follows from the data type and its merge rules", Costs: "Metadata per character, and tombstones that accumulate after heavy editing. Cleanup must wait until every replica has seen a delete" },
+              ]}
+            />
+            <p>Pick OT when a central server is acceptable, and CRDT when offline-first or decentralized merge is a hard requirement.</p>
           </section>
 
           <section>
@@ -734,16 +718,11 @@ or decentralized merge is a hard requirement.`} />
             <p>
               Snapshot frequency trades write load against replay length. Since operations are already durable in the log, a snapshot is only a recovery shortcut, so it can be infrequent.
             </p>
-            <CodeBlock language="text" code={`Every 100 ops:
-  500K ops/s ÷ 100 = 5K snapshots/s x 50 KB = 250 MB/s of snapshot writes at peak
-  Replay after a crash: at most 100 ops
-
-Every 1,000 ops or 5 minutes (chosen):
-  500K ops/s ÷ 1,000 = 500 snapshots/s x 50 KB = 25 MB/s at peak
-  Replay after a crash: at most 1,000 ops, about 100 KB from one partition, well under a second
-
-Extra snapshots: on a named version, on sharing, and before eviction.
-Older checkpoints are stored as deltas, since adjacent snapshots differ little.`} />
+            <FormulaList items={[
+              { label: "Every 100 ops", formula: String.raw`500\mathrm{K\ ops/s} \div 100 = 5\mathrm{K\ snapshots/s} \times 50\ \mathrm{KB} = 250\ \mathrm{MB/s}`, note: "Snapshot writes at peak. Replay after a crash: at most 100 ops." },
+              { label: "Every 1,000 ops or 5 minutes (chosen)", formula: String.raw`500\mathrm{K\ ops/s} \div 1{,}000 = 500\ \mathrm{snapshots/s} \times 50\ \mathrm{KB} = 25\ \mathrm{MB/s}`, note: "At peak. Replay after a crash: at most 1,000 ops, about 100 KB from one partition, well under a second." },
+            ]} />
+            <p>Take extra snapshots on a named version, on sharing, and before eviction. Older checkpoints are stored as deltas, since adjacent snapshots differ little.</p>
           </section>
         </div>
       ),

@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, subscriptionStateMachineAscii, dunningFlowAscii } from "./ascii";
@@ -29,48 +29,37 @@ const ftRows = [
   { concern: "Timezone edge cases (month end billing)", solution: "Store the billing anchor as a local calendar rule with an IANA billing timezone, derive execution timestamps in UTC, clamp an anchor day such as 31 to the last valid day of a shorter month, and persist the resolved period boundaries on the subscription or invoice." },
 ];
 
-const kafkaEventDesign = `Topic: subscription-events
-  Partitions: 64 (partition by subscription_id for ordered lifecycle events per sub)
-  Retention: 90 days operational replay
-  Events: subscription.created, plan.changed, trial.ended, paused, resumed, canceled
-  Consumers: webhook projection, analytics, entitlement sync
+const kafkaEventDesign = `subscription-events:
+  partitions: 64
+  partition_key: subscription_id # ordered lifecycle events per subscription
+  retention: 90 days operational replay
+  events: [subscription.created, plan.changed, trial.ended, paused, resumed, canceled]
+  consumers: [webhook projection, analytics, entitlement sync]
 
-Topic: invoice-events
-  Partitions: 32 (partition by merchant_id)
-  Events: invoice.created, invoice.finalized, invoice.paid, invoice.payment_failed
-  Consumers: dunning manager, merchant dashboard indexer, accounting export
-  Ordering note: merchant_id ordering is useful for merchant-facing aggregation but can create a hot partition for a dominant merchant. Size partitions from measured peak load and change the keying strategy if one merchant becomes a significant share of traffic.
+invoice-events:
+  partitions: 32
+  partition_key: merchant_id
+  events: [invoice.created, invoice.finalized, invoice.paid, invoice.payment_failed]
+  consumers: [dunning manager, merchant dashboard indexer, accounting export]
+  ordering_note: merchant_id ordering is useful for merchant-facing aggregation but can create a hot partition for a dominant merchant. Size partitions from measured peak load and change the keying strategy if one merchant becomes a significant share of traffic.
 
-Topic: merchant-webhook-events
-  Partitions: keyed by merchant_id
-  Purpose: unified merchant delivery stream. Events carry event_id and resource_version. Delivery workers allocate a monotonic delivery_sequence per endpoint when creating delivery records, and enforce sequence order only when that endpoint's contract requires strict ordering. Delivery attempt state is tracked separately for each endpoint.
-  Consumers: Webhook Delivery workers
+merchant-webhook-events:
+  partition_key: merchant_id
+  purpose: unified merchant delivery stream. Events carry event_id and resource_version. Delivery workers allocate a monotonic delivery_sequence per endpoint when creating delivery records, and enforce sequence order only when that endpoint's contract requires strict ordering. Delivery attempt state is tracked separately for each endpoint.
+  consumers: Webhook Delivery workers
 
-Topic: billing-jobs
-  Partitions: 64 (Kafka key = subscription_id, with logical shard = hash(subscription_id) % 64)
-  Producers: Billing Scheduler (daily renewal batch)
-  Consumers: Invoice Generator workers (horizontally scaled)
-  Job fields: billing_run_id, subscription_id, scheduler_epoch, due_at
+billing-jobs:
+  partitions: 64
+  kafka_key: subscription_id
+  logical_shard: hash(subscription_id) % 64
+  producers: Billing Scheduler (daily renewal batch)
+  consumers: Invoice Generator workers (horizontally scaled)
+  job_fields: [billing_run_id, subscription_id, scheduler_epoch, due_at]
 
-Publication safety: the subscription or invoice database transaction writes the domain event and outbox record atomically. An outbox publisher or CDC pipeline publishes to Kafka with idempotent producer semantics. Publication can still be retried after an ambiguous publisher crash, so consumers deduplicate by event_id.
-Audit retention: keep the append only event store for 7 years or the required financial retention period. For this scale, partition long lived event tables by time or tenant shard and archive older partitions to durable low cost storage with immutability controls where required. Kafka is the operational replay layer. Rebuild longer term merchant webhook streams from the durable event store after Kafka retention expires.
-Idempotency: recurring renewal invoice creation uses (subscription_id, billing_period_start, invoice_kind=renewal). Proration and adjustment invoices use a distinct source event or request key so multiple invoices can legitimately occur within one billing period. Payment attempts use invoice_id + attempt_number for gateway idempotency. A retry of the same logical payment attempt reuses its key, while a later dunning attempt uses a new attempt number and key.
-Event store: append only subscription_events and invoice_events tables following Event Sourcing patterns`;
-
-const prorationExample = `Customer on Pro ($30/mo), upgrades to Enterprise ($100/mo) on Day 15 of 30:
-
-Unused Pro credit:  $30 x (15/30) = $15.00 credit
-Enterprise prorated: $100 x (15/30) = $50.00 charge
-Net invoice line items:
-  - Credit:  -$15.00  (unused Pro)
-  - Charge:  +$50.00  (Enterprise remainder)
-  - Total:   +$35.00  due immediately
-
-Implementation:
-  1. Snapshot current plan + period_start/end from subscription state
-  2. Compute daily rate = plan_amount / days_in_period
-  3. Credit unused days on old plan, charge remaining days on new plan
-  4. Generate invoice with line item breakdown (transparency for disputes)`;
+publication_safety: the subscription or invoice database transaction writes the domain event and outbox record atomically. An outbox publisher or CDC pipeline publishes to Kafka with idempotent producer semantics. Publication can still be retried after an ambiguous publisher crash, so consumers deduplicate by event_id.
+audit_retention: keep the append only event store for 7 years or the required financial retention period. For this scale, partition long lived event tables by time or tenant shard and archive older partitions to durable low cost storage with immutability controls where required. Kafka is the operational replay layer. Rebuild longer term merchant webhook streams from the durable event store after Kafka retention expires.
+idempotency: recurring renewal invoice creation uses (subscription_id, billing_period_start, invoice_kind=renewal). Proration and adjustment invoices use a distinct source event or request key so multiple invoices can legitimately occur within one billing period. Payment attempts use invoice_id + attempt_number for gateway idempotency. A retry of the same logical payment attempt reuses its key, while a later dunning attempt uses a new attempt number and key.
+event_store: append only subscription_events and invoice_events tables following Event Sourcing patterns`;
 
 const billingServiceApi = `type SubscriptionId = string;
 type CustomerId = string;
@@ -618,15 +607,14 @@ export const content: ProblemContent = {
               The current active state is maintained as a projection of these events. Optimistic concurrency control using an expected version prevents lost updates during concurrent plan adjustments, while the state projection, event, and outbox records are committed atomically before Kafka publication.
             </p>
             <CodeBlock
-              language="text"
-              code={`Stream: subscription-sub_abc123
-  v1: {type: "SubscriptionCreated", plan: "pro_monthly", customer: "cus_xyz"}
-  v2: {type: "TrialStarted", trial_end: "2026-04-01"}
-  v3: {type: "TrialEnded", invoice_id: "inv_001"}
-  v4: {type: "InvoicePaid", invoice_id: "inv_001", amount: 3000}
-  v5: {type: "PlanChanged", old_plan: "pro_monthly", new_plan: "enterprise_monthly", proration_invoice: "inv_002"}
-  v6: {type: "PaymentFailed", invoice_id: "inv_003", attempt: 1}
-  v7: {type: "SubscriptionCanceled", reason: "payment_failed_max_retries", effective: "2026-05-01"}`}
+              language="jsonl"
+              code={`{"stream":"subscription-sub_abc123","version":1,"type":"SubscriptionCreated","plan":"pro_monthly","customer":"cus_xyz"}
+{"stream":"subscription-sub_abc123","version":2,"type":"TrialStarted","trial_end":"2026-04-01"}
+{"stream":"subscription-sub_abc123","version":3,"type":"TrialEnded","invoice_id":"inv_001"}
+{"stream":"subscription-sub_abc123","version":4,"type":"InvoicePaid","invoice_id":"inv_001","amount":3000}
+{"stream":"subscription-sub_abc123","version":5,"type":"PlanChanged","old_plan":"pro_monthly","new_plan":"enterprise_monthly","proration_invoice":"inv_002"}
+{"stream":"subscription-sub_abc123","version":6,"type":"PaymentFailed","invoice_id":"inv_003","attempt":1}
+{"stream":"subscription-sub_abc123","version":7,"type":"SubscriptionCanceled","reason":"payment_failed_max_retries","effective":"2026-05-01"}`}
             />
           </section>
 
@@ -635,7 +623,26 @@ export const content: ProblemContent = {
             <p>
               Proration represents critical billing logic by crediting unused time on the old plan and charging remainder time on the new one, accompanied by itemized line items for customer transparency.
             </p>
-            <CodeBlock language="text" code={prorationExample} />
+            <p>A customer on Pro at $30/mo upgrades to Enterprise at $100/mo on Day 15 of 30:</p>
+            <FormulaList items={[
+              { label: "Unused Pro credit", formula: String.raw`\$30 \times \frac{15}{30} = \$15.00\mathrm{\ credit}` },
+              { label: "Enterprise prorated charge", formula: String.raw`\$100 \times \frac{15}{30} = \$50.00\mathrm{\ charge}` },
+              { label: "Net total due immediately", formula: String.raw`-\$15.00 + \$50.00 = +\$35.00` },
+            ]} />
+            <ContentTable
+              headers={["Invoice Line Item", "Amount"]}
+              rows={[
+                { invoiceLineItem: "Credit for unused Pro", amount: "-$15.00" },
+                { invoiceLineItem: "Charge for Enterprise remainder", amount: "+$50.00" },
+                { invoiceLineItem: "Total due immediately", amount: "+$35.00" },
+              ]}
+            />
+            <FlowList items={[
+              { title: "Snapshot", children: <>Snapshot the current plan and <code>period_start</code>/<code>period_end</code> from subscription state.</> },
+              { title: "Compute the daily rate", children: <><Formula inline>{String.raw`\mathrm{daily\ rate} = \frac{\mathrm{plan\_amount}}{\mathrm{days\_in\_period}}`}</Formula>.</> },
+              { title: "Prorate both plans", children: "Credit unused days on the old plan and charge remaining days on the new plan." },
+              { title: "Generate the invoice", children: "Include a line item breakdown for transparency during disputes." },
+            ]} />
             <p>
               Key edge cases include month end anchors (such as January 31 transitioning to February 28), leap years, currency specific minor unit rounding using decimal arithmetic, and simultaneous plan changes combined with quantity changes. The example uses USD cents and half up arithmetic. Perform calculations in integer minor units with decimal arithmetic rather than binary floating point. For multi currency prices, apply the configured minor unit scale and rounding rule for that currency. Always generate clear itemized line items so customers and finance audit teams have complete transparency.
             </p>
@@ -727,7 +734,7 @@ export const content: ProblemContent = {
             <p>
               Kafka decouples billing events from webhook delivery and downstream analytics. Subscription lifecycle events remain ordered per subscription by partitioning on subscription_id. Invoice events are partitioned by merchant_id for merchant-facing aggregation. A dedicated webhook projection can merge these sources into a merchant-facing stream, but consumers should still use event IDs and resource versions for deduplication and should not assume cross resource ordering unless the projection explicitly assigns a per-merchant sequence.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),

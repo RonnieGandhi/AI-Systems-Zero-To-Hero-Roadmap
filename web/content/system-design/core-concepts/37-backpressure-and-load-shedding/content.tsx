@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList, Formula, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1, diagram2 } from "./ascii";
@@ -60,11 +60,11 @@ const tableDecision = [
 ];
 
 const tableUtilization = [
-  { utilization: "50%", arithmetic: "1 / 0.50 = 2", meanTimeInSystem: "2 times the service time" },
-  { utilization: "80%", arithmetic: "1 / 0.20 = 5", meanTimeInSystem: "5 times the service time" },
-  { utilization: "90%", arithmetic: "1 / 0.10 = 10", meanTimeInSystem: "10 times the service time" },
-  { utilization: "95%", arithmetic: "1 / 0.05 = 20", meanTimeInSystem: "20 times the service time" },
-  { utilization: "99%", arithmetic: "1 / 0.01 = 100", meanTimeInSystem: "100 times the service time" },
+  { utilization: "50%", arithmetic: <Formula inline>{String.raw`1 / 0.50 = 2`}</Formula>, meanTimeInSystem: "2 times the service time" },
+  { utilization: "80%", arithmetic: <Formula inline>{String.raw`1 / 0.20 = 5`}</Formula>, meanTimeInSystem: "5 times the service time" },
+  { utilization: "90%", arithmetic: <Formula inline>{String.raw`1 / 0.10 = 10`}</Formula>, meanTimeInSystem: "10 times the service time" },
+  { utilization: "95%", arithmetic: <Formula inline>{String.raw`1 / 0.05 = 20`}</Formula>, meanTimeInSystem: "20 times the service time" },
+  { utilization: "99%", arithmetic: <Formula inline>{String.raw`1 / 0.01 = 100`}</Formula>, meanTimeInSystem: "100 times the service time" },
 ];
 
 const tablePropagation = [
@@ -114,7 +114,7 @@ export const content: ConceptContent = {
           <div >
             <div >
               <p className="font-bold concept-subsection">📐 Little&apos;s law</p>
-              <p className="concept-subsection">L = λ × W. The average number of items in a system equals the arrival rate times the average time each item spends there. Cap the wait and you cap the queue, and the reverse holds too.</p>
+              <p className="concept-subsection"><Formula inline>{String.raw`L = \lambda \times W`}</Formula>. The average number of items in a system equals the arrival rate times the average time each item spends there. Cap the wait and you cap the queue, and the reverse holds too.</p>
             </div>
             <div >
               <p className="font-bold concept-subsection">🚧 Bound everything</p>
@@ -155,19 +155,14 @@ export const content: ConceptContent = {
           </div>
           <h3>How a 10% overload becomes a total outage</h3>
           <p >A FIFO queue with client timeouts collapses even when demand exceeds capacity by only a little. The arithmetic below uses a service that finishes 1,000 requests per second and clients that give up after 1 second.</p>
-          <CodeBlock language="text" code={`Capacity 1,000 per second, arrivals 1,100 per second, unbounded FIFO queue, client timeout 1 s
-
-  queue growth      = 1,100 - 1,000 = 100 items per second
-  wait after t sec  = (100 x t items) / (1,000 items per second) = 0.1 x t seconds
-  wait reaches 1 s  = t = 1 / 0.1 = 10 seconds
-  wait at t = 60 s  = 0.1 x 60 = 6 seconds, with 100 x 60 = 6,000 items queued
-
-From t = 10 s on, every response is finished after its caller has already timed out.
-The server is 100% busy and goodput is close to zero, caused by a 10% overload.
-
-Same load with the queue bounded at 200 items (0.2 s of work at 1,000 per second):
-  about 100 requests per second are rejected immediately
-  the other 1,000 per second wait at most 0.2 s and succeed`} />
+          <p>Queue wait is the backlog divided by the service rate. After 10 seconds, every response finishes after its caller has timed out:</p>
+          <FormulaList items={[
+            { label: "Queue growth", formula: String.raw`1{,}100 - 1{,}000 = 100\ \text{items/s}` },
+            { label: "Wait after t seconds", formula: String.raw`\frac{100t}{1{,}000} = 0.1t\ \text{seconds}` },
+            { label: "Timeout reached", formula: String.raw`t = \frac{1}{0.1} = 10\ \text{seconds}` },
+            { label: "After 60 seconds", formula: String.raw`0.1 \times 60 = 6\ \text{seconds wait}, \quad 100 \times 60 = 6{,}000\ \text{queued}` },
+          ]} />
+          <p>A queue capped at 200 items holds only 0.2 seconds of work. It rejects about 100 requests per second immediately and lets the other 1,000 requests per second finish within the timeout.</p>
           <p >Retries make the unbounded case worse, because every timed-out caller sends the request again and offered load rises above 1,100 per second just when the system is least able to cope. Rejecting 10% of requests quickly beats serving 100% of them slowly and uselessly.</p>
         </div>
       ),
@@ -178,25 +173,26 @@ Same load with the queue bounded at 200 items (0.2 s of work at 1,000 per second
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: one request through the layers. <strong>Step 1 (edge):</strong> rate limit per API key and answer callers over quota with 429 and Retry-After. <strong>Step 2 (admission):</strong> check the in-flight cap, the remaining deadline and the priority class, and reject with a fast 503 when overloaded. <strong>Step 3 (queue):</strong> admitted work waits in a bounded queue sized from service rate times the wait budget, and items past their wait limit are dropped at the head. <strong>Step 4 (workers):</strong> workers pull when ready, with a prefetch or credit window that caps in-flight work. <strong>Step 5 (dependencies):</strong> timeouts, breakers and bulkheads stop a slow dependency from holding every worker. <strong>Step 6 (signals):</strong> queue age, saturation and p99 drive alerts and autoscaling, and callers back off with jitter.</p>
+          <p>Follow one request through the layers of overload control.</p>
+          <FlowList
+            items={[
+              { title: "Edge", children: "Rate limit per API key and answer callers over quota with 429 and Retry-After." },
+              { title: "Admission", children: "Check the in-flight cap, the remaining deadline and the priority class, and reject with a fast 503 when overloaded." },
+              { title: "Queue", children: "Admitted work waits in a bounded queue sized from service rate times the wait budget, and items past their wait limit are dropped at the head." },
+              { title: "Workers", children: "Workers pull when ready, with a prefetch or credit window that caps in-flight work." },
+              { title: "Dependencies", children: "Timeouts, breakers and bulkheads stop a slow dependency from holding every worker." },
+              { title: "Signals", children: "Queue age, saturation and p99 drive alerts and autoscaling, and callers back off with jitter." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
           <h3>Sizing a service and its queue with Little&apos;s law</h3>
           <p >Two measurements, the arrival rate and the service time, give three design numbers. They are the concurrency you must support, the instances to run at a safe utilization, and the queue bound that keeps the wait inside the budget.</p>
-          <CodeBlock language="text" code={`Inputs: 2,000 requests per second, 50 ms (0.05 s) service time, 16 workers per instance
-
-Step 1  concurrency needed (L = arrival rate x time in system)
-  L = 2,000 x 0.05 = 100 requests in flight on average
-
-Step 2  instances
-  one instance serves 16 / 0.05 = 320 requests per second
-  at 100% utilization: 100 / 16 = 6.25, so 7 instances (no headroom, never plan this)
-  at a 70% target:     100 / 0.7 = 143 workers, 143 / 16 = 8.9, so 9 instances
-  check: 9 x 320 = 2,880 per second capacity, and 2,000 / 2,880 = 69% utilization
-
-Step 3  queue bound from the wait budget (the same law applied to the queue)
-  wait budget = 200 ms
-  queue bound = 320 per second x 0.2 s = 64 items per instance
-  worst case latency = 0.2 s waiting + 0.05 s service = 250 ms`} />
+          <FormulaList items={[
+            { label: "Concurrency", formula: String.raw`L = 2{,}000 \times 0.05 = 100\ \text{requests in flight}`, note: "Little's law: arrival rate multiplied by time in system." },
+            { label: "One instance", formula: String.raw`16 / 0.05 = 320\ \text{requests/s}` },
+            { label: "Instances at 70% utilization", formula: String.raw`100 / 0.7 = 143\ \text{workers}, \quad 143 / 16 = 8.9 \approx 9\ \text{instances}`, note: "Nine instances provide 2,880 requests/s, placing demand at about 69% utilization." },
+            { label: "Queue bound", formula: String.raw`320 \times 0.2 = 64\ \text{items per instance}`, note: "A 200 ms wait plus 50 ms of service gives a worst-case latency of 250 ms." },
+          ]} />
           <h3>Admission control skeleton</h3>
           <CodeBlock language="typescript" code={`type Priority = "critical" | "normal" | "besteffort";
 
@@ -298,7 +294,7 @@ function dequeue(now: number): Request | undefined {
         <div className="stack-md">
           <p className="mb-2">Rate limiters, worker queues, stream pipelines, flash sales and ad auctions all lean on these controls, each with the mechanism that fits its traffic:</p>
           <ContentTable headers={["Problem", "Mechanism used", "Why it fits"]} rows={tableUsage} />
-          <p className="concept-subsection">The pattern across the rows is that systems you control internally use backpressure, systems exposed to uncontrolled traffic use rate limits and shedding, and the boundary between the two is where a queue or a waiting room sits. The flash sale queue is a deliberately long queue. Each waiting entry is a small record in a Redis sorted set and users see their position, so nothing times out silently. With 1,000,000 waiting users admitted at 10,000 per second, the last user waits about 1,000,000 / 10,000 = 100 seconds, and a SOLD_OUT broadcast ends the wait early.</p>
+          <p className="concept-subsection">The pattern across the rows is that systems you control internally use backpressure, systems exposed to uncontrolled traffic use rate limits and shedding, and the boundary between the two is where a queue or a waiting room sits. The flash sale queue is a deliberately long queue. Each waiting entry is a small record in a Redis sorted set and users see their position, so nothing times out silently. With 1,000,000 waiting users admitted at 10,000 per second, the last user waits about <Formula inline>{String.raw`1{,}000{,}000 / 10{,}000 = 100\ \text{seconds}`}</Formula>, and a SOLD_OUT broadcast ends the wait early.</p>
         </div>
       ),
     },
@@ -362,37 +358,32 @@ function dequeue(now: number): Request | undefined {
           <p >Two hazards deserve a mention. A stage that blocks on a full downstream buffer while holding a lock or thread the consumer needs creates a deadlock, so keep blocking waits bounded by timeouts. A stalled consumer also stops acknowledging, so visibility timeouts expire and messages return in a redelivery storm, which is why the <Link prefetch={false} href="/system-design/problems/31-distributed-worker-queue" className="content-internal-link">Distributed Worker Queue (RabbitMQ / SQS)</Link> problem suggests releasing expired leases in controlled batches.</p>
           <h3>Retry Budgets and Jittered Backoff</h3>
           <p >Retries are load, so every retry policy needs a schedule that spreads attempts and a budget that caps the total. Full jitter picks a random delay between zero and an exponentially growing ceiling:</p>
-          <CodeBlock language="text" code={`delay = random(0, min(cap, base x 2^k))     base = 100 ms, cap = 10 s, k = retry number from 0
-
- k   ceiling                       mean delay (half the ceiling)
- 0   100 ms                        50 ms
- 1   200 ms                        100 ms
- 2   400 ms                        200 ms
- 3   800 ms                        400 ms
- 4   1,600 ms                      800 ms
- 5   3,200 ms                      1,600 ms
- 6   6,400 ms                      3,200 ms
- 7   12,800 ms, capped to 10 s     5,000 ms
-
-Why jitter: 1,000 clients that failed together retry inside the first 100 ms window,
-so about 1,000 / 100 = 10 retries per millisecond instead of one synchronized spike.
-Without jitter all 1,000 retry at 100 ms, then 300 ms, then 700 ms after the failure, in waves.`} />
+          <Formula>{String.raw`\mathrm{delay} = \operatorname{random}\left(0, \min(\mathrm{cap}, \mathrm{base} \times 2^k)\right), \qquad \mathrm{base}=100\ \mathrm{ms}, \quad \mathrm{cap}=10\ \mathrm{s}`}</Formula>
+          <ContentTable headers={["Retry", "Delay ceiling", "Mean delay"]} rows={[
+            { Retry: "0", "Delay ceiling": "100 ms", "Mean delay": "50 ms" },
+            { Retry: "1", "Delay ceiling": "200 ms", "Mean delay": "100 ms" },
+            { Retry: "2", "Delay ceiling": "400 ms", "Mean delay": "200 ms" },
+            { Retry: "3", "Delay ceiling": "800 ms", "Mean delay": "400 ms" },
+            { Retry: "4", "Delay ceiling": "1,600 ms", "Mean delay": "800 ms" },
+            { Retry: "5", "Delay ceiling": "3,200 ms", "Mean delay": "1,600 ms" },
+            { Retry: "6", "Delay ceiling": "6,400 ms", "Mean delay": "3,200 ms" },
+            { Retry: "7", "Delay ceiling": "10 s cap", "Mean delay": "5,000 ms" },
+          ]} />
+          <p>With full jitter, 1,000 clients that failed together spread their retries across the first 100 ms window instead of all retrying at the same instant.</p>
           <p >A retry budget caps the total. In one common token form, each first attempt earns a fraction of a retry token, each retry spends one, and when the tokens run out the client fails fast instead of retrying. The numbers show why it matters:</p>
-          <CodeBlock language="text" code={`Offered load 1,000 requests per second, dependency failing, up to 3 attempts per request
-
-  no budget:     1,000 x 3 = 3,000 attempts per second hitting the failing service
-  10% budget:    at most 1,000 x 0.10 = 100 retries per second, so 1,100 attempts per second (1.1x)
-  3 layers x 3:  3 x 3 x 3 = 27 calls at the bottom for one user action, if every layer retries`} />
+          <FormulaList items={[
+            { label: "No budget", formula: String.raw`1{,}000 \times 3 = 3{,}000\ \text{attempts/s}` },
+            { label: "10% budget", formula: String.raw`1{,}000 \times 0.10 = 100\ \text{retries/s}`, note: "Total attempts become 1,100 per second, or 1.1 times the original load." },
+            { label: "Three layers retrying", formula: String.raw`3 \times 3 \times 3 = 27\ \text{calls at the bottom}` },
+          ]} />
           <p >Retry only idempotent or keyed operations, retry at a single layer, and honor Retry-After. Real systems implement the idea in different ways. Envoy can cap concurrent retries as a percentage of active plus pending requests (20 percent by default), and gRPC has built-in retry throttling with a token bucket where each failure removes a token, each success adds back a fraction, and retries pause while the bucket is at or below half full.</p>
           <h3>Autoscaling Lag in Numbers</h3>
           <p >Take a service with capacity for 1,000 requests per second that sees demand jump to 3,000. Assume the autoscaler needs 180 seconds to add capacity, made of a 60 second metric window, 30 seconds for the decision and cooldown, and 90 seconds to boot and warm up. Those timings are assumptions, and real values vary widely.</p>
-          <CodeBlock language="text" code={`excess demand during the gap = (3,000 - 1,000) x 180 s = 360,000 requests
-after scale-out to 4,000 per second, the backlog drains at 4,000 - 3,000 = 1,000 per second
-drain time = 360,000 / 1,000 = 360 more seconds, if the backlog was queued instead of shed
-
-with a bounded queue the backlog never forms:
-  about 3,000 - 1,000 = 2,000 requests per second are rejected during the gap
-  the 1,000 per second that are served stay fast`} />
+          <FormulaList items={[
+            { label: "Backlog", formula: String.raw`(3{,}000 - 1{,}000) \times 180 = 360{,}000\ \text{requests}` },
+            { label: "Drain time", formula: String.raw`360{,}000 / 1{,}000 = 360\ \text{seconds}`, note: "After scale-out, 4,000 requests/s of capacity minus 3,000 requests/s of demand leaves 1,000 requests/s for draining." },
+          ]} />
+          <p>With a bounded queue, excess work is rejected during the scaling gap instead of accumulating for six more minutes.</p>
           <p >Autoscaling sizes the steady state, and bounds plus shedding cover the minutes it takes to react.</p>
           <h3>Metastable Overload</h3>
           <p >Some systems stay overloaded after the trigger is gone. A spike fills the queue, timed-out callers retry, the queue holds work nobody wants, and the service spends all its capacity on that work, so it never recovers by itself. Recovery means breaking the loop by shedding hard until queue age is back under target, dropping expired work at the head, capping retries, and only then lifting the shedding gradually. This is the strongest argument for combining deadlines, bounded queues and retry budgets.</p>

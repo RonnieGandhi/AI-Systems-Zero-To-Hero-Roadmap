@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -278,34 +278,6 @@ execution_paths:
 durability_note:
   "The API must not acknowledge a state-changing operation merely because Redis changed. Kafka durability or an equivalent durable outbox must be confirmed before a successful response. Redis provides the low latency read model."`;
 
-const readYourWritesCode = `Write path:
-  1. Route the request to the user's home Redis shard using a user_id hash tag.
-  2. Compute a request_fingerprint from post_id + action and atomically validate operation_id reuse.
-  3. If a prior operation for the same user/post is still pending durable enqueue, return blocked_pending. Do not assign a later sequence while an earlier sequence is pending.
-  4. If the requested state already matches current state, record the operation as a committed no-op. Do not emit a count-changing event.
-  5. For a state change, assign operation_seq and record:
-       like_state:{user_id}:<post_id> -> { liked, operation_seq, operation_id }
-       like_op:{user_id}:<operation_id> -> pending|operation_seq|desired_state|effective_delta|request_fingerprint
-       pending_like:{user_id}:<post_id> -> operation_id|operation_seq|request_fingerprint
-  6. Publish the event with the same operation_id and operation_seq to Kafka or a durable outbox. The producer uses idempotence and an explicit acknowledgment policy before the API reports success.
-  7. After durable enqueue succeeds, mark the operation committed and clear pending_like. If the client retries while it is pending, reuse the same operation_id and sequence and re-enqueue the same event. A different request with the same operation_id is an idempotency conflict. A recovery worker must never silently let a reserved operation_seq expire: it either re-enqueues the original event or emits a durable no-op tombstone carrying that sequence before allowing later sequences to advance. The 24-hour operation record is the guaranteed retry horizon.
-
-Read path (check if liked):
-  1. Route by the same user_id hash tag to the user's home Redis shard.
-  2. Execute the equivalent GET/HMGET for like_state:{user_id}:<post_id>.
-
-Consistency rationale:
-  Because the write and immediate read use the same user scoped Redis shard, the acting user's state is visible immediately after the successful request.
-  The aggregate count is a separate derived value and may lag.
-
-Fallback path:
-  If the user-state cache misses or the shard is unavailable, first check the durable like_operation_by_day ledger for a retried operation_id in the current and previous UTC day buckets. If present and unexpired, reuse its exact sequence and payload. Otherwise route a point lookup to Cassandra:
-    like_state_by_post_bucket WHERE post_id = ? AND user_bucket = hash(user_id) % 1024 AND user_id = ?
-  If Redis failed after a successful durable enqueue, replay retained Kafka events for the affected user and post before clearing recovered pending state.
-  If a pending operation cannot be recovered from its durable ledger or Kafka record, resolve it explicitly with a durable no-op tombstone or compensating rollback before clearing the pending gate. Never abandon a sequence gap silently.
-  After Redis shard recovery, initialize the local sequence counter from the recovered highest operation_seq before accepting new state changes.
-  The ~5ms value is an illustrative latency assumption, not a guarantee.`
-
 const likeStateLua = `-- Illustrative atomic state transition on the user's Redis shard
 -- KEYS[1] = like_state:{user_id}:<post_id>
 -- KEYS[2] = like_seq:{user_id}:<post_id>
@@ -362,105 +334,9 @@ redis.call("SETEX", KEYS[3], TTL,
 redis.call("SETEX", KEYS[4], TTL, operationId .. "|" .. seq .. "|" .. fingerprint)
 return {"pending", seq, desired and 1 or 0, delta}`
 
-const recentLikersCode = `Recent liker query for a hot post:
-  1. Read the newest entries from recent_likers:<post_id>:<event_shard> across all 8 Redis candidate shards in parallel.
-  2. Merge candidates by liked_at and keep an opaque cursor containing the last timestamp plus per-shard positions.
-  3. Deduplicate candidate user_id values in memory.
-  4. Point-check authoritative current state using like_state_by_post_bucket and user_bucket = hash(user_id) % 1024.
-  5. Keep only users whose current state is liked. Unlike events remain in history but never appear as current recent likers.
-  6. If fewer than the requested page size remain, continue into older hour buckets across the 64 Cassandra event shards until enough users are collected or the seven-day retention horizon is reached.
-  7. Return the latest available aggregate count plus the next cursor.
+const shardSeedFormula = String.raw`\mathrm{base} = \left\lfloor \mathrm{count} / 8 \right\rfloor;\quad \mathrm{remainder} = \mathrm{count} \bmod 8`;
 
-The recent event index is a read optimization. Exact current user state remains authoritative, so stale or duplicate history cannot make an unliked user appear as currently liking the post.`
-
-const cacheWarmingCode = `Cache Warming Strategy for Viral Celebrity Content:
-
-1. Proactive warming on feed fan out:
-   When a celebrity publishes a post and it enters follower feeds, publish post_id to a warm-cache Kafka topic.
-   Workers populate the Redis aggregate count before the first read spike.
-
-2. Reactive warming on hot-post promotion:
-   When like_velocity:{post_id} crosses 1,000 likes per minute, move post_id to a warming state.
-   Capture a verified count snapshot at a projector checkpoint boundary together with the Kafka partition offset map through which that count is complete. Treat the snapshot and offsets as one logical replay barrier.
-   Seed the 8 count shards using base = floor(count / 8) and remainder = count % 8, then add one to the first remainder shards.
-   Replay events strictly after the captured offsets. Mark the post hot only after the replay reaches the promotion barrier.
-
-3. Demotion after a cooldown window:
-   Keep the post sharded until velocity stays below 100 likes per minute for the configured cooldown.
-   Drain the projector through a known offset barrier, materialize the single counter from the 8 shard sum, record the matching offset map, and switch the read and write mode only after the new projection has caught up through that same barrier.
-   This prevents lost or double-applied deltas during migration.
-
-4. Eviction and TTL policy:
-   Retain hot post keys without TTL while active.
-   Evict normal posts after 24 hours of inactivity to reclaim memory.`
-
-const hotCounterProblemCode = `Celebrity publishes post: "Ronaldo scores goal" generates 1M likes/sec for 60 seconds
-
-Naive relational approach:
-  UPDATE posts SET like_count = like_count + 1 WHERE post_id = ?;
-
-Cascading failure sequence under viral write load:
-  1. 1M writes/sec target a single database row.
-  2. Row-level lock contention forces database threads to serialize updates.
-  3. Database thread and connection pools become completely exhausted.
-  4. All other queries on the database slow down, triggering cascading timeouts.`;
-
-const tieredArchitectureCode = `Tier 1: Normal Posts (< 10K likes)
-  Like request atomically updates user scoped Redis like state, durably enqueues the event,
-  and serves the count from the normal post counter projection. Cassandra persistence is asynchronous.
-
-Tier 2: Hot Posts (10K+ likes, detected via velocity)
-  Like request atomically updates user scoped Redis state, durably enqueues the same event,
-  and serves the aggregate count from 8 Redis counter shards. Cassandra consumers batch persistence every 5 seconds.
-
-Hot post velocity detection:
-  Track like velocity per post in Redis:
-    INCR like_velocity:{post_id}:{minute}
-  Promotion rule:
-    If velocity exceeds 1,000 likes per minute, mark post_id as warming.
-    Capture the current aggregate and Kafka offsets, seed the 8 counter shards, replay events after those offsets,
-    then switch reads and new projections to hot mode at the catch-up barrier.
-  Demotion rule:
-    When velocity stays below 100 likes per minute for a cooldown window, keep sharded writes active,
-    materialize one counter from the shard sum, and switch back only after an offset barrier.
-  Hysteresis prevents rapid promotion and demotion when traffic fluctuates.`;
-
-const likedByDedupCode = `Exact user-state path:
-  Redis stores the acting user's current like state on a user scoped shard.
-  Atomic state transition returns:
-    +1  -> first like changes false -> true
-     0  -> requested state already matches current state
-    -1  -> unlike changes true -> false
-
-Bloom Filter prefilter for mega-posts:
-  Memory footprint: 100M entries x 10 bits = 125 MB
-  Configured false positive rate: ~1%
-  Bloom Filter is a prefilter, not the authority:
-    EXISTS = false -> definitely not present in the filter, so the exact state check can often be skipped only after backfill is complete and every new like updates the filter before this fast path is used
-    EXISTS = true  -> possibly present, so consult exact user state before treating the request as a duplicate
-  False positives increase exact-check traffic but cannot silently drop a legitimate first like.
-
-Tiered policy:
-  Smaller workloads can use exact user state without a Bloom Filter.
-  Mega-posts can add a sharded Bloom Filter for cold membership paths while Cassandra remains the durable source of exact state.
-  Because exact user state is user scoped, Bloom Filter membership is never the correctness mechanism.`;
-
-const shardedCountersCode = `Counter sharding layout across 8 sub-keys:
-  like_count:<post_id>:0 = 15234
-  like_count:<post_id>:1 = 15189
-  ...
-  like_count:<post_id>:7 = 15122
-  Redis Cluster note: do not use a hash tag such as {post_id} on these counter keys, or all 8 keys would map to the same cluster slot.
-
-Write operation:
-  shard = hash(user_id) % 8
-  INCRBY like_count:<post_id>:<shard> effective_delta
-  A deterministic shard keeps repeated operations for the same user/post on one counter shard.
-  With balanced traffic and suitable Redis Cluster placement, sharding can provide roughly 8x aggregate write capacity at the counter layer, though actual gains depend on node placement and workload.
-
-Read operation:
-  SUM(like_count:<post_id>:0 through :7) = 121,234
-  The application aggregates all 8 sub-keys in parallel and caches the sum locally for 1 to 2 seconds.`;
+const cassandraRecentLikerQuery = `like_state_by_post_bucket WHERE post_id = ? AND user_bucket = hash(user_id) % 1024 AND user_id = ?`;
 
 const redisDataModel = `# Acting user's exact like state, routed by user_id
 like_state:{user_id}:<post_id>:
@@ -532,42 +408,6 @@ hot_state:<post_id>:
   type: string
   values: normal | warming | hot | cooldown
   transitions: normal -> warming -> hot -> cooldown -> normal`
-
-const countDisplayFormat = `Threshold Range      Display Format    Example Display
-------------------------------------------------------
-< 1,000              Exact integer     "842"
-1,000 - 999,999      Thousands (K)     "15.2K"
-1,000,000 - 999M     Millions (M)      "1.5M"
-1,000,000,000+       Billions (B)      "1.2B"
-
-Note: Because UI formatting rounds counts to three significant digits,
-a drift of ±100 likes is imperceptible to end users.`;
-
-const celebrityNotificationBatching = `Celebrity Notification Batching Strategy:
-
-Cumulative Likes     Notification Delivery Policy
---------------------------------------------------------------------------------
-1 - 10 likes         Send real time individual push alerts ("Alice liked your post")
-11 - 100 likes       Batch every 5 minutes ("42 people liked your post")
-101 - 1,000 likes    Batch every 15 minutes ("850 people liked your post")
-1,000+ likes         Hourly digest notification ("1.2M people liked your post")`;
-
-const postgresVsCassandra = `Relational Database (PostgreSQL):
-  Bottleneck at 1M likes/sec:
-    Row-level locking on one shared counter row creates severe contention. The exact sustainable limit is workload-dependent, so ~10K writes/sec is an illustrative capacity point rather than a universal PostgreSQL limit.
-  Bottleneck on count aggregations:
-    Running COUNT(*) across 100M like records requires scanning or maintaining expensive indexes unless a materialized counter is maintained separately.
-
-Distributed NoSQL (Cassandra):
-  Write efficiency:
-    Partitioned writes avoid a single shared relational row lock, but the workload must still be modeled around bounded partitions and predictable access paths.
-  Partitioning strategy:
-    Current like state is bucketed by post_id and a user bucket, so a celebrity post does not create one unbounded Cassandra partition.
-  Read efficiency:
-    Point lookups use post_id + user_bucket + user_id. Aggregate counts come from Redis projections and durable count snapshots rather than a COUNT(*) scan.
-
-Recommended Hybrid Architecture:
-  User-scoped Redis state provides immediate read your writes. Kafka provides the durable event path. Cassandra stores authoritative current state and recent event history, while Redis stores low latency aggregate count projections.`;
 
 export const content: ProblemContent = {
   slug: "42-like-count-high-profile",
@@ -859,48 +699,105 @@ export const content: ProblemContent = {
             <p>
               Tracking likes requires tracing the complete path from API ingress to displayed client counts. Hot key counter contention and write behind aggregation represent the core architectural pivots. When a high profile user publishes a viral update, 1M likes can arrive within 60 seconds. If every tap executes <code>UPDATE posts SET like_count = like_count + 1</code>, all write transactions target a single row. Row-level locks serialize these updates, exhausting the database connection and worker thread pools while causing cascading timeouts across unrelated services.
             </p>
-            <CodeBlock language="text" code={hotCounterProblemCode} />
+            <p>A celebrity publishing the post &quot;Ronaldo scores goal&quot; generates 1M likes/sec for 60 seconds. The naive relational approach is:</p>
+            <CodeBlock language="sql" code={`UPDATE posts SET like_count = like_count + 1 WHERE post_id = ?;`} />
+            <p>The cascading failure sequence under viral write load is:</p>
+            <FlowList items={[
+              { title: "Target one row.", children: <>1M writes/sec target a single database row.</> },
+              { title: "Serialize updates.", children: <>Row-level lock contention forces database threads to serialize updates.</> },
+              { title: "Exhaust pools.", children: <>Database thread and connection pools become completely exhausted.</> },
+              { title: "Cascade timeouts.", children: <>All other queries on the database slow down, triggering cascading timeouts.</> },
+            ]} />
           </section>
           <section>
             <h3>Tiered Architecture: Normal vs Hot Posts</h3>
             <p>
               The system addresses hot key contention by segregating posts into distinct ingestion tiers based on write velocity. Normal posts use an exact user scoped Redis state transition and a low latency count path, while the durable event is persisted asynchronously through Kafka and Cassandra. Hot posts switch to sharded Redis count projections, with Kafka consumers batching Cassandra persistence every 5 seconds. Real-time velocity tracking promotes active posts to the hot tier, and a cooldown window prevents rapid tier oscillation.
             </p>
-            <CodeBlock language="text" code={tieredArchitectureCode} />
+            <ContentTable
+              headers={["Tier", "Post population", "Write and count path"]}
+              rows={[
+                { tier: "Tier 1", population: "Normal Posts (< 10K likes)", path: "Like request atomically updates user scoped Redis like state, durably enqueues the event, and serves the count from the normal post counter projection. Cassandra persistence is asynchronous." },
+                { tier: "Tier 2", population: "Hot Posts (10K+ likes, detected via velocity)", path: "Like request atomically updates user scoped Redis state, durably enqueues the same event, and serves the aggregate count from 8 Redis counter shards. Cassandra consumers batch persistence every 5 seconds." },
+              ]}
+            />
+            <p>Hot post velocity is tracked per post in Redis with <code>INCR like_velocity:{"{post_id}"}:{"{minute}"}</code>.</p>
+            <p>For promotion, if velocity exceeds 1,000 likes per minute, mark <code>post_id</code> as warming. Capture the current aggregate and Kafka offsets, seed the 8 counter shards, replay events after those offsets, then switch reads and new projections to hot mode at the catch-up barrier.</p>
+            <p>For demotion, when velocity stays below 100 likes per minute for a cooldown window, keep sharded writes active, materialize one counter from the shard sum, and switch back only after an offset barrier. Hysteresis prevents rapid promotion and demotion when traffic fluctuates.</p>
           </section>
           <section>
             <h3>Liked-By Deduplication</h3>
             <p>
               Rapid client double-taps and network retry attempts must not inflate aggregate counts. The authoritative decision is an atomic user scoped state transition keyed by user_id, which supports exact like and unlike semantics. For mega-posts, a Bloom Filter can reduce negative membership work, but positive results still require an exact state check because Bloom Filters have false positives. Cassandra stores durable current state in bounded post and user buckets so exact recovery and reconciliation remain possible at celebrity scale.
             </p>
-            <CodeBlock language="text" code={likedByDedupCode} />
+            <p>Redis stores the acting user&apos;s current like state on a user scoped shard. The atomic state transition returns +1 when the first like changes false to true, 0 when the requested state already matches current state, and -1 when unlike changes true to false.</p>
+            <p>A Bloom Filter prefilter for mega-posts uses:</p>
+            <Formula>{String.raw`100\mathrm{M\ entries} \times 10\mathrm{\ bits} = 125\mathrm{\ MB}`}</Formula>
+            <p>The configured false positive rate is ~1%. The Bloom Filter is a prefilter, not the authority:</p>
+            <ul>
+              <li><code>EXISTS = false</code> means definitely not present in the filter, so the exact state check can often be skipped only after backfill is complete and every new like updates the filter before this fast path is used.</li>
+              <li><code>EXISTS = true</code> means possibly present, so consult exact user state before treating the request as a duplicate.</li>
+            </ul>
+            <p>False positives increase exact-check traffic but cannot silently drop a legitimate first like. Smaller workloads can use exact user state without a Bloom Filter. Mega-posts can add a sharded Bloom Filter for cold membership paths while Cassandra remains the durable source of exact state. Because exact user state is user scoped, Bloom Filter membership is never the correctness mechanism.</p>
           </section>
           <section>
             <h3>Sharded Counters</h3>
             <p>
               Even with tiered ingestion, a single Redis counter key such as <code>like_count:{'{post_id}'}</code> creates a hot key bottleneck at 1M writes per second. Counter sharding partitions the counter across 8 sub-keys. Each state-changing event deterministically maps to a shard using the user ID, which keeps retries and repeated actions for the same user and post consistent. Reads aggregate all 8 sub-keys in parallel and cache the sum briefly to trade a small amount of freshness for much higher write parallelism.
             </p>
-            <CodeBlock language="text" code={shardedCountersCode} />
+            <CodeBlock language="redis" code={`like_count:<post_id>:0 = 15234
+like_count:<post_id>:1 = 15189
+# ...
+like_count:<post_id>:7 = 15122`} />
+            <p>Redis Cluster note: do not use a hash tag such as <code>{"{post_id}"}</code> on these counter keys, or all 8 keys would map to the same cluster slot.</p>
+            <FormulaList items={[
+              { label: "Write shard", formula: String.raw`\mathrm{shard} = \mathrm{hash}(\mathrm{user\_id}) \bmod 8` },
+              { label: "Read operation", formula: String.raw`\mathrm{SUM}(\mathrm{like\_count}{:}\langle\mathrm{post\_id}\rangle{:}0\ \mathrm{through}\ {:}7) = 121{,}234` },
+            ]} />
+            <p>Writes run <code>INCRBY like_count:&lt;post_id&gt;:&lt;shard&gt; effective_delta</code>. A deterministic shard keeps repeated operations for the same user/post on one counter shard. With balanced traffic and suitable Redis Cluster placement, sharding can provide roughly 8x aggregate write capacity at the counter layer, though actual gains depend on node placement and workload.</p>
+            <p>The application aggregates all 8 sub-keys in parallel and caches the sum locally for 1 to 2 seconds.</p>
           </section>
           <section>
             <h3>Read Your Writes for the Liker</h3>
             <p>
-              While global aggregate counts can safely lag by several seconds, the user who tapped the like button must immediately see their filled heart icon on page reload. The system provides read your writes consistency by routing both the exact user-state transition and the subsequent read to the same Redis shard determined by a user ID hash tag. The acting user's state is therefore visible immediately after a successful request even while the aggregate count remains eventually consistent.
+              While global aggregate counts can safely lag by several seconds, the user who tapped the like button must immediately see their filled heart icon on page reload. The system provides read your writes consistency by routing both the exact user-state transition and the subsequent read to the same Redis shard determined by a user ID hash tag. The acting user&apos;s state is therefore visible immediately after a successful request even while the aggregate count remains eventually consistent.
             </p>
-            <CodeBlock language="text" code={readYourWritesCode} />
+            <FlowList items={[
+              { title: "Route the write.", children: <>Route the request to the user&apos;s home Redis shard using a <code>user_id</code> hash tag.</> },
+              { title: "Validate the operation.", children: <>Compute a <code>request_fingerprint</code> from <code>post_id + action</code> and atomically validate <code>operation_id</code> reuse.</> },
+              { title: "Respect pending work.", children: <>If a prior operation for the same user/post is still pending durable enqueue, return <code>blocked_pending</code>. Do not assign a later sequence while an earlier sequence is pending.</> },
+              { title: "Record a no-op.", children: <>If the requested state already matches current state, record the operation as a committed no-op. Do not emit a count-changing event.</> },
+              { title: "Assign state-change sequencing.", children: <>For a state change, assign <code>operation_seq</code> and record <code>like_state:{"{user_id}"}:&lt;post_id&gt; -&gt; {"{ liked, operation_seq, operation_id }"}</code>, <code>like_op:{"{user_id}"}:&lt;operation_id&gt; -&gt; pending|operation_seq|desired_state|effective_delta|request_fingerprint</code>, and <code>pending_like:{"{user_id}"}:&lt;post_id&gt; -&gt; operation_id|operation_seq|request_fingerprint</code>.</> },
+              { title: "Publish durably.", children: <>Publish the event with the same <code>operation_id</code> and <code>operation_seq</code> to Kafka or a durable outbox. The producer uses idempotence and an explicit acknowledgment policy before the API reports success.</> },
+              { title: "Commit and recover.", children: <>After durable enqueue succeeds, mark the operation committed and clear <code>pending_like</code>. If the client retries while it is pending, reuse the same <code>operation_id</code> and sequence and re-enqueue the same event. A different request with the same <code>operation_id</code> is an idempotency conflict. A recovery worker must never silently let a reserved <code>operation_seq</code> expire: it either re-enqueues the original event or emits a durable no-op tombstone carrying that sequence before allowing later sequences to advance. The 24-hour operation record is the guaranteed retry horizon.</> },
+            ]} />
+            <p>For the read path when checking if liked, route by the same <code>user_id</code> hash tag to the user&apos;s home Redis shard, then execute the equivalent GET/HMGET for <code>like_state:{"{user_id}"}:&lt;post_id&gt;</code>.</p>
+            <p>Because the write and immediate read use the same user scoped Redis shard, the acting user&apos;s state is visible immediately after the successful request. The aggregate count is a separate derived value and may lag.</p>
             <CodeBlock language="lua" code={likeStateLua} />
+            <p>If the user-state cache misses or the shard is unavailable, first check the durable <code>like_operation_by_day</code> ledger for a retried <code>operation_id</code> in the current and previous UTC day buckets. If present and unexpired, reuse its exact sequence and payload. Otherwise route a point lookup to Cassandra:</p>
+            <CodeBlock language="sql" code={cassandraRecentLikerQuery} />
+            <p>If Redis failed after a successful durable enqueue, replay retained Kafka events for the affected user and post before clearing recovered pending state. If a pending operation cannot be recovered from its durable ledger or Kafka record, resolve it explicitly with a durable no-op tombstone or compensating rollback before clearing the pending gate. Never abandon a sequence gap silently.</p>
+            <p>After Redis shard recovery, initialize the local sequence counter from the recovered highest <code>operation_seq</code> before accepting new state changes. The ~5ms value is an illustrative latency assumption, not a guarantee.</p>
           </section>
           <section>
             <h3>Cache Warming</h3>
             <p>
               Celebrity posts appear in millions of follower feeds before the like spike arrives. Without proactive warming, initial read requests create a cache stampede against persistent storage. The system pre-populates Redis counter keys when a post enters high-velocity tracking or fans out across follower feeds.
             </p>
-            <CodeBlock language="text" code={cacheWarmingCode} />
+            <FlowList items={[
+              { title: "Proactive warming on feed fan out.", children: <>When a celebrity publishes a post and it enters follower feeds, publish <code>post_id</code> to a warm-cache Kafka topic. Workers populate the Redis aggregate count before the first read spike.</> },
+              { title: "Reactive warming on hot-post promotion.", children: <>When <code>like_velocity:{"{post_id}"}</code> crosses 1,000 likes per minute, move <code>post_id</code> to a warming state. Capture a verified count snapshot at a projector checkpoint boundary together with the Kafka partition offset map through which that count is complete. Treat the snapshot and offsets as one logical replay barrier. Replay events strictly after the captured offsets. Mark the post hot only after the replay reaches the promotion barrier.</> },
+              { title: "Demotion after a cooldown window.", children: <>Keep the post sharded until velocity stays below 100 likes per minute for the configured cooldown. Drain the projector through a known offset barrier, materialize the single counter from the 8 shard sum, record the matching offset map, and switch the read and write mode only after the new projection has caught up through that same barrier. This prevents lost or double-applied deltas during migration.</> },
+              { title: "Eviction and TTL policy.", children: <>Retain hot post keys without TTL while active. Evict normal posts after 24 hours of inactivity to reclaim memory.</> },
+            ]} />
+            <p>Seed the 8 count shards with:</p>
+            <Formula>{shardSeedFormula}</Formula>
+            <p>Then add one to the first remainder shards.</p>
           </section>
           <section>
             <h3>Event Bus (Kafka)</h3>
             <p>
-              The user facing API can respond after the user's state transition and durable event enqueue succeed. Secondary operations including Cassandra persistence, aggregate count projection, recent liker indexing, creator notification delivery, and analytics ingestion execute asynchronously through independent Kafka consumer groups. This keeps downstream processing off the request path while preserving a durable replay source.
+              The user facing API can respond after the user&apos;s state transition and durable event enqueue succeed. Secondary operations including Cassandra persistence, aggregate count projection, recent liker indexing, creator notification delivery, and analytics ingestion execute asynchronously through independent Kafka consumer groups. This keeps downstream processing off the request path while preserving a durable replay source.
             </p>
             <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
@@ -946,7 +843,16 @@ export const content: ProblemContent = {
             <p>
               Retrieves the most recent users who currently like a post using a paginated recent event index and exact state checks, along with the latest available aggregate count to support social proof displays.
             </p>
-            <CodeBlock language="text" code={recentLikersCode} />
+            <FlowList items={[
+              { title: "Read candidates.", children: <>Read the newest entries from <code>recent_likers:&lt;post_id&gt;:&lt;event_shard&gt;</code> across all 8 Redis candidate shards in parallel.</> },
+              { title: "Merge and paginate.", children: <>Merge candidates by <code>liked_at</code> and keep an opaque cursor containing the last timestamp plus per-shard positions.</> },
+              { title: "Deduplicate.", children: <>Deduplicate candidate <code>user_id</code> values in memory.</> },
+              { title: "Check authoritative state.", children: <>Point-check current state using <code>like_state_by_post_bucket</code> and <code>user_bucket = hash(user_id) % 1024</code>.</> },
+              { title: "Keep current likers.", children: <>Keep only users whose current state is liked. Unlike events remain in history but never appear as current recent likers.</> },
+              { title: "Fill the page.", children: <>If fewer than the requested page size remain, continue into older hour buckets across the 64 Cassandra event shards until enough users are collected or the seven-day retention horizon is reached.</> },
+              { title: "Return the result.", children: <>Return the latest available aggregate count plus the next cursor.</> },
+            ]} />
+            <p>The recent event index is a read optimization. Exact current user state remains authoritative, so stale or duplicate history cannot make an unliked user appear as currently liking the post.</p>
             <CodeBlock language="http" code={recentLikers} />
           </section>
         </div>
@@ -1003,14 +909,31 @@ export const content: ProblemContent = {
             <p>
               Client applications format large numbers into abbreviated strings, which naturally masks minor eventual consistency drift between Redis cache shards and persistent storage.
             </p>
-            <CodeBlock language="text" code={countDisplayFormat} />
+            <ContentTable
+              headers={["Threshold range", "Display format", "Example display"]}
+              rows={[
+                { range: "< 1,000", format: "Exact integer", example: "\"842\"" },
+                { range: "1,000 - 999,999", format: "Thousands (K)", example: "\"15.2K\"" },
+                { range: "1,000,000 - 999M", format: "Millions (M)", example: "\"1.5M\"" },
+                { range: "1,000,000,000+", format: "Billions (B)", example: "\"1.2B\"" },
+              ]}
+            />
+            <p>Because UI formatting rounds counts to three significant digits, a drift of ±100 likes is imperceptible to end users.</p>
           </section>
           <section>
             <h3>Celebrity Notification Batching</h3>
             <p>
               When a celebrity post attracts 1M likes per minute, individual push alerts would overwhelm client devices and mobile push gateways. The system groups notifications into dynamic time window digests based on engagement velocity.
             </p>
-            <CodeBlock language="text" code={celebrityNotificationBatching} />
+            <ContentTable
+              headers={["Cumulative likes", "Notification delivery policy"]}
+              rows={[
+                { likes: "1 - 10 likes", policy: "Send real time individual push alerts (\"Alice liked your post\")" },
+                { likes: "11 - 100 likes", policy: "Batch every 5 minutes (\"42 people liked your post\")" },
+                { likes: "101 - 1,000 likes", policy: "Batch every 15 minutes (\"850 people liked your post\")" },
+                { likes: "1,000+ likes", policy: "Hourly digest notification (\"1.2M people liked your post\")" },
+              ]}
+            />
           </section>
           <section>
             <h3>Related Problems</h3>
@@ -1076,7 +999,14 @@ export const content: ProblemContent = {
             <p>
               Relational databases fail under viral engagement workloads because row locking on shared counter records creates severe transaction bottlenecks.
             </p>
-            <CodeBlock language="text" code={postgresVsCassandra} />
+            <ContentTable
+              headers={["Store", "Behavior at celebrity scale"]}
+              rows={[
+                { store: "Relational Database (PostgreSQL)", behavior: "At 1M likes/sec, row-level locking on one shared counter row creates severe contention. The exact sustainable limit is workload-dependent, so ~10K writes/sec is an illustrative capacity point rather than a universal PostgreSQL limit. Running COUNT(*) across 100M like records requires scanning or maintaining expensive indexes unless a materialized counter is maintained separately." },
+                { store: "Distributed NoSQL (Cassandra)", behavior: "Partitioned writes avoid a single shared relational row lock, but the workload must still be modeled around bounded partitions and predictable access paths. Current like state is bucketed by post_id and a user bucket, so a celebrity post does not create one unbounded Cassandra partition. Point lookups use post_id + user_bucket + user_id. Aggregate counts come from Redis projections and durable count snapshots rather than a COUNT(*) scan." },
+              ]}
+            />
+            <p>The recommended hybrid architecture uses user-scoped Redis state for immediate read your writes, Kafka for the durable event path, Cassandra for authoritative current state and recent event history, and Redis for low latency aggregate count projections.</p>
           </section>
         </div>
       ),

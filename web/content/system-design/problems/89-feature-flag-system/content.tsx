@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -30,30 +30,23 @@ const ftRows = [
   { concern: "Region loss", solution: "The 20 relays in the other two regions hold 200K connections, which covers all 100K SDKs" },
 ];
 
-const kafkaEventDesign = `Topic: flag-changes
-  Partitions: 3 (about 50 edits a day, so volume is tiny and per-flag ordering is what matters)
-  Replication: RF=3, min.insync.replicas=2
-  Partition key: flag_key (edits to one flag stay ordered)
-  Retention: 30 days (replay and audit)
-  Event: { env, flag_key, env_version, action, changed_at }
-  Producer: outbox publisher that reads flag_outbox rows after the PostgreSQL commit
-  Consumers: every relay instance reads ALL partitions under its own consumer group id,
-             because each relay must see every change. Analytics and the audit sink use their own groups.
+const kafkaEventDesign = `flag-changes:
+  partitions: 3  # about 50 edits a day; volume is tiny and per-flag ordering is what matters
+  replication: { rf: 3, min.insync.replicas: 2 }
+  partition_key: flag_key  # edits to one flag stay ordered
+  retention: 30 days  # replay and audit
+  event: { env, flag_key, env_version, action, changed_at }
+  producer: outbox publisher that reads flag_outbox rows after the PostgreSQL commit
+  consumers:
+    relay: every relay instance reads ALL partitions under its own consumer group id because each relay must see every change
+    other: Analytics and the audit sink use their own groups
 
-Topic: flag-exposure-summaries
-  Partitions: 12 (about 1.7K messages/sec at one summary per SDK per minute)
-  Partition key: flag_key
-  Event: per SDK, per 60 s window, evaluation counts per (flag, variant) for experiment flags only
-  Consumers: A/B metrics aggregator
-
-Admin edit path:
-  validate rules and the dependency graph
-  one PostgreSQL transaction: UPDATE flag_environments (version + 1, env_version + 1),
-                              INSERT flag_audit_log, INSERT flag_outbox
-  outbox publisher deletes the Redis key flags:<project>:<env>, then sends the event to flag-changes
-  relay consumes the event, loads the snapshot (Redis, else primary), and reloads from the primary
-    if the snapshot env_version is below the event env_version (guards a stale cache refill), then pushes it over SSE
-  SDKs that missed the push poll every 30 s with last_seen_version`;
+flag-exposure-summaries:
+  partitions: 12  # about 1.7K messages/sec at one summary per SDK per minute
+  partition_key: flag_key
+  event: per SDK, per 60 s window, evaluation counts per (flag, variant) for experiment flags only
+  consumers: A/B metrics aggregator
+`;
 
 export const content: ProblemContent = {
   slug: "89-feature-flag-system",
@@ -367,52 +360,54 @@ export const content: ProblemContent = {
           <section>
             <h3>Evaluation Order</h3>
             <p>The SDK applies a fixed order, and the first step that decides the result wins. Keeping the order fixed and documented is what makes behavior predictable when several features interact.</p>
-            <CodeBlock language="text" code={`evaluate("new_checkout", userCtx):
-  1. environment enabled?        no  -> return off variant (this is the kill switch)
-  2. prerequisites all on?        no  -> return off variant (depth cap 10, 5 ms watchdog)
-  3. user in explicit allowlist?  yes -> return that variant
-  4. targeting rules, in order:   first match wins, and a rule may carry its own percentage rollout
-  5. fallthrough:                 percentage rollout or a fixed variant
-  Missing flag or error: return the hardcoded default from code`} />
+            <p>For <code>evaluate(&quot;new_checkout&quot;, userCtx)</code>, the decision order is:</p>
+            <FlowList items={[
+              { title: "Environment enabled?", children: "If no, return off variant (this is the kill switch)." },
+              { title: "Prerequisites all on?", children: "If no, return off variant (depth cap 10, 5 ms watchdog)." },
+              { title: "User in explicit allowlist?", children: "If yes, return that variant." },
+              { title: "Targeting rules, in order.", children: "First match wins, and a rule may carry its own percentage rollout." },
+              { title: "Fallthrough.", children: "Use a percentage rollout or a fixed variant." },
+            ]} />
+            <p>A missing flag or error returns the hardcoded default from code.</p>
           </section>
           <section>
             <h3>Deterministic Percentage Rollout (Key Algorithm)</h3>
             <p>Deterministic MurmurHash rollout is the core algorithm, because users must never flip between on and off when you increase the percentage. The bucket is a pure function of the flag and the user, so no assignment table is needed.</p>
-            <CodeBlock language="text" code={`bucket = murmurhash3(flag_key + ":" + user_id) % 100
-
-rollout_percent = 25 -> bucket < 25 -> ON
-
-Monotonic increase:
-  25% to 50%: buckets 0-24 STILL ON, buckets 25-49 NOW ON
-  Nobody loses access, users only gain it
-
-Why MurmurHash3: tens of nanoseconds for a short key, uniform distribution, deterministic
-Why flag_key is in the hash: two flags at 25% select different users
-Anonymous users: bucket on a stable device id or cookie, otherwise they flip on every session`} />
+            <FormulaList items={[
+              { label: "Bucket assignment", formula: String.raw`\mathrm{bucket} = \mathrm{murmurhash3}(\mathrm{flag\_key} + \text{":"} + \mathrm{user\_id}) \bmod 100` },
+              { label: "25% rollout", formula: String.raw`\mathrm{rollout\_percent} = 25 \Rightarrow \mathrm{bucket} < 25 \Rightarrow \mathrm{ON}` },
+            ]} />
+            <p><strong>Monotonic increase</strong>: moving from 25% to 50% leaves buckets 0-24 STILL ON and turns buckets 25-49 NOW ON. Nobody loses access, and users only gain it.</p>
+            <ul>
+              <li><strong>Why MurmurHash3</strong>: tens of nanoseconds for a short key, uniform distribution, deterministic</li>
+              <li><strong>Why <code>flag_key</code> is in the hash</strong>: two flags at 25% select different users</li>
+              <li><strong>Anonymous users</strong>: bucket on a stable device id or cookie, otherwise they flip on every session</li>
+            </ul>
           </section>
           <section>
             <h3>Multi-Variant Experiments and Layers</h3>
             <p>Overlapping experiments need two kinds of separation. Experiments in the same layer must be mutually exclusive, so a user sees at most one of them. Experiments in different layers must be independent, so being in one tells you nothing about the other. The platform that analyzes the results is covered in <Link prefetch={false} href="/system-design/problems/80-ab-testing-platform" className="content-internal-link">A/B Testing and Experimentation Platform</Link>.</p>
-            <CodeBlock language="text" code={`Flag: "checkout_layout"
-  Variant A: "single_page" (33%), Variant B: "multi_step" (33%), Variant C: "wizard" (34%)
-  Split by cumulative ranges of a second hash: 0-32 A, 33-65 B, 66-99 C
-
-Layer "checkout":  slot = murmurhash3("layer-checkout" + ":" + user_id) % 100
-  experiment X owns slots 0-49, experiment Y owns slots 50-99 (mutually exclusive)
-Layer "pricing":   slot = murmurhash3("layer-pricing" + ":" + user_id) % 100
-  a different seed makes pricing assignment independent of checkout assignment
-
-Exposure data: one summary per SDK per minute with counts per (flag, variant),
-  about 1.7K messages/sec across 100K SDKs, not one event per evaluation`} />
+            <p>For flag <code>&quot;checkout_layout&quot;</code>, variant A is <code>&quot;single_page&quot;</code> (33%), variant B is <code>&quot;multi_step&quot;</code> (33%), and variant C is <code>&quot;wizard&quot;</code> (34%). Cumulative ranges of a second hash assign 0-32 to A, 33-65 to B, and 66-99 to C.</p>
+            <FormulaList items={[
+              { label: 'Layer "checkout"', formula: String.raw`\mathrm{slot} = \mathrm{murmurhash3}(\text{"layer-checkout"} + \text{":"} + \mathrm{user\_id}) \bmod 100`, note: "Experiment X owns slots 0-49, experiment Y owns slots 50-99 (mutually exclusive)" },
+              { label: 'Layer "pricing"', formula: String.raw`\mathrm{slot} = \mathrm{murmurhash3}(\text{"layer-pricing"} + \text{":"} + \mathrm{user\_id}) \bmod 100`, note: "A different seed makes pricing assignment independent of checkout assignment" },
+            ]} />
+            <p><strong>Exposure data</strong>: one summary per SDK per minute with counts per <code>(flag, variant)</code>, about 1.7K messages/sec across 100K SDKs, not one event per evaluation.</p>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Kafka carries two very different streams. The change stream has almost no volume but must never lose an event. The exposure stream has real volume but tolerates loss.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
+            <p>The admin edit path validates rules and the dependency graph, then runs one PostgreSQL transaction: <code>UPDATE flag_environments</code> (<code>version + 1</code>, <code>env_version + 1</code>), <code>INSERT flag_audit_log</code>, and <code>INSERT flag_outbox</code>.</p>
+            <FlowList items={[
+              { title: "Publish the change.", children: <>The outbox publisher deletes the Redis key <code>flags:&lt;project&gt;:&lt;env&gt;</code>, then sends the event to <code>flag-changes</code>.</> },
+              { title: "Reload and push at each relay.", children: <>The relay consumes the event and loads the snapshot (Redis, else primary). It reloads from the primary if the snapshot <code>env_version</code> is below the event <code>env_version</code>, which guards a stale cache refill, then pushes the snapshot over SSE.</> },
+              { title: "Catch up after a missed push.", children: <>SDKs poll every 30 s with <code>last_seen_version</code>.</> },
+            ]} />
           </section>
           <section>
             <h3>Prerequisite Flags</h3>
-            <p>Flag B can require flag A. The admin API runs a depth-first search on the project's prerequisite graph when a flag is saved and rejects cycles. The search runs inside the saving transaction under a per-project advisory lock, because two admins can each save an edit that is acyclic on its own (A requires B, and B requires A). The SDK still caps prerequisite depth at 10 and runs a 5 ms watchdog that returns the default, so a corrupt snapshot cannot hang a request. Turning off a parent turns off all dependents, so the UI should list them before the flip.</p>
+            <p>Flag B can require flag A. The admin API runs a depth-first search on the project&apos;s prerequisite graph when a flag is saved and rejects cycles. The search runs inside the saving transaction under a per-project advisory lock, because two admins can each save an edit that is acyclic on its own (A requires B, and B requires A). The SDK still caps prerequisite depth at 10 and runs a 5 ms watchdog that returns the default, so a corrupt snapshot cannot hang a request. Turning off a parent turns off all dependents, so the UI should list them before the flip.</p>
           </section>
         </div>
       ),
@@ -597,68 +592,56 @@ SET flag_version:proj_checkout:production 42`} />
           <section>
             <h3>Full Snapshot Push vs Delta Updates</h3>
             <p>Both options deliver the same result. The question is whether you pay in bandwidth or in complexity. At 100K SDKs and 50 changes a day, bandwidth is cheap enough that simplicity wins.</p>
-            <CodeBlock language="text" code={`Full Snapshot (this design):
-  Every update: relay sends the complete snapshot of the SDK's project (~50 KB, ~15 KB compressed)
-  SDK replaces its entire in-memory map atomically
-  + Always consistent, recovery is the same code as startup
-  - Worst case (every change reaches every SDK): 100K x 50 KB = 5 GB per change, 250 GB/day raw
-  - Compressed: 100K x 15 KB = 1.5 GB per change, 75 GB/day, about 0.87 MB/sec average
-
-Delta Updates:
-  Only send the changed flag definition (~1 KB with envelope)
-  + 100K x 1 KB = 100 MB per change, about 5 GB/day, 50x less than raw snapshots (about 15x less than compressed)
-  - Ordering matters: a missed delta leaves state diverged
-  - Needs sequence numbers and gap detection, with a snapshot fallback anyway
-
-Recommendation: full snapshot at this scale (simplicity and consistency beat bandwidth).
-  Switch to deltas with env_version gap detection if changes reach thousands a day
-  or the fleet approaches 1M instances.`} />
+            <ContentTable
+              headers={["Delivery mode", "Behavior", "Bandwidth and trade-offs"]}
+              rows={[
+                { mode: "Full Snapshot (this design)", behavior: "Every update: relay sends the complete snapshot of the SDK's project (~50 KB, ~15 KB compressed), and the SDK replaces its entire in-memory map atomically", tradeoffs: "Always consistent, and recovery uses the same code as startup. Worst case (every change reaches every SDK): 100K x 50 KB = 5 GB per change, 250 GB/day raw. Compressed: 100K x 15 KB = 1.5 GB per change, 75 GB/day, about 0.87 MB/sec average" },
+                { mode: "Delta Updates", behavior: "Only send the changed flag definition (~1 KB with envelope)", tradeoffs: "100K x 1 KB = 100 MB per change, about 5 GB/day, 50x less than raw snapshots (about 15x less than compressed). Ordering matters: a missed delta leaves state diverged. Needs sequence numbers and gap detection, with a snapshot fallback anyway" },
+              ]}
+            />
+            <p><strong>Recommendation</strong>: use a full snapshot at this scale because simplicity and consistency beat bandwidth. Switch to deltas with <code>env_version</code> gap detection if changes reach thousands a day or the fleet approaches 1M instances.</p>
           </section>
           <section>
             <h3>In-Process SDK vs Remote Evaluation API</h3>
             <p>The in-process SDK wins on latency and availability but exposes the rules to the host. Remote evaluation hides the rules but puts a network hop on every check.</p>
-            <CodeBlock language="text" code={`In-Process SDK (recommended for servers):
-  Latency: a few microseconds, Availability: independent of the flag service, works offline
-  - Rules are visible to the host process, and every language needs an SDK
-
-Remote Evaluation API:
-  Latency: 5-20 ms, Availability: depends on the service
-  + Rules stay private, one implementation
-  - A network failure stops flags from changing, so clients still need defaults
-
-Production pattern:
-  Server-side: in-process SDK with a secret SDK key
-  Client-side: the service evaluates for the user and returns results only`} />
+            <ContentTable
+              headers={["Evaluation mode", "Latency and availability", "Trade-offs"]}
+              rows={[
+                { mode: "In-Process SDK (recommended for servers)", behavior: "Latency: a few microseconds. Availability: independent of the flag service, works offline", tradeoffs: "Rules are visible to the host process, and every language needs an SDK" },
+                { mode: "Remote Evaluation API", behavior: "Latency: 5-20 ms. Availability: depends on the service", tradeoffs: "Rules stay private, with one implementation. A network failure stops flags from changing, so clients still need defaults" },
+              ]}
+            />
+            <p><strong>Production pattern</strong>: server-side uses an in-process SDK with a secret SDK key. Client-side has the service evaluate for the user and return results only.</p>
           </section>
           <section>
             <h3>Deterministic Hash vs Server-Assigned Cohort</h3>
             <p>A hash needs no storage and is naturally sticky. A stored cohort gives manual control at the price of a lookup.</p>
-            <CodeBlock language="text" code={`Deterministic Hash (MurmurHash3):
-  + Stateless, no storage, monotonic rollout
-  - Cannot manually override one user except through the allowlist
-
-Server-Assigned Cohort:
-  + Full control, assignment stays fixed even if the algorithm changes
-  - Requires a lookup and storage per user and flag
-
-Recommendation: deterministic hash for most flags.
-  Server-assigned only for formal experiments that must freeze membership.`} />
+            <ContentTable
+              headers={["Assignment strategy", "Advantages", "Limitations"]}
+              rows={[
+                { strategy: "Deterministic Hash (MurmurHash3)", advantages: "Stateless, no storage, monotonic rollout", limitations: "Cannot manually override one user except through the allowlist" },
+                { strategy: "Server-Assigned Cohort", advantages: "Full control, and assignment stays fixed even if the algorithm changes", limitations: "Requires a lookup and storage per user and flag" },
+              ]}
+            />
+            <p><strong>Recommendation</strong>: use a deterministic hash for most flags, and server-assigned cohorts only for formal experiments that must freeze membership.</p>
           </section>
           <section>
             <h3>Consistency Model: Bounded Eventual Consistency</h3>
             <p>A flag change reaches different SDKs at different times, and the design bounds that window instead of removing it. Connected SDKs converge within seconds, and SDKs on the fallback path within about 30 seconds.</p>
-            <CodeBlock language="text" code={`Timeline of a flag change:
-  T+0s:     Admin clicks "Enable flag"
-  T+0.1s:   API commits flag row, audit row and outbox row in one transaction
-  T+0.3s:   Publisher clears the Redis key and sends the event to Kafka
-  T+0.5s:   Relays consume the event and reload the snapshot
-  T+1s:     Relays push the snapshot over SSE
-  T+5s:     p99 of connected SDKs have swapped their map
-  T+30s:    SDKs on the polling fallback have caught up
-
-CAP analysis: AP system by design.
-  Network partition: SDKs serve stale cached flags (availability over consistency)
-  Flags are NOT a source of truth for critical business logic.`} />
+            <ContentTable
+              caption="Timeline of a flag change"
+              headers={["Time", "Step"]}
+              rows={[
+                { time: "T+0s", step: 'Admin clicks "Enable flag"' },
+                { time: "T+0.1s", step: "API commits flag row, audit row and outbox row in one transaction" },
+                { time: "T+0.3s", step: "Publisher clears the Redis key and sends the event to Kafka" },
+                { time: "T+0.5s", step: "Relays consume the event and reload the snapshot" },
+                { time: "T+1s", step: "Relays push the snapshot over SSE" },
+                { time: "T+5s", step: "p99 of connected SDKs have swapped their map" },
+                { time: "T+30s", step: "SDKs on the polling fallback have caught up" },
+              ]}
+            />
+            <p><strong>CAP analysis</strong>: this is an AP system by design. During a network partition, SDKs serve stale cached flags (availability over consistency). Flags are NOT a source of truth for critical business logic.</p>
             <p>For the background theory, see <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and Consistency Models</Link>. Caching of the snapshot in Redis follows the patterns in <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link>.</p>
           </section>
         </div>

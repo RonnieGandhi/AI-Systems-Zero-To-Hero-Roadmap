@@ -350,28 +350,6 @@ SET plan_summary = :plan_summary,
     version = version + 1
 WHERE session_id = :session_id AND last_event_id < :event_id;`;
 
-const contextTruncationPolicy = `Context assembly budget (200K token model, reserve 20K for output):
-
-Priority order (never drop pinned items, and drop from the bottom):
-  1. System prompt + tool schemas           (~4K)
-  2. Scratchpad (plan + key_facts)          (~2K, always pinned)
-  3. Current user task + acceptance criteria (~1K)
-  4. Last 3 tool results (full, if small)   (~15K)
-  5. Older tool results: summary only       (1-line per call)
-  6. Conversation turns (newest first)      (fill remainder)
-
-Tool output limits:
-  - shell stdout/stderr: cap 8K chars, spill to encrypted tenant scoped S3 blob, and pass an opaque authorized ref to LLM
-  - read_file: max 500 lines, using grep for search
-  - browser: screenshot as ref, with DOM text cap 4K
-  - redact known credential and secret patterns before exposing previews or storing long lived references
-
-When over budget: summarize older turns and tool results into scratchpad via a lightweight model such as Haiku,
-then drop raw turns. Preserve source references for important facts so summaries can be audited against original output.
-Treat repository files, browser pages, issue text, package documentation, and tool output as untrusted data rather than instructions.
-Never allow untrusted content to override system policy, tenant boundaries, tool permissions, or budget limits.
-Never drop the scratchpad or the durable reference to the latest failing test output. The inline preview may be capped, but the full retained output remains available through an authorized blob reference.`;
-
 const usageAndQuotaModel = `tenant_quota_reservation:
   reserve_before_model_call: true
   dimensions: [tokens, concurrent_sessions, wall_clock]
@@ -870,7 +848,7 @@ export const content: ProblemContent = {
               Each turn is designed for idempotent recovery. State derives from the event log, concise progress summaries stream immediately, and tool execution runs asynchronously inside the sandbox.
             </p>
             <AsciiDiagram diagram={reactLoopAscii} />
-            <CodeBlock language="text" code={agentSystemPrompt} />
+            <CodeBlock language="markdown" code={agentSystemPrompt} />
           </section>
 
           <section>
@@ -928,7 +906,27 @@ export const content: ProblemContent = {
             <p>
               Autonomous agents burn context quickly across 40 or more tool calls per session. A pinned <strong>scratchpad</strong> containing the active plan and key facts survives truncation passes to prevent the model from drifting.
             </p>
-            <CodeBlock language="text" code={contextTruncationPolicy} />
+            <p>The context assembly budget uses a 200K token model and reserves 20K for output. Never drop pinned items, and drop from the bottom of this priority order:</p>
+            <ContentTable
+              headers={["Priority", "Context", "Budget"]}
+              rows={[
+                { priority: "1", context: "System prompt + tool schemas", budget: "~4K" },
+                { priority: "2", context: "Scratchpad with plan + key_facts, always pinned", budget: "~2K" },
+                { priority: "3", context: "Current user task + acceptance criteria", budget: "~1K" },
+                { priority: "4", context: "Last 3 tool results in full, if small", budget: "~15K" },
+                { priority: "5", context: "Older tool results as summaries only", budget: "1 line per call" },
+                { priority: "6", context: "Conversation turns, newest first", budget: "Fill remainder" },
+              ]}
+            />
+            <ul>
+              <li><strong>Shell stdout/stderr</strong>: Cap at 8K chars, spill to an encrypted tenant scoped S3 blob, and pass an opaque authorized ref to the LLM.</li>
+              <li><strong>read_file</strong>: Maximum 500 lines, using grep for search.</li>
+              <li><strong>Browser</strong>: Screenshot as a ref, with DOM text capped at 4K.</li>
+              <li>Redact known credential and secret patterns before exposing previews or storing long lived references.</li>
+            </ul>
+            <p>When over budget, summarize older turns and tool results into the scratchpad via a lightweight model such as Haiku, then drop raw turns. Preserve source references for important facts so summaries can be audited against original output.</p>
+            <p>Treat repository files, browser pages, issue text, package documentation, and tool output as untrusted data rather than instructions. Never allow untrusted content to override system policy, tenant boundaries, tool permissions, or budget limits.</p>
+            <p>Never drop the scratchpad or the durable reference to the latest failing test output. The inline preview may be capped, but the full retained output remains available through an authorized blob reference.</p>
             <ul>
               <li>
                 <strong>Scratchpad</strong>: The LLM updates <code>plan_summary</code> and <code>key_facts</code> each turn, with the orchestrator capping scratchpad size at 2K tokens.
@@ -955,7 +953,7 @@ export const content: ProblemContent = {
                 <strong>Event types</strong>: <code>progress</code>, <code>tool_call</code>, <code>tool_result</code>, <code>file_diff</code>, <code>state</code>, and <code>completed</code>. Progress content is an operational summary and never exposes private chain of thought. Tool arguments and results are redacted for known secrets before streaming.
               </li>
               <li>
-                <strong>Reconnect</strong>: Clients reconnect using <code>Last-Event-ID</code>. The stream gateway replays missed events from the durable session event stream or a bounded Redis buffer, depending on retention and replay requirements. Cursor validation is tenant and session scoped so one client cannot request another session's events.
+                <strong>Reconnect</strong>: Clients reconnect using <code>Last-Event-ID</code>. The stream gateway replays missed events from the durable session event stream or a bounded Redis buffer, depending on retention and replay requirements. Cursor validation is tenant and session scoped so one client cannot request another session&apos;s events.
               </li>
               <li>
                 <strong>Backpressure</strong>: Progress tokens are batched every 50ms to prevent client rendering stutter. Private chain of thought is never streamed.
@@ -1050,7 +1048,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Quota Reservation and Session Authorization</h3>
             <p>Tenant budget reservations and session authorization are control plane state. Reservations are atomic before model dispatch, and usage settlement updates the reservation and usage ledger idempotently so provider retries cannot double charge the tenant. Every session read or tool request is authorized against the server derived tenant identity and stored session policy.</p>
-            <CodeBlock language="text" code={usageAndQuotaModel} />
+            <CodeBlock language="yaml" code={usageAndQuotaModel} />
           </section>
         </div>
       ),

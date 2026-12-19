@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -25,22 +25,22 @@ const ftRows = [
   { concern: "Regulatory audit", solution: "7-year retention in partitioned tables, with older partitions moved to cold storage" },
 ];
 
-const kafkaEventDesign = `Topic: ledger-events
-  Partitions: 128
-  Partition key: account_id
-  Retention: 30 days (the ledger tables and the S3 archive are the 7-year record, and consumers replay older history from the ledger)
+const kafkaEventDesign = `topic: ledger-events
+partitions: 128
+partition_key: account_id
+retention: 30 days # ledger tables and S3 archive are the 7-year record; consumers replay older history from the ledger
 
-Producer: Ledger Service via transactional outbox (the outbox row commits inside the ACID posting transaction)
-  Event: { txn_id, account_id, entries[], balance_after, idempotency_key, timestamp }
+producer: Ledger Service via transactional outbox # outbox row commits inside the ACID posting transaction
+event: { txn_id, account_id, entries[], balance_after, idempotency_key, timestamp }
 
-Consumer groups:
-  1. notification: txn receipts, low-balance alerts
-  2. analytics: ClickHouse daily volumes, account trends, anomaly detection
-  3. reconciliation: nightly batch recompute balances from entries
+consumer_groups:
+  notification: txn receipts, low-balance alerts
+  analytics: ClickHouse daily volumes, account trends, anomaly detection
+  reconciliation: nightly batch recompute balances from entries
 
-Sync path: double-entry posting with sum(entries)=0 in single ACID txn
-Async path: notifications and analytics never block posting < 50ms
-DLQ: ledger-events-dlq`;
+sync_path: double-entry posting with sum(entries)=0 in single ACID txn
+async_path: notifications and analytics never block posting < 50ms
+dlq: ledger-events-dlq`;
 
 export const content: ProblemContent = {
   slug: "78-banking-ledger-system",
@@ -387,12 +387,12 @@ export const content: ProblemContent = {
             <p>
               Unlike a consumer wallet in <Link prefetch={false} href="/system-design/problems/74-digital-wallet-system" className="content-internal-link">Digital Wallet System</Link>, where the interview centers on P2P sagas and idempotency keys, banking interviews probe whether you understand institutional bookkeeping. Every posting must balance per currency, map to the correct GL account, and leave an immutable audit trail that regulators can replay.
             </p>
-            <CodeBlock language="text" code={`Every financial event creates balanced entries:
-
-Transfer $500 from Account A to Account B:
-  Entry 1: { account: A, type: DEBIT,  amount: 500.00, tx_id: "txn-123" }
-  Entry 2: { account: B, type: CREDIT, amount: 500.00, tx_id: "txn-123" }
-  SUM = -500 + 500 = 0 ✓`} />
+            <p>Every financial event creates balanced entries. For a $500 transfer from Account A to Account B:</p>
+            <ContentTable headers={["Entry", "Account", "Type", "Amount", "Transaction"]} rows={[
+              { Entry: "Entry 1", Account: "A", Type: "DEBIT", Amount: "500.00", Transaction: "txn-123" },
+              { Entry: "Entry 2", Account: "B", Type: "CREDIT", Amount: "500.00", Transaction: "txn-123" },
+            ]} />
+            <Formula>{String.raw`\mathrm{SUM} = -500 + 500 = 0\ \checkmark`}</Formula>
             <CodeBlock language="sql" code={`-- Atomic posting (PostgreSQL transaction), transfer of 500 from account A to account B
 BEGIN;
   -- 1. Claim the idempotency key. A duplicate fails here, before any money moves.
@@ -417,11 +417,12 @@ COMMIT;`} />
             <p>
               The ledger entries table is the source of truth, and <code>account_balances</code> is a performance cache updated in the same transaction as each posting. Summing all entries for a 10-year-old account on every balance query is O(n) and unusable at 100K reads per second, so production systems maintain a running balance per account and reconcile it nightly against a recompute from the entries. A Redis balance cache can sit in front of that row for the hottest accounts, but it is only a disposable read copy. Posting never reads it, because the balance check inside the transaction reads the locked <code>account_balances</code> row.
             </p>
-            <CodeBlock language="text" code={`Approach 1: Calculated (sum all entries), slow for old accounts
-Approach 2: Running balance in separate table, O(1), < 1ms
-Approach 3: Periodic checkpoint + delta, run as the nightly batch
-
-We use Approach 2 (running balance) for real-time reads and Approach 3 only for reconciliation.`} />
+            <ContentTable headers={["Approach", "Behavior"]} rows={[
+              { Approach: "Approach 1: Calculated", Behavior: "Sum all entries; slow for old accounts" },
+              { Approach: "Approach 2: Running balance in separate table", Behavior: "O(1), < 1ms" },
+              { Approach: "Approach 3: Periodic checkpoint + delta", Behavior: "Run as the nightly batch" },
+            ]} />
+            <p>We use Approach 2 (running balance) for real-time reads and Approach 3 only for reconciliation.</p>
             <p>
               Approach 3 never serves a read. The nightly job recomputes every account&apos;s balance from the entries, starting from the previous night&apos;s checkpoint and adding the entries posted since, then compares the result with the running balance and alerts on any difference. That is why nightly snapshots exist in this design only as reconciliation checkpoints, while every real-time balance comes from the running row.
             </p>
@@ -431,31 +432,27 @@ We use Approach 2 (running balance) for real-time reads and Approach 3 only for 
             <p>
               Regulators require an append-only audit trail with no UPDATE or DELETE operations on ledger rows, ever, so the posting database user holds INSERT-only privilege on <code>ledger_entries</code>. When an entry is wrong, the correction is itself a new posting, which is a reversal entry that negates the original followed by the correct entry. The full history remains intact for auditors to replay.
             </p>
-            <CodeBlock language="text" code={`Entry is wrong. Cannot UPDATE or DELETE. How to correct?
-Reversal: post a new entry that reverses the original.
-
-Original (wrong): Charged $50 fee instead of $5
-  Entry 1: { acct: customer, DEBIT, $50 }
-  Entry 2: { acct: fee_rev,  CREDIT, $50 }
-
-Reversal:
-  Entry 3: { acct: customer, CREDIT, $50, reverses: entry_1 }
-  Entry 4: { acct: fee_rev,  DEBIT, $50, reverses: entry_2 }
-
-Correct posting:
-  Entry 5: { acct: customer, DEBIT, $5 }
-  Entry 6: { acct: fee_rev,  CREDIT, $5 }`} />
+            <p>If an entry is wrong, it cannot be updated or deleted. Post a new entry that reverses the original. For an original, wrong charge of a $50 fee instead of $5:</p>
+            <ContentTable headers={["Posting", "Entry", "Account", "Direction", "Amount", "Reverses"]} rows={[
+              { Posting: "Original (wrong)", Entry: "Entry 1", Account: "customer", Direction: "DEBIT", Amount: "$50", Reverses: "—" },
+              { Posting: "Original (wrong)", Entry: "Entry 2", Account: "fee_rev", Direction: "CREDIT", Amount: "$50", Reverses: "—" },
+              { Posting: "Reversal", Entry: "Entry 3", Account: "customer", Direction: "CREDIT", Amount: "$50", Reverses: "entry_1" },
+              { Posting: "Reversal", Entry: "Entry 4", Account: "fee_rev", Direction: "DEBIT", Amount: "$50", Reverses: "entry_2" },
+              { Posting: "Correct posting", Entry: "Entry 5", Account: "customer", Direction: "DEBIT", Amount: "$5", Reverses: "—" },
+              { Posting: "Correct posting", Entry: "Entry 6", Account: "fee_rev", Direction: "CREDIT", Amount: "$5", Reverses: "—" },
+            ]} />
           </section>
           <section>
             <h3>Chart of Accounts and Trial Balance</h3>
             <p>
               Banks organize accounts into a chart of accounts (COA): assets, liabilities, equity, revenue, expense. Each account has a type that determines its normal balance, with assets and expenses debit-normal and liabilities, equity, and revenue credit-normal. A trial balance proves the books close: for each currency, SUM(debits) = SUM(credits) across all accounts. The hourly job runs the stricter form of that check, one transaction at a time, and the per-currency trial balance is exported daily for finance close.
             </p>
-            <CodeBlock language="text" code={`Chart of accounts (simplified):
-  2000: Customer deposits (liability)
-  2100: Suspense: cross-shard transfers in transit (liability)
-  4000: Fee revenue (revenue)
-  5000: Operating expenses (expense)`} />
+            <ContentTable headers={["Account code", "Account", "Type"]} rows={[
+              { "Account code": "2000", Account: "Customer deposits", Type: "liability" },
+              { "Account code": "2100", Account: "Suspense: cross-shard transfers in transit", Type: "liability" },
+              { "Account code": "4000", Account: "Fee revenue", Type: "revenue" },
+              { "Account code": "5000", Account: "Operating expenses", Type: "expense" },
+            ]} />
             <p>
               The suspense account is a liability because the bank owes the money while it is in transit. A customer debit on the source shard is balanced by a credit to the outgoing suspense account, and the destination shard later debits its incoming suspense account to credit the other customer. The <code>amount</code> column is stored unsigned and <code>entry_type</code> carries the direction, so &quot;sum of entries is zero&quot; is stored as debits equal to credits. The posting engine checks that before it opens the transaction, and the hourly job re-checks it for every transaction at once, because a per-currency total alone could hide two offsetting errors.
             </p>
@@ -479,11 +476,12 @@ HAVING SUM(CASE WHEN entry_type = 'debit'  THEN amount ELSE -amount END) <> 0;
             <p>
               Large banks run multiple internal ledgers (retail, corporate, card network). Inter-company transfers post to suspense accounts on each ledger, and a nightly settlement batch nets positions and posts clearing entries. Month-end close freezes postings to prior periods, so corrections use reversing entries dated in the current period. The audit export API returns immutable entry streams by account and date range for 7+ years.
             </p>
-            <CodeBlock language="text" code={`Cross-ledger transfer (retail to card network):
-  Retail ledger:  DEBIT customer:alice $100, CREDIT suspense:outgoing $100
-  Card ledger:    DEBIT suspense:incoming $100, CREDIT network:settlement $100
-
-Nightly settlement nets suspense balances to zero across ledgers.`} />
+            <p>For a cross-ledger transfer from retail to the card network:</p>
+            <ContentTable headers={["Ledger", "Debit", "Credit", "Amount"]} rows={[
+              { Ledger: "Retail ledger", Debit: "customer:alice", Credit: "suspense:outgoing", Amount: "$100" },
+              { Ledger: "Card ledger", Debit: "suspense:incoming", Credit: "network:settlement", Amount: "$100" },
+            ]} />
+            <p>Nightly settlement nets suspense balances to zero across ledgers.</p>
             <CodeBlock language="sql" code={`-- Regulatory export
 SELECT * FROM ledger_entries
 WHERE account_id IN (...)
@@ -605,7 +603,7 @@ CREATE TABLE outbox (
             <p>
               Posting commits synchronously through a transactional outbox, and Kafka consumers handle everything that does not need to block the 50 ms posting SLO: customer notifications, analytics sinks, and nightly reconciliation batches. For the outbox mechanics, see <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Microservices Patterns: Strangler, Saga, and Outbox</Link>, and for partition keys and consumer groups, see <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -666,88 +664,66 @@ CREATE TABLE outbox (
             <p>
               Blockchain solves decentralized trust between untrusted parties, but a bank <em>is</em> the trusted authority and needs about 12K TPS in this design with multi-row atomic writes. DynamoDB offers only limited item transactions and has no CHECK constraints or SQL aggregation, so the balance rules would have to be repeated as condition expressions in every write path and the trial balance would move into application code. PostgreSQL gives ACID, serializable isolation, CHECK constraints, and native partitioning, providing the right foundation for a financial ledger. For the general decision framework, see <Link prefetch={false} href="/system-design/core-concepts/06-sql-vs-nosql" className="content-internal-link">SQL vs NoSQL Databases</Link>.
             </p>
-            <CodeBlock language="text" code={`Blockchain: decentralized trust, but throughput is low on the base layer of the big public chains
-  (roughly 7 TPS for Bitcoin and 15 to 30 TPS for Ethereum).
-  Banking ledger doesn't need decentralized trust because the bank IS the trusted authority.
-  PostgreSQL: the design assumes one primary sustains about 12K postings per second.
-
-DynamoDB: limited item transactions, no CHECK constraints, no SQL aggregation.
-  Balance rules must be repeated as condition expressions on every write path,
-  and proving the trial balance would move into application code.
-  Financial ledger REQUIRES strong consistency and multi-row atomic writes.
-
-PostgreSQL: ACID, serializable isolation, CHECK constraints, partitioning.
-  The right tool for this job.`} />
+            <ContentTable headers={["Technology", "Fit for this ledger"]} rows={[
+              { Technology: "Blockchain", "Fit for this ledger": "Provides decentralized trust, but throughput is low on the base layer of the big public chains: roughly 7 TPS for Bitcoin and 15 to 30 TPS for Ethereum. The banking ledger doesn't need decentralized trust because the bank IS the trusted authority. PostgreSQL is the design assumption: one primary sustains about 12K postings per second." },
+              { Technology: "DynamoDB", "Fit for this ledger": "Offers limited item transactions, no CHECK constraints and no SQL aggregation. Balance rules must be repeated as condition expressions on every write path, and proving the trial balance would move into application code. A financial ledger REQUIRES strong consistency and multi-row atomic writes." },
+              { Technology: "PostgreSQL", "Fit for this ledger": "Provides ACID, serializable isolation, CHECK constraints and partitioning. The right tool for this job." },
+            ]} />
           </section>
           <section>
             <h3>Cross-Shard Transfers</h3>
             <p>
               A single PostgreSQL transaction cannot span two shards. Cross-shard transfers use a saga with suspense accounts, where each shard posts a self-balanced transaction locally and operations reconciles suspense balances if a downstream shard fails. Suspense or clearing accounts are a standard double-entry technique for money in transit, which is what keeps each shard balanced on its own.
             </p>
-            <CodeBlock language="text" code={`Problem: Account A (Shard 3) to Account B (Shard 11).
-  Single PostgreSQL transaction can't span two shards.
-
-Solution: Saga Pattern with suspense accounts
-
-  Shard 3: DEBIT customer:A $100, CREDIT suspense:outgoing $100
-  Shard 11: DEBIT suspense:incoming $100, CREDIT customer:B $100
-
-  Each shard has a self-consistent, balanced transaction.
-  "Suspense" accounts act as intermediate holding.
-  If Shard 11 fails, retry with exponential backoff and alert ops after 24h.`} />
+            <p><strong>Problem:</strong> Account A is on Shard 3 and Account B is on Shard 11. A single PostgreSQL transaction can&apos;t span two shards. The solution is the Saga Pattern with suspense accounts.</p>
+            <ContentTable headers={["Shard", "Debit", "Credit", "Amount"]} rows={[
+              { Shard: "Shard 3", Debit: "customer:A", Credit: "suspense:outgoing", Amount: "$100" },
+              { Shard: "Shard 11", Debit: "suspense:incoming", Credit: "customer:B", Amount: "$100" },
+            ]} />
+            <p>Each shard has a self-consistent, balanced transaction. &quot;Suspense&quot; accounts act as intermediate holding. If Shard 11 fails, retry with exponential backoff and alert ops after 24h.</p>
           </section>
           <section>
             <h3>Idempotent Posting: Preventing Double Charges</h3>
             <p>
               Network retries are inevitable on a payment API. An idempotency key checked before insert, backed by a UNIQUE constraint on <code>processed_requests</code>, ensures duplicate POSTs return the original result instead of posting twice. Steps 2 and 3 share one transaction, so a crash can never leave a recorded key without its entries. For the general pattern, see <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>.
             </p>
-            <CodeBlock language="text" code={`Flow:
-  1. Check: SELECT transaction_id FROM processed_requests WHERE idempotency_key = ?
-     Found: rebuild the response from that transaction_id and return it. Nothing is posted again.
-  2. INSERT INTO processed_requests (the UNIQUE constraint prevents duplicates)
-  3. INSERT ledger entries + UPDATE balances in the same transaction as step 2
-  4. Return result
-
-The UNIQUE constraint on idempotency_key is the final safety net.`} />
+            <FlowList items={[
+              { title: "Check the idempotency key.", children: <>Run <code>SELECT transaction_id FROM processed_requests WHERE idempotency_key = ?</code>. If found, rebuild the response from that <code>transaction_id</code> and return it. Nothing is posted again.</> },
+              { title: "Claim the request.", children: <>Run <code>INSERT INTO processed_requests</code>; the UNIQUE constraint prevents duplicates.</> },
+              { title: "Post atomically.", children: "INSERT ledger entries and UPDATE balances in the same transaction as step 2." },
+              { title: "Return the result.", children: "The stored or newly created posting result is returned to the caller." },
+            ]} />
+            <p>The UNIQUE constraint on <code>idempotency_key</code> is the final safety net.</p>
           </section>
           <section>
             <h3>Race Condition: Concurrent Withdrawals</h3>
             <p>
               Two simultaneous ATM withdrawals against the same account require pessimistic row locking (<code>SELECT ... FOR UPDATE</code>), plus a <code>CHECK (balance &gt;= 0)</code> constraint as a belt-and-suspenders guard. Rows that are hot by design, such as a merchant receiving on the order of 1000 payments per second, need a different fix, which the next section covers.
             </p>
-            <CodeBlock language="text" code={`Account A balance: $500. Two ATM withdrawals simultaneously: $400 each.
-
-Solution: SELECT ... FOR UPDATE (pessimistic row lock)
-  Thread 1: SELECT ... FOR UPDATE, sees 500, UPDATE balance = 100, COMMIT
-  Thread 2: BLOCKS until thread 1 commits, then sees 100, 100 < 400, ROLLBACK
-
-Additional safety: CHECK (balance >= 0) constraint
-
-For hot accounts (merchant receiving 1000 payments/sec), see the next section.`} />
+            <p>Account A has a balance of $500, and two ATM withdrawals arrive simultaneously for $400 each. The solution is <code>SELECT ... FOR UPDATE</code>, a pessimistic row lock.</p>
+            <FlowList items={[
+              { title: "Thread 1 locks and commits.", children: "Run SELECT ... FOR UPDATE, see 500, UPDATE balance = 100, then COMMIT." },
+              { title: "Thread 2 waits and rejects.", children: "It BLOCKS until thread 1 commits, then sees 100. Since 100 < 400, it issues ROLLBACK." },
+            ]} />
+            <p><strong>Additional safety:</strong> a <code>CHECK (balance &gt;= 0)</code> constraint. For hot accounts, such as a merchant receiving 1000 payments/sec, see the next section.</p>
           </section>
           <section>
             <h3>Hot Accounts: Bucket Sub-Accounts and a 5 Second Sweep</h3>
             <p>
               A merchant that receives 1000 payments per second turns one balance row into a queue, because every posting holds the row lock until its commit returns. At 1000 per second each transaction would get about 1 ms, which is tighter than a commit to a synchronous standby allows. The fix keeps the durable write first. The merchant is promoted to 16 bucket sub-accounts, and each payment credits one bucket inside its normal posting transaction, so the payer debit and the merchant credit commit together in PostgreSQL before the client is acknowledged. A sweep every 5 seconds then consolidates the buckets into the merchant&apos;s main account.
             </p>
-            <CodeBlock language="text" code={`Hot merchant M (1000 payments per second) is promoted to 16 bucket sub-accounts.
-
-Payment (one ordinary ACID posting, acknowledged only after COMMIT):
-  bucket = hash(transaction_id) mod 16
-  DEBIT  payer P   $20
-  CREDIT M#bucket  $20      <- one of 16 row locks, about 1000 / 16 = 63 postings per second each
-  Each bucket row is locked for about 1 ms per posting, so a bucket is busy about 6% of the time.
-
-Sweep (every 5 seconds, one ordinary posting with idempotency key sweep:M:<window>):
-  lock M and its 16 buckets in account_id order
-  DEBIT  each bucket for its full balance   (16 entries)
-  CREDIT M for the total                    (1 entry, the debits equal the credit)
-  About 5,000 payments per sweep become one update of M's main row.
-
-Reads:
-  available balance = M.balance                           (up to 5 seconds behind)
-  total balance     = M.balance + SUM(bucket balances)    (always current)
-  The merchant can spend only the available balance, so a lagging sweep can never cause an overdraft.`} />
+            <p>Hot merchant M, receiving 1000 payments per second, is promoted to 16 bucket sub-accounts.</p>
+            <h4>Payment: one ordinary ACID posting, acknowledged only after COMMIT</h4>
+            <Formula>{String.raw`\mathrm{bucket} = \mathrm{hash}(\mathrm{transaction\_id}) \bmod 16`}</Formula>
+            <p>Each payment DEBITs payer P $20 and CREDITs M#bucket $20. The credit takes one of 16 row locks, about 1000 / 16 = 63 postings per second each. Each bucket row is locked for about 1 ms per posting, so a bucket is busy about 6% of the time.</p>
+            <h4>Sweep: every 5 seconds</h4>
+            <p>The sweep is one ordinary posting with idempotency key <code>sweep:M:&lt;window&gt;</code>. It locks M and its 16 buckets in account_id order, DEBITs each bucket for its full balance (16 entries), and CREDITs M for the total (1 entry; the debits equal the credit). About 5,000 payments per sweep become one update of M&apos;s main row.</p>
+            <h4>Reads</h4>
+            <ContentTable headers={["Balance", "Calculation", "Freshness"]} rows={[
+              { Balance: "available balance", Calculation: "M.balance", Freshness: "Up to 5 seconds behind" },
+              { Balance: "total balance", Calculation: "M.balance + SUM(bucket balances)", Freshness: "Always current" },
+            ]} />
+            <p>The merchant can spend only the available balance, so a lagging sweep can never cause an overdraft.</p>
             <p>
               Each bucket is an ordinary account with its own locked row, <code>balance_after</code> and CHECK constraint, so every rule from the posting section still applies and each payment stays visible as its own entry on the merchant&apos;s statement. The sweep is a single transaction guarded by an idempotency key, so a crash leaves either the old state or the new one and a repeated sweep finds the buckets empty. The cost is that the merchant&apos;s available balance lags by up to 5 seconds and a read of the total balance touches 17 rows.
             </p>

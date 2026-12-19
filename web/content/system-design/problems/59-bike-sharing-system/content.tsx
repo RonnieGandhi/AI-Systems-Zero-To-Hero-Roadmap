@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula } from "@/content/components";
 
 const capacityRows = [
   { metric: "Total bikes", calculation: "Given", value: "50,000" },
@@ -107,21 +107,23 @@ const clickhouseSchema = `CREATE TABLE trip_analytics (
 PARTITION BY toYYYYMM(started_at)
 ORDER BY (start_station, started_at);`;
 
-const kafkaEventDesign = `Topic: trip-completed
-  Partitions: 32
-  Partition key: trip_id
-  Retention: 7 days
+const kafkaEventDesign = `topics:
+  trip-completed:
+    partitions: 32
+    partition_key: trip_id
+    retention: 7 days
+  station-status-changes:
+    description: "dock sensor events via MQTT bridge"
+    partition_key: station_id
 
-Topic: station-status-changes (dock sensor events via MQTT bridge)
-  Partition key: station_id
+consumer_groups:
+  billing: "charge user asynchronously on trip-completed (idempotent by trip_id)"
+  rebalancing: "update demand forecast in ClickHouse"
+  analytics: "trip duration, route, and fare metrics"
 
-Consumer groups:
-  1. billing: charge user asynchronously on trip-completed (idempotent by trip_id)
-  2. rebalancing: update demand forecast in ClickHouse
-  3. analytics: trip duration, route, and fare metrics
-
-Sync path: dock return → MQTT → Trip Service → UPDATE trips → publish trip-completed → fare shown < 2s
-Async path: billing charge may take 5s. Idempotent on duplicate sensor events`;
+execution_paths:
+  sync: "dock return -> MQTT -> Trip Service -> UPDATE trips -> publish trip-completed -> fare shown < 2s"
+  async: "billing charge may take 5s. Idempotent on duplicate sensor events"`;
 export const content: ProblemContent = {
   slug: "59-bike-sharing-system",
   quickCard: {
@@ -402,49 +404,38 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Bike Checkout (Rent) Flow: The Critical Path</h3>
-            <CodeBlock language="text" code={`User taps "Unlock Bike" at Station 42, Dock 7:
-
-Step 1: Validate user (auth, membership, balance, no active ride)
-
-Step 2: Reserve the bike (prevent race condition)
-  Redis: SET bike_lock:{bike_id} {user_id} NX EX 30
-  NX = only one user wins. EX = 30s auto-release.
-
-Step 3: Unlock the bike
-  Send unlock command via MQTT to dock controller
-  Wait for ACK (timeout 10s, retry once)
-
-Step 4: Start trip
-  INSERT INTO trips (...) VALUES (..., 'active')
-
-Step 5: Update station availability
-  DECR station:{id}:bikes_available
-  INCR station:{id}:docks_available
-
-Total latency: 2-3 seconds`} />
+            <p>The user taps &quot;Unlock Bike&quot; at Station 42, Dock 7.</p>
+            <FlowList items={[
+              { title: "Validate user.", children: <>Check auth, membership, balance, and no active ride.</> },
+              { title: "Reserve the bike to prevent a race condition.", children: <>Redis runs <code>SET bike_lock:{"{bike_id}"} {"{user_id}"} NX EX 30</code>. NX means only one user wins; EX provides a 30s auto-release.</> },
+              { title: "Unlock the bike.", children: <>Send the unlock command via MQTT to the dock controller and wait for ACK (timeout 10s, retry once).</> },
+              { title: "Start the trip.", children: <code>INSERT INTO trips (...) VALUES (..., &apos;active&apos;)</code> },
+              { title: "Update station availability.", children: <>Run <code>DECR station:{"{id}"}:bikes_available</code> and <code>INCR station:{"{id}"}:docks_available</code>.</> },
+            ]} />
+            <p>Total latency: 2-3 seconds.</p>
           </section>
           <section>
             <h3>Bike Return (Dock) Flow</h3>
-            <CodeBlock language="text" code={`1. Dock sensor detects bike inserted → MQTT event
-2. Trip Service: find active trip → complete it → calculate fare
-3. Lock the bike mechanism → release Redis lock
-4. Update station availability (INCR bikes, DECR docks)
-5. Publish "trip-completed" → Billing Service charges user
-6. E-bikes: start battery charging`} />
+            <FlowList items={[
+              { title: "Detect the return.", children: <>The dock sensor detects a bike inserted and emits an MQTT event.</> },
+              { title: "Complete the trip.", children: <>Trip Service finds the active trip, completes it, and calculates the fare.</> },
+              { title: "Secure the bike.", children: <>Lock the bike mechanism and release the Redis lock.</> },
+              { title: "Update station availability.", children: <>INCR bikes and DECR docks.</> },
+              { title: "Charge asynchronously.", children: <>Publish <code>trip-completed</code>; Billing Service charges the user.</> },
+              { title: "Recharge e-bikes.", children: <>Start battery charging.</> },
+            ]} />
           </section>
           <section>
             <h3>Station Rebalancing: The Operational Challenge</h3>
-            <CodeBlock language="text" code={`Commuters ride from residential to business districts.
-By 9 AM: residential EMPTY, business FULL.
-
-Strategies:
-  1. Truck-based (reactive): VRP solver to redistribute bikes
-  2. Incentive-based ⭐: "Bike Angels" program: points for returning to empty stations
-  3. Predictive: ML predicts demand per station per hour → pre-position bikes
-
-Rebalancing Service (every 5 min):
-  For each station: delta = predicted_demand - current
-  Sort by abs(delta) → generate truck plan → push to Ops Dashboard`} />
+            <p>Commuters ride from residential to business districts. By 9 AM, residential stations are EMPTY and business stations are FULL.</p>
+            <ul>
+              <li><strong>Truck-based (reactive)</strong>: VRP solver redistributes bikes.</li>
+              <li><strong>Incentive-based ⭐</strong>: the &quot;Bike Angels&quot; program awards points for returning to empty stations.</li>
+              <li><strong>Predictive</strong>: ML predicts demand per station per hour to pre-position bikes.</li>
+            </ul>
+            <p>The Rebalancing Service runs every 5 min. For each station it calculates:</p>
+            <Formula>{String.raw`\mathrm{delta} = \mathrm{predicted\_demand} - \mathrm{current}`}</Formula>
+            <p>It sorts by <code>abs(delta)</code>, generates a truck plan, and pushes it to the Ops Dashboard.</p>
           </section>
         </div>
       ),
@@ -478,19 +469,24 @@ Rebalancing Service (every 5 min):
           <section><h3>PostgreSQL</h3><CodeBlock language="sql" code={pgSchema} /></section>
           <section>
             <h3>Redis: Real-time State</h3>
-            <CodeBlock language="text" code={`station:{id}:bikes_available → INT
-station:{id}:docks_available → INT
-station:{id}:ebikes_available → INT
-bike_lock:{bike_id} → user_id (TTL: 30s)
-reservation:{station_id}:{bike_id} → reservation_id (TTL: 300s)
-active_ride:{user_id} → trip_id (TTL: 86400)
-ebike_battery:{bike_id} → FLOAT (TTL: 120)
-stations:geo → Sorted Set (GEOADD for nearby queries)`} />
+            <ContentTable
+              headers={["Key", "Value and policy"]}
+              rows={[
+                { key: "station:{id}:bikes_available", value: "INT" },
+                { key: "station:{id}:docks_available", value: "INT" },
+                { key: "station:{id}:ebikes_available", value: "INT" },
+                { key: "bike_lock:{bike_id}", value: "user_id (TTL: 30s)" },
+                { key: "reservation:{station_id}:{bike_id}", value: "reservation_id (TTL: 300s)" },
+                { key: "active_ride:{user_id}", value: "trip_id (TTL: 86400)" },
+                { key: "ebike_battery:{bike_id}", value: "FLOAT (TTL: 120)" },
+                { key: "stations:geo", value: "Sorted Set (GEOADD for nearby queries)" },
+              ]}
+            />
           </section>
           <section><h3>ClickHouse: Trip Analytics</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -543,27 +539,30 @@ stations:geo → Sorted Set (GEOADD for nearby queries)`} />
             </ul>
           </section>
           <section>
-            <h3>Dock Sensor Failure: "Ghost Bikes"</h3>
-            <CodeBlock language="text" code={`Detection: user reports + GPS check (e-bikes report real location)
-Mitigation: show "reported" count, under-report, confidence scores
-Opposite: "Phantom docks": kiosk override + maintenance alert`} />
+            <h3>Dock Sensor Failure: &quot;Ghost Bikes&quot;</h3>
+            <ul>
+              <li><strong>Detection</strong>: user reports + GPS check (e-bikes report real location).</li>
+              <li><strong>Mitigation</strong>: show &quot;reported&quot; count, under-report, confidence scores.</li>
+              <li><strong>Opposite: &quot;Phantom docks&quot;</strong>: kiosk override + maintenance alert.</li>
+            </ul>
           </section>
           <section>
             <h3>Handling Full / Empty Stations</h3>
-            <CodeBlock language="text" code={`Full station: extra 15 free min + show nearby alternatives
-Virtual return: mark "returned" at full station (risk: theft)
-Push notification: "Station 55 is filling up; consider Station 57"`} />
+            <ul>
+              <li><strong>Full station</strong>: extra 15 free min + show nearby alternatives.</li>
+              <li><strong>Virtual return</strong>: mark &quot;returned&quot; at full station (risk: theft).</li>
+              <li><strong>Push notification</strong>: &quot;Station 55 is filling up; consider Station 57&quot;.</li>
+            </ul>
           </section>
           <section>
             <h3>Physical Lock Mechanism</h3>
-            <CodeBlock language="text" code={`App → API → MQTT → Station Controller → Dock Lock Motor
-
-Failure modes:
-  a. Solenoid stuck → "dock unavailable" + alert maintenance
-  b. Cellular outage → fallback: local member card auth
-  c. Power outage → battery backup (4hr) + fail-secure (bikes stay locked)
-
-This is why 99.9% (not 99.99%): physical hardware fails more than software`} />
+            <p>The physical command travels from the app through the API and MQTT to the station controller, which activates the dock lock motor.</p>
+            <ul>
+              <li><strong>Solenoid stuck</strong>: report &quot;dock unavailable&quot; + alert maintenance.</li>
+              <li><strong>Cellular outage</strong>: fall back to local member card auth.</li>
+              <li><strong>Power outage</strong>: battery backup (4hr) + fail-secure (bikes stay locked).</li>
+            </ul>
+            <p>This is why 99.9% (not 99.99%): physical hardware fails more than software.</p>
           </section>
         </div>
       ),
@@ -582,24 +581,22 @@ This is why 99.9% (not 99.99%): physical hardware fails more than software`} />
           </section>
           <section>
             <h3>Should You Allow Reservations?</h3>
-            <CodeBlock language="text" code={`Pros: user knows bike is waiting, reduces frustration
-Cons: reduces effective supply, no-shows waste 5 min
-
-Citi Bike: NO reservations for regular bikes. E-bikes can be reserved (premium).
-
-If implementing: max 1 per user, 5-min window, limit to stations with ≥5 bikes`} />
+            <p>Reservations let the user know a bike is waiting and reduce frustration, but they reduce effective supply and no-shows waste 5 min.</p>
+            <p>Citi Bike has NO reservations for regular bikes. E-bikes can be reserved (premium).</p>
+            <p>If implementing them: max 1 per user, a 5-min window, and limit reservations to stations with ≥5 bikes.</p>
           </section>
           <section>
             <h3>Why PostgreSQL (Not DynamoDB/Cassandra) for Trips?</h3>
-            <CodeBlock language="text" code={`ACID required: lock + start trip + update station (multi-table atomic)
-Billing queries: SUM fares by user (JOINs + GROUP BY)
-Moderate scale: 500K trips/day = ~6 writes/sec
-
-PostgreSQL ✓: ACID, PostGIS, rich analytics, 6 writes/sec trivial
-DynamoDB ✗: 25-item tx limit, no JOINs
-Cassandra ✗: overkill, no transactions, no JOINs
-
-At Citi Bike scale: PostgreSQL is the right choice.`} />
+            <p>Trips need ACID for lock + start trip + update station as a multi-table atomic operation. Billing queries need SUM fares by user with JOINs + GROUP BY. The moderate scale is 500K trips/day = ~6 writes/sec.</p>
+            <ContentTable
+              headers={["Database", "Fit"]}
+              rows={[
+                { database: "PostgreSQL ✓", fit: "ACID, PostGIS, rich analytics, 6 writes/sec trivial" },
+                { database: "DynamoDB ✗", fit: "25-item tx limit, no JOINs" },
+                { database: "Cassandra ✗", fit: "Overkill, no transactions, no JOINs" },
+              ]}
+            />
+            <p>At Citi Bike scale, PostgreSQL is the right choice.</p>
           </section>
         </div>
       ),

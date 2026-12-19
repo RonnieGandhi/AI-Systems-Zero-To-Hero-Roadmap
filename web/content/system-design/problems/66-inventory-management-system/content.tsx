@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula } from "@/content/components";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -107,29 +107,6 @@ CREATE TABLE stock_audit_log (
     INDEX idx_sku_time (sku_id, created_at DESC)
 );`;
 
-const redisInventory = `# Hash tag rule: every key that a Lua script touches together carries {sku_id}
-# as the first brace pair. Redis Cluster hashes only that part, so all of one
-# SKU's keys land in one slot and one script can run on them atomically.
-
-# Sellable stock cache (read path)
-stock:{sku_id}:{warehouse_id}  → INT (sellable = available - reserved)
-TTL: 60 seconds (refreshed from PostgreSQL)
-
-# Flash sale atomic counters
-flash_stock:{sku_id}:{sale_id}  → INT
-No TTL (managed explicitly)
-
-# Per-user purchase counter for a flash SKU
-user_limit:{sku_id}:{user_id}  → INT (units this user holds)
-TTL: 86400
-
-# Reservation TTL keys
-reservation:{sku_id}:{reservation_id}  → JSON { warehouse_id, quantity, user_id }
-TTL: 600 (10 minutes)
-
-# Idempotency (prevent duplicate reserve/confirm), read before any script runs
-idempotency:{key}  → response JSON
-TTL: 86400`;
 
 const flashReserveScript = `-- Keys (all three carry the {sku_id} hash tag, so they map to one Redis Cluster slot):
 -- 1: flash_stock:{sku_id}:{sale_id}
@@ -150,9 +127,6 @@ redis.call('INCRBY', KEYS[2], qty)
 redis.call('SET', KEYS[3], ARGV[4], 'EX', tonumber(ARGV[3]))
 return 'reserved'`;
 
-const kafkaInventory = `Topic: stock-changes         (every mutation → consumed by channel sync, analytics, alerts)
-Topic: reservation-events    (reserved, confirmed, released → consumed by order service)
-Topic: low-stock-alerts      (sku dropped below reorder point → notify procurement)`;
 
 const ftRows = [
   { concern: "Overselling", solution: "Reservation pattern + PostgreSQL CHECK constraint + Redis DECR atomic" },
@@ -164,26 +138,26 @@ const ftRows = [
   { concern: "Database failover", solution: "PostgreSQL synchronous replication, promoting the standby on primary failure" },
 ];
 
-const kafkaEventDesign = `Topic: stock-changes
-  Partitions: 128
-  Partition key: sku_id (preserves per-SKU mutation ordering)
-  Retention: 7 days (channel sync replay)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `stock-changes:
+  partitions: 128
+  partition_key: sku_id  # preserves per-SKU mutation ordering
+  retention: 7 days  # channel sync replay
+  replication_factor: 3
+  min.insync.replicas: 2
+  producer: Inventory Service after PostgreSQL commit (transactional outbox)
+  event: { event_id, sku_id, warehouse_id, delta, new_qty, reason, timestamp }
+  consumer_groups:
+    channel-sync: push stock to Amazon/eBay/Shopify within seconds
+    analytics: ClickHouse inventory movement reporting
+    low-stock-alerts: sku below reorder point to trigger procurement notification
+  dlq: stock-changes-dlq; alert when consumer lag > 30s
 
-Producer: Inventory Service after PostgreSQL commit (transactional outbox)
-  Event: { event_id, sku_id, warehouse_id, delta, new_qty, reason, timestamp }
-
-Consumer groups:
-  1. channel-sync: push stock to Amazon/eBay/Shopify within seconds
-  2. analytics: ClickHouse inventory movement reporting
-  3. low-stock-alerts: sku below reorder point to trigger procurement notification
-
-Topic: reservation-events (reserved, confirmed, released) consumed by Order Service saga
-Topic: low-stock-alerts: notify procurement team
-
-Sync path: GET /stock reads Redis cache-aside. Reserve uses PostgreSQL + Redis DECR
-Async path: channel sync and analytics never block stock check < 10ms
-DLQ: stock-changes-dlq; alert when consumer lag > 30s`;
+reservation-events:
+  events: reserved, confirmed, released
+  consumer: Order Service saga
+low-stock-alerts:
+  consumer: notify procurement team
+`;
 
 export const content: ProblemContent = {
   slug: "66-inventory-management-system",
@@ -350,7 +324,8 @@ export const content: ProblemContent = {
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Stock mutations fan out asynchronously to ensure the reservation API maintains p99 latencies under 50ms, decoupling channel updates and audit streams from the critical checkout path.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
+            <p>The synchronous <code>GET /stock</code> path reads Redis cache-aside, while reserve uses PostgreSQL + Redis DECR. Asynchronous channel sync and analytics never block a stock check under 10ms.</p>
           </section>
         </div>
       ),
@@ -364,21 +339,13 @@ export const content: ProblemContent = {
           <section>
             <h3>Flash Sale Concurrency: Redis Counter</h3>
             <p>When interviewers probe spike traffic, explain that PostgreSQL row locks collapse under concurrent transactions. We offload atomic decrements to Redis and reconcile back to the database later.</p>
-            <CodeBlock language="text" code={`Problem: Flash sale of 1,000 units. 500K users hit "Buy" simultaneously.
-  PostgreSQL: SELECT ... FOR UPDATE → row-level lock → 500K waiting → timeout/crash
-
-Solution: Use Redis as the fast path for stock decrements.
-
-Pre-sale setup:
-  SET flash_stock:{SKU-FLASH-1}:{sale-9} 1000`} />
+            <p><strong>Problem</strong>: a flash sale of 1,000 units attracts 500K users hitting &quot;Buy&quot; simultaneously. In PostgreSQL, <code>SELECT ... FOR UPDATE</code> takes a row-level lock, leaving 500K waiting and causing timeout/crash.</p>
+            <p><strong>Solution</strong>: use Redis as the fast path for stock decrements. Pre-sale setup is:</p>
+            <CodeBlock language="redis" code={'SET flash_stock:{SKU-FLASH-1}:{sale-9} 1000'} />
             <p>A reservation touches three keys at once: the stock counter, the per-user purchase counter and the reservation record. They must change together or not at all, so they run inside one Lua script. Redis Cluster only runs a multi-key script when every key sits in the same hash slot, and it hashes only the part inside the first pair of braces. Every key of the script therefore starts with <code>{"{sku_id}"}</code> as its first brace pair, exactly like the flash sale design in the <Link prefetch={false} href="/system-design/problems/68-flash-sale-system" className="content-internal-link">Flash Sale System</Link> article, which tags everything with its sale id. Here the SKU is the natural tag because it is also the PostgreSQL shard key, and a script never needs keys of two SKUs. An order with several SKUs runs one script per SKU, and the PostgreSQL transaction stays the single place that makes the whole order atomic.</p>
             <CodeBlock language="lua" code={flashReserveScript} />
             <p>Confirm and release look the SKU up from the reservation row in PostgreSQL, so they can build the same tagged keys and run their own script in the same slot. Redis runs commands one at a time, so the script cannot interleave with another request.</p>
-            <CodeBlock language="text" code={`Why this works:
-  The script is atomic (single-threaded) → no race between the stock check and the user counter
-  500K ops/sec spread over many hot SKUs → at least 5 shards at about 100K ops/sec each
-  One SKU's keys share one slot, so a single SKU is bounded by one shard's throughput
-  After Redis confirms → async write to PostgreSQL (no lock contention)`} />
+            <p>This works because the script is atomic (single-threaded), so there is no race between the stock check and the user counter. Spread 500K ops/sec over many hot SKUs across at least 5 shards at about 100K ops/sec each. One SKU&apos;s keys share one slot, so a single SKU is bounded by one shard&apos;s throughput. After Redis confirms, an asynchronous write to PostgreSQL avoids lock contention.</p>
           </section>
         </div>
       ),
@@ -392,35 +359,22 @@ Pre-sale setup:
           <section>
             <h3>Multi-Warehouse Stock Allocation Strategies</h3>
             <p>Multi-warehouse allocation is a common interview probe. Clarify whether you optimize for shipping costs, delivery speed, or regional inventory balance. Amazon&apos;s hybrid scoring model demonstrates a strong senior design approach.</p>
-            <CodeBlock language="text" code={`User orders SKU-123. It's available in 3 warehouses:
-  WH-NYC: 50 units (200 miles from user)
-  WH-CHI: 30 units (700 miles)  
-  WH-LAX: 100 units (2500 miles)
-
-Allocation strategies:
-
-1. Nearest warehouse (minimize shipping cost + time):
-   Sort warehouses by distance to delivery address
-   Pick closest with stock → WH-NYC ✓
-
-2. Load-balanced (prevent one warehouse from depleting):
-   Pick warehouse with highest stock level → WH-LAX
-
-3. Cost-optimized (minimize total fulfillment cost):
-   cost = shipping_cost + handling_cost + last_mile_cost
-   Consider: shipping zone, carrier rates, warehouse labor cost
-   Pick minimum cost
-
-4. Hybrid ⭐ (Amazon's approach):
-   score = w1 x (1 / distance) + w2 x stock_level + w3 x (1 / cost) 
-           + w4 x delivery_speed_guarantee
-   Pick highest score
-
-Split shipment:
-  Order has 3 items: SKU-A (only in WH-NYC), SKU-B (only in WH-LAX), SKU-C (both)
-  → Split into 2 shipments: {SKU-A, SKU-C} from WH-NYC, {SKU-B} from WH-LAX
-  → Minimize number of shipments while respecting stock constraints
-  → NP-hard problem at scale → greedy heuristic: maximize items per shipment`} />
+            <p>A user orders SKU-123, which is available in 3 warehouses:</p>
+            <ContentTable
+              headers={["Warehouse", "Available units", "Distance from user"]}
+              rows={[
+                { warehouse: "WH-NYC", units: 50, distance: "200 miles" },
+                { warehouse: "WH-CHI", units: 30, distance: "700 miles" },
+                { warehouse: "WH-LAX", units: 100, distance: "2500 miles" },
+              ]}
+            />
+            <FlowList items={[
+              { title: "Nearest warehouse (minimize shipping cost + time).", children: "Sort warehouses by distance to the delivery address and pick the closest with stock → WH-NYC ✓." },
+              { title: "Load-balanced (prevent one warehouse from depleting).", children: "Pick the warehouse with the highest stock level → WH-LAX." },
+              { title: "Cost-optimized (minimize total fulfillment cost).", children: <>Consider shipping zone, carrier rates, and warehouse labor cost, then pick minimum cost.<Formula>{String.raw`\mathrm{cost} = \mathrm{shipping\_cost} + \mathrm{handling\_cost} + \mathrm{last\_mile\_cost}`}</Formula></> },
+              { title: "Hybrid ⭐ (Amazon's approach).", children: <>Pick the highest score.<Formula>{String.raw`\mathrm{score} = w_1 \times (1 / \mathrm{distance}) + w_2 \times \mathrm{stock\_level} + w_3 \times (1 / \mathrm{cost}) + w_4 \times \mathrm{delivery\_speed\_guarantee}`}</Formula></> },
+            ]} />
+            <p><strong>Split shipment</strong>: an order has 3 items: SKU-A (only in WH-NYC), SKU-B (only in WH-LAX), and SKU-C (both). Split it into 2 shipments: <code>{"{SKU-A, SKU-C}"}</code> from WH-NYC and <code>{"{SKU-B}"}</code> from WH-LAX. Minimize the number of shipments while respecting stock constraints. This is an NP-hard problem at scale, so use a greedy heuristic: maximize items per shipment.</p>
           </section>
         </div>
       ),
@@ -457,11 +411,28 @@ Split shipment:
           </section>
           <section>
             <h3>Redis: Hot Path Cache and Flash Sale</h3>
-            <CodeBlock language="text" code={redisInventory} />
+            <p>Every key that a Lua script touches together carries <code>{"{sku_id}"}</code> as the first brace pair. Redis Cluster hashes only that part, so all of one SKU&apos;s keys land in one slot and one script can run on them atomically.</p>
+            <ContentTable
+              headers={["Purpose", "Key", "Value", "TTL"]}
+              rows={[
+                { purpose: "Sellable stock cache (read path)", key: "stock:{sku_id}:{warehouse_id}", value: "INT (sellable = available - reserved)", ttl: "60 seconds (refreshed from PostgreSQL)" },
+                { purpose: "Flash sale atomic counters", key: "flash_stock:{sku_id}:{sale_id}", value: "INT", ttl: "No TTL (managed explicitly)" },
+                { purpose: "Per-user purchase counter for a flash SKU", key: "user_limit:{sku_id}:{user_id}", value: "INT (units this user holds)", ttl: "86400" },
+                { purpose: "Reservation", key: "reservation:{sku_id}:{reservation_id}", value: "JSON { warehouse_id, quantity, user_id }", ttl: "600 (10 minutes)" },
+                { purpose: "Idempotency (prevent duplicate reserve/confirm), read before any script runs", key: "idempotency:{key}", value: "response JSON", ttl: "86400" },
+              ]}
+            />
           </section>
           <section>
             <h3>Kafka Topics</h3>
-            <CodeBlock language="text" code={kafkaInventory} />
+            <ContentTable
+              headers={["Topic", "Event and consumers"]}
+              rows={[
+                { topic: "stock-changes", purpose: "Every mutation → consumed by channel sync, analytics, alerts" },
+                { topic: "reservation-events", purpose: "Reserved, confirmed, released → consumed by order service" },
+                { topic: "low-stock-alerts", purpose: "SKU dropped below reorder point → notify procurement" },
+              ]}
+            />
           </section>
         </div>
       ),
@@ -513,50 +484,26 @@ Split shipment:
           <section>
             <h3>PostgreSQL vs DynamoDB for Inventory</h3>
             <p>Inventory correctness fundamentally trades optimistic concurrency control against checkout latency, contrasting PostgreSQL relational locks with Redis atomic counters.</p>
-            <CodeBlock language="text" code={`PostgreSQL ⭐:
-  ✓ ACID transactions: critical for reserve → confirm atomicity
-  ✓ CHECK constraints: available >= 0, reserved <= available
-  ✓ SELECT ... FOR UPDATE: row-level locking for safe concurrent updates
-  ✓ Rich queries for analytics: "total stock across all warehouses"
-  ✗ Single-writer bottleneck for hot SKUs (millions of updates to same row)
-  
-  Scaling: shard by sku_id hash → each shard handles subset of SKUs
-  Hot SKU (flash sale): Redis fronts the hot path; PostgreSQL is async
-
-DynamoDB:
-  ✓ Horizontal scalability (no sharding management)
-  ✓ Conditional writes: UpdateExpression with ConditionExpression
-    SET available = available - 1 WHERE available >= 1
-  ✓ Auto-scaling for burst traffic
-  ✗ No multi-row transactions (25-item limit)
-  ✗ Eventual consistency by default (need strongly consistent reads)
-  ✗ More expensive at high write throughput
-
-Decision: PostgreSQL for most e-commerce (ACID is critical).
-  DynamoDB if: AWS-native, massive scale (100M+ SKUs), can tolerate 25-item txn limit.
-  Both: Redis in front for read-heavy + flash-sale write-heavy paths.`} />
+            <ContentTable
+              headers={["Database", "Strengths", "Limitations and scaling"]}
+              rows={[
+                { database: "PostgreSQL ⭐", strengths: "ACID transactions are critical for reserve-then-confirm atomicity. CHECK constraints enforce available >= 0 and reserved <= available. SELECT ... FOR UPDATE provides row-level locking for safe concurrent updates. Rich queries support analytics such as total stock across all warehouses", limitations: "Single-writer bottleneck for hot SKUs (millions of updates to same row). Scale by sharding on sku_id hash so each shard handles a subset of SKUs. For a hot SKU (flash sale), Redis fronts the hot path and PostgreSQL is async" },
+                { database: "DynamoDB", strengths: "Horizontal scalability without sharding management. Conditional writes use UpdateExpression with ConditionExpression, SET available = available - 1 WHERE available >= 1. Auto-scaling supports burst traffic", limitations: "No multi-row transactions beyond the 25-item limit. Eventual consistency is the default, so strongly consistent reads are needed here. More expensive at high write throughput" },
+              ]}
+            />
+            <p><strong>Decision</strong>: PostgreSQL for most e-commerce because ACID is critical. Choose DynamoDB if the system is AWS-native, at massive scale (100M+ SKUs), and can tolerate the 25-item txn limit. With both, put Redis in front for read-heavy and flash-sale write-heavy paths.</p>
           </section>
           <section>
             <h3>Inventory: Push vs Pull for Channel Sync</h3>
-            <CodeBlock language="text" code={`Push (event-driven) ⭐:
-  Stock changes → Kafka event → Channel Sync Service → update Amazon/eBay/Shopify
-  Latency: 1-5 seconds from stock change to channel update
-  ✓ Near real-time; prevents overselling across channels
-  ✗ Requires reliable event delivery (Kafka at-least-once)
-
-Pull (polling):
-  Each channel polls our API every 30 seconds for stock updates
-  ✓ Simple, and the channel controls frequency
-  ✗ 30-second stale window → overselling risk
-  ✗ Wasteful: 90% of polls return "no change"
-
-Hybrid:
-  Push for critical changes (stock < 10 → urgent)
-  Pull as fallback reconciliation (every 5 minutes)
-  
-  For safety buffer: when stock < 5, set channel stock = 0
-    Prevents overselling during push delivery lag
-    "Phantom out-of-stock" is better than overselling`} />
+            <ContentTable
+              headers={["Mode", "Behavior and latency", "Trade-offs"]}
+              rows={[
+                { mode: "Push (event-driven) ⭐", behavior: "Stock changes → Kafka event → Channel Sync Service → update Amazon/eBay/Shopify. Latency: 1-5 seconds from stock change to channel update", tradeoffs: "Near real-time delivery prevents overselling across channels. Requires reliable event delivery (Kafka at-least-once)" },
+                { mode: "Pull (polling)", behavior: "Each channel polls our API every 30 seconds for stock updates", tradeoffs: 'Simple, and the channel controls frequency. The 30-second stale window creates overselling risk, and it is wasteful: 90% of polls return "no change"' },
+                { mode: "Hybrid", behavior: "Push critical changes, treating stock < 10 as urgent. Pull as fallback reconciliation every 5 minutes", tradeoffs: "Combines urgent propagation with periodic reconciliation" },
+              ]}
+            />
+            <p>For the safety buffer, when stock &lt; 5, set channel stock = 0. This prevents overselling during push delivery lag: &quot;phantom out-of-stock&quot; is better than overselling.</p>
           </section>
         </div>
       ),

@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -62,24 +62,26 @@ CREATE TABLE is_following (
     PRIMARY KEY (follower_id, followee_id)
 );`;
 
-const kafkaEventDesign = `Topic: follow-events
-  Partitions: 64
-  Partition key: followee_id (groups fan-out work per target user)
-  Retention: 7 days
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `topic: follow-events
+partitions: 64
+partition_key: followee_id # groups fan-out work per target user
+retention: 7 days
+replication_factor: 3
+min_insync_replicas: 2
 
-Producer: Follow Service after Cassandra BATCH + Redis cache update
-  Event: { event_id, event: "follow" | "unfollow", actor_id, target_id, timestamp }
+producer: Follow Service after Cassandra BATCH + Redis cache update
+event: { event_id, event: "follow | unfollow", actor_id, target_id, timestamp }
 
-Consumer groups:
-  1. feed-fanout: LPUSH new posts to follower feeds (skipped if target > 100K followers)
-  2. notification: push alerts for "Alice followed you"
-  3. suggestion-indexer: update mutual-friend graphs incrementally
-  4. analytics: stream follow and unfollow trends to ClickHouse
+consumer_groups:
+  feed-fanout: "LPUSH new posts to follower feeds (skipped if target > 100K followers)"
+  notification: "push alerts for Alice followed you"
+  suggestion-indexer: "update mutual-friend graphs incrementally"
+  analytics: "stream follow and unfollow trends to ClickHouse"
 
-Sync path: validate, execute Cassandra dual write, update Redis, publish event, and return 201 Created (< 100ms p99).
-Async path: feed fan-out and notifications tolerate up to 5 seconds of lag.
-DLQ: follow-events-dlq, alerting when feed-fanout lag exceeds 30 seconds.`;
+execution_paths:
+  sync: "validate, execute Cassandra dual write, update Redis, publish event, and return 201 Created (< 100ms p99)"
+  async: "feed fan-out and notifications tolerate up to 5 seconds of lag"
+  dlq: "follow-events-dlq, alerting when feed-fanout lag exceeds 30 seconds"`;
 
 export const content: ProblemContent = {
   slug: "52-follower-following-system",
@@ -284,8 +286,8 @@ export const content: ProblemContent = {
             <li><strong>Follower List</strong>: Paginated collection of users following an account, sorted by follow recency.</li>
             <li><strong>Following List</strong>: Paginated collection of accounts that a given user follows.</li>
             <li><strong>Counter Badges</strong>: Maintain accurate follower and following totals on user profiles.</li>
-            <li><strong>Follow Suggestions</strong>: Generate "People you may know" recommendations via mutual connections.</li>
-            <li><strong>Status Check</strong>: Ultra-low latency "Does User A follow User B?" verification.</li>
+            <li><strong>Follow Suggestions</strong>: Generate &quot;People you may know&quot; recommendations via mutual connections.</li>
+            <li><strong>Status Check</strong>: Ultra-low latency &quot;Does User A follow User B?&quot; verification.</li>
             <li><strong>Feed Fan-Out Integration</strong>: Route newly published posts to eligible follower inboxes.</li>
             <li><strong>Activity Notifications</strong>: Dispatch push alerts when a user gains a new follower.</li>
           </ul>
@@ -344,24 +346,21 @@ export const content: ProblemContent = {
             <h3>Write Path: Follow Action</h3>
             <p>Walk through the complete follow and unfollow pipeline and how counter values remain consistent under concurrent mutations.</p>
             <p>When Alice follows Bob, the system validates permissions (ensuring Alice is not blocked, is not following herself, and does not hold an existing edge), writes an atomic Cassandra BATCH across both tables, updates Redis sorted sets and counters, and publishes an event to Kafka. The entire write path executes in under 100 ms p99.</p>
-            <CodeBlock language="text" code={`Follow write sequence:
-1. Check block list: GET block:{alice}:{bob}, returning 403 if blocked
-2. Idempotency: SET follow:idem:{key} NX EX 86400, returning cached response if key exists
-3. Cassandra BATCH:
-   INSERT INTO following (alice, now, bob)
-   INSERT INTO followers (bob, bucket(alice), alice, now)
-   INSERT INTO is_following (alice, bob)
-4. Redis pipeline: ZADD following:{alice}, ZADD followers:{bob} (if < 100K)
-   INCR follower_count:{bob}, INCR following_count:{alice}
-5. Kafka publish: { event: "follow", actor, target, ts }
-6. Return 201 Created`} />
+            <FlowList items={[
+              { title: "Check block list.", children: <>Run <code>GET block:{"{alice}"}:{"{bob}"}</code>, returning 403 if blocked.</> },
+              { title: "Enforce idempotency.", children: <>Run <code>SET follow:idem:{"{key}"} NX EX 86400</code>, returning the cached response if the key exists.</> },
+              { title: "Write the Cassandra BATCH.", children: <>Run <code>INSERT INTO following (alice, now, bob)</code>, <code>INSERT INTO followers (bob, bucket(alice), alice, now)</code>, and <code>INSERT INTO is_following (alice, bob)</code>.</> },
+              { title: "Update Redis.", children: <>Pipeline <code>ZADD following:{"{alice}"}</code> and <code>ZADD followers:{"{bob}"}</code> if &lt; 100K, then <code>INCR follower_count:{"{bob}"}</code> and <code>INCR following_count:{"{alice}"}</code>.</> },
+              { title: "Publish to Kafka.", children: <><code>{"{ event: \"follow\", actor, target, ts }"}</code></> },
+              { title: "Return 201 Created.", children: <>The follow is complete.</> },
+            ]} />
           </section>
           <section>
             <h3>Event Bus (Kafka)</h3>
             <p>
               Follow writes return quickly after persisting to Cassandra and Redis. The Kafka <code>follow-events</code> topic drives asynchronous feed fan-out, push notifications, and suggestion index updates without adding latency to the client response.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
           <section>
             <h3>Is-Following Lookup: 500K QPS Hot Path</h3>
@@ -387,7 +386,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Follow Suggestions: Friends-of-Friends</h3>
             <p>Mutual connections calculate by gathering the following lists of users Alice follows, aggregating overlapping targets, ranking by shared frequency, and filtering out accounts already followed or blocked. An offline Spark job runs daily to populate the top 50 suggestions in Redis under <code>suggestions:{'{uid}'}</code>.</p>
-            <p>For celebrity profiles, the system intersects the viewing user's following list (~500 accounts) against the celebrity's followers using pipelined checks rather than materializing the full 100M-member set.</p>
+            <p>For celebrity profiles, the system intersects the viewing user&apos;s following list (~500 accounts) against the celebrity&apos;s followers using pipelined checks rather than materializing the full 100M-member set.</p>
           </section>
         </div>
       ),
@@ -419,12 +418,17 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Redis: Cache Layer</h3>
-            <CodeBlock language="text" code={`following:{uid}       -> Sorted Set (score=timestamp)
-followers:{uid}       -> Sorted Set (non-celebrity, < 100K)
-is_following:{a}:{b}  -> "1" (TTL: 24h)
-follower_count:{uid}  -> Integer
-following_count:{uid} -> Integer
-suggestions:{uid}     -> List (pre-computed, TTL: 24h)`} />
+            <ContentTable
+              headers={["Key", "Value and policy"]}
+              rows={[
+                { key: "following:{uid}", value: "Sorted Set (score=timestamp)" },
+                { key: "followers:{uid}", value: "Sorted Set (non-celebrity, < 100K)" },
+                { key: "is_following:{a}:{b}", value: "\"1\" (TTL: 24h)" },
+                { key: "follower_count:{uid}", value: "Integer" },
+                { key: "following_count:{uid}", value: "Integer" },
+                { key: "suggestions:{uid}", value: "List (pre-computed, TTL: 24h)" },
+              ]}
+            />
           </section>
         </div>
       ),
@@ -456,7 +460,7 @@ suggestions:{uid}     -> List (pre-computed, TTL: 24h)`} />
         <div className="stack-md">
           <section>
             <h3>Mutual Friends Computation</h3>
-            <p>For standard users, Redis ZINTERSTORE intersects follower sets with under 10K members. For celebrity profiles, the system intersects the viewer's following list (~500 accounts) using pipelined lookups against <code>is_following:{'\u007b'}friend{'\u007d'}:celebrity</code>.</p>
+            <p>For standard users, Redis ZINTERSTORE intersects follower sets with under 10K members. For celebrity profiles, the system intersects the viewer&apos;s following list (~500 accounts) using pipelined lookups against <code>is_following:{'\u007b'}friend{'\u007d'}:celebrity</code>.</p>
           </section>
           <section>
             <h3>Feed Fan-Out Integration</h3>
@@ -488,7 +492,7 @@ suggestions:{uid}     -> List (pre-computed, TTL: 24h)`} />
               <li>Cache paginated follower and following lists in Redis sorted sets ordered by follow timestamp, invalidating cache entries on mutation.</li>
               <li>Maintain denormalized counts in a Redis hash updated atomically on follow and unfollow actions, avoiding expensive COUNT(*) database scans.</li>
               <li>Apply hybrid feed fan-out: push fan-out on write for users under 10K followers, and pull fan-out on read for celebrities above 100K.</li>
-              <li>Compute mutual friends via Redis ZINTERSTORE for standard users, and for celebrity profiles intersect the viewer's following list instead.</li>
+              <li>Compute mutual friends via Redis ZINTERSTORE for standard users, and for celebrity profiles intersect the viewer&apos;s following list instead.</li>
               <li>Use the TAO pattern (Cassandra paired with Redis) rather than a graph database, because a native graph cluster is hard to shard and to scale for writes at this size.</li>
               <li>Handle follow and unfollow races with Last-Writer-Wins timestamps so out-of-order packets do not leave stale follow states.</li>
               <li>Common pitfall: attempting pure write fan-out when a celebrity with 100M followers posts, because 100M inbox writes per post is structurally impossible.</li>

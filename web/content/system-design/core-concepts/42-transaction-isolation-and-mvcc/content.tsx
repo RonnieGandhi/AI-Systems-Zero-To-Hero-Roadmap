@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1, diagram2 } from "./ascii";
@@ -219,7 +219,14 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: a read and a write through MVCC. <strong>Step 1 (begin):</strong> the transaction takes a snapshot that records which other transactions had committed. READ COMMITTED takes a fresh snapshot per statement, while REPEATABLE READ and SERIALIZABLE take one at the first query and keep it. <strong>Step 2 (read):</strong> return the newest row version visible to that snapshot, taking no lock that blocks writers. <strong>Step 3 (write):</strong> never overwrite what an older snapshot can still see. Create a new version and mark the old one as ended by this transaction (PostgreSQL keeps both in the table, while InnoDB updates the row and keeps the old image in undo), and a second writer on the same row waits until the first commits or aborts. <strong>Step 4 (commit):</strong> the new version becomes visible to snapshots taken afterwards, while older snapshots keep seeing the old one. <strong>Step 5 (cleanup):</strong> once no live snapshot can see an old version, vacuum or purge reclaims it.</p>
+          <p>A read and a write move through MVCC in five steps:</p>
+          <FlowList items={[
+            { title: "Begin.", children: "The transaction takes a snapshot that records which other transactions had committed. READ COMMITTED takes a fresh snapshot per statement, while REPEATABLE READ and SERIALIZABLE take one at the first query and keep it." },
+            { title: "Read.", children: "Return the newest row version visible to that snapshot, taking no lock that blocks writers." },
+            { title: "Write.", children: "Never overwrite what an older snapshot can still see. Create a new version and mark the old one as ended by this transaction. PostgreSQL keeps both in the table, while InnoDB updates the row and keeps the old image in undo. A second writer on the same row waits until the first commits or aborts." },
+            { title: "Commit.", children: "The new version becomes visible to snapshots taken afterwards, while older snapshots keep seeing the old one." },
+            { title: "Clean up.", children: "Once no live snapshot can see an old version, vacuum or purge reclaims it." },
+          ]} />
           <AsciiDiagram diagram={diagram1} />
           <p >A version is visible to a snapshot when the transaction that created it committed before the snapshot (or is the reader itself) and no transaction that committed before the snapshot has ended it. PostgreSQL stores this as <code>xmin</code> and <code>xmax</code> on each tuple and keeps old versions in the table, which is why <code>VACUUM</code> exists. InnoDB keeps only the newest version in the table and rebuilds older ones from undo records, and a purge process discards them when no read view needs them.</p>
           <div className="concept-subsection">
@@ -240,7 +247,7 @@ export const content: ConceptContent = {
             <div key={a.name} >
               <span className="font-bold text-accent">{a.name}</span>
               <p className="concept-subsection mb-2">{a.allowed}</p>
-              <CodeBlock language="text" code={a.timeline} />
+              <CodeBlock language="sql" code={a.timeline} />
             </div>
           ))}
           <h3>Isolation levels and the standard anomalies</h3>
@@ -264,7 +271,7 @@ export const content: ConceptContent = {
       icon: "⚖️",
       content: (
         <div className="stack-md">
-          <p className="mb-2">Every option trades protection vs throughput in a different way, so each choice has a cost sides before choosing:</p>
+          <p className="mb-2">Every option trades protection vs throughput in a different way, so consider both sides before choosing:</p>
           <ContentTable headers={["Approach", "Benefit", "Cost"]} rows={tableTradeoffs} />
           <p className="concept-subsection"><strong>Contention decides between locks and version checks.</strong> Assume a transaction holds a hot row&apos;s lock for 5 ms including network round trips. That row completes at most 1 / 0.005 s = 200 transactions per second, however many app servers you add. A flash sale with 500,000 buyers on one SKU then needs 500,000 / 200 = 2,500 s, about 42 minutes, to drain, so the hot counter has to leave the row.</p>
           <p ><strong>Optimistic checks avoid the queue but not the conflict.</strong> If 100 writers read version 7 together and retry in lockstep, one wins per round, so the attempts total 100 + 99 + ... + 1 = 100 x 101 / 2 = 5,050 against 100 with a lock, about 50 attempts per writer. Jittered backoff spreads them out, but high conflict is still where version checks collapse. The rule is simple: rare conflicts favor version checks, frequent conflicts on a few rows favor an atomic conditional UPDATE or a lock, and beyond what one row can serialize you move the counter to Redis or shard it.</p>

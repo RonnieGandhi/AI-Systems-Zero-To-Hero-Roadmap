@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -157,7 +157,15 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: polyglot persistence. <strong>Step 1 (list hot queries):</strong> write out each read and write path before drawing schemas. <strong>Step 2 (match workloads):</strong> route ACID transactions to PostgreSQL, sessions to Redis, write-heavy logs to Cassandra, and search to Elasticsearch. <strong>Step 3 (draw CDC fan-out):</strong> show how change streams keep search indexes eventually consistent without synchronous joins. <strong>Step 4 (state consistency):</strong> name which stores are strong and which are eventual for each entity.</p>
+          <p>Design polyglot persistence from the access patterns, then assign stores and explain how consistency is maintained.</p>
+          <FlowList
+            items={[
+              { title: "List hot queries.", children: "Write out each read and write path before drawing schemas." },
+              { title: "Match workloads.", children: "Route ACID transactions to PostgreSQL, sessions to Redis, write-heavy logs to Cassandra, and search to Elasticsearch." },
+              { title: "Draw CDC fan-out.", children: "Show how change streams keep search indexes eventually consistent without synchronous joins." },
+              { title: "State consistency.", children: "Name which stores are strong and which are eventual for each entity." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
         </div>
       )

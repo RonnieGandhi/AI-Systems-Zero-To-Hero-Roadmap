@@ -311,7 +311,7 @@ export const content: ProblemContent = {
       },
       {
         "question": "What is a shadow workspace and why does it matter?",
-        "answer": "A hidden copy of the project or a git worktree where the agent applies speculative edits and executes tsc, eslint, or unit tests. Compiler errors feed back into a short auto fix loop (maximum 3 retries) before the diff appears in the user's editor. The user never sees broken syntax from a hallucinated import, trading 2 to 5 seconds of additional latency on complex edits for correctness.",
+        "answer": "A hidden copy of the project or a git worktree where the agent applies speculative edits and executes tsc, eslint, or unit tests. Compiler errors feed back into a short auto fix loop (maximum 3 retries) before the diff appears in the user&apos;s editor. The user never sees broken syntax from a hallucinated import, trading 2 to 5 seconds of additional latency on complex edits for correctness.",
         "level": "staff"
       },
       {
@@ -469,9 +469,9 @@ export const content: ProblemContent = {
         <>
           <p>Start by asking whether this is a local IDE extension with filesystem access or an autonomous cloud agent. The trust boundary, latency, data movement, and execution model differ. Confirm codebase indexing scope, edit application latency, and whether cloud LLM calls are in scope.</p>
           <ul>
-            <li><strong>IDE Integration</strong>: The agent operates directly within the user's local IDE, such as a VS Code extension, or through a local terminal.</li>
+            <li><strong>IDE Integration</strong>: The agent operates directly within the user&apos;s local IDE, such as a VS Code extension, or through a local terminal.</li>
             <li><strong>Codebase Context</strong>: The agent can automatically find and index relevant local files across a massive repository without manual user uploading.</li>
-            <li><strong>Fast Apply and Inline Editing</strong>: The agent generates code and prepares focused diffs against the user's open files for review before atomic application.</li>
+            <li><strong>Fast Apply and Inline Editing</strong>: The agent generates code and prepares focused diffs against the user&apos;s open files for review before atomic application.</li>
             <li><strong>Human in the Loop</strong>: The user guides the agent, reviews diffs, and can take over typing at any time.</li>
             <li><strong>Tool Execution</strong>: The agent can read files, query code search and LSP tools, run approved commands, and validate speculative changes locally.</li>
           </ul>
@@ -486,7 +486,7 @@ export const content: ProblemContent = {
         <>
           <p>Your interviewer will stress-test context window efficiency on a 10K file monorepo and whether Fast Apply stays under 100 ms. They will also probe the trust boundary around terminal commands, repository content, secrets, model output, and network access because a local extension does not provide the same isolation boundary as a cloud sandbox.</p>
           <ul>
-            <li><strong>Low Latency (Fast Apply)</strong>: Applying a 500-line diff must feel instantaneous (&lt; 100ms) so as not to break the developer's flow.</li>
+            <li><strong>Low Latency (Fast Apply)</strong>: Applying a 500-line diff must feel instantaneous (&lt; 100ms) so as not to break the developer&apos;s flow.</li>
             <li><strong>Context Window Efficiency</strong>: Select relevant files and symbols without blowing out model context limits or driving excessive API spend.</li>
             <li><strong>Local Execution Safety</strong>: Execute compilation or linting checks in a safe, non destructive background process within the Shadow Workspace.</li>
             <li><strong>Security and Privacy</strong>: Keep repository policy, secret filtering, tool permissions, and network egress under explicit local or enterprise control.</li>
@@ -556,7 +556,7 @@ export const content: ProblemContent = {
             <p>
               The Orchestrator runs locally. It parses the user&apos;s request, uses local tools (LSP, ripgrep) to gather context, and sends a highly optimized prompt to the cloud LLM.
             </p>
-            <CodeBlock language="text" code={agentPrompt} />
+            <CodeBlock language="markdown" code={agentPrompt} />
           </section>
 
           <section>
@@ -579,7 +579,7 @@ export const content: ProblemContent = {
           <section>
             <h3>3. Shadow Workspaces and Predictive Compilation</h3>
             <p>
-              Shadow workspaces let the agent run compiler and linter checks on speculative edits and auto fix errors before surfacing diffs. This reduces the chance that hallucinated imports or type errors reach the user's real workspace.
+              Shadow workspaces let the agent run compiler and linter checks on speculative edits and auto fix errors before surfacing diffs. This reduces the chance that hallucinated imports or type errors reach the user&apos;s real workspace.
             </p>
             <p>
               How does the agent know if its generated code actually works before showing it to you?
@@ -587,7 +587,7 @@ export const content: ProblemContent = {
             <ul>
               <li>The agent maintains a <strong>Shadow Workspace</strong>: a hidden, synchronized copy of the project in a temporary directory or Git worktree.</li>
               <li>As the LLM streams the code, the agent applies it to the Shadow Workspace and runs the local compiler or linter, for example <code>tsc --noEmit</code>, in the background.</li>
-              <li>If validation fails, the agent feeds the diagnostic back into a bounded auto fix loop, with a maximum of 3 retries. The proposed change remains unapplied in the user's real workspace until validation succeeds or the user explicitly accepts the risk after reviewing the diagnostic.</li>
+              <li>If validation fails, the agent feeds the diagnostic back into a bounded auto fix loop, with a maximum of 3 retries. The proposed change remains unapplied in the user&apos;s real workspace until validation succeeds or the user explicitly accepts the risk after reviewing the diagnostic.</li>
             </ul>
           </section>
 
@@ -601,7 +601,7 @@ export const content: ProblemContent = {
             </p>
             <ul>
               <li><strong>Unified Diff Format</strong>: The LLM is prompted to output standard Git-style diffs or specific SEARCH/REPLACE blocks.</li>
-              <li><strong>Fuzzy Matching</strong>: The local extension first requires the file revision or content hash used for generation to match the current file. It then uses similarity scoring with line or token diff algorithms such as Myers to locate the SEARCH block with controlled indentation and whitespace tolerance. Ambiguous matches are rejected rather than applied. A changed revision triggers fresh retrieval and validation instead of narrowing the old patch against new code. After a unique match is found, the candidate change still passes shadow validation before it reaches the user's real workspace. The final write uses an atomic filesystem replacement and preserves the expected file metadata and line ending policy so a partial write cannot leave a truncated file.</li>
+              <li><strong>Fuzzy Matching</strong>: The local extension first requires the file revision or content hash used for generation to match the current file. It then uses similarity scoring with line or token diff algorithms such as Myers to locate the SEARCH block with controlled indentation and whitespace tolerance. Ambiguous matches are rejected rather than applied. A changed revision triggers fresh retrieval and validation instead of narrowing the old patch against new code. After a unique match is found, the candidate change still passes shadow validation before it reaches the user&apos;s real workspace. The final write uses an atomic filesystem replacement and preserves the expected file metadata and line ending policy so a partial write cannot leave a truncated file.</li>
             </ul>
           </section>
         </div>
@@ -622,12 +622,12 @@ export const content: ProblemContent = {
           <section>
             <h3>Agent System Prompt</h3>
             <p>The local orchestrator supplies the allowed tool definitions and repository policy before calling the cloud LLM.</p>
-            <CodeBlock language="text" code={agentPrompt} />
+            <CodeBlock language="markdown" code={agentPrompt} />
           </section>
           <section>
             <h3>Fast Apply Diff Streaming</h3>
             <p>The LLM streams back a SEARCH/REPLACE block. The local extension validates the base file revision, previews the match, rejects ambiguous targets, runs the candidate change through shadow validation, and applies it atomically only after the target and validation both pass.</p>
-            <CodeBlock language="text" code={fastApplyDiff} />
+            <CodeBlock language="diff" code={fastApplyDiff} />
           </section>
         </div>
       ),
@@ -736,7 +736,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Local Execution vs Cloud Sandbox</h3>
             <p>
-              Fully autonomous cloud agents can run inside isolated execution environments such as Firecracker microVMs, as detailed in our <Link prefetch={false} href="/system-design/problems/104-online-judge-leetcode" className="content-internal-link">Online Judge (LeetCode)</Link> sandbox architecture. This isolates execution from the user's machine but limits direct access to uncommitted local edits, active development servers, and private corporate VPNs. Local IDE agents have direct access to the developer environment, so arbitrary model generated shell commands carry severe security risk and require strict policy enforcement and human approval in this design.
+              Fully autonomous cloud agents can run inside isolated execution environments such as Firecracker microVMs, as detailed in our <Link prefetch={false} href="/system-design/problems/104-online-judge-leetcode" className="content-internal-link">Online Judge (LeetCode)</Link> sandbox architecture. This isolates execution from the user&apos;s machine but limits direct access to uncommitted local edits, active development servers, and private corporate VPNs. Local IDE agents have direct access to the developer environment, so arbitrary model generated shell commands carry severe security risk and require strict policy enforcement and human approval in this design.
             </p>
           </section>
           <section>

@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagramOverview, diagram1, diagram2, diagram3, diagram4, diagram5, diagram6 } from "./ascii";
@@ -137,7 +137,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: write and read paths. <strong>Step 1 (produce):</strong> the producer batches records and picks a partition via key hash. <strong>Step 2 (replicate):</strong> the leader appends to the log, and ISR followers sync before acks=all. <strong>Step 3 (consume):</strong> the consumer group polls batches and tracks an offset per partition. <strong>Step 4 (commit offset):</strong> after processing, commit the offset, which is at-least-once by default. <strong>Step 5 (scale):</strong> add partitions and consumers up to the partition count, and state that ordering is per-partition only.</p>
+          <p>Follow a record through Kafka&apos;s write and read paths.</p>
+          <FlowList
+            items={[
+              { title: "Produce.", children: <>The producer batches records and picks a partition via key hash.</> },
+              { title: "Replicate.", children: <>The leader appends to the log, and ISR followers sync before <code>acks=all</code>.</> },
+              { title: "Consume.", children: "The consumer group polls batches and tracks an offset per partition." },
+              { title: "Commit offset.", children: "After processing, commit the offset, which is at-least-once by default." },
+              { title: "Scale.", children: "Add partitions and consumers up to the partition count, and state that ordering is per-partition only." },
+            ]}
+          />
           <AsciiDiagram diagram={diagramOverview} />
           
           <h3>The Partition Model</h3>
@@ -191,8 +200,8 @@ export const content: ConceptContent = {
           <div className="stack-md">
             <div >
               <span className="font-bold text-accent">🔥 Hot Partitions (Skew)</span>
-              <p className="concept-subsection mb-2"><strong>Problem:</strong> When key-based partitioning (e.g. partition by country code) sends a massive percentage of traffic to a single partition (like key: 'US'), overloading that broker while others sit idle.</p>
-              <p className="mb-2"><strong>Mitigation:</strong> Introduce composite partition keys (e.g. <code>user_id + '_' + event_type</code>) or add random salt suffixes to distribute heavy workloads evenly, accepting that salting gives up ordering for that key.</p>
+              <p className="concept-subsection mb-2"><strong>Problem:</strong> When key-based partitioning (e.g. partition by country code) sends a massive percentage of traffic to a single partition (like key: &ldquo;US&rdquo;), overloading that broker while others sit idle.</p>
+              <p className="mb-2"><strong>Mitigation:</strong> Introduce composite partition keys (e.g. <code>user_id + &apos;_&apos; + event_type</code>) or add random salt suffixes to distribute heavy workloads evenly, accepting that salting gives up ordering for that key.</p>
               <AsciiDiagram diagram={diagram2} />
             </div>
 
@@ -206,7 +215,7 @@ export const content: ConceptContent = {
             <div >
               <span className="font-bold text-accent">🛑 Rebalance Pauses (Stop-The-World)</span>
               <p className="concept-subsection mb-2"><strong>Problem:</strong> When a consumer joins or leaves the group (or crashes or fails to heartbeat), the group rebalances. With the classic eager protocol every consumer revokes all of its partitions, pauses, then receives a new assignment, which induces latency spikes. The cooperative protocol (Kafka 2.4+) moves only the affected partitions.</p>
-              <p className="font-mono mb-2"><strong>Mitigation:</strong> Tune <code>session.timeout.ms</code>, <code>heartbeat.interval.ms</code>, and <code>max.poll.interval.ms</code> so slow processing is not mistaken for a dead consumer. Use Static Group Membership (<code>group.instance.id</code>, Kafka 2.3+) and the cooperative assignor to avoid rebalances during short network blips or rolling deployments.</p>
+              <p className="mb-2"><strong>Mitigation:</strong> Tune <code>session.timeout.ms</code>, <code>heartbeat.interval.ms</code>, and <code>max.poll.interval.ms</code> so slow processing is not mistaken for a dead consumer. Use Static Group Membership (<code>group.instance.id</code>, Kafka 2.3+) and the cooperative assignor to avoid rebalances during short network blips or rolling deployments.</p>
               <AsciiDiagram diagram={diagram6} />
             </div>
           </div>
@@ -263,7 +272,7 @@ export const content: ConceptContent = {
           <h3>ISR & Durability Mathematics</h3>
           <p >Kafka achieves partition reliability via replication. The leader replica handles producer writes and consumer reads (by default). Followers that are caught up with the leader form the <strong>ISR (In-Sync Replicas)</strong> set, and lagging replicas drop out of the <code>acks=all</code> quorum:</p>
           <AsciiDiagram diagram={diagram3} />
-          <p >To balance write speed vs durability risk, tune the producer's <code>acks</code> configuration:</p>
+          <p >To balance write speed vs durability risk, tune the producer&apos;s <code>acks</code> configuration:</p>
           <ul>
             <li><code>acks=0</code>: Producer fire-and-forget. Zero durability guarantee.</li>
             <li><code>acks=1</code>: Returns success the instant the leader broker writes it locally. Risk: leader dies before replication.</li>

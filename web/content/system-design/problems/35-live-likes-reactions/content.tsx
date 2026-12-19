@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -246,75 +246,6 @@ CREATE TABLE reaction_counts (
     -- Monotonic snapshot version. Older snapshots must not overwrite newer ones.
 );`;
 
-const toggleRaceCode = `# Rapid client action sequence: Like, Unlike, Like within 100ms
-
-Accepted chronological intent:
-  - T=0ms: LIKE has action_seq=1 and becomes the current reaction.
-  - T=30ms: UNLIKE has action_seq=2 and removes the current reaction.
-  - T=60ms: LIKE has action_seq=3 and becomes the current reaction again.
-  Result: Net heart count is +1.
-
-Network out of order delivery:
-  - Each mutation carries a unique action_id and a monotonic action_seq.
-  - If action_seq=3 arrives before action_seq=1 or action_seq=2, Redis applies 3 and ignores the older actions.
-  - A retry with the same action_id or a stale action_seq becomes a no-op.
-  - Redis set membership is not sufficient for ordering user intent. The action sequence is the authoritative ordering signal.
-
-Multiple devices:
-  - The service serializes mutations at the user/content boundary and uses the latest accepted action_seq.
-  - Ties are resolved at the server serialization point, and the accepted sequence is persisted with the current reaction state.`;
-
-const hotKeyScaleCode = `# Scaling hot keys under extreme load (1M reactions/sec on a single content_id)
-
-Solutions:
-  1. In-Process Aggregation (Reaction Service):
-     - Buffer reactions in service memory for 100ms.
-     - Send one batched counter delta with cumulative counts (for example, +342).
-     - Reduces 1M individual Redis commands to ~200 batched Redis operations/sec across 20 service nodes.
-     - Batching alone still targets the same Redis shard, so combine it with counter sharding when one content_id is hot.
-     - The same hot content can also be promoted to a multi partition Kafka key so event ingestion does not serialize on one partition.
-
-  2. Sharded Sub-Counters:
-     - Split the single content counter into N shard keys:
-       reaction_count:{cid:0}, reaction_count:{cid:1}, ..., reaction_count:{cid:7}
-     - Choose the shard with hash(user_id) % 8.
-     - Keep matching reaction state and counter keys for a shard on the same Redis Cluster slot.
-     - Query: SUM across all 8 sub-counters.
-
-  3. Local Redis Sidecars with Write Behind:
-     - Accept writes into local host Redis instances.
-     - Background tasks sync accumulated deltas to the central cluster.
-     - Treat this as an optional optimization because a host failure can lose unflushed state unless another durable path has already acknowledged the mutation.`;
-
-const dedupMemoryCode = `# Deduplication memory optimization for 50M unique reactors
-
-Challenge:
-  - Storing 50M UUID payloads alone at 16 bytes each requires ~800 MB per stream.
-  - Actual Redis set memory is higher because of object and hash-table overhead.
-  - Bloom filtering reduces the auxiliary membership footprint, but it does not replace the exact
-    current reaction state needed to process type changes and removals. That exact state is a
-    separate memory consideration for mega streams.
-
-Solutions:
-  1. Bloom Filters:
-     - Allocate approximately 15 bits per element (~93 MB total).
-     - This is more conservative than a 1% false positive target when configured with an appropriate number of hash functions.
-     - Treat the Bloom filter as an advisory front gate. A negative result can skip an exact lookup,
-       while a positive result triggers an exact current-state check before rejecting a mutation.
-     - For mega streams, keep exact Redis reaction state for the active-user working set and use
-       Cassandra for cold-user verification when that state is evicted. If the durable state is still
-       catching up, defer or retry rather than deciding from the Bloom result alone.
-     - Never use a Bloom positive as proof that a user has already reacted because false positives are possible.
-
-  2. TTL Cleanup:
-     - Apply 24 hour expiration to live stream deduplication keys after the event ends.
-
-  3. Split-Tier Verification:
-     - Maintain exact in-memory reaction state only for active live users when memory permits.
-     - Query Cassandra for durable current reaction state when Redis state is unavailable.
-     - Keep the serving state and Bloom membership key separately so reducing Bloom memory does not
-       accidentally remove the exact state required for an active user's type change.`;
-
 const kafkaEventDesign = `Topic: reactions
 Partitions: 128
 PartitionKey: normal streams use content_id, while hot streams use content_id + hash(user_id) % N
@@ -361,25 +292,6 @@ Paths:
   Async: Shard aggregators apply Redis state and form 500ms partial deltas. A merge stage combines partials into one content_id window before WebSocket push, while db-writer persists current state to Cassandra.
   Reliability: Replayed events are ignored by action_id or stale action_seq checks. Kafka producer idempotence prevents duplicate producer records, while consumer state checks handle at least once delivery.
   DLQ: Route to reactions-dlq after 3 failures, alert operators, and replay after the underlying issue is fixed`;
-
-const animationSyncCode = `# Animation synchronization and client rendering load
-
-Challenge:
-  - One million concurrent viewers reacting simultaneously creates 1M potential emoji animations/sec
-
-Client Side Sampling:
-  - Server sends a batched delta: { heart: +342, laugh: +89 } together with window_seq and total.
-  - Client uses total as the displayed count and delta only for animation.
-  - Client randomly samples 5 floating emojis from the delta pool to animate smoothly.
-
-Server Side Sampling:
-  - Aggregator includes a sample array of 10 user avatars for bubble bursts when required by the product.
-  - Remaining count is rendered as "+332 others".
-
-Timing:
-  - Aggregator dispatches batched deltas every 500ms.
-  - Client animation loop interpolates visual effects over the 500ms window.
-  - Messages carry server timestamps and window_seq values so clients can detect stale or missing frames.`;
 
 export const content: ProblemContent = {
   slug: "35-live-likes-reactions",
@@ -679,7 +591,7 @@ export const content: ProblemContent = {
             <p>
               Each user has one current reaction per content item. The Redis state transition stores the current type and action_seq, so a type change decrements the old type and increments the new type atomically. Retries and stale actions become no ops. Cassandra stores the same current state under PRIMARY KEY ((content_id, shard_id), user_id), and a stale action_seq cannot overwrite a newer state. The aggregate snapshot is updated with absolute values and snapshot_seq so parallel persistence workers cannot publish an older snapshot over a newer one.
             </p>
-            <CodeBlock language="text" code={fastDedupCode} />
+            <CodeBlock language="redis" code={fastDedupCode} />
           </section>
 
           <section>
@@ -687,7 +599,7 @@ export const content: ProblemContent = {
             <p>
               Pushing 1M individual reaction events to 10M WebSocket clients is not feasible. The aggregator collects 500ms of events, sums them into one delta frame per content_id, and publishes it through Redis Pub/Sub. Clients use the frame total for the displayed count and the delta for animation. Pub/Sub is a best effort transport, so a missed frame is recovered by fetching a fresh count snapshot.
             </p>
-            <CodeBlock language="text" code={realTimeBroadcastCode} />
+            <CodeBlock language="yaml" code={realTimeBroadcastCode} />
           </section>
 
           <section>
@@ -695,7 +607,24 @@ export const content: ProblemContent = {
             <p>
               Floating emoji animations are a visual effect, not a data contract. The client applies the full total for the displayed count but renders only 5 random emojis from the delta pool. This keeps the browser responsive even when reaction rates spike, and window_seq prevents stale frames from being applied twice.
             </p>
-            <CodeBlock language="text" code={animationSyncCode} />
+            <p>One million concurrent viewers reacting simultaneously creates 1M potential emoji animations/sec.</p>
+            <h4>Client Side Sampling</h4>
+            <ul>
+              <li>Server sends a batched delta: <code>{`{ heart: +342, laugh: +89 }`}</code> together with <code>window_seq</code> and <code>total</code>.</li>
+              <li>Client uses <code>total</code> as the displayed count and delta only for animation.</li>
+              <li>Client randomly samples 5 floating emojis from the delta pool to animate smoothly.</li>
+            </ul>
+            <h4>Server Side Sampling</h4>
+            <ul>
+              <li>Aggregator includes a sample array of 10 user avatars for bubble bursts when required by the product.</li>
+              <li>Remaining count is rendered as <code>+332 others</code>.</li>
+            </ul>
+            <h4>Timing</h4>
+            <ul>
+              <li>Aggregator dispatches batched deltas every 500ms.</li>
+              <li>Client animation loop interpolates visual effects over the 500ms window.</li>
+              <li>Messages carry server timestamps and <code>window_seq</code> values so clients can detect stale or missing frames.</li>
+            </ul>
           </section>
 
           <section>
@@ -798,7 +727,25 @@ TTL:    24 hours for live streams`} />
               If a user rapidly taps Like, Unlike, and Like again, out of order packet delivery could corrupt the count.
               We use action_id and a monotonic action_seq to preserve user intent instead of relying on packet arrival order. The service treats the accepted sequence at the user and content serialization boundary as authoritative, including across multiple devices. The same sequence also makes retries safe:
             </p>
-            <CodeBlock language="text" code={toggleRaceCode} />
+            <h4>Accepted chronological intent</h4>
+            <FlowList items={[
+              { title: "T=0ms", children: "LIKE has action_seq=1 and becomes the current reaction." },
+              { title: "T=30ms", children: "UNLIKE has action_seq=2 and removes the current reaction." },
+              { title: "T=60ms", children: "LIKE has action_seq=3 and becomes the current reaction again." },
+            ]} />
+            <p>Result: Net heart count is +1.</p>
+            <h4>Network out of order delivery</h4>
+            <ul>
+              <li>Each mutation carries a unique <code>action_id</code> and a monotonic <code>action_seq</code>.</li>
+              <li>If <code>action_seq=3</code> arrives before <code>action_seq=1</code> or <code>action_seq=2</code>, Redis applies 3 and ignores the older actions.</li>
+              <li>A retry with the same <code>action_id</code> or a stale <code>action_seq</code> becomes a no-op.</li>
+              <li>Redis set membership is not sufficient for ordering user intent. The action sequence is the authoritative ordering signal.</li>
+            </ul>
+            <h4>Multiple devices</h4>
+            <ul>
+              <li>The service serializes mutations at the user/content boundary and uses the latest accepted <code>action_seq</code>.</li>
+              <li>Ties are resolved at the server serialization point, and the accepted sequence is persisted with the current reaction state.</li>
+            </ul>
           </section>
 
           <section>
@@ -806,7 +753,28 @@ TTL:    24 hours for live streams`} />
             <p>
               When 1M users react to a single stream, a single content counter becomes a Redis hot shard. We reduce command volume with batching and distribute the remaining work across sharded sub-counters:
             </p>
-            <CodeBlock language="text" code={hotKeyScaleCode} />
+            <h4>1. In-Process Aggregation (Reaction Service)</h4>
+            <ul>
+              <li>Buffer reactions in service memory for 100ms.</li>
+              <li>Send one batched counter delta with cumulative counts, for example, +342.</li>
+              <li>Reduce 1M individual Redis commands to ~200 batched Redis operations/sec across 20 service nodes.</li>
+              <li>Batching alone still targets the same Redis shard, so combine it with counter sharding when one <code>content_id</code> is hot.</li>
+              <li>The same hot content can also be promoted to a multi partition Kafka key so event ingestion does not serialize on one partition.</li>
+            </ul>
+            <h4>2. Sharded Sub-Counters</h4>
+            <p>Split the single content counter into N shard keys:</p>
+            <CodeBlock language="redis" code={`reaction_count:{cid:0}, reaction_count:{cid:1}, ..., reaction_count:{cid:7}`} />
+            <ul>
+              <li>Choose the shard with <code>hash(user_id) % 8</code>.</li>
+              <li>Keep matching reaction state and counter keys for a shard on the same Redis Cluster slot.</li>
+              <li>Query: SUM across all 8 sub-counters.</li>
+            </ul>
+            <h4>3. Local Redis Sidecars with Write Behind</h4>
+            <ul>
+              <li>Accept writes into local host Redis instances.</li>
+              <li>Background tasks sync accumulated deltas to the central cluster.</li>
+              <li>Treat this as an optional optimization because a host failure can lose unflushed state unless another durable path has already acknowledged the mutation.</li>
+            </ul>
           </section>
 
           <section>
@@ -815,7 +783,27 @@ TTL:    24 hours for live streams`} />
               Storing 50M user IDs creates large memory pressure, and Redis set overhead makes the raw 800MB UUID payload estimate optimistic. We solve the memory bottleneck with an advisory Bloom filter and exact verification. Durable Cassandra state uses bounded content shards so a mega stream does not create one oversized partition:
             </p>
             <p>For a mega stream, the durable current-state table uses a larger shard count such as N=128, while Redis serving counters may use a smaller operational shard count such as 8. The two shard counts serve different bottlenecks.</p>
-            <CodeBlock language="text" code={dedupMemoryCode} />
+            <ul>
+              <li>Storing 50M UUID payloads alone at 16 bytes each requires ~800 MB per stream.</li>
+              <li>Actual Redis set memory is higher because of object and hash-table overhead.</li>
+              <li>Bloom filtering reduces the auxiliary membership footprint, but it does not replace the exact current reaction state needed to process type changes and removals. That exact state is a separate memory consideration for mega streams.</li>
+            </ul>
+            <h4>1. Bloom Filters</h4>
+            <ul>
+              <li>Allocate approximately 15 bits per element, ~93 MB total.</li>
+              <li>This is more conservative than a 1% false positive target when configured with an appropriate number of hash functions.</li>
+              <li>Treat the Bloom filter as an advisory front gate. A negative result can skip an exact lookup, while a positive result triggers an exact current-state check before rejecting a mutation.</li>
+              <li>For mega streams, keep exact Redis reaction state for the active-user working set and use Cassandra for cold-user verification when that state is evicted. If the durable state is still catching up, defer or retry rather than deciding from the Bloom result alone.</li>
+              <li>Never use a Bloom positive as proof that a user has already reacted because false positives are possible.</li>
+            </ul>
+            <h4>2. TTL Cleanup</h4>
+            <p>Apply 24 hour expiration to live stream deduplication keys after the event ends.</p>
+            <h4>3. Split-Tier Verification</h4>
+            <ul>
+              <li>Maintain exact in-memory reaction state only for active live users when memory permits.</li>
+              <li>Query Cassandra for durable current reaction state when Redis state is unavailable.</li>
+              <li>Keep the serving state and Bloom membership key separately so reducing Bloom memory does not accidentally remove the exact state required for an active user&apos;s type change.</li>
+            </ul>
           </section>
         </div>
       ),

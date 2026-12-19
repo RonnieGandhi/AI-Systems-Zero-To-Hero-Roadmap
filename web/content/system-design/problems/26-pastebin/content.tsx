@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
@@ -165,58 +165,7 @@ const outboxSchema = `CREATE TABLE paste_event_outbox (
     created_at      TIMESTAMP NOT NULL,
     published_at    TIMESTAMP NULL,
     INDEX idx_publish (published_at, created_at)
-);
-
-Outbox flow:
-  1. Commit paste metadata and the outbox row in one MySQL transaction.
-  2. Outbox Relay publishes the event to Kafka with event_id.
-  3. Relay retries until Kafka acknowledges publication.
-  4. Consumers deduplicate by event_id so retries do not duplicate effects.`;
-
-const tradeoffs = `Option 1: MySQL (metadata) + S3 (content) [Selected]
-  - Paste content reaches up to 10 MB, whereas relational database rows are not optimized for large text blobs
-  - S3 is designed for 11 nines of durability, cost effective storage, and native CDN caching compatibility
-  - MySQL provides ACID transactions for metadata, indexed key lookups, and clear lifecycle queries
-
-Option 2: Cassandra for both metadata and content
-  - Advantage: Eliminates single points of failure with native peer to peer replication
-  - Drawback: 2 GB maximum cell ceiling. TTL is available on column writes, but generated tombstones and compaction can degrade read performance
-  - Drawback: Does not manage the lifecycle of external S3 objects
-
-Option 3: DynamoDB + S3
-  - Advantage: Fully managed infrastructure with automated capacity scaling
-  - Drawback: Cloud vendor lock-in and higher request and indexing costs at high read volume
-
-Decision: MySQL plus S3 delivers the optimal balance of transactional metadata integrity and cost effective blob storage.`;
-
-const expiryTradeoffs = `Option 1: MySQL Scheduled Events
-  - Advantage: Operates without external infrastructure and runs within database transactions
-  - Drawback: Fails to purge S3 objects and degrades performance during burst expirations
-
-Option 2: Cassandra TTL
-  - Advantage: Requires zero application tier cleanup logic
-  - Drawback: Generates tombstones that cause read performance degradation and does not clean S3 objects
-
-Option 3: Background Worker + S3 Lifecycle Policy [Selected]
-  - Background worker runs hourly to delete matching database rows, S3 objects, and Redis cache entries
-  - Amazon S3 Lifecycle rules target an orphan cleanup prefix or tag and serve as a safety net after six months
-  - Advantage: Transactional cleanup handles high volume deletions in manageable batches
-  - Trade-off: Expired database rows and orphaned objects can remain until cleanup runs, but read paths enforce expiration immediately`;
-
-const readPathOpt = `Standard read path:
-Client -> CDN (edge hit ~40%) -> Redis (hit ~85%) -> MySQL metadata -> S3 content
-
-Cache distribution policies:
-  Public pastes: CloudFront CDN caches rendered HTML and raw text pages
-  Unlisted pastes: Bypass public edge CDN and cache in Redis because access is controlled by the secret URL
-  Private pastes: Require authentication, bypass public edge CDN, and use an auth aware Redis key
-  Burn after reading pastes: Strictly bypass all caches to enforce single view semantics
-
-Effective multi tier hit rates:
-  CDN edge tier: Serves approximately 40% of total read traffic
-  Redis memory cache: Absorbs approximately 85% of remaining requests
-  MySQL and S3 origin: Handles approximately 9% of requests
-  Net result: Under 10% of total read requests reach MySQL and S3 origin storage`;
+);`;
 
 const kafkaEventDesign = `topics:
   paste-created:
@@ -691,7 +640,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Create Paste</h3>
-            <p>HTTP POST endpoint for uploading text payloads with optional expiration and privacy settings. Creating a private paste requires the authenticated owner's identity.</p>
+            <p>HTTP POST endpoint for uploading text payloads with optional expiration and privacy settings. Creating a private paste requires the authenticated owner&apos;s identity.</p>
             <CodeBlock language="http" code={createPasteExample} />
           </section>
           <section>
@@ -745,6 +694,12 @@ export const content: ProblemContent = {
             <h3>Transactional Outbox</h3>
             <p>Reliable event publication that closes the database to Kafka dual write gap.</p>
             <CodeBlock language="sql" code={outboxSchema} />
+            <FlowList items={[
+              { title: "Commit", children: "Commit paste metadata and the outbox row in one MySQL transaction." },
+              { title: "Publish", children: <>The Outbox Relay publishes the event to Kafka with <code>event_id</code>.</> },
+              { title: "Retry", children: "The relay retries until Kafka acknowledges publication." },
+              { title: "Deduplicate", children: <>Consumers deduplicate by <code>event_id</code> so retries do not duplicate effects.</> },
+            ]} />
           </section>
           <section>
             <h3>Kafka Topics</h3>
@@ -854,17 +809,67 @@ export const content: ProblemContent = {
             <h3>Storage Architecture: MySQL + S3 vs Pure NoSQL</h3>
             <p>Key architectural decisions center on blob storage partitioning and garbage collection cadence for expired content.</p>
             <p>Evaluating relational metadata pairing against single store NoSQL architectures:</p>
-            <CodeBlock language="text" code={tradeoffs} />
+            <ContentTable
+              headers={["Option", "Advantages", "Drawbacks"]}
+              rows={[
+                {
+                  option: "MySQL (metadata) + S3 (content) [Selected]",
+                  advantages: "S3 provides 11 nines durability, cost effective storage, and native CDN caching compatibility. MySQL provides ACID transactions for metadata, indexed key lookups, and clear lifecycle queries.",
+                  drawbacks: "Paste content reaches up to 10 MB, whereas relational database rows are not optimized for large text blobs, so the two stores must be coordinated.",
+                },
+                {
+                  option: "Cassandra for both metadata and content",
+                  advantages: "Eliminates single points of failure with native peer to peer replication.",
+                  drawbacks: "2 GB maximum cell ceiling. TTL is available on column writes, but generated tombstones and compaction can degrade read performance. Does not manage the lifecycle of external S3 objects.",
+                },
+                {
+                  option: "DynamoDB + S3",
+                  advantages: "Fully managed infrastructure with automated capacity scaling.",
+                  drawbacks: "Cloud vendor lock-in and higher request and indexing costs at high read volume.",
+                },
+              ]}
+            />
+            <p>MySQL plus S3 delivers the optimal balance of transactional metadata integrity and cost effective blob storage.</p>
           </section>
           <section>
             <h3>Expiry Implementation</h3>
             <p>Comparing scheduled database triggers, NoSQL cell TTLs, and asynchronous lifecycle workers:</p>
-            <CodeBlock language="text" code={expiryTradeoffs} />
+            <ContentTable
+              headers={["Option", "Advantages", "Drawbacks"]}
+              rows={[
+                {
+                  option: "MySQL Scheduled Events",
+                  advantages: "Operates without external infrastructure and runs within database transactions.",
+                  drawbacks: "Fails to purge S3 objects and degrades performance during burst expirations.",
+                },
+                {
+                  option: "Cassandra TTL",
+                  advantages: "Requires zero application tier cleanup logic.",
+                  drawbacks: "Generates tombstones that cause read performance degradation and does not clean S3 objects.",
+                },
+                {
+                  option: "Background Worker + S3 Lifecycle Policy [Selected]",
+                  advantages: "An hourly background worker deletes matching database rows, S3 objects, and Redis cache entries in manageable transactional batches. Amazon S3 Lifecycle rules target an orphan cleanup prefix or tag and serve as a safety net after six months.",
+                  drawbacks: "Expired database rows and orphaned objects can remain until cleanup runs, but read paths enforce expiration immediately.",
+                },
+              ]}
+            />
           </section>
           <section>
             <h3>Read Path Optimization</h3>
             <p>Multi tier caching efficiency across edge CDN, in memory Redis, and origin storage tiers:</p>
-            <CodeBlock language="text" code={readPathOpt} />
+            <p>The standard read path goes from Client to CDN, with an edge hit around 40%, then Redis, hitting around 85%, and finally MySQL metadata and S3 content.</p>
+            <ContentTable
+              headers={["Paste Visibility", "Cache Policy"]}
+              rows={[
+                { pasteVisibility: "Public pastes", cachePolicy: "CloudFront CDN caches rendered HTML and raw text pages" },
+                { pasteVisibility: "Unlisted pastes", cachePolicy: "Bypass public edge CDN and cache in Redis because access is controlled by the secret URL" },
+                { pasteVisibility: "Private pastes", cachePolicy: "Require authentication, bypass public edge CDN, and use an auth aware Redis key" },
+                { pasteVisibility: "Burn after reading pastes", cachePolicy: "Strictly bypass all caches to enforce single view semantics" },
+              ]}
+            />
+            <Formula>{String.raw`\mathrm{origin\ share} = (1 - 0.40) \times (1 - 0.85) = 0.09 = 9\%`}</Formula>
+            <p>The CDN edge tier serves approximately 40% of total read traffic, Redis absorbs approximately 85% of remaining requests, and MySQL plus S3 handles approximately 9%. Under 10% of total read requests reach origin storage.</p>
           </section>
           <section>
             <h3>Deduplication: Same Content, Same URL?</h3>

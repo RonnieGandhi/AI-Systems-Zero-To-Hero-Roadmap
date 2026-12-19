@@ -2,98 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
-
-const ltrDeepDive = `Pointwise: Treat ranking as regression or classification
-  Input: (query, document) -> Output: relevance score (0-4)
-  Loss: Mean Squared Error (MSE) or cross entropy
-  Problem: Does not optimize relative ranking order directly
-
-Pairwise: Predict which of two documents is more relevant
-  Input: (query, doc_A, doc_B) -> Output: P(A better than B)
-  Better than pointwise: learns relative pairwise ordering
-  Example: LambdaMART uses pairwise lambda gradients weighted by changes in a target ranking metric such as NDCG
-
-Listwise: Optimize a ranking objective across a whole result list
-  Input: (query, [doc_1, ..., doc_n]) -> Output: ranked list
-  Loss: listwise objectives such as ListNet or ListMLE
-  Advantage: models the full result list rather than isolated pairs`;
-
-const ndcgExample = `Query: "best noise cancelling headphones"
-5 results, human relevance judgments (0-4 scale):
-
-  Position 1: Result A -> relevance = 3
-  Position 2: Result B -> relevance = 2
-  Position 3: Result C -> relevance = 0
-  Position 4: Result D -> relevance = 1
-  Position 5: Result E -> relevance = 0
-
-Step 1: DCG = Sum (2^rel_i - 1) / log2(i + 1)
-  Pos 1: (2³-1)/log2(2) = 7.000
-  Pos 2: (2²-1)/log2(3) = 1.893
-  Pos 3: (2^0-1)/log2(4) = 0.000
-  Pos 4: (2¹-1)/log2(5) = 0.431
-  Pos 5: (2^0-1)/log2(6) = 0.000
-  DCG@5 = 9.324
-
-Step 2: IDCG (ideal order: [3, 2, 1, 0, 0]) = 9.393
-Step 3: NDCG = 9.324 / 9.393 = 0.993
-
-LambdaMART illustration: swapping C and D changes NDCG by approximately 0.007
-The lambda update is proportional to the metric change and also depends on the model's current pairwise score difference`;
-
-const modelDeployment = `Stage 1: OFFLINE EVALUATION
-  Train challenger model, evaluate on holdout test set:
-  Check if NDCG@10 improved >= 0.5% and latency p99 <= 150ms.
-
-Stage 2: SHADOW MODE (1-3 days)
-  Both models score every live query asynchronously.
-  Only the champion's results are returned to users.
-  Evaluate: NDCG on labeled shadow samples or judged replay, execution latency, and error distribution.
-
-Stage 3: INTERLEAVING EXPERIMENT (3-7 days)
-  Interleave ranked results from both models in the same SERP (Team Draft algorithm).
-  Measure which model's candidate results capture higher genuine clicks.
-  Treat 10x fewer queries as an illustrative sample efficiency target rather than a universal statistical guarantee. Actual sample efficiency depends on query volume, preference strength, and experiment design.
-
-Stage 4: CANARY (1% traffic, 2-3 days)
-  Serve challenger output to 1% of live search users.
-  Monitor judged or shadow based NDCG, CTR@1, abandonment rate, and latency p99.
-  Auto rollback triggers if the evaluated quality signal drops > 1%, p99 latency > 200ms, or error rate > 0.1%.
-
-Stage 5: GRADUAL RAMP (1-2 weeks)
-  1% -> 5% -> 25% -> 50% -> 100% with a 2-day bake period per tier.
-  Rollback at any stage executes via dynamic configuration in under 60 seconds.`;
-
-const featureStoreSection = `Feature Store Architecture:
-
-- Feature Pipeline: Processes raw event logs via Apache Beam or Flink.
-  Computes rolling aggregations defined in feature registry and writes to online and offline stores.
-
-- Online Feature Store (Redis): Low latency storage for real time inference.
-  Keyed by entity_id, returning dense feature vectors in under 5ms.
-
-- Offline Feature Store (S3 / Parquet): Historical feature repository.
-  Maintains point in time correct values joined with historical impression labels.
-
-- Feature Versioning: Model contracts pin to explicit feature set versions,
-  preserving legacy version schemas until all production rankers migrate.`;
-
-const rankingFeatures = `Query Features:
-  - Query token length, intent classification (navigational, informational, or transactional)
-  - Named entity tags, historical query frequency, and spell corrected canonical tokens
-
-Document Features:
-  - PageRank, domain authority scores, and content freshness timestamps
-  - Document body length, historical click through rate, and spam probability score
-
-Query Document Interaction Features:
-  - BM25 score (title, body, and anchor text) and TF-IDF cosine similarity
-  - Optional cross encoder score for final candidates using query and document text
-  - Dense embedding cosine similarity computed via bi encoder models
-
-User Features (Personalization):
-  - User search and click history, geolocation, language preference, and device type`;
+import { ContentTable, CodeBlock, FlowList, Formula, FormulaList } from "@/content/components";
 
 export const content: ProblemContent = {
   slug: "101-search-ranking-learning-to-rank",
@@ -356,7 +265,26 @@ export const content: ProblemContent = {
           <section>
             <h3>Learning to Rank Approaches</h3>
             <p>Learning to rank approaches differ in their loss formulations. Pointwise methods treat relevance independently, pairwise methods optimize relative preferences, and listwise methods optimize a ranking objective over a result list. LambdaMART is best described as a pairwise lambda based approach that weights pair updates using changes in the target ranking metric such as NDCG.</p>
-            <CodeBlock language="text" code={ltrDeepDive} />
+            <ContentTable
+              headers={["Approach", "Input and Output", "Objective and Trade-off"]}
+              rows={[
+                {
+                  approach: "Pointwise: treat ranking as regression or classification",
+                  inputAndOutput: "Input: (query, document). Output: relevance score (0-4).",
+                  objectiveAndTradeOff: "Mean Squared Error (MSE) or cross entropy. Does not optimize relative ranking order directly.",
+                },
+                {
+                  approach: "Pairwise: predict which of two documents is more relevant",
+                  inputAndOutput: "Input: (query, doc_A, doc_B). Output: P(A better than B).",
+                  objectiveAndTradeOff: "Learns relative pairwise ordering, which is better than pointwise for ordering. LambdaMART uses pairwise lambda gradients weighted by changes in a target ranking metric such as NDCG.",
+                },
+                {
+                  approach: "Listwise: optimize a ranking objective across a whole result list",
+                  inputAndOutput: "Input: (query, [doc_1, ..., doc_n]). Output: ranked list.",
+                  objectiveAndTradeOff: "Listwise objectives such as ListNet or ListMLE model the full result list rather than isolated pairs.",
+                },
+              ]}
+            />
           </section>
 
           <section>
@@ -368,13 +296,38 @@ export const content: ProblemContent = {
           <section>
             <h3>Key Features for Search Ranking</h3>
             <p>Feature categories span static document qualities, dynamic query attributes, and dense semantic interaction embeddings that the ranker combines into unified scores.</p>
-            <CodeBlock language="text" code={rankingFeatures} />
+            <ContentTable
+              headers={["Feature Category", "Signals"]}
+              rows={[
+                {
+                  featureCategory: "Query Features",
+                  signals: "Query token length, intent classification (navigational, informational, or transactional), named entity tags, historical query frequency, and spell corrected canonical tokens",
+                },
+                {
+                  featureCategory: "Document Features",
+                  signals: "PageRank, domain authority scores, content freshness timestamps, document body length, historical click through rate, and spam probability score",
+                },
+                {
+                  featureCategory: "Query Document Interaction Features",
+                  signals: "BM25 score (title, body, and anchor text), TF-IDF cosine similarity, optional cross encoder score for final candidates using query and document text, and dense embedding cosine similarity computed via bi encoder models",
+                },
+                {
+                  featureCategory: "User Features (Personalization)",
+                  signals: "User search and click history, geolocation, language preference, and device type",
+                },
+              ]}
+            />
           </section>
 
           <section>
             <h3>Feature Store Architecture</h3>
             <p>The feature store powers both low latency online inference and reproducible offline model training. Point in time joins eliminate future feature leakage, while explicit feature schema versions prevent training and serving drift.</p>
-            <CodeBlock language="text" code={featureStoreSection} />
+            <FlowList ordered={false} items={[
+              { title: "Feature Pipeline", children: "Processes raw event logs via Apache Beam or Flink, computes rolling aggregations defined in the feature registry, and writes to online and offline stores." },
+              { title: "Online Feature Store (Redis)", children: <>Provides low latency storage for real time inference, keyed by <code>entity_id</code> and returning dense feature vectors in under 5ms.</> },
+              { title: "Offline Feature Store (S3 / Parquet)", children: "Maintains a historical feature repository with point in time correct values joined with historical impression labels." },
+              { title: "Feature Versioning", children: "Model contracts pin to explicit feature set versions, preserving legacy version schemas until all production rankers migrate." },
+            ]} />
           </section>
 
           <section>
@@ -403,7 +356,13 @@ export const content: ProblemContent = {
           <section>
             <h3>Model Deployment Pipeline</h3>
             <p>Safe deployment guardrails reduce the chance that a new ranker degrades user experience. Shadow traffic exposes feature and latency issues without changing responses, while interleaving provides a paired comparison of rankers before canary traffic is increased. Offline NDCG remains the primary judged quality measure, while live monitoring relies on click and satisfaction proxies until enough judged data is available.</p>
-            <CodeBlock language="text" code={modelDeployment} />
+            <FlowList items={[
+              { title: "Stage 1: Offline evaluation", children: <>Train the challenger model and evaluate it on the holdout test set. Check if NDCG@10 improved &gt;= 0.5% and latency p99 &lt;= 150ms.</> },
+              { title: "Stage 2: Shadow mode (1-3 days)", children: "Both models score every live query asynchronously, but only the champion's results are returned to users. Evaluate NDCG on labeled shadow samples or judged replay, execution latency, and error distribution." },
+              { title: "Stage 3: Interleaving experiment (3-7 days)", children: "Interleave ranked results from both models in the same SERP using the Team Draft algorithm and measure which model's candidate results capture higher genuine clicks. Treat 10x fewer queries as an illustrative sample efficiency target rather than a universal statistical guarantee. Actual sample efficiency depends on query volume, preference strength, and experiment design." },
+              { title: "Stage 4: Canary (1% traffic, 2-3 days)", children: <>Serve challenger output to 1% of live search users. Monitor judged or shadow based NDCG, CTR@1, abandonment rate, and latency p99. Auto rollback triggers if the evaluated quality signal drops &gt; 1%, p99 latency &gt; 200ms, or error rate &gt; 0.1%.</> },
+              { title: "Stage 5: Gradual ramp (1-2 weeks)", children: "Ramp from 1% to 5%, 25%, 50%, and 100% with a 2-day bake period per tier. Rollback at any stage executes via dynamic configuration in under 60 seconds." },
+            ]} />
           </section>
         </div>
       ),
@@ -507,21 +466,32 @@ Content-Type: application/json
           <section>
             <h3>Online Feature Store (Redis)</h3>
             <CodeBlock
-              language="text"
-              code={`user_features:{user_id}            -> Hash (embedding, history, locale)
-doc_features:{doc_id}              -> Hash (pagerank, freshness, spam_score)
-query_runtime:{query_hash}:{doc_id} -> short-TTL cache for reusable query-doc features
-
-Cross encoder scores are computed online for final candidates rather than stored as canonical document features.`}
+              language="yaml"
+              code={`user_features:{user_id}:
+  type: Hash
+  fields: [embedding, history, locale]
+doc_features:{doc_id}:
+  type: Hash
+  fields: [pagerank, freshness, spam_score]
+query_runtime:{query_hash}:{doc_id}:
+  type: short-TTL cache for reusable query-doc features`}
             />
+            <p>Cross encoder scores are computed online for final candidates rather than stored as canonical document features.</p>
           </section>
           <section>
             <h3>Offline Training Store (S3 / Parquet)</h3>
             <CodeBlock
-              language="text"
-              code={`Columns: query, doc_id, label (0-4), features[], timestamp, model_version, feature_schema_version
-Partitioned by: date/hour
-Point in time joins: feature snapshot captured at impression time to avoid data leakage`}
+              language="yaml"
+              code={`columns:
+  - query
+  - doc_id
+  - label (0-4)
+  - features[]
+  - timestamp
+  - model_version
+  - feature_schema_version
+partitioned_by: date/hour
+point_in_time_joins: feature snapshot captured at impression time to avoid data leakage`}
             />
           </section>
           <section>
@@ -647,7 +617,33 @@ Point in time joins: feature snapshot captured at impression time to avoid data 
         <div className="stack-md">
           <section>
             <h3>NDCG Calculation and LambdaMART Gradients</h3>
-            <CodeBlock language="text" code={ndcgExample} />
+            <p>
+              For the query <q>best noise cancelling headphones</q>, five results receive these human relevance judgments on a 0-4 scale:
+            </p>
+            <ContentTable
+              headers={["Position", "Result", "Relevance"]}
+              rows={[
+                { position: "1", result: "Result A", relevance: "3" },
+                { position: "2", result: "Result B", relevance: "2" },
+                { position: "3", result: "Result C", relevance: "0" },
+                { position: "4", result: "Result D", relevance: "1" },
+                { position: "5", result: "Result E", relevance: "0" },
+              ]}
+            />
+            <Formula>{String.raw`\mathrm{DCG} = \sum_i \frac{2^{rel_i} - 1}{\log_2(i + 1)}`}</Formula>
+            <FormulaList items={[
+              { label: "Position 1", formula: String.raw`\frac{2^3 - 1}{\log_2(2)} = 7.000` },
+              { label: "Position 2", formula: String.raw`\frac{2^2 - 1}{\log_2(3)} = 1.893` },
+              { label: "Position 3", formula: String.raw`\frac{2^0 - 1}{\log_2(4)} = 0.000` },
+              { label: "Position 4", formula: String.raw`\frac{2^1 - 1}{\log_2(5)} = 0.431` },
+              { label: "Position 5", formula: String.raw`\frac{2^0 - 1}{\log_2(6)} = 0.000` },
+              { label: "DCG@5", formula: String.raw`\mathrm{DCG@5} = 9.324` },
+              { label: "IDCG with ideal order [3, 2, 1, 0, 0]", formula: String.raw`\mathrm{IDCG@5} = 9.393` },
+              { label: "NDCG", formula: String.raw`\mathrm{NDCG@5} = \frac{9.324}{9.393} = 0.993` },
+            ]} />
+            <p>
+              As a LambdaMART illustration, swapping C and D changes NDCG by approximately 0.007. The lambda update is proportional to the metric change and also depends on the model&apos;s current pairwise score difference.
+            </p>
           </section>
 
           <section>

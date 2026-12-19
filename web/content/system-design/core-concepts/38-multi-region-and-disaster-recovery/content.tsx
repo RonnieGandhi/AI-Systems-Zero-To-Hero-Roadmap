@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, Formula, FormulaList, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1, diagram2, diagram3 } from "./ascii";
@@ -148,7 +148,18 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: a regional failure. <strong>Step 1 (route):</strong> users resolve one global name to the nearest healthy region through GeoDNS or anycast, with health probes from several vantage points. <strong>Step 2 (write):</strong> the write commits in the key&apos;s home region or the single primary region, or on a majority of three regions when the RPO must be 0. <strong>Step 3 (replicate):</strong> the change streams to the other region, and the lag is your RPO exposure. <strong>Step 4 (detect and decide):</strong> repeated probe failures open a decision gate that is automated for tight RTOs and human approved for loose ones. <strong>Step 5 (fence, then promote):</strong> a majority including the witness agrees, the old primary is fenced, and the replica is promoted with a higher epoch. <strong>Step 6 (shift traffic):</strong> DNS weights flip and clients drain over the TTL. <strong>Step 7 (verify):</strong> smoke tests run, and failback happens later as a planned event.</p>
+          <p>A regional failover moves from normal routing and replication to recovery and verification.</p>
+          <FlowList
+            items={[
+              { title: "Route.", children: "Users resolve one global name to the nearest healthy region through GeoDNS or anycast, with health probes from several vantage points." },
+              { title: "Write.", children: <>The write commits in the key&apos;s home region or the single primary region, or on a majority of three regions when the RPO must be 0.</> },
+              { title: "Replicate.", children: "The change streams to the other region, and the lag is your RPO exposure." },
+              { title: "Detect and decide.", children: "Repeated probe failures open a decision gate that is automated for tight RTOs and human approved for loose ones." },
+              { title: "Fence, then promote.", children: "A majority including the witness agrees, the old primary is fenced, and the replica is promoted with a higher epoch." },
+              { title: "Shift traffic.", children: "DNS weights flip and clients drain over the TTL." },
+              { title: "Verify.", children: "Smoke tests run, and failback happens later as a planned event." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
           <h3>Failover timeline</h3>
           <p >The timeline below is the RTO budget. Thirty seconds of detection, about 20 seconds to vote, fence, promote, and flip DNS, and a 60 second TTL add up to about 110 seconds, as a best case for a fully automated warm standby whose capacity can already take the first wave of traffic. Scaling the standby to full size is a separate step that can take minutes, so it overlaps with the DNS drain and is not counted in the 110 seconds. A human who must be paged, decide, and approve adds minutes to tens of minutes, and a pilot light adds more because compute must be created first. That is why the tier table below quotes a longer RTO of about 15 minutes for warm standby. The shape matches the automated runbook in the <Link prefetch={false} href="/system-design/problems/97-backup-disaster-recovery" className="content-internal-link">Backup and Disaster Recovery</Link> problem, which budgets about 3 minutes end to end with its own timings and smoke tests.</p>
@@ -169,20 +180,26 @@ export const content: ConceptContent = {
           <p className="mb-2">Each choice below moves the RPO, the RTO, or the cost, so we compare them in a fixed order: the RPO arithmetic, the four DR tiers, replication across regions, and traffic routing.</p>
           <h3>RPO is set by replication lag</h3>
           <p >Under async replication the RPO is not a constant. It equals the replication lag at the instant the region dies, which is a measured quantity that spikes during bursts, link trouble, and large batch jobs. Quote the RPO as a lag target you monitor, not as a property of the architecture.</p>
-          <CodeBlock language="text" code={`Worked example: async replica in another region
-  Write rate: 5,000 writes per second, about 1 KB each
-  Normal replication lag (p99): 2 s
-    Writes at risk = 5,000 x 2 = 10,000 writes (about 10 MB)
-  Link degrades and lag climbs to 30 s
-    Writes at risk = 5,000 x 30 = 150,000 writes (about 150 MB)
-
-Business RPO = 1 s
-  Normal lag (2 s) already breaks it, so something must change:
-  1. Make the critical writes synchronous, paying one round trip each
-     (about 70 ms, so a checkout with 3 sequential sync writes adds 3 x 70 = 210 ms)
-  2. Commit by quorum across three regions (also about 70 ms per write)
-  3. Renegotiate: keep RPO 1 s for payments, and accept RPO 1 min for the rest
-  Alert when lag crosses half the RPO, so you react before the promise breaks`} />
+          <h4>Worked example: async replica in another region</h4>
+          <p>Write rate: 5,000 writes per second, about 1 KB each.</p>
+          <FormulaList
+            items={[
+              { label: "Normal replication lag (p99): 2 s", formula: String.raw`\text{Writes at risk} = 5{,}000 \times 2 = 10{,}000\ \text{writes}\ (\text{about }10\ \mathrm{MB})` },
+              { label: "Link degrades and lag climbs to 30 s", formula: String.raw`\text{Writes at risk} = 5{,}000 \times 30 = 150{,}000\ \text{writes}\ (\text{about }150\ \mathrm{MB})` },
+            ]}
+          />
+          <p>Business <Formula inline>{String.raw`\mathrm{RPO} = 1\ \mathrm{s}`}</Formula>. Normal lag (2 s) already breaks it, so something must change:</p>
+          <FlowList
+            items={[
+              {
+                title: "Make the critical writes synchronous",
+                children: <>Pay one round trip each (about 70 ms), so a checkout with 3 sequential sync writes adds <Formula inline>{String.raw`3 \times 70 = 210\ \mathrm{ms}`}</Formula>.</>,
+              },
+              { title: "Commit by quorum across three regions", children: "Also about 70 ms per write." },
+              { title: "Renegotiate", children: "Keep RPO 1 s for payments, and accept RPO 1 min for the rest." },
+            ]}
+          />
+          <p>Alert when lag crosses half the RPO, so you react before the promise breaks.</p>
           <h3>The four DR tiers</h3>
           <p >The four tier names are the ones AWS uses in its disaster recovery whitepaper and are common in interviews. The RPO and RTO figures are illustrative planning anchors that match the tier table in the Backup and DR problem, not guarantees, because real values depend on the stack and on how much of the failover is automated. Your drills, not this table, produce the real numbers, and you can mix tiers inside one product.</p>
           <ContentTable headers={["Tier", "What runs in the second region", "Typical RPO", "Typical RTO", "Relative cost"]} rows={tableTiers} />
@@ -340,7 +357,7 @@ function failover(votes: number, voters: number): Epoch | null {
 
           <h3>Data Residency and Regional Isolation</h3>
           <p >Residency means regulated data must be stored and processed inside a jurisdiction. Personal data of EU users is the usual example because rules such as GDPR restrict transfers out of the EU unless specific safeguards are in place, and some countries require local storage outright. The design assigns each tenant or user a home region at signup and records it in a small global directory that holds only the pointer, never the personal data. Every request for that key routes to its home region, and the database, search index, queues, caches, logs, and encryption keys all stay inside the boundary. Global features then consume aggregates or pseudonymous IDs instead of raw rows.</p>
-          <p >Residency collides with disaster recovery, because the standby for a regulated tenant must also sit inside the legal boundary. An EU tenant&apos;s DR pair is another EU region, never us-east, and a jurisdiction with a single region falls back to multi-AZ plus in-country backups. Backups, replicas, caches, and analytics exports are the usual leaks. Keys held inside the region also enable crypto-shredding for deletion requests, where destroying a user's encryption key makes every backup copy of that user's data unreadable, as in the Backup and DR problem, and <Link prefetch={false} href="/system-design/problems/25-dropbox-google-drive" className="content-internal-link">Dropbox / Google Drive</Link> names EU residency as the trigger for its multi-region phase.</p>
+          <p >Residency collides with disaster recovery, because the standby for a regulated tenant must also sit inside the legal boundary. An EU tenant&apos;s DR pair is another EU region, never us-east, and a jurisdiction with a single region falls back to multi-AZ plus in-country backups. Backups, replicas, caches, and analytics exports are the usual leaks. Keys held inside the region also enable crypto-shredding for deletion requests, where destroying a user&apos;s encryption key makes every backup copy of that user&apos;s data unreadable, as in the Backup and DR problem, and <Link prefetch={false} href="/system-design/problems/25-dropbox-google-drive" className="content-internal-link">Dropbox / Google Drive</Link> names EU residency as the trigger for its multi-region phase.</p>
 
           <h3>Cell-Based Architecture</h3>
           <p >A cell is a complete, independent copy of the service stack that serves a fixed subset of customers. A thin router maps a tenant to a cell through a small cached mapping table, and cells never call each other. A failure, poison request, or bad deploy therefore stays inside one cell, and the blast radius is 1/N of customers. With 20 cells and a rollout that goes one cell at a time and halts on any health regression, a bad build reaches at most 1/20 = 5% of customers before it is stopped.</p>

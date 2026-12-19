@@ -14,6 +14,9 @@ const INLINE_CODE_EXCLUSIONS = new Set([
 
 function formatInlineCode(text: string, options: ParseContentOptions): ReactNode {
   const enableLinks = options.linkify !== false;
+  if (options.inlineCode === false) {
+    return enableLinks ? linkifyPlainText(text, options.excludeSlug, options.section) : text;
+  }
   const parts: ReactNode[] = [];
   let cursor = 0;
 
@@ -57,6 +60,8 @@ export type ParseContentOptions = {
   section?: LinkSection;
   /** Split "clause; clause" strings into bullet lists (table cells, list items) */
   semicolonBullets?: boolean;
+  /** Keep headings and table headers quiet; identifiers remain plain text. */
+  inlineCode?: boolean;
 };
 
 /**
@@ -93,9 +98,11 @@ export function parseContentRichText(
     const children = element.props.children;
     if (children && typeof children !== "function") {
       const childOptions: ParseContentOptions =
-        element.type === "li"
-          ? { ...options, semicolonBullets: options.semicolonBullets ?? true }
-          : options;
+        /^h[1-6]$/.test(element.type) || element.type === "th"
+          ? { ...options, inlineCode: false }
+          : element.type === "li"
+            ? { ...options, semicolonBullets: options.semicolonBullets ?? true }
+            : options;
 
       if (
         element.type === "li" &&
@@ -266,7 +273,13 @@ function parseCodeSegments(text: string, options: ParseContentOptions): ReactNod
     const isCode = j % 2 === 1;
 
     if (isCode) {
-      if (codePart) elements.push(<code key={j}>{codePart}</code>);
+      if (codePart) {
+        if (options.inlineCode === false) {
+          elements.push(<React.Fragment key={j}>{codePart}</React.Fragment>);
+        } else {
+          elements.push(<code key={j}>{codePart}</code>);
+        }
+      }
     } else if (codePart) {
       elements.push(
         <React.Fragment key={j}>

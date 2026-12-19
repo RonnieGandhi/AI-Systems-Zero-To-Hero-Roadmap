@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { RichText } from "@/components/rich-text";
+import { parseContentRichText } from "@/lib/react-parser";
 
 type Row = Record<string, string | number | ReactNode>;
 
@@ -27,7 +28,7 @@ export function ContentTable({ headers, rows, caption }: Props) {
         <thead>
           <tr>
             {headers.map((h) => (
-              <th key={h}><RichText>{h}</RichText></th>
+              <th key={h}>{parseContentRichText(h, { inlineCode: false })}</th>
             ))}
           </tr>
         </thead>

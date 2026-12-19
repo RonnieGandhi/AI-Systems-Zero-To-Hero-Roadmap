@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FormulaList, FlowList } from "@/content/components";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -306,7 +306,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -322,20 +322,18 @@ export const content: ProblemContent = {
             <p>
               A single five-star review should not outrank a product with ten thousand positive reviews averaging 4.5 stars. Bayesian averaging pulls sparse rating distributions toward a global prior mean to prevent sample-size distortion.
             </p>
-            <CodeBlock language="text" code={`Product A: 1 review, 5.0 avg. Product B: 10K reviews, 4.5 avg.
-Simple average ranks A higher. That's statistically wrong.
-
-Bayesian Average (what Amazon and IMDb use in production):
-  bayesian_avg = (C * m + sum_of_ratings) / (C + total_reviews)
-  
-  C = 25 (minimum reviews required for confidence)
-  m = 3.7 (global platform average rating)
-  
-  Product A: (25 * 3.7 + 5) / (25 + 1) = 3.75
-  Product B: (25 * 3.7 + 45000) / (25 + 10000) = 4.498
-  
-  Product B correctly ranks higher. As review volume increases,
-  the Bayesian average smoothly converges to the true sample average.`} />
+            <p><strong>Product A</strong> has 1 review and a 5.0 average. <strong>Product B</strong> has 10K reviews and a 4.5 average. A simple average ranks A higher. That&apos;s statistically wrong.</p>
+            <p>The Bayesian average used by platforms such as Amazon and IMDb adds a global prior to each product&apos;s observed ratings:</p>
+            <Formula>{String.raw`\mathrm{bayesian\_avg} = \frac{C \times m + \mathrm{sum\_of\_ratings}}{C + \mathrm{total\_reviews}}`}</Formula>
+            <ul>
+              <li><strong>C = 25</strong>: minimum reviews required for confidence.</li>
+              <li><strong>m = 3.7</strong>: global platform average rating.</li>
+            </ul>
+            <FormulaList items={[
+              { label: "Product A", formula: String.raw`\frac{25 \times 3.7 + 5}{25 + 1} = 3.75` },
+              { label: "Product B", formula: String.raw`\frac{25 \times 3.7 + 45000}{25 + 10000} = 4.498` },
+            ]} />
+            <p>Product B correctly ranks higher. As review volume increases, the Bayesian average smoothly converges to the true sample average.</p>
           </section>
         </div>
       ),
@@ -351,40 +349,25 @@ Bayesian Average (what Amazon and IMDb use in production):
             <p>
               Abuse mitigation combines behavioral telemetry, order verification, text semantics, and graph network analysis to assign review confidence scores before public indexing.
             </p>
-            <CodeBlock language="text" code={`Signals for ML fraud detection:
-
-Behavioral:
-  - Account age < 7 days and review posted: suspicious
-  - 50 reviews in 1 day: automated bot behavior
-  - All 5-star or all 1-star patterns: biased review history
-  - Copy-pasted text across unrelated products
-
-Purchase verification:
-  - No purchase record: unverified review receiving lower aggregate weight
-  - Purchased and returned same day: suspicious behavior
-
-Text analysis (NLP):
-  - Generic text: "Great product! Highly recommended!" without specific product attributes
-  - Sentiment mismatch: enthusiastic text paired with a 1-star rating
-  - Language similarity across reviews submitted from the same IP address
-
-Network analysis:
-  - Multiple reviews from the same IP or device identifier for the same product
-  - Review rings: coordinated clusters of accounts mutually reviewing identical products
-  
-Timing:
-  - Product suddenly receives 500 5-star reviews in 1 hour compared to baseline 5 per day
-
-ML Model (XGBoost):
-  Features: all behavioral, textual, network, and timing signals
-  Output: P(fake) probability score
-  
-  P(fake) > 0.8: auto-suppress review and enqueue for human moderation
-  P(fake) between 0.5 and 0.8: flag review with reduced weighting in aggregates
-  P(fake) < 0.5: show normally
-  
-  Suppressed reviews are excluded from aggregate star distributions.
-  Nightly batch reconciliation corrects totals for retroactively suppressed reviews.`} />
+            <h4>Signals for ML fraud detection</h4>
+            <ContentTable
+              headers={["Signal group", "Signals"]}
+              rows={[
+                { "Signal group": "Behavioral", "Signals": "Account age < 7 days and review posted: suspicious. 50 reviews in 1 day: automated bot behavior. All 5-star or all 1-star patterns: biased review history. Copy-pasted text across unrelated products" },
+                { "Signal group": "Purchase verification", "Signals": "No purchase record: unverified review receiving lower aggregate weight. Purchased and returned same day: suspicious behavior" },
+                { "Signal group": "Text analysis (NLP)", "Signals": 'Generic text: "Great product! Highly recommended!" without specific product attributes. Sentiment mismatch: enthusiastic text paired with a 1-star rating. Language similarity across reviews submitted from the same IP address' },
+                { "Signal group": "Network analysis", "Signals": "Multiple reviews from the same IP or device identifier for the same product. Review rings: coordinated clusters of accounts mutually reviewing identical products" },
+                { "Signal group": "Timing", "Signals": "Product suddenly receives 500 5-star reviews in 1 hour compared to baseline 5 per day" },
+              ]}
+            />
+            <h4>ML Model (XGBoost)</h4>
+            <p>The model uses all behavioral, textual, network, and timing signals as features. Its output is the <code>P(fake)</code> probability score.</p>
+            <ul>
+              <li><code>P(fake) &gt; 0.8</code>: auto-suppress review and enqueue for human moderation.</li>
+              <li><code>P(fake)</code> between <code>0.5</code> and <code>0.8</code>: flag review with reduced weighting in aggregates.</li>
+              <li><code>P(fake) &lt; 0.5</code>: show normally.</li>
+            </ul>
+            <p>Suppressed reviews are excluded from aggregate star distributions. Nightly batch reconciliation corrects totals for retroactively suppressed reviews.</p>
           </section>
         </div>
       ),
@@ -434,7 +417,7 @@ ML Model (XGBoost):
             <p>
               Redis caches hot aggregate rating hashes for sub-millisecond page rendering and tracks 24-hour helpful vote deduplication keys.
             </p>
-            <CodeBlock language="text" code={redisReviews} />
+            <CodeBlock language="redis" code={redisReviews} />
           </section>
           <section>
             <h3>Elasticsearch: Full-Text and Faceted Search</h3>
@@ -495,40 +478,41 @@ ML Model (XGBoost):
             <p>
               Review ranking balances statistical confidence against recency, resolving the trade-off between raw helpful count sorting and verified satisfaction ratios.
             </p>
-            <CodeBlock language="text" code={`Problem: Sorting by helpful_count biases the display toward older reviews that had months to accumulate votes.
-
-Wilson Score balances helpfulness ratio with a statistical confidence interval:
-  wilson = (p + z^2/(2n) - z*sqrt((p(1-p) + z^2/(4n))/n)) / (1 + z^2/n)
-  
-  p = helpful_votes / total_votes
-  n = total_votes
-  z = 1.96 (corresponding to 95% confidence)
-  
-  Review A: 10 out of 10 helpful -> wilson = 0.72
-  Review B: 100 out of 200 helpful -> wilson = 0.46
-  
-  Review A correctly ranks higher despite having fewer absolute votes.
-  Production platforms like Reddit and Amazon rely on Wilson score ranking for community feedback.`} />
+            <p><strong>Problem:</strong> Sorting by <code>helpful_count</code> biases the display toward older reviews that had months to accumulate votes.</p>
+            <p>The Wilson score balances the helpfulness ratio with a statistical confidence interval:</p>
+            <Formula>{String.raw`\mathrm{wilson} = \frac{p + \frac{z^2}{2n} - z\sqrt{\frac{p(1-p) + \frac{z^2}{4n}}{n}}}{1 + \frac{z^2}{n}}`}</Formula>
+            <FormulaList items={[
+              { label: "Helpfulness ratio", formula: String.raw`p = \frac{\mathrm{helpful\_votes}}{\mathrm{total\_votes}}` },
+              { label: "Total votes", formula: String.raw`n = \mathrm{total\_votes}` },
+              { label: "95% confidence", formula: String.raw`z = 1.96` },
+            ]} />
+            <ContentTable
+              headers={["Review", "Helpful votes", "Wilson score"]}
+              rows={[
+                { "Review": "Review A", "Helpful votes": "10 out of 10", "Wilson score": "0.72" },
+                { "Review": "Review B", "Helpful votes": "100 out of 200", "Wilson score": "0.46" },
+              ]}
+            />
+            <p>Review A correctly ranks higher despite having fewer absolute votes. Production platforms like Reddit and Amazon rely on Wilson score ranking for community feedback.</p>
           </section>
           <section>
             <h3>AI Review Summaries</h3>
             <p>
               Synthesizing key sentiment themes from tens of thousands of reviews allows shoppers to grasp common feedback immediately without reading long paginated lists.
             </p>
-            <CodeBlock language="text" code={`Instead of reading 50K reviews, the product page displays:
-  "Customers frequently mention excellent battery life (45%) and lightweight design (38%).
-   Common complaints note slow charging (12%) and screen glare (8%)."
-
-Implementation:
-  1. Weekly batch processing per product for SKUs with more than 50 reviews
-  2. Extract recurring topics from review text via BERT NER or LDA topic modeling
-  3. Identify the top 5 positive and top 3 negative sentiment themes
-  4. Generate a concise customer summary using an LLM
-  5. Cache results in the product_review_summary table and Redis
-
-Cost considerations:
-  Approximately $0.01 per summary across 10M eligible products with over 50 reviews.
-  One-time generation costs ~$100K, followed by weekly refreshes for active products at ~$20K per week.`} />
+            <p>Instead of reading 50K reviews, the product page displays:</p>
+            <blockquote>
+              <p>Customers frequently mention excellent battery life (45%) and lightweight design (38%). Common complaints note slow charging (12%) and screen glare (8%).</p>
+            </blockquote>
+            <h4>Implementation</h4>
+            <FlowList items={[
+              { title: "Weekly batch processing", children: "Process each product for SKUs with more than 50 reviews." },
+              { title: "Extract recurring topics", children: "Analyze review text via BERT NER or LDA topic modeling." },
+              { title: "Identify sentiment themes", children: "Select the top 5 positive and top 3 negative sentiment themes." },
+              { title: "Generate the customer summary", children: "Use an LLM to produce a concise summary." },
+              { title: "Cache results", children: "Store the summary in the product_review_summary table and Redis." },
+            ]} />
+            <p><strong>Cost considerations:</strong> Approximately $0.01 per summary across 10M eligible products with over 50 reviews. One-time generation costs ~$100K, followed by weekly refreshes for active products at ~$20K per week.</p>
           </section>
         </div>
       ),

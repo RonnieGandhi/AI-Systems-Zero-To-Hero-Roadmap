@@ -428,8 +428,7 @@ export const content: ProblemContent = {
               { metric: "Storage", value: "1M x 1 KB ≈ 1 GB (hot), with history preserved in PostgreSQL cold store" },
             ]}
           />
-          <CodeBlock language="text" code={`Scale Insight: Only jobs due within the next 24 hours reside in Redis timer buckets.
-Future jobs remain in the PostgreSQL durable store, while a rolling loader transfers jobs entering the upcoming 24 hour window into active Redis sorted sets.`} />
+          <p>Only jobs due within the next 24 hours reside in Redis timer buckets. Future jobs remain in the PostgreSQL durable store, while a rolling loader transfers jobs entering the upcoming 24 hour window into active Redis sorted sets.</p>
         </div>
       ),
     },

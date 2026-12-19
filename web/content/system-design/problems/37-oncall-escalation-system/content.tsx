@@ -1185,7 +1185,7 @@ export const content: ProblemContent = {
             <p>
               Only unacknowledged alerts hold a timer, so at this volume a polled query on a partial index would also work. We use a Redis sorted set as the execution index for its sub-second precision, with approximately 100 millisecond polling and short leases. PostgreSQL remains the durable source for escalation state and next action times, so Redis can always be rebuilt:
             </p>
-            <CodeBlock language="text" code={redisTimerCode} />
+            <CodeBlock language="python" code={redisTimerCode} />
           </section>
 
           <section>

@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula, FormulaList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Supported currencies", calculation: "Given", value: "150+" },
@@ -27,99 +27,8 @@ const faultToleranceRows = [
   { concern: "Sanctioned countries and parties", solution: "Static country and currency blocks at the API gateway, plus sanctions screening of buyer and merchant in the Compliance Service before the charge" },
 ];
 
-const rateMgmt = `Rate ingestion (one poller per provider, every 30 s, 150 USD-based rates):
-  Priority 1: LSEG (Reuters) institutional feed
-  Priority 2: Bloomberg institutional feed
-  Priority 3: Open Exchange Rates (retail aggregator, slower refresh)
-  Cross-check only: ECB euro reference rates (published once per working day)
-
-Validation before a rate is accepted:
-  Reject a tick that differs from the last accepted rate by more than 1%
-  on a major pair unless a second provider confirms it (guards against bad ticks).
-  Every accepted rate is appended to fx_rate_history with its provider.
-
-Rate with markup (rates are USD per EUR):
-  Mid-market rate:        1.1071
-  Platform markup:        2% against the customer
-  Customer rate:          1.1071 x 0.98 = 1.0850
-  Merchant price $100.00: 100 / 1.0850 = 92.166 -> buyer pays EUR 92.17
-  Without markup it would be 100 / 1.1071 = EUR 90.33, so the FX fee is
-  92.17 - 90.33 = EUR 1.84.
-  On rates older than 5 minutes the markup widens to 2.5%.
-
-Rate triangulation:
-  No direct rate for NGN/BRL?
-  Go through USD: rate = ngn_usd_rate x usd_brl_rate
-  Apply the markup once to the final cross rate, not once per leg,
-  and use the bid on one leg and the ask on the other.`;
-
-const rateLock = `Checkout flow with rate lock:
-
-1. Buyer opens checkout for a $100.00 USD price. Quote Service reads the
-   rate table, applies the markup, and creates the lock. The page shows "EUR 92.17".
-     SET fx_lock:{lock_id} { pair: EUR/USD, rate: 1.0850,
-         expires_at: now + 900 s, used: 0 }  EX 1260
-   (the key outlives expires_at by 6 minutes to cover one 5-minute extension)
-2. Buyer clicks Pay. Payment Service claims the lock with a Lua script:
-   if used = 0 and expires_at > now, set used = 1 and payment_id. The claim is
-   atomic, so a double click or a retry cannot spend the lock twice.
-3. Payment Service computes the charge from the merchant amount and the
-   locked rate, then charges the buyer's card through the PSP:
-     buyer_amount = ceil(10000 cents / 1.0850) = 9217 euro cents
-4. The posting transaction writes the ledger entries and the fx_conversions
-   row (with lock_id) together, so the rate used is always provable.
-5. If the buyer takes longer than 15 minutes, the claim fails with
-   LOCK_EXPIRED and the client re-quotes at the current rate.`;
-
-const multiCurrencyLedger = `Transaction: buyer pays EUR 92.17 (9217 minor units), merchant receives USD 100.00 (10000)
-
-EUR ledger (sums to zero in EUR):
-  Entry 1: { account: buyer_eur,     DEBIT,  9217 EUR }
-  Entry 2: { account: platform_eur,  CREDIT, 9217 EUR }
-
-USD ledger (sums to zero in USD):
-  Entry 3: { account: platform_usd,  DEBIT,  10000 USD }
-  Entry 4: { account: merchant_usd,  CREDIT, 10000 USD }
-
-FX conversion record (joins the two ledgers):
-  { from: 9217 EUR, to: 10000 USD, rate: 1.0850, mid_rate: 1.1071,
-    fee: 184 EUR, lock_id: "lock-uuid", payment_id: "pay-uuid" }
-
-Per-currency balancing (a check per txn_id and currency):
-  SUM(EUR debits) = SUM(EUR credits)
-  SUM(USD debits) = SUM(USD credits)
-
-Rounding dust: 10000 / 1.0850 = 9216.58, rounded up to 9217. The 0.42 cent
-stays in platform_eur, so it shows up inside the 184 cent fee and not as a ledger gap.`;
-
-const settlementTreasury = `Platform accumulates various currencies throughout the day:
-  EUR balance: +EUR 500K, USD balance: -USD 542K, GBP balance: +GBP 100K
-
-Daily settlement:
-  1. Calculate net position per currency
-  2. Execute FX trades in the wholesale market (tighter spreads than retail)
-  3. Pay out merchants in their settlement currency
-  4. Payouts settle T+1 to T+2 (1-2 business days), depending on the corridor
-
-FX hedging:
-  If the platform knows it will receive EUR 1M tomorrow (from European sales)
-  and owes USD to merchants, it sells EUR forward today and locks in today's rate.
-  That removes FX risk on the amount until the real EUR arrives.`;
-
-const minorUnits = `Different currencies have different decimal places (ISO 4217 exponent):
-  USD: 2 decimals ($1.00 = 100 cents)
-  JPY: 0 decimals (JPY 100 = 100 yen, no fractional yen)
-  BHD: 3 decimals (0.001 BHD = 1 fils)
-
-Best practice: store amounts as integers in the smallest unit.
-  $100.00 -> 10000 (cents)
-  JPY 100 -> 100
-  0.500 BHD -> 500 (fils)
-
-Integer math is exact. Converting across currencies must adjust for the exponent:
-  to_minor = round(from_minor x rate x 10^(to_exp - from_exp))
-  JPY 10,000 (10000 minor, exp 0) at 0.0067 USD/JPY:
-  10000 x 0.0067 x 10^(2 - 0) = 6700 cents = $67.00`;
+const fxConversionRecord = `{ "from": "9217 EUR", "to": "10000 USD", "rate": 1.0850, "mid_rate": 1.1071,
+  "fee": "184 EUR", "lock_id": "lock-uuid", "payment_id": "pay-uuid" }`;
 
 const fxApi = `GET /api/v1/fx/quote?buyer_currency=EUR&merchant_currency=USD&merchant_amount_minor=10000
 -> { "quote_id": "q-uuid", "buyer_currency": "EUR", "buyer_amount_minor": 9217,
@@ -159,70 +68,23 @@ CREATE TABLE ledger_entries (
 );
 -- hourly check: GROUP BY txn_id, currency, HAVING SUM(debits) <> SUM(credits) must return 0 rows`;
 
-const rateStaleness = `Multi-provider strategy:
-  Priority order: LSEG -> Bloomberg -> Open Exchange Rates
+const kafkaEventDesign = `topic: payment-events
+partitions: 24
+partition_key: payment_id
+retention: 7 days (replay) # The 7-year FX audit trail lives in PostgreSQL and is archived to object storage, not in Kafka.
 
-  Every 30 seconds, per pair:
-    1. Take the rate from the highest-priority provider that answered
-    2. If it fails or times out, fall to the next provider
-    3. If all fail, keep the last accepted rate and mark it with its age
-    4. ECB reference rates (daily) are only a sanity bound, never a live source
+producer: "relay of the transactional outbox, written in the same transaction as the ledger entries, so an event exists if and only if the payment posted"
+event: { payment_id, buyer_currency, merchant_currency, fx_rate, fx_lock_id, buyer_amount_minor, merchant_amount_minor }
 
-  Staleness rules (age is computed from updated_at):
-    Rate < 1 min old:   "live" (green)
-    Rate 1-5 min old:   "recent" (yellow)
-    Rate 5-30 min old:  "stale" (orange): show a warning, markup widens by 0.5%
-    Rate > 30 min old:  "expired" (red): stop quoting this pair`;
+consumer_groups:
+  notification: "receipt with FX breakdown"
+  fx-risk-engine: "monitor net exposure per currency, auto-hedge if > $1M"
+  settlement: "daily batch payouts in merchant currencies"
 
-const fxRiskMgmt = `Problem: the platform locks EUR/USD at 1.0850 for 15 min for the buyer.
-  A lock is a free option. The buyer pays only if the market moved in the buyer's favor,
-  and then the platform loses on the conversion (say EUR/USD falls to 1.0750).
-  Volume: 10M cross-currency payments/day x ~$50 = ~$500M daily volume.
-
-Sizing the markup (assumed ~0.5% daily volatility on a major pair):
-  15-minute standard deviation = 0.5% / sqrt(96) ≈ 0.05%
-  A 2% markup is about 40 times that, so it covers the lock window with room
-  for exotic pairs that move several times more.
-
-Mitigation:
-  1. Markup covers the expected move on majors
-  2. Auto-hedging: if net open position in any currency exceeds $1M, execute a hedge
-  3. Dynamic lock TTL: normal = 15 min, high volatility = 5 min,
-     extreme = 2 min with a larger markup`;
-
-const paymentRouting = `Different PSPs have different strengths per currency and country.
-Routing is data-driven: a routing table keyed by (currency, country, method)
-ranks PSPs by measured approval rate and cost, refreshed daily.
-
-Illustrative table:
-  INR cards and UPI: Razorpay first (local acquiring), global PSP second
-  EUR cards: an EU-acquiring PSP first (such as Adyen), global PSP second
-  USD cards: global PSP first
-  Local methods (iDEAL, PIX): regional acquirers
-
-Per-PSP circuit breaker: when it opens, route to the next PSP in the ranking.
-A timeout is UNKNOWN, not failed: poll the PSP before retrying anywhere else.
-
-Benefits: higher approval rates, lower fees, fewer chargebacks`;
-
-const kafkaEventDesign = `Topic: payment-events
-  Partitions: 24
-  Partition key: payment_id
-  Retention: 7 days (replay). The 7-year FX audit trail lives in PostgreSQL
-  and is archived to object storage, not in Kafka.
-
-Producer: relay of the transactional outbox, written in the same transaction
-as the ledger entries, so an event exists if and only if the payment posted
-  Event: { payment_id, buyer_currency, merchant_currency, fx_rate, fx_lock_id, buyer_amount_minor, merchant_amount_minor }
-
-Consumer groups:
-  1. notification: receipt with FX breakdown
-  2. fx-risk-engine: monitor net exposure per currency, auto-hedge if > $1M
-  3. settlement: daily batch payouts in merchant currencies
-
-Sync path: quote and lock from Redis in under 50 ms, charge through the PSP in under 500 ms
-Async path: settlement and hedging never block payment authorization
-DLQ: payment-events-dlq (consumers dedupe on payment_id, delivery is at least once)`;
+execution_paths:
+  sync: "quote and lock from Redis in under 50 ms, charge through the PSP in under 500 ms"
+  async: "settlement and hedging never block payment authorization"
+  dlq: "payment-events-dlq (consumers dedupe on payment_id, delivery is at least once)"`;
 
 export const content: ProblemContent = {
   slug: "79-multi-currency-payment",
@@ -455,13 +317,13 @@ export const content: ProblemContent = {
           <p>Start by confirming with your interviewer which side holds the price and the FX risk. The requirements below assume the merchant prices in their own currency, the buyer pays in theirs, and the platform locks the rate during checkout.</p>
           <ul>
             <li><strong>Accept payments in any currency</strong>: Buyer pays in their local currency (EUR, GBP, JPY, INR...)</li>
-            <li><strong>Settle in merchant's currency</strong>: Convert and settle to merchant's preferred currency</li>
+            <li><strong>Settle in merchant&apos;s currency</strong>: Convert and settle to merchant&apos;s preferred currency</li>
             <li><strong>Real-time exchange rates</strong>: Use live FX rates for conversion at payment time</li>
             <li><strong>FX rate locking</strong>: Lock the exchange rate for a 15-minute window during checkout, with a single 5-minute extension while a payment is in progress</li>
             <li><strong>Multi-currency wallets</strong>: Users and merchants hold balances in multiple currencies, coordinating with our <Link prefetch={false} href="/system-design/problems/74-digital-wallet-system" className="content-internal-link">Digital Wallet System</Link> architecture.</li>
             <li><strong>Cross-border transfers</strong>: Send money internationally with transparent FX fees</li>
             <li><strong>FX markup/fee</strong>: Configurable spread on exchange rates for revenue</li>
-            <li><strong>Currency display</strong>: Show prices in buyer's local currency across the platform</li>
+            <li><strong>Currency display</strong>: Show prices in buyer&apos;s local currency across the platform</li>
           </ul>
         </>
       ),
@@ -521,25 +383,79 @@ export const content: ProblemContent = {
           <section>
             <h3>FX Rate Management</h3>
             <p>Say how rates are sourced, validated and marked up before your interviewer asks what happens when a feed goes bad.</p>
-            <CodeBlock language="text" code={rateMgmt} />
+            <p>Rate ingestion uses one poller per provider, every 30 s, for 150 USD-based rates:</p>
+            <ol>
+              <li>Priority 1: LSEG (Reuters) institutional feed.</li>
+              <li>Priority 2: Bloomberg institutional feed.</li>
+              <li>Priority 3: Open Exchange Rates (retail aggregator, slower refresh).</li>
+            </ol>
+            <p>ECB euro reference rates, published once per working day, are for cross-check only.</p>
+            <p>Before a rate is accepted, reject a tick that differs from the last accepted rate by more than 1% on a major pair unless a second provider confirms it, guarding against bad ticks. Append every accepted rate to <code>fx_rate_history</code> with its provider.</p>
+            <p>For a rate with markup, rates are USD per EUR:</p>
+            <FormulaList items={[
+              { label: "Mid-market rate", formula: String.raw`1.1071` },
+              { label: "Platform markup", formula: String.raw`2\%\ \mathrm{against\ the\ customer}` },
+              { label: "Customer rate", formula: String.raw`1.1071 \times 0.98 = 1.0850` },
+              { label: "Merchant price $100.00", formula: String.raw`100 / 1.0850 = 92.166 \rightarrow \mathrm{buyer\ pays\ EUR\ }92.17` },
+              { label: "FX fee", formula: String.raw`100 / 1.1071 = \mathrm{EUR\ }90.33;\quad 92.17 - 90.33 = \mathrm{EUR\ }1.84` },
+            ]} />
+            <p>On rates older than 5 minutes the markup widens to 2.5%.</p>
+            <p>For rate triangulation when there is no direct rate for NGN/BRL, go through USD:</p>
+            <Formula>{String.raw`\mathrm{rate} = \mathrm{ngn\_usd\_rate} \times \mathrm{usd\_brl\_rate}`}</Formula>
+            <p>Apply the markup once to the final cross rate, not once per leg, and use the bid on one leg and the ask on the other.</p>
           </section>
 
           <section>
             <h3>FX Rate Locking</h3>
             <p>Rate locking sets the checkout contract. Without it, the buyer sees EUR 92.17, takes five minutes to enter card details, and the price changes before they pay. With a lock, the platform absorbs FX risk for 15 minutes. For a major pair the typical move in that window is about 0.05% (see the sizing in the trade-offs section), far below the 2% markup, but each lock is a free option for the buyer, so the exposure is real.</p>
-            <CodeBlock language="text" code={rateLock} />
+            <FlowList items={[
+              { title: "Create the quote and lock.", children: <>The buyer opens checkout for a $100.00 USD price. Quote Service reads the rate table, applies the markup, and creates the lock. The page shows &quot;EUR 92.17&quot;.</> },
+              { title: "Claim the lock when the buyer clicks Pay.", children: <>Payment Service uses a Lua script: if <code>used = 0</code> and <code>expires_at &gt; now</code>, set <code>used = 1</code> and <code>payment_id</code>. The claim is atomic, so a double click or retry cannot spend the lock twice.</> },
+              { title: "Charge through the PSP.", children: <>Payment Service computes the charge from the merchant amount and locked rate, then charges the buyer&apos;s card.</> },
+              { title: "Post the transaction.", children: <>Write the ledger entries and the <code>fx_conversions</code> row with <code>lock_id</code> together, so the rate used is always provable.</> },
+              { title: "Re-quote after expiry.", children: <>If the buyer takes longer than 15 minutes, the claim fails with <code>LOCK_EXPIRED</code> and the client re-quotes at the current rate.</> },
+            ]} />
+            <CodeBlock language="redis" code={`SET fx_lock:{lock_id} { pair: EUR/USD, rate: 1.0850,
+    expires_at: now + 900 s, used: 0 }  EX 1260`} />
+            <p>The key outlives <code>expires_at</code> by 6 minutes to cover one 5-minute extension.</p>
+            <Formula>{String.raw`\mathrm{buyer\_amount} = \left\lceil 10000\mathrm{\ cents} / 1.0850 \right\rceil = 9217\mathrm{\ euro\ cents}`}</Formula>
           </section>
 
           <section>
             <h3>Multi-Currency Ledger</h3>
             <p>Per-currency ledger accounts keep FX conversions auditable. This follows the double-entry bookkeeping in our <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link>, so every cross-border payment creates balanced entries in both currencies.</p>
-            <CodeBlock language="text" code={multiCurrencyLedger} />
+            <p>Transaction: the buyer pays EUR 92.17 (9217 minor units) and the merchant receives USD 100.00 (10000).</p>
+            <ContentTable
+              headers={["Entry", "Account", "Direction", "Amount"]}
+              rows={[
+                { entry: "Entry 1 (EUR ledger)", account: "buyer_eur", direction: "DEBIT", amount: "9217 EUR" },
+                { entry: "Entry 2 (EUR ledger)", account: "platform_eur", direction: "CREDIT", amount: "9217 EUR" },
+                { entry: "Entry 3 (USD ledger)", account: "platform_usd", direction: "DEBIT", amount: "10000 USD" },
+                { entry: "Entry 4 (USD ledger)", account: "merchant_usd", direction: "CREDIT", amount: "10000 USD" },
+              ]}
+            />
+            <p>The EUR ledger sums to zero in EUR and the USD ledger sums to zero in USD. This FX conversion record joins the two ledgers:</p>
+            <CodeBlock language="json" code={fxConversionRecord} />
+            <p>Per-currency balancing is a check per <code>txn_id</code> and currency: SUM(EUR debits) = SUM(EUR credits), and SUM(USD debits) = SUM(USD credits).</p>
+            <p>Rounding dust: <code>10000 / 1.0850 = 9216.58</code>, rounded up to 9217. The 0.42 cent stays in <code>platform_eur</code>, so it shows up inside the 184 cent fee and not as a ledger gap.</p>
           </section>
 
           <section>
             <h3>Smallest Currency Units</h3>
             <p>Different currencies have different numbers of decimals, so amounts are stored as integers in the smallest unit and conversions adjust for the exponent.</p>
-            <CodeBlock language="text" code={minorUnits} />
+            <ContentTable
+              headers={["Currency", "ISO 4217 exponent", "Integer minor-unit example"]}
+              rows={[
+                { currency: "USD", exponent: "2 decimals ($1.00 = 100 cents)", example: "$100.00 -> 10000 (cents)" },
+                { currency: "JPY", exponent: "0 decimals (JPY 100 = 100 yen, no fractional yen)", example: "JPY 100 -> 100" },
+                { currency: "BHD", exponent: "3 decimals (0.001 BHD = 1 fils)", example: "0.500 BHD -> 500 (fils)" },
+              ]}
+            />
+            <p>Best practice: store amounts as integers in the smallest unit. Integer math is exact, and converting across currencies must adjust for the exponent:</p>
+            <FormulaList items={[
+              { label: "Conversion", formula: String.raw`\mathrm{to\_minor} = \mathrm{round}(\mathrm{from\_minor} \times \mathrm{rate} \times 10^{(\mathrm{to\_exp} - \mathrm{from\_exp})})` },
+              { label: "JPY 10,000 (10000 minor, exp 0) at 0.0067 USD/JPY", formula: String.raw`10000 \times 0.0067 \times 10^{(2 - 0)} = 6700\mathrm{\ cents} = \$67.00` },
+            ]} />
           </section>
         </div>
       ),
@@ -579,7 +495,7 @@ EXPIRE fx_lock:{lock_id} 1260`} />
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -594,7 +510,23 @@ EXPIRE fx_lock:{lock_id} 1260`} />
           <section>
             <h3>Rate Staleness and Provider Failover</h3>
             <p>Rates fail gradually and not all at once, so the label and the markup follow the age of the rate.</p>
-            <CodeBlock language="text" code={rateStaleness} />
+            <p>The provider priority order is LSEG, then Bloomberg, then Open Exchange Rates. Every 30 seconds, per pair:</p>
+            <FlowList items={[
+              { title: "Select a provider.", children: <>Take the rate from the highest-priority provider that answered.</> },
+              { title: "Fail over.", children: <>If it fails or times out, fall to the next provider.</> },
+              { title: "Retain the last accepted rate.", children: <>If all fail, keep it and mark it with its age.</> },
+              { title: "Cross-check only.", children: <>ECB reference rates (daily) are only a sanity bound, never a live source.</> },
+            ]} />
+            <p>Staleness rules compute age from <code>updated_at</code>:</p>
+            <ContentTable
+              headers={["Rate age", "Status", "Action"]}
+              rows={[
+                { age: "< 1 min old", status: "\"live\" (green)", action: "Quote normally" },
+                { age: "1-5 min old", status: "\"recent\" (yellow)", action: "Quote normally" },
+                { age: "5-30 min old", status: "\"stale\" (orange)", action: "Show a warning; markup widens by 0.5%" },
+                { age: "> 30 min old", status: "\"expired\" (red)", action: "Stop quoting this pair" },
+              ]}
+            />
           </section>
         </div>
       ),
@@ -630,12 +562,30 @@ EXPIRE fx_lock:{lock_id} 1260`} />
           <section>
             <h3>Settlement and Treasury</h3>
             <p>Payments pile up exposure in several currencies during the day, and treasury nets it before trading.</p>
-            <CodeBlock language="text" code={settlementTreasury} />
+            <p>The platform accumulates various currencies throughout the day: EUR balance: +EUR 500K, USD balance: -USD 542K, GBP balance: +GBP 100K.</p>
+            <FlowList items={[
+              { title: "Net the positions.", children: <>Calculate the net position per currency.</> },
+              { title: "Trade wholesale FX.", children: <>Execute FX trades in the wholesale market, with tighter spreads than retail.</> },
+              { title: "Pay merchants.", children: <>Pay out merchants in their settlement currency.</> },
+              { title: "Settle payouts.", children: <>Payouts settle T+1 to T+2 (1-2 business days), depending on the corridor.</> },
+            ]} />
+            <p>For FX hedging, if the platform knows it will receive EUR 1M tomorrow from European sales and owes USD to merchants, it sells EUR forward today and locks in today&apos;s rate. That removes FX risk on the amount until the real EUR arrives.</p>
           </section>
           <section>
             <h3>Payment Routing by Currency</h3>
             <p>No single PSP is best everywhere, so routing is a ranked table per currency, country and method.</p>
-            <CodeBlock language="text" code={paymentRouting} />
+            <p>Different PSPs have different strengths per currency and country. Routing is data-driven: a routing table keyed by <code>(currency, country, method)</code> ranks PSPs by measured approval rate and cost, refreshed daily.</p>
+            <ContentTable
+              headers={["Payment type", "Routing order"]}
+              rows={[
+                { type: "INR cards and UPI", routing: "Razorpay first (local acquiring), global PSP second" },
+                { type: "EUR cards", routing: "An EU-acquiring PSP first (such as Adyen), global PSP second" },
+                { type: "USD cards", routing: "Global PSP first" },
+                { type: "Local methods (iDEAL, PIX)", routing: "Regional acquirers" },
+              ]}
+            />
+            <p>When a per-PSP circuit breaker opens, route to the next PSP in the ranking. A timeout is UNKNOWN, not failed: poll the PSP before retrying anywhere else.</p>
+            <p>Benefits: higher approval rates, lower fees, fewer chargebacks.</p>
           </section>
         </div>
       ),
@@ -649,7 +599,16 @@ EXPIRE fx_lock:{lock_id} 1260`} />
           <section>
             <h3>FX Risk Management: Platform Exposure</h3>
             <p>Multi-currency checkout balances FX spread revenue against buyer trust, governed by the lock window and the platform hedging policy.</p>
-            <CodeBlock language="text" code={fxRiskMgmt} />
+            <p>The platform locks EUR/USD at 1.0850 for 15 min for the buyer. A lock is a free option: the buyer pays only if the market moved in the buyer&apos;s favor, and then the platform loses on the conversion, say if EUR/USD falls to 1.0750.</p>
+            <Formula>{String.raw`10\mathrm{M\ cross\text{-}currency\ payments/day} \times {\sim}\$50 = {\sim}\$500\mathrm{M\ daily\ volume}`}</Formula>
+            <p>Sizing the markup assumes ~0.5% daily volatility on a major pair:</p>
+            <Formula>{String.raw`\mathrm{15\text{-}minute\ standard\ deviation} = 0.5\% / \sqrt{96} \approx 0.05\%`}</Formula>
+            <p>A 2% markup is about 40 times that, so it covers the lock window with room for exotic pairs that move several times more.</p>
+            <FlowList ordered={false} items={[
+              { title: "Markup.", children: <>Covers the expected move on majors.</> },
+              { title: "Auto-hedging.", children: <>If the net open position in any currency exceeds $1M, execute a hedge.</> },
+              { title: "Dynamic lock TTL.", children: <>Normal = 15 min, high volatility = 5 min, extreme = 2 min with a larger markup.</> },
+            ]} />
           </section>
         </div>
       ),

@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -18,105 +18,6 @@ const capacityRows = [
   { metric: "Client-server with a 1 Gbps origin", calculation: "1 Gbps / 8,000 = 125 kbps, 32 Gb / 125 kbps", value: "~71 hours, 32 TB sent by the origin" },
   { metric: "Tracker announces per swarm", calculation: "10,000 peers / 1,800 sec interval", value: "~5.6/sec (56/sec at 100K peers)" },
 ];
-
-const rarestFirst = `Problem: If every peer downloads piece 1 first, piece 1 becomes abundant
-while rare pieces risk permanent unavailability if the only seeder holding them departs.
-
-Rarest-first strategy:
-  1. Track which pieces each connected peer advertises via bitfield and have messages.
-  2. Count how many connected peers hold each piece (local availability).
-  3. Request blocks of the piece with the lowest count first.
-  4. Bootstrap exception: the first few pieces are chosen at random (mainline clients use about 4)
-     so the peer has something to upload and enters the reciprocation pool quickly.
-
-Concrete priority example:
-  Piece 1: held by 50 peers -> low priority
-  Piece 42: held by 2 peers -> high priority (download immediately)
-  Piece 99: held by 1 peer -> critical priority
-
-  If the single peer holding piece 99 disconnects and no seeder has it, the swarm cannot complete.`;
-
-const titForTat = `Problem: Free-riding leechers who download without uploading degrade the swarm.
-
-Solution: tit-for-tat choking (BEP 3 reference behavior)
-  1. A node uploads to about 4 peers at a time. Every 10 seconds it re-ranks interested peers by the rate
-     at which they upload to it, and unchokes the 3 fastest.
-  2. The 4th slot is the optimistic unchoke: one random peer, rotated every 30 seconds.
-  3. All other connected peers stay choked, meaning this node sends them no blocks.
-
-Algorithmic outcome:
-  - Fast uploaders receive fast downloads in return.
-  - Non-contributing peers only get what the single optimistic slot gives them.
-  - New peers bootstrap through the optimistic slot and can start reciprocating once they hold a piece.
-  - It is a heuristic and not a proven equilibrium: research clients such as BitTyrant showed it can be gamed.`;
-
-const dhtLookup = `Kademlia XOR routing example (8-bit IDs for illustration, real IDs are 160 bits):
-  Local node A ID:   01101001
-  Target info hash:  01100011
-  Initial distance:  01101001 XOR 01100011 = 00001010 (decimal 10)
-
-Iteration 1:
-  Pick the alpha = 3 closest contacts in the routing table.
-  Send get_peers(info_hash) to all three over UDP in parallel.
-
-Iteration 2:
-  A responder with no peer list returns its closest known nodes and a write token:
-    [01100001, 01100010, 01100100]
-  Distance check: 01100010 XOR 01100011 = 00000001 (distance 1, closer).
-  Send get_peers to those new contacts.
-
-Iteration 3:
-  Node 01100010 holds peers for the info hash and returns them in "values".
-  Stop when no closer nodes appear. Then announce_peer(info_hash, port, token)
-  to the closest nodes so this peer becomes discoverable.
-
-Complexity: O(log2 N) iterations, about 23 for 10M nodes in the worst case. Real lookups usually finish in far fewer
-because each hop can cut the remaining distance by more than one bit.`;
-
-const chokingAlgorithm = `Each connection tracks 4 flags:
-  am_choking:      this node is not uploading to the remote peer
-  am_interested:   this node wants pieces the remote peer has
-  peer_choking:    the remote peer is not uploading to us
-  peer_interested: the remote peer wants pieces we have
-
-Evaluation cycles:
-  1. Connection established, bitfields exchanged, interest flags set.
-  2. Every 10 seconds: rank interested peers by the rate they upload to us and unchoke the top 3.
-  3. Every 30 seconds: rotate the optimistic unchoke slot to one random interested peer.
-
-Seeder policy:
-  A seeder downloads nothing, so there is no upload rate to reward.
-  Older clients unchoke the peers it can upload to fastest, which spreads data quickly.
-  Newer clients rotate unchoke slots round-robin, so one fast peer cannot hog the seed.`;
-
-const wireProtocol = `Peer handshake over TCP (or uTP):
-  <pstrlen=19><pstr="BitTorrent protocol"><reserved=8 bytes>
-  <info_hash=20 bytes><peer_id=20 bytes>
-
-Messages after the handshake: <length prefix 4 bytes><message id 1 byte><payload>
-  choke          Tells the peer this node will not answer its requests.
-  unchoke        Tells the peer requests are now allowed.
-  interested     Says the peer has pieces this node wants.
-  not interested Says the peer has nothing this node wants.
-  have           Announces that a piece has been verified (piece index).
-  bitfield       Sends a bitmap of all completed pieces, once, right after the handshake.
-  request        Asks for one 16 KiB block (piece index, byte offset, length).
-  piece          Delivers the requested block.
-  cancel         Withdraws an outstanding request (used heavily in endgame mode).`;
-
-const pieceSizeTradeoff = `Small piece size (256 KB):
-  - Finer granularity gives rarest-first more choices and lets a peer start uploading sooner.
-  - Less data is wasted when one piece fails its hash check.
-  - Cost: for 4 GB that is 16,384 pieces and a ~320 KB hash list in the .torrent, plus more have messages.
-
-Large piece size (4 MB):
-  - Smaller .torrent (1,024 pieces, ~20 KB of hashes) and less protocol overhead.
-  - Better sequential disk I/O.
-  - Cost: a peer cannot upload a piece until it has all of it, so reciprocation starts later,
-    and a failed hash check wastes 4 MB.
-
-Our choice: 2 MiB, which gives 2,048 pieces and ~40 KB of hashes. Clients usually pick the piece size
-so the hash list stays small, and for very large files that means pieces of several MB.`;
 
 export const content: ProblemContent = {
   slug: "92-p2p-file-transfer-bittorrent",
@@ -356,19 +257,55 @@ export const content: ProblemContent = {
           <section>
             <h3>Piece Selection: Rarest-First Algorithm</h3>
             <p>Rarest-first gives poorly replicated pieces priority, which protects the swarm when seeders leave.</p>
-            <CodeBlock language="text" code={rarestFirst} />
+            <p>If every peer downloads piece 1 first, piece 1 becomes abundant while rare pieces risk permanent unavailability if the only seeder holding them departs.</p>
+            <FlowList items={[
+              { title: "Track advertised pieces", children: "Record which pieces each connected peer advertises via bitfield and have messages." },
+              { title: "Count local availability", children: "Count how many connected peers hold each piece." },
+              { title: "Request the rarest piece", children: "Request blocks of the piece with the lowest count first." },
+              { title: "Bootstrap with random pieces", children: "Choose the first few pieces at random (mainline clients use about 4) so the peer has something to upload and enters the reciprocation pool quickly." },
+            ]} />
+            <ContentTable
+              headers={["Piece", "Peers holding it", "Priority"]}
+              rows={[
+                { "Piece": "Piece 1", "Peers holding it": "50 peers", "Priority": "Low priority" },
+                { "Piece": "Piece 42", "Peers holding it": "2 peers", "Priority": "High priority (download immediately)" },
+                { "Piece": "Piece 99", "Peers holding it": "1 peer", "Priority": "Critical priority" },
+              ]}
+            />
+            <p>If the single peer holding piece 99 disconnects and no seeder has it, the swarm cannot complete.</p>
           </section>
 
           <section>
             <h3>Tit-for-Tat (Choking Algorithm)</h3>
             <p>Choking gives upload slots to peers that upload to us, which makes contributing the best strategy for most peers.</p>
-            <CodeBlock language="text" code={titForTat} />
+            <p>Free-riding leechers who download without uploading degrade the swarm. Tit-for-tat choking is the BEP 3 reference behavior.</p>
+            <FlowList items={[
+              { title: "Rank reciprocating peers", children: "A node uploads to about 4 peers at a time. Every 10 seconds it re-ranks interested peers by the rate at which they upload to it, and unchokes the 3 fastest." },
+              { title: "Use the optimistic unchoke", children: "The 4th slot goes to one random peer, rotated every 30 seconds." },
+              { title: "Choke the rest", children: "All other connected peers stay choked, meaning this node sends them no blocks." },
+            ]} />
+            <p>Fast uploaders receive fast downloads in return. Non-contributing peers only get what the single optimistic slot gives them. New peers bootstrap through the optimistic slot and can start reciprocating once they hold a piece.</p>
+            <p>It is a heuristic and not a proven equilibrium: research clients such as BitTyrant showed it can be gamed.</p>
           </section>
 
           <section>
             <h3>Kademlia DHT Lookup</h3>
             <p>Kademlia uses an XOR metric over 160-bit node IDs to organize routing tables, so a lookup takes O(log N) steps.</p>
-            <CodeBlock language="text" code={dhtLookup} />
+            <p>This example uses 8-bit IDs for illustration. Real IDs are 160 bits.</p>
+            <ContentTable
+              headers={["Value", "Bits"]}
+              rows={[
+                { "Value": "Local node A ID", "Bits": "01101001" },
+                { "Value": "Target info hash", "Bits": "01100011" },
+              ]}
+            />
+            <Formula>{String.raw`01101001\ \mathrm{XOR}\ 01100011 = 00001010\ (\mathrm{decimal}\ 10)`}</Formula>
+            <FlowList items={[
+              { title: "Iteration 1", children: "Pick the alpha = 3 closest contacts in the routing table. Send get_peers(info_hash) to all three over UDP in parallel." },
+              { title: "Iteration 2", children: "A responder with no peer list returns its closest known nodes and a write token: [01100001, 01100010, 01100100]. The distance check is 01100010 XOR 01100011 = 00000001 (distance 1, closer). Send get_peers to those new contacts." },
+              { title: "Iteration 3", children: "Node 01100010 holds peers for the info hash and returns them in values. Stop when no closer nodes appear. Then announce_peer(info_hash, port, token) to the closest nodes so this peer becomes discoverable." },
+            ]} />
+            <p>Complexity: O(log2 N) iterations, about 23 for 10M nodes in the worst case. Real lookups usually finish in far fewer because each hop can cut the remaining distance by more than one bit.</p>
           </section>
         </div>
       ),
@@ -382,7 +319,24 @@ export const content: ProblemContent = {
           <section>
             <h3>BitTorrent Wire Protocol</h3>
             <p>BitTorrent has no REST API, because the wire protocol is the interface. Peers keep long-lived TCP (or uTP) connections and exchange compact length-prefixed binary messages. Tracker announces are plain HTTP GET requests with the info hash, peer id, port and counters, and DHT queries are small UDP messages.</p>
-            <CodeBlock language="text" code={wireProtocol} />
+            <p>Peer handshake over TCP (or uTP):</p>
+            <CodeBlock language="text" code={`<pstrlen=19><pstr="BitTorrent protocol"><reserved=8 bytes>
+<info_hash=20 bytes><peer_id=20 bytes>`} />
+            <p>Messages after the handshake use <code>&lt;length prefix 4 bytes&gt;&lt;message id 1 byte&gt;&lt;payload&gt;</code>.</p>
+            <ContentTable
+              headers={["Message", "Meaning"]}
+              rows={[
+                { "Message": "choke", "Meaning": "Tells the peer this node will not answer its requests." },
+                { "Message": "unchoke", "Meaning": "Tells the peer requests are now allowed." },
+                { "Message": "interested", "Meaning": "Says the peer has pieces this node wants." },
+                { "Message": "not interested", "Meaning": "Says the peer has nothing this node wants." },
+                { "Message": "have", "Meaning": "Announces that a piece has been verified (piece index)." },
+                { "Message": "bitfield", "Meaning": "Sends a bitmap of all completed pieces, once, right after the handshake." },
+                { "Message": "request", "Meaning": "Asks for one 16 KiB block (piece index, byte offset, length)." },
+                { "Message": "piece", "Meaning": "Delivers the requested block." },
+                { "Message": "cancel", "Meaning": "Withdraws an outstanding request (used heavily in endgame mode)." },
+              ]}
+            />
           </section>
 
         </div>
@@ -489,7 +443,22 @@ info_hash = SHA-1 of the bencoded info dict, a 20-byte swarm identifier (BitTorr
           <section>
             <h3>Choking and Unchoking Algorithm: State Machine</h3>
             <p>Four flags per connection drive upload throttling and reciprocal bandwidth allocation.</p>
-            <CodeBlock language="text" code={chokingAlgorithm} />
+            <ContentTable
+              headers={["Connection flag", "Meaning"]}
+              rows={[
+                { "Connection flag": "am_choking", "Meaning": "This node is not uploading to the remote peer" },
+                { "Connection flag": "am_interested", "Meaning": "This node wants pieces the remote peer has" },
+                { "Connection flag": "peer_choking", "Meaning": "The remote peer is not uploading to us" },
+                { "Connection flag": "peer_interested", "Meaning": "The remote peer wants pieces we have" },
+              ]}
+            />
+            <FlowList items={[
+              { title: "Connection established", children: "Bitfields are exchanged and interest flags are set." },
+              { title: "Every 10 seconds", children: "Rank interested peers by the rate they upload to us and unchoke the top 3." },
+              { title: "Every 30 seconds", children: "Rotate the optimistic unchoke slot to one random interested peer." },
+            ]} />
+            <h4>Seeder policy</h4>
+            <p>A seeder downloads nothing, so there is no upload rate to reward. Older clients unchoke the peers they can upload to fastest, which spreads data quickly. Newer clients rotate unchoke slots round-robin, so one fast peer cannot hog the seed.</p>
           </section>
 
           <section>
@@ -500,7 +469,14 @@ info_hash = SHA-1 of the bencoded info dict, a 20-byte swarm identifier (BitTorr
           <section>
             <h3>Why Piece Size Matters</h3>
             <p>Piece size trades metadata size and disk efficiency against scheduling flexibility.</p>
-            <CodeBlock language="text" code={pieceSizeTradeoff} />
+            <ContentTable
+              headers={["Piece size", "Benefits", "Costs"]}
+              rows={[
+                { "Piece size": "Small piece size (256 KB)", "Benefits": "Finer granularity gives rarest-first more choices and lets a peer start uploading sooner. Less data is wasted when one piece fails its hash check", "Costs": "For 4 GB that is 16,384 pieces and a ~320 KB hash list in the .torrent, plus more have messages" },
+                { "Piece size": "Large piece size (4 MB)", "Benefits": "Smaller .torrent (1,024 pieces, ~20 KB of hashes) and less protocol overhead. Better sequential disk I/O", "Costs": "A peer cannot upload a piece until it has all of it, so reciprocation starts later, and a failed hash check wastes 4 MB" },
+              ]}
+            />
+            <p><strong>Our choice:</strong> 2 MiB, which gives 2,048 pieces and ~40 KB of hashes. Clients usually pick the piece size so the hash list stays small, and for very large files that means pieces of several MB.</p>
           </section>
         </div>
       ),

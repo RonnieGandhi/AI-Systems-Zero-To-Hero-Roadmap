@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, messageStatesAscii, messageSchemaAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
 export const content: ProblemContent = {
@@ -293,10 +293,7 @@ export const content: ProblemContent = {
               The 1.74 million in flight calculation is an aggregate stress case. A single SQS queue would exceed its default approximate 120,000 in flight message quota, so this workload requires queue sharding and capacity planning against service quotas. The 116 MB/s and 400 MB/s figures represent payload throughput before protocol overhead and broker replication traffic. RabbitMQ sizing depends on queue type, replication, message size, and broker resources.
             </p>
           </div>
-          <CodeBlock language="text" code={`Key Design Distinction from Kafka:
-Storage in worker queues is TRANSIENT. Messages are removed from the active work set immediately after successful ACK, while physical storage reclamation is implementation dependent.
-Thus, steady-state storage requirements are extremely small (just pending + in flight messages),
-never scaling to petabytes of historical logs.`} />
+          <p><strong>Key design distinction from Kafka:</strong> Storage in worker queues is transient. Messages are removed from the active work set immediately after successful ACK, while physical storage reclamation is implementation dependent. Steady-state storage requirements are therefore extremely small, covering only pending and in flight messages, and never scale to petabytes of historical logs.</p>
         </div>
       ),
     },
@@ -430,7 +427,7 @@ never scaling to petabytes of historical logs.`} />
               <li>For a durable RabbitMQ quorum queue, the leader persists the message and replicates it through the Raft quorum. For SQS, durability is managed by the service rather than an application visible quorum log.</li>
               <li>RabbitMQ returns a publisher confirm after the configured durability condition is satisfied. SQS returns a successful SendMessage response when the service accepts the request.</li>
               <li>RabbitMQ can push the message to an idle consumer, while SQS delivers it in response to ReceiveMessage or long polling.</li>
-              <li>The message becomes in flight under RabbitMQ consumer delivery semantics or the SQS visibility lease, preventing concurrent delivery according to each broker's rules.</li>
+              <li>The message becomes in flight under RabbitMQ consumer delivery semantics or the SQS visibility lease, preventing concurrent delivery according to each broker&apos;s rules.</li>
               <li>The assigned worker executes the task.</li>
               <li>
                 When processing succeeds, the worker sends a RabbitMQ ACK or an SQS DeleteMessage request. If processing encounters a recoverable RabbitMQ error, the worker can NACK and requeue the delivery. If an SQS visibility lease expires, the message becomes eligible for redelivery.
@@ -636,15 +633,18 @@ channel.consume("order-processing-queue", (msg) => {
             <p>
               When a worker takes longer than the allocated visibility timeout to process a task, the lease expires prematurely. The broker returns the message to the active ready pool, allowing a second worker to acquire the same task and causing duplicate side effects.
             </p>
-            <CodeBlock language="text" code={`Visibility Timeout Race Timeline:
-  T=0s:  Worker A retrieves message M1. visible_after = T + 30s. M1 becomes invisible.
-  T=25s: Worker A is still processing M1 due to a slow database call or garbage collection pause.
-  T=30s: The visibility timeout for M1 expires. The broker marks M1 as READY and visible again.
-  T=31s: Worker B polls the queue, retrieves M1, and begins processing.
-  T=35s: Worker A finishes processing and issues DeleteMessage(receipt_handle_A).
-  T=36s: Worker B finishes processing and issues DeleteMessage(receipt_handle_B).
-
-Result: Task M1 executes twice across two separate workers.`} />
+            <ContentTable
+              headers={["Time", "Event"]}
+              rows={[
+                { time: "T=0s", event: "Worker A retrieves message M1. visible_after = T + 30s, so M1 becomes invisible." },
+                { time: "T=25s", event: "Worker A is still processing M1 due to a slow database call or garbage collection pause." },
+                { time: "T=30s", event: "The visibility timeout for M1 expires. The broker marks M1 as READY and visible again." },
+                { time: "T=31s", event: "Worker B polls the queue, retrieves M1, and begins processing." },
+                { time: "T=35s", event: "Worker A finishes processing and issues DeleteMessage(receipt_handle_A)." },
+                { time: "T=36s", event: "Worker B finishes processing and issues DeleteMessage(receipt_handle_B)." },
+              ]}
+            />
+            <p>Task M1 executes twice across two separate workers.</p>
             <p>Mitigation strategies prevent duplicate execution:</p>
             <ul>
               <li>
@@ -664,13 +664,13 @@ Result: Task M1 executes twice across two separate workers.`} />
             <p>
               Under push based delivery, allocating excessive prefetch buffers to slow consumers allows unassigned work to sit idle in worker memory while faster consumers exhaust their queues and starve.
             </p>
-            <CodeBlock language="text" code={`Scenario: Queue holds 1,000 tasks with prefetch count configured to 200.
-Consumer A is a slow node. Consumer B is a fast node.
-- Broker pushes 200 tasks to Consumer A. Consumer A requires 200 seconds to finish.
-- Broker pushes 200 tasks to Consumer B. Consumer B finishes in 5 seconds and becomes idle.
-- Consumer B starves while Consumer A holds 195 unprocessed tasks in its local memory buffer.
-
-Mitigation: Restrict prefetch_count to small values (such as 10) to maintain balanced load distribution.`} />
+            <p>Consider a queue holding 1,000 tasks with <code>prefetch_count</code> configured to 200. Consumer A is a slow node, while Consumer B is a fast node.</p>
+            <FlowList items={[
+              { title: "Fill Consumer A", children: "The broker pushes 200 tasks to Consumer A, which requires 200 seconds to finish." },
+              { title: "Drain Consumer B", children: "The broker pushes 200 tasks to Consumer B, which finishes in 5 seconds and becomes idle." },
+              { title: "Starve Consumer B", children: "Consumer B starves while Consumer A holds 195 unprocessed tasks in its local memory buffer." },
+            ]} />
+            <p>Restrict <code>prefetch_count</code> to small values, such as 10, to maintain balanced load distribution.</p>
           </section>
 
           <section>
@@ -679,8 +679,8 @@ Mitigation: Restrict prefetch_count to small values (such as 10) to maintain bal
               Strict sequential ordering requires messages within the same message group to execute one after another. If a single message fails or experiences latency, all subsequent tasks within that partition stall.
             </p>
             <ul>
-              <li><strong>Root Cause</strong>: Monolithic group identifiers. Assigning a broad group identifier such as <code>group_id="all-orders"</code> serializes the entire queue through a single consumer thread.</li>
-              <li><strong>Resolution Strategy</strong>: Apply fine grained grouping keys, such as <code>group_id="customer-987"</code> or <code>group_id="order-xyz"</code>. This strategy allows distinct business entities to execute concurrently across worker nodes while maintaining strict sequential ordering for any single entity.</li>
+              <li><strong>Root Cause</strong>: Monolithic group identifiers. Assigning a broad group identifier such as <code>group_id=&quot;all-orders&quot;</code> serializes the entire queue through a single consumer thread.</li>
+              <li><strong>Resolution Strategy</strong>: Apply fine grained grouping keys, such as <code>group_id=&quot;customer-987&quot;</code> or <code>group_id=&quot;order-xyz&quot;</code>. This strategy allows distinct business entities to execute concurrently across worker nodes while maintaining strict sequential ordering for any single entity.</li>
             </ul>
           </section>
 
@@ -740,7 +740,7 @@ Mitigation: Restrict prefetch_count to small values (such as 10) to maintain bal
             </p>
             <ol>
               <li>In RabbitMQ, the RPC client can create a temporary, exclusive reply queue, such as <code>reply-queue-xyz</code>. With SQS, use a normal response queue and manage correlation and cleanup at the application layer.</li>
-              <li>The client publishes a request message to the primary <code>rpc-queue</code>, attaching a unique <code>correlation_id</code> and setting <code>reply_to="reply-queue-xyz"</code>.</li>
+              <li>The client publishes a request message to the primary <code>rpc-queue</code>, attaching a unique <code>correlation_id</code> and setting <code>reply_to=&quot;reply-queue-xyz&quot;</code>.</li>
               <li>The client pauses and listens on its dedicated reply queue.</li>
               <li>The RPC worker executes the task and publishes the response back to <code>reply-queue-xyz</code>, preserving the original <code>correlation_id</code>.</li>
               <li>The client consumes the response, matches the correlation ID to the pending request promise, and returns the result to the caller.</li>

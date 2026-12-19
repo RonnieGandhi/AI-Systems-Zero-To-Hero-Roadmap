@@ -7,3 +7,6 @@ export { DeepDiveSection } from "./deep-dive-section";
 export { CapacityTable } from "./capacity-table";
 export { RelatedConceptsBlock } from "./related-concepts-block";export { Tip } from "./tip";
 export { Accordion, AccordionGroup } from "./accordion";
+export { Formula, FormulaList } from "./formula";
+export { ProseBlock } from "./prose-block";
+export { FlowList } from "./flow-list";

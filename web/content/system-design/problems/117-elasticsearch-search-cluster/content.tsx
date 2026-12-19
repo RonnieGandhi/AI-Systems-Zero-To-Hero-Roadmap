@@ -1,6 +1,6 @@
 import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, queryScatterGatherAscii, invertedIndexAscii } from "./ascii";
 
@@ -67,20 +67,15 @@ Content-Type: application/x-ndjson
 {"@timestamp":"2026-06-30T10:00:01Z","tenant_id":"tenant_acme","message":"payment captured"}
 
 Response: 200 OK
-{"errors":false,"took":42,"items":[...]}
+{"errors":false,"took":42,"items":[...]}`;
 
-Client best practices (100K docs/sec target):
-  1. Batch 3K to 5K docs or 5 MB to 15 MB per bulk request
-  2. Start with 8 to 16 parallel bulk workers per ingest pipeline and tune from measured thread pool pressure
-  3. Set refresh_interval: 30s during backfill, then restore 1s after
-  4. Use _routing for colocated tenant docs
-  5. On 429 / EsRejectedExecutionException: exponential backoff (1s, 2s, 4s and so on)
-  6. Monitor thread pools: bulk, write, search queue depth
-
-Ingest node pipeline (optional):
-  PUT _ingest/pipeline/enrich-geo
-  { "processors": [ { "geoip": { "field": "ip" } }, { "set": { "field": "env", "value": "prod" } } ] }
-  Normalizes documents before they reach the data node shard`;
+const ingestPipeline = `PUT _ingest/pipeline/enrich-geo
+{
+  "processors": [
+    { "geoip": { "field": "ip" } },
+    { "set": { "field": "env", "value": "prod" } }
+  ]
+}`;
 
 const ilmPolicy = `// ILM Policy: logs-hot-warm-cold-frozen
 
@@ -124,55 +119,6 @@ const ilmPolicy = `// ILM Policy: logs-hot-warm-cold-frozen
   }
 }
 `;
-
-const ilmPolicyType = `
-Hot: NVMe, full read/write, frequent refresh, replicas for query scale
-Warm: lower cost storage for read mostly indices, with force merge as a measured optimization. This design does not shrink the index because the hot tier already targets about 40 GB per primary, while a 50 GB shrink target would usually leave the primary count unchanged.
-Cold: lower-cost read-only data nodes retain regular shards and replicas in this policy
-Frozen: partially mounted searchable snapshots provide the lowest-cost searchable retention
-Searchable snapshots require a deployment and license tier that supports the feature, such as the Enterprise license in current Elastic documentation`;
-
-const writeDurabilityFlow = `WRITE PATH VS SEARCH VISIBILITY:
-
-1. Client sends _bulk request to the coordinating or ingest tier
-2. Request is routed to the primary shard
-3. Primary applies the operation and records it in the translog
-4. Operation is replicated to allocated replica shards
-5. With index.translog.durability = request (the default), the translog is fsynced and committed before the write request is acknowledged
-6. A later refresh opens the new Lucene segment for search visibility
-
-Key distinction:
-  durability acknowledgement != search visibility
-  translog durability protects acknowledged writes before the next Lucene commit
-  refresh controls when those writes become visible to _search
-
-Write availability:
-  wait_for_active_shards controls how many shard copies must be active before the write proceeds
-  default = 1, meaning the primary must be active
-`;
-
-const clusterStateManagement = `Cluster State (master tier responsibility):
-
-  Contents: index definitions, mappings, aliases, shard routing table,
-            ILM policies, ingest pipelines, persistent cluster settings
-
-  Update flow:
-    1. Master receives create-index / mapping change / shard started event
-    2. Validates (shard limits, mapping conflicts)
-    3. Publishes new cluster state version to all nodes
-    4. Data nodes apply allocation by moving or creating shards
-
-  Cluster coordination and bootstrap:
-    - 3 dedicated master eligible nodes for this cluster
-    - Modern Elasticsearch manages the voting configuration and quorum automatically
-    - cluster.initial_master_nodes is used only for first bootstrap of a brand-new cluster, then removed
-    - Voting-only masters participate in elections without storing document data
-
-  Dangerous operations:
-    - Deleting an index without a verified snapshot
-    - Closing an index and forgetting that reads and writes are blocked until it is reopened
-    - Changing the type or incompatible mapping of an existing field, which requires reindexing
-    - Allowing uncontrolled dynamic field creation, which can cause mapping explosion`;
 
 export const content: ProblemContent = {
   slug: "117-elasticsearch-search-cluster",
@@ -610,25 +556,24 @@ export const content: ProblemContent = {
             <p>
               Primary shard counts are fixed at index creation. Using <code>_routing</code> co locates tenant documents so tenant scoped queries can touch one shard instead of thousands, as detailed in <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link>.
             </p>
+            <p>Index creation fixes the shard count unless the data is reindexed:</p>
             <CodeBlock
-              language="text"
-              code={`Index creation (shard count immutable without reindex):
-  PUT /products
-  { "settings": { "number_of_shards": 32, "number_of_replicas": 1 } }
-
-Document routing:
-  shard_id = hash(_routing ?? _id) % number_of_shards
-
-  POST /products/_doc/123?routing=tenant_acme
-  → always lands on same shard for tenant_acme
-
-Query with routing (single-shard):
-  GET /products/_search?routing=tenant_acme
-  { "query": { "match": { "title": "laptop" } } }
-
-Replica reads: coordinating nodes normally use adaptive replica selection to choose among eligible shard copies using observed response time, service time, and search queue load.
-For this HA baseline, keep at least 1 replica per primary. A zero replica index can still be valid for explicitly disposable or fully rebuildable data, but it removes protection against a primary node failure.`}
+              language="http"
+              code={`PUT /products
+{ "settings": { "number_of_shards": 32, "number_of_replicas": 1 } }`}
             />
+            <Formula>{String.raw`\mathrm{shard\_id} = \mathrm{hash}(\mathrm{\_routing\ ??\ \_id}) \bmod \mathrm{number\_of\_shards}`}</Formula>
+            <CodeBlock
+              language="http"
+              code={`POST /products/_doc/123?routing=tenant_acme
+# Always lands on the same shard for tenant_acme
+
+GET /products/_search?routing=tenant_acme
+{ "query": { "match": { "title": "laptop" } } }`}
+            />
+            <p>
+              For replica reads, coordinating nodes normally use adaptive replica selection to choose among eligible shard copies using observed response time, service time, and search queue load. For this HA baseline, keep at least 1 replica per primary. A zero replica index can still be valid for explicitly disposable or fully rebuildable data, but it removes protection against a primary node failure.
+            </p>
           </section>
 
           <section>
@@ -636,14 +581,38 @@ For this HA baseline, keep at least 1 replica per primary. A zero replica index 
             <p>
               Receiving HTTP 429 during bulk ingestion indicates thread pool saturation, meaning clients must apply exponential backoff rather than increasing worker concurrency.
             </p>
-            <CodeBlock language="text" code={bulkIndexingFlow} />
+            <CodeBlock language="http" code={bulkIndexingFlow} />
+            <p>Client best practices for the 100K docs/sec target are:</p>
+            <FlowList items={[
+              { title: "Size bulk requests", children: "Batch 3K to 5K docs or 5 MB to 15 MB per bulk request." },
+              { title: "Tune concurrency", children: "Start with 8 to 16 parallel bulk workers per ingest pipeline and tune from measured thread pool pressure." },
+              { title: "Control refreshes", children: <>Set <code>refresh_interval: 30s</code> during backfill, then restore 1s afterward.</> },
+              { title: "Route tenant documents", children: <>Use <code>_routing</code> for colocated tenant docs.</> },
+              { title: "Back off on rejection", children: <>On 429 or <code>EsRejectedExecutionException</code>, use exponential backoff: 1s, 2s, 4s, and so on.</> },
+              { title: "Monitor queues", children: "Monitor bulk, write, and search thread pool queue depth." },
+            ]} />
+            <p>An optional ingest node pipeline normalizes documents before they reach the data node shard:</p>
+            <CodeBlock language="http" code={ingestPipeline} />
             <p>
               Each data node has execution pools for indexing and search work. When capacity is exhausted, Elasticsearch can reject requests with HTTP 429. Clients should back off rather than simply adding more workers, because additional concurrency can deepen queue pressure and increase segment merge contention.
             </p>
             <p>
               The write is acknowledged according to translog durability and active shard requirements, not according to search visibility. With the default translog durability, acknowledged operations are durably committed to the primary and allocated replicas before the request succeeds, while refresh separately controls when the document becomes searchable.
             </p>
-            <CodeBlock language="text" code={writeDurabilityFlow} />
+            <FlowList items={[
+              { title: "Receive the request", children: <>The client sends a <code>_bulk</code> request to the coordinating or ingest tier.</> },
+              { title: "Route to the primary", children: "The request is routed to the primary shard." },
+              { title: "Record the operation", children: "The primary applies the operation and records it in the translog." },
+              { title: "Replicate", children: "The operation is replicated to allocated replica shards." },
+              { title: "Acknowledge durable writes", children: <>With <code>index.translog.durability = request</code>, the default, the translog is fsynced and committed before the write request is acknowledged.</> },
+              { title: "Make writes searchable", children: "A later refresh opens the new Lucene segment for search visibility." },
+            ]} />
+            <p>
+              <strong>Durability acknowledgement is not search visibility.</strong> Translog durability protects acknowledged writes before the next Lucene commit, while refresh controls when those writes become visible to <code>_search</code>.
+            </p>
+            <p>
+              For write availability, <code>wait_for_active_shards</code> controls how many shard copies must be active before the write proceeds. The default is 1, meaning the primary must be active.
+            </p>
           </section>
 
           <section>
@@ -652,7 +621,16 @@ For this HA baseline, keep at least 1 replica per primary. A zero replica index 
               Index Lifecycle Management can move aging indices through hot, warm, cold, and frozen phases. Searchable snapshots can materially reduce local storage requirements, and this policy introduces them in the frozen tier after cold retention. Actual savings depend on access patterns, replicas, snapshot storage, and licensing.
             </p>
             <CodeBlock language="json" code={ilmPolicy} />
-            <CodeBlock language="yaml" code={ilmPolicyType} />
+            <ContentTable
+              headers={["Tier", "Storage and Behavior"]}
+              rows={[
+                { tier: "Hot", storageAndBehavior: "NVMe, full read/write, frequent refresh, replicas for query scale" },
+                { tier: "Warm", storageAndBehavior: "Lower cost storage for read mostly indices, with force merge as a measured optimization. This design does not shrink the index because the hot tier already targets about 40 GB per primary, while a 50 GB shrink target would usually leave the primary count unchanged." },
+                { tier: "Cold", storageAndBehavior: "Lower-cost read-only data nodes retain regular shards and replicas in this policy" },
+                { tier: "Frozen", storageAndBehavior: "Partially mounted searchable snapshots provide the lowest-cost searchable retention" },
+              ]}
+            />
+            <p>Searchable snapshots require a deployment and license tier that supports the feature, such as the Enterprise license in current Elastic documentation.</p>
           </section>
 
           <section>
@@ -660,7 +638,28 @@ For this HA baseline, keep at least 1 replica per primary. A zero replica index 
             <p>
               Deploy a small dedicated master tier and let modern Elasticsearch maintain the voting configuration and quorum automatically. Data nodes should not carry master responsibilities at this scale. The important operational rule is to avoid obsolete quorum settings and to treat <code>cluster.initial_master_nodes</code> as a bootstrap only setting.
             </p>
-            <CodeBlock language="text" code={clusterStateManagement} />
+            <p>
+              Cluster state is a master tier responsibility. It contains index definitions, mappings, aliases, the shard routing table, ILM policies, ingest pipelines, and persistent cluster settings.
+            </p>
+            <FlowList items={[
+              { title: "Receive a change", children: "The master receives a create-index, mapping change, or shard started event." },
+              { title: "Validate", children: "The master checks shard limits and mapping conflicts." },
+              { title: "Publish", children: "The master publishes a new cluster state version to all nodes." },
+              { title: "Apply allocation", children: "Data nodes move or create shards." },
+            ]} />
+            <ul>
+              <li>Use 3 dedicated master eligible nodes for this cluster.</li>
+              <li>Modern Elasticsearch manages the voting configuration and quorum automatically.</li>
+              <li><code>cluster.initial_master_nodes</code> is used only for the first bootstrap of a brand-new cluster, then removed.</li>
+              <li>Voting-only masters participate in elections without storing document data.</li>
+            </ul>
+            <p>Dangerous operations include:</p>
+            <ul>
+              <li>Deleting an index without a verified snapshot.</li>
+              <li>Closing an index and forgetting that reads and writes are blocked until it is reopened.</li>
+              <li>Changing the type or incompatible mapping of an existing field, which requires reindexing.</li>
+              <li>Allowing uncontrolled dynamic field creation, which can cause mapping explosion.</li>
+            </ul>
           </section>
 
           <section>
@@ -847,7 +846,7 @@ PUT /_cluster/settings
           <section>
             <h3>Index Mapping (Logs)</h3>
             <CodeBlock
-              language="text"
+              language="json"
               code={`{
   "mappings": {
     "properties": {
@@ -867,40 +866,41 @@ PUT /_cluster/settings
       "geo":          { "type": "geo_point" }
     }
   }
-}
-
-Design rules:
-  - text for full text search (inverted index)
-  - keyword for filters, aggregations, and routing
-  - Avoid dynamic mapping in production: explicit templates prevent mapping explosions`}
+}`}
             />
+            <ul>
+              <li>Use <code>text</code> for full text search through the inverted index.</li>
+              <li>Use <code>keyword</code> for filters, aggregations, and routing.</li>
+              <li>Avoid dynamic mapping in production because explicit templates prevent mapping explosions.</li>
+            </ul>
           </section>
           <section>
             <h3>Index Naming and Aliases</h3>
-            <CodeBlock
-              language="text"
-              code={`logs-000001         ← concrete index (ILM rollover target)
-logs-write           ← write alias → current write index
-logs-read            ← read alias → all retained search indices
-tenant_acme-*        ← filtered alias for an enterprise tenant
-
-Rollover trigger: largest primary shard reaches 50 GB OR age > 1 day
-ILM creates the next write index and moves logs-write`}
+            <ContentTable
+              headers={["Name", "Role"]}
+              rows={[
+                { name: "logs-000001", role: "Concrete index and ILM rollover target" },
+                { name: "logs-write", role: "Write alias for the current write index" },
+                { name: "logs-read", role: "Read alias for all retained search indices" },
+                { name: "tenant_acme-*", role: "Filtered alias for an enterprise tenant" },
+              ]}
             />
+            <p>
+              Rollover triggers when the largest primary shard reaches 50 GB or age exceeds 1 day. ILM creates the next write index and moves <code>logs-write</code>.
+            </p>
           </section>
           <section>
             <h3>Cluster State (Master Managed Metadata)</h3>
             <CodeBlock
-              language="text"
-              code={`Cluster state includes:
-  - indices: { name, settings, mappings, aliases }
-  - routing_table: shard_id → [node_ids] (primaries + replicas)
-  - nodes: { id, roles, attributes (tier: hot/warm/cold) }
-  - blocks: read only flags (disk watermark flood stage)
-
-Persisted by the cluster coordination layer and published to participating nodes on each version change.
-Large cluster state (> 10K shards) increases master processing and publication cost, reinforcing why oversharding must be avoided.`}
+              language="yaml"
+              code={`indices: { name, settings, mappings, aliases }
+routing_table: shard_id -> [node_ids] # primaries + replicas
+nodes: { id, roles, attributes (tier: hot/warm/cold) }
+blocks: read only flags (disk watermark flood stage)`}
             />
+            <p>
+              The cluster coordination layer persists cluster state and publishes it to participating nodes on each version change. Large cluster state, above 10K shards, increases master processing and publication cost, reinforcing why oversharding must be avoided.
+            </p>
           </section>
           <section>
             <h3>Snapshot Repository (Amazon S3)</h3>

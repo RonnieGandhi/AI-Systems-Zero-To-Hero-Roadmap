@@ -23,27 +23,29 @@ const capacityRows = [
 
 
 
-const kafkaEventDesign = `Topic: video-uploaded
-  Partitions: 128 (headroom for orchestrator parallelism, the rate is only about 3 events/sec so a handful would carry even 10x)
-  Partition key: video_id (preserves per-video job ordering)
-  Retention: 7 days (replay failed transcodes)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `topic: video-uploaded
+  partitions: 128  # headroom for orchestrator parallelism; about 3 events/sec means a handful would carry even 10x
+  partition_key: video_id  # preserves per-video job ordering
+  retention: 7 days  # replay failed transcodes
+  replication.factor: 3
+  min.insync.replicas: 2
 
-Producer: a small forwarder (Lambda or an SQS consumer) that receives the S3 ObjectCreated notification,
-  since S3 notifications go to SQS, SNS, Lambda or EventBridge and not to Kafka directly,
-  and publishes it enriched with { video_id, s3_key, codec_hint, priority }
-Consumer groups:
-  1. orchestrator: start the Temporal DAG (probe, GOP split, parallel transcode, package)
-  2. status-updater: UPDATE videos SET status to probing, transcoding, packaging, moderating, ready or failed in MySQL
-  3. cdn-purger: invalidate the CDN manifest on transcode-complete
+producer: a small forwarder (Lambda or an SQS consumer) that receives the S3 ObjectCreated notification, since S3 notifications go to SQS, SNS, Lambda or EventBridge and not to Kafka directly, and publishes it enriched with the event below
+  event: "{ video_id, s3_key, codec_hint, priority }"
 
-Topic: transcode-progress (internal): per-segment completion for DAG resume
-Topic: transcode-failed-dlq: poison jobs after 3 retries, then alert ops
+consumer_groups:
+  orchestrator: start the Temporal DAG (probe, GOP split, parallel transcode, package)
+  status-updater: UPDATE videos SET status to probing, transcoding, packaging, moderating, ready or failed in MySQL
+  cdn-purger: invalidate the CDN manifest on transcode-complete
 
-Sync path: presigned upload ACK < 200ms, and processing is fully async
-Async path: workers pull segment jobs from the CPU/GPU pools, idempotent by segment_id
-Lag alert: orchestrator consumer lag > 300s pages on-call and scales the orchestrator workers
-Pool autoscaling: transcode queue depth in Redis, not Kafka lag, drives the CPU and GPU pools`;
+related_topics:
+  transcode-progress: internal per-segment completion for DAG resume
+  transcode-failed-dlq: poison jobs after 3 retries, then alert ops
+
+sync_path: presigned upload ACK < 200ms, and processing is fully async
+async_path: workers pull segment jobs from the CPU/GPU pools, idempotent by segment_id
+lag_alert: orchestrator consumer lag > 300s pages on-call and scales the orchestrator workers
+pool_autoscaling: transcode queue depth in Redis, not Kafka lag, drives the CPU and GPU pools`;
 
 export const content: ProblemContent = {
   slug: "60-video-transcoding-pipeline",
@@ -421,7 +423,7 @@ async function transcodePipeline(videoId: string, s3Key: string): Promise<void> 
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Kafka carries the <code>video-uploaded</code> event to three independent consumer groups, so the orchestrator, the status updater, and the CDN purger never block one another. See <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link> for the partitioning and replication background.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
 
         </div>
@@ -561,10 +563,15 @@ Bucket: video-transcoded (long-term, lifecycle policies)
           <section>
             <h3>Redis: Pipeline State and Queue Management</h3>
             <p>Redis holds the hot, short-lived state: a progress hash per video for the upload UI, one priority sorted set per worker pool, and a heartbeat hash per worker.</p>
-            <CodeBlock language="text" code={`pipeline:{video_id}       (Hash) { status, current_step, transcode_completed, transcode_total, started_at, estimated_completion }
-task_queue:transcode:cpu  (Sorted Set) { task_id: priority_score }
-task_queue:transcode:gpu  (Sorted Set) { task_id: priority_score }
-worker:{worker_id}        (Hash) { status, current_task, last_heartbeat }`} />
+            <ContentTable
+              headers={["Key", "Type", "Value"]}
+              rows={[
+                { Key: "pipeline:{video_id}", Type: "Hash", Value: "{ status, current_step, transcode_completed, transcode_total, started_at, estimated_completion }" },
+                { Key: "task_queue:transcode:cpu", Type: "Sorted Set", Value: "{ task_id: priority_score }" },
+                { Key: "task_queue:transcode:gpu", Type: "Sorted Set", Value: "{ task_id: priority_score }" },
+                { Key: "worker:{worker_id}", Type: "Hash", Value: "{ status, current_task, last_heartbeat }" },
+              ]}
+            />
           </section>
         </div>
       ),

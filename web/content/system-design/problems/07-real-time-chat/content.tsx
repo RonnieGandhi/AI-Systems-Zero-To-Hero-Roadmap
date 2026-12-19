@@ -671,7 +671,7 @@ export const content: ProblemContent = {
             <p>
               Detailed topic layout, partition keys, and consumer group responsibilities:
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -756,7 +756,7 @@ export const content: ProblemContent = {
             <p>
               High-speed in-memory hash keys supporting multiple concurrent devices per user with automatic TTL expiration:
             </p>
-            <CodeBlock language="text" code={`# Active Multi-Device WebSocket Session Registry
+            <CodeBlock language="yaml" code={`# Active Multi-Device WebSocket Session Registry
 Key:    sessions:{user_id}
 Type:   Hash {
   "dev_ios_901": "{ server_id: 'chat-gw-042', connected_at: 1710320000000, last_heartbeat: 1710320030000 }",

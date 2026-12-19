@@ -154,27 +154,26 @@ const kafkaPostEventSchema = `{
   "follower_count": 200
 }`;
 
-const kafkaEventDesign = `Topic: new-posts
-  Partitions: 128
-  Partition key: author_user_id (preserves chronological order per author)
-  Retention: 7 days
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `topic: new-posts
+partitions: 128
+partition_key: author_user_id # preserves chronological order per author
+retention: 7 days
+replication_factor: 3
+min_insync_replicas: 2
 
-Producer: Transactional Outbox Relay / CDC Worker
-  Guarantees: At-least-once delivery from MySQL post_outbox_events table
-  Event Schema: { event_id, post_id, author_user_id, created_at, is_celebrity, follower_count, content_preview }
+producer: Transactional Outbox Relay / CDC Worker
+guarantees: At-least-once delivery from MySQL post_outbox_events table
+event_schema: { event_id, post_id, author_user_id, created_at, is_celebrity, follower_count, content_preview }
 
-Consumer Groups:
-  1. fan-out-workers: Writes post_id pointers into follower Redis sorted set timelines (bypassed for high-follower celebrity accounts)
-  2. notification-workers: Emits push notifications to close friends and high-affinity contacts
-  3. search-indexer: Streams post content into Elasticsearch for full-text discovery
-  Dead Letter Queue: new-posts-dlq after 3 retries, with lag alerts configured for delays above 30 seconds
+consumer_groups:
+  fan-out-workers: "Writes post_id pointers into follower Redis sorted set timelines (bypassed for high-follower celebrity accounts)"
+  notification-workers: "Emits push notifications to close friends and high-affinity contacts"
+  search-indexer: "Streams post content into Elasticsearch for full-text discovery"
+  dlq: "new-posts-dlq after 3 retries, with lag alerts configured for delays above 30 seconds"
 
-Synchronous Ingress Path:
-  Validate payload -> Persist post record and outbox event in MySQL in a single atomic transaction -> Return 201 Created
-
-Asynchronous Outbox and Fan-Out Path:
-  Outbox Publisher polls or tails transaction log -> Publishes event to Kafka -> Fan-out workers query follower graph -> Pipeline idempotent ZADD operations into follower Redis timelines -> Commit Kafka consumer offsets`;
+execution_paths:
+  synchronous: "Validate payload -> Persist post record and outbox event in MySQL in a single atomic transaction -> Return 201 Created"
+  asynchronous: "Outbox Publisher polls or tails transaction log -> Publishes event to Kafka -> Fan-out workers query follower graph -> Pipeline idempotent ZADD operations into follower Redis timelines -> Commit Kafka consumer offsets"`;
 
 export const content: ProblemContent = {
   slug: "06-news-feed-system",
@@ -580,7 +579,7 @@ export const content: ProblemContent = {
             <p>
               The event streaming topology structures message distribution, partition keys, and dead letter handling:
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -667,11 +666,16 @@ Content-Type: application/json
             <p>
               Maintains precomputed post pointer IDs ordered by creation timestamp score:
             </p>
-            <CodeBlock language="text" code={`Key:     feed:{user_id}
-Type:    Sorted Set (ZSET)
-Members: post_id (64-bit integer string, e.g., "1541815603606036480")
-Scores:  timestamp_ms (epoch milliseconds, e.g., 1710320400000)
-Max Cap: 500 entries per user (trimmed via ZREMRANGEBYRANK)`} />
+            <ContentTable
+              headers={["Property", "Value"]}
+              rows={[
+                { property: "Key", value: "feed:{user_id}" },
+                { property: "Type", value: "Sorted Set (ZSET)" },
+                { property: "Members", value: "post_id (64-bit integer string, e.g., \"1541815603606036480\")" },
+                { property: "Scores", value: "timestamp_ms (epoch milliseconds, e.g., 1710320400000)" },
+                { property: "Max Cap", value: "500 entries per user (trimmed via ZREMRANGEBYRANK)" },
+              ]}
+            />
           </section>
 
           <section>
@@ -679,9 +683,7 @@ Max Cap: 500 entries per user (trimmed via ZREMRANGEBYRANK)`} />
             <p>
               Dual-layer storage with Redis sets for fast fan-out queries and Cassandra for durable persistence:
             </p>
-            <CodeBlock language="text" code={`Redis Cache Layer:
-  Key: following:{user_id} -> SET of followed user_id strings
-  Key: followers:{user_id} -> SET of follower user_id strings`} />
+            <p>The Redis cache layer uses <code>following:{"{user_id}"}</code> for a SET of followed user_id strings and <code>followers:{"{user_id}"}</code> for a SET of follower user_id strings.</p>
             <CodeBlock language="sql" code={followersSchema} />
           </section>
 

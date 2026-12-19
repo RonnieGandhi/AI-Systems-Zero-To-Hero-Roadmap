@@ -1,6 +1,6 @@
 import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -518,13 +518,11 @@ export const content: ProblemContent = {
             Telemetry volume grows rapidly in microservice architectures. Calculating raw vs sampled throughput demonstrates why sampling is a core system requirement rather than an optional optimization, because ingesting millions of spans per second without filtering creates unsustainable petabyte-scale storage costs.
           </p>
           <CapacityTable rows={capacityRows} />
-          <CodeBlock language="text" code={`Bandwidth and Processing Calculations:
-1. Ingestion Volume (Sampled):
-   - 500,000 spans/sec x 500 bytes/span = 250 MB/s.
-2. Daily Storage Volume:
-   - 250 MB/s x 86,400 seconds = 21.6 TB per day (raw JSON before compression).
-3. Columnar ClickHouse Compression:
-   - Highly compressed ClickHouse schemas reduce this by ~5–10x, requiring only ~3 TB/day.`} />
+          <FormulaList items={[
+            { label: "Ingestion Volume (Sampled)", formula: String.raw`500{,}000\mathrm{\ spans/sec} \times 500\mathrm{\ bytes/span} = 250\mathrm{\ MB/s}` },
+            { label: "Daily Storage Volume", formula: String.raw`250\mathrm{\ MB/s} \times 86{,}400\mathrm{\ seconds} = 21.6\mathrm{\ TB\ per\ day}`, note: "Raw JSON before compression" },
+            { label: "Columnar ClickHouse Compression", formula: String.raw`21.6\mathrm{\ TB/day} \div (5\text{--}10) \approx 3\mathrm{\ TB/day}`, note: "Highly compressed ClickHouse schemas reduce this by ~5–10x" },
+          ]} />
         </div>
       ),
     },
@@ -559,16 +557,19 @@ export const content: ProblemContent = {
             <p>
               Distributed tracing relies on passing trace context across process boundaries. When an upstream service initiates an outbound call, the instrumentation SDK generates a globally unique <code>trace_id</code> and a local <code>span_id</code>, then injects metadata into the transport layer following the W3C Trace Context standard.
             </p>
-            <CodeBlock language="text" code={`W3C traceparent structure:
-traceparent: {version}-{trace-id}-{parent-span-id}-{trace-flags}
-Example:     00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
-
-- version: 2 hex characters (currently 00).
-- trace-id: 32 hex characters (globally unique per request flow).
-- parent-span-id: 16 hex characters (identifies the caller's active span).
-- trace-flags: 8-bit bitmap (01 indicates the trace is marked for sampling).`} />
+            <p>The W3C traceparent structure is <code>traceparent: {"{version}"}-{"{trace-id}"}-{"{parent-span-id}"}-{"{trace-flags}"}</code>.</p>
+            <CodeBlock language="http" code={`traceparent: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01`} />
+            <ContentTable
+              headers={["Field", "Format and meaning"]}
+              rows={[
+                { field: "version", format: "2 hex characters (currently 00)" },
+                { field: "trace-id", format: "32 hex characters (globally unique per request flow)" },
+                { field: "parent-span-id", format: "16 hex characters (identifies the caller&apos;s active span)" },
+                { field: "trace-flags", format: "8-bit bitmap (01 indicates the trace is marked for sampling)" },
+              ]}
+            />
             <p>
-              Upon receiving the request, the downstream service extracts the <code>traceparent</code> header, preserves the <code>trace_id</code>, and instantiates a child span whose parent reference points directly to the caller's <code>span_id</code>.
+              Upon receiving the request, the downstream service extracts the <code>traceparent</code> header, preserves the <code>trace_id</code>, and instantiates a child span whose parent reference points directly to the caller&apos;s <code>span_id</code>.
             </p>
           </section>
 

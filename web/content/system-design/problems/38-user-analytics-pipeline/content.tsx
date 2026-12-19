@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
@@ -102,14 +102,14 @@ events
 // The sink stages the completed window, trims it to the top 100 members, and
 // atomically replaces top_pages:{site_id} so the API exposes the latest window only.`;
 
-const sparkEtlCode = `Hourly job for hour H, started at H+5 minutes so events delayed up to the 5-minute tolerance have reached S3:
-1. Read raw event Parquet partitions from S3 for hours H-2 to H, partitioned by time and site bucket. Re-reading the previous 2 hours stitches sessions that cross an hour boundary (30-minute gap) and folds in late events.
-2. Deduplicate by (site_id, event_id).
-3. Reconstruct user sessions by grouping events by site_id and client_id, ordering by event timestamp, splitting sessions when inactivity exceeds 30 minutes, and calculating total session duration and page depth.
-4. Compute funnel and retention aggregations across configured conversion journeys.
-5. Materialize daily pre-aggregations, such as pageview rollups grouped by country and device type.
-6. Write the deduplicated events and the recomputed session rows into ClickHouse, replacing the affected hours.
-Nightly: run compaction that merges small files into 128 to 256 MB Parquet blocks in S3.`;
+const sparkEtlSteps = [
+  "Read raw event Parquet partitions from S3 for hours H-2 to H, partitioned by time and site bucket. Re-reading the previous 2 hours stitches sessions that cross an hour boundary (30-minute gap) and folds in late events.",
+  "Deduplicate by (site_id, event_id).",
+  "Reconstruct user sessions by grouping events by site_id and client_id, ordering by event timestamp, splitting sessions when inactivity exceeds 30 minutes, and calculating total session duration and page depth.",
+  "Compute funnel and retention aggregations across configured conversion journeys.",
+  "Materialize daily pre-aggregations, such as pageview rollups grouped by country and device type.",
+  "Write the deduplicated events and the recomputed session rows into ClickHouse, replacing the affected hours.",
+];
 
 const clickhouseSchemaCode = `CREATE TABLE events (
     event_date    Date,
@@ -266,51 +266,11 @@ top_pages:{site_id}:
   ttl_seconds: 120
   update: "stage completed window, trim to top 100, then atomically replace top_pages:{site_id}"`;
 
-const sessionStitchCode = `Session Definition: A sequence of user interactions within a site containing no inactivity gap greater than 30 minutes.
-
-Flink Session Windowing:
-1. Group incoming events by site_id and client_id using Flink session windows with a 30-minute inactivity gap.
-2. Advance event time watermarks with a 5-minute bounded-out-of-orderness tolerance, then keep window state available for the separately configured allowed lateness.
-   A session closes only after its 30-minute gap plus the 5-minute tolerance, so the streaming session output trails by about 35 minutes. That is why live dashboards show active users and rates, and session metrics come from the hourly batch.
-
-Late Event Edge Case:
-- Condition: Mobile events arriving after the watermark has advanced beyond the session window.
-- Streaming impact: Events arriving within the configured 5-minute allowed-lateness period can update or merge an existing session. Events arriving after window state has been cleaned up may form a separate session or be routed to a late-event stream. In this scenario we assume late events beyond the allowed lateness inflate real time session counts by about 1%.
-- Batch mitigation: Hourly Spark jobs re-stitch raw S3 events using true event timestamps to reconcile accurate historical session counts.`;
-
-const beaconCode = `Problem: Client browsers often terminate or navigate away before asynchronous requests complete, causing lost exit events.
-
-Delivery Mechanisms and Fallbacks:
-1. Primary transport (navigator.sendBeacon): Queues an HTTP POST asynchronously without blocking page navigation. A successful return means the browser accepted the payload for transfer, not that the analytics server acknowledged it. Browser implementations also limit the queued payload size to roughly 64 KiB.
-2. Page lifecycle guidance: Flush on visibilitychange when the document becomes hidden, with pagehide as a fallback, rather than relying on unload or beforeunload.
-3. Fallback transport 1 (Pixel Tracking): Sends an HTTP GET request to /pixel.gif with encoded event parameters. It can work in some browser contexts but may be blocked by content blockers and privacy tooling.
-4. Fallback transport 2 (Durable Client Buffer): The web SDK saves unconfirmed events in browser storage and the mobile SDK uses app-local durable storage. Buffered batches retry when the application becomes active and connectivity returns.
-5. Tolerance threshold: Treat 2% to 5% event loss as an explicit product-level tolerance for this scenario rather than an industry-wide guarantee. Stronger requirements should use durable client queues, event IDs, and retry semantics.`;
-
-const hyperloglogCode = `Problem: Counting distinct active users across 50,000 corporate websites in real time creates massive memory bottlenecks if tracking raw sets.
-
-Flink + HyperLogLog (HLL) Solution:
-1. Write: The Flink keyed window maintains an HLL-style sketch per site and one-minute bucket. Each client_id updates the sketch instead of materializing the full distinct-user set.
-2. Read: The window aggregate emits an estimated distinct-user count to Redis as active_users:{site_id}, with a 120-second TTL so stale live metrics expire naturally.
-3. Accuracy: HyperLogLog provides an approximate distinct count with a standard relative error of approximately 0.81% for the canonical configuration.
-4. Memory efficiency: A dense HyperLogLog sketch (the Redis form) consumes at most about 12 KB regardless of cardinality, and sketches from different workers or minutes can be merged.
-5. Scale footprint: One active minute bucket for 50,000 customer sites multiplied by 12 KB yields roughly 600 MB before allocator and replication overhead. Retaining 60 minute buckets would require roughly 36 GB before overhead, so retention policy directly affects state sizing.
-
-Alternative Redis-native implementation:
-PFADD active_users:{site_id}:{minute} {client_id}
+const hyperloglogRedisCode = `PFADD active_users:{site_id}:{minute} {client_id}
 EXPIRE active_users:{site_id}:{minute} 120
 PFCOUNT active_users:{site_id}:{minute}`;
 
-const eventTimeCode = `Dashboard Query: SELECT COUNT(*) FROM events WHERE timestamp > NOW() - INTERVAL 1 HOUR
-
-Case 1 (Processing Time): Count events at the moment they reach the ingestion collector.
-- Advantage: Stable output because historical numbers never shift retroactively. The Flink speed layer uses this model so live counters stay fresh.
-- Disadvantage: Inaccurate because delayed mobile events are attributed to the wrong time window.
-
-Case 2 (Event Time): Count events using the client side recorded creation timestamp.
-- Advantage: Provides more faithful historical attribution based on when the user action occurred, subject to timestamp quality, clock skew, duplicates, and the configured lateness policy.
-- Disadvantage: Dynamic shifting occurs because metrics for the latest hour update as delayed events arrive.
-- Operational convention: The batch layer uses event time. The hourly job starts 5 minutes after the hour, and historical reports show the current and previous hour as provisional because later runs can still fold in late events.`;
+const eventTimeQuery = `SELECT COUNT(*) FROM events WHERE timestamp > NOW() - INTERVAL 1 HOUR`;
 
 const clickhouseFunnelSql = `-- Conversion Funnel Analysis across User Journeys
 -- ClickHouse windowFunnel() evaluates multi step conversion chains in a vectorized scan
@@ -336,18 +296,6 @@ FROM (
   GROUP BY site_id, client_id
 );
 -- Query latency depends on filtering, grouping cardinality, data volume, and cluster resources`;
-
-const gdprCode = `GDPR, CCPA, and Erasure Compliance:
-1. Consent and Opt-Out: Suppress client SDK telemetry collection where consent is the required legal basis until the applicable consent signal is granted.
-2. Right to Erasure: Publish user deletion requests keyed by site_id and client_id to the dedicated deletion_requests Kafka topic so downstream storage and analytical consumers can apply the same erasure decision. Raw Kafka topics use bounded retention, so directly identifying fields should be minimized before publication or retained only for the documented short retention period.
-3. Managing Immutable S3 Parquet Storage:
-   - Challenge: Deleting a single client record directly in Parquet requires rewriting affected partition files.
-   - Solution: Mark deleted identifiers in ClickHouse immediately so analytical queries exclude them, then run background S3 rewrite jobs on a cadence that satisfies the applicable erasure SLA. Weekly is an illustrative cadence, not a universal compliance requirement.
-
-Tracking Alternatives:
-1. First-Party Cookies: Set tracking identifiers strictly on the host domain, which remains durable within the browser but clears if the user switches browsers.
-2. Server-Side Collection: Route analytics payloads through the customer origin server instead of direct browser endpoints, reducing client side ad-blocker suppression.
-3. Privacy-First Aggregate Analytics: Record aggregate pageview counts without storing unique client fingerprints or IP addresses. This can reduce privacy exposure and may change consent obligations depending on jurisdiction and implementation, but it does not universally eliminate legal requirements.`;
 
 const kafkaEventDesignYaml = `# Central Kafka Cluster Topic Topology and Consumer Groups
 topics:
@@ -701,17 +649,18 @@ export const content: ProblemContent = {
             With 100 billion events generated daily, sizing Kafka ingestion pipelines, network bandwidth, and columnar storage tiers is essential before designing the query layer:
           </p>
           <CapacityTable rows={capacityRows} />
-          <CodeBlock language="text" code={`I/O and Bandwidth Derivations:
-- Global Ingestion rate: 100,000,000,000 events / 86,400 sec = ~1,157,400 events/sec average.
-- Network Bandwidth: 1.2M events/sec x 500 bytes = 600 MB/s network ingestion rate.
-- Storage Calculations (Raw Events):
-  - 600 MB/s x 86,400 sec = 51.84 TB raw logs per day.
-  - 90-Day Raw Storage Footprint: 51.84 TB x 90 = ~4.67 Petabytes (4.5 PB planning figure).
-- Lake and OLAP sizes depend on compression, so both are stated assumptions:
-  - S3 Parquet at 5x: 4.5 PB / 5 = ~0.9 PB.
-  - ClickHouse at 10x: 4.5 PB / 10 = ~450 TB per replica.
-- Kafka (enriched_events): 600 MB/s x 3 days x 86,400 = ~155 TB, x3 replication = ~467 TB.
-- Hot tenant: a partition carrying more than 10 MB/s (about 20K events/s, twice the 4.7 MB/s average) gets salted.`} />
+          <h3>I/O and Bandwidth Derivations</h3>
+          <FormulaList items={[
+            { label: "Global ingestion rate", formula: String.raw`\frac{100{,}000{,}000{,}000\ \text{events}}{86{,}400\ \text{sec}} \approx 1{,}157{,}400\ \text{events/sec average}` },
+            { label: "Network bandwidth", formula: String.raw`1.2\text{M events/sec} \times 500\ \text{bytes} = 600\ \text{MB/s network ingestion rate}` },
+            { label: "Raw logs per day", formula: String.raw`600\ \text{MB/s} \times 86{,}400\ \text{sec} = 51.84\ \text{TB}` },
+            { label: "90-day raw storage footprint", formula: String.raw`51.84\ \text{TB} \times 90 \approx 4.67\ \text{PB}`, note: "4.5 PB planning figure." },
+            { label: "S3 Parquet at 5x", formula: String.raw`4.5\ \text{PB} \div 5 \approx 0.9\ \text{PB}` },
+            { label: "ClickHouse at 10x", formula: String.raw`4.5\ \text{PB} \div 10 \approx 450\ \text{TB per replica}` },
+            { label: "Kafka (enriched_events)", formula: String.raw`600\ \text{MB/s} \times 3\ \text{days} \times 86{,}400 \approx 155\ \text{TB}`, note: "3x replication = ~467 TB." },
+          ]} />
+          <p>Lake and OLAP sizes depend on compression, so both are stated assumptions.</p>
+          <p><strong>Hot tenant:</strong> a partition carrying more than 10 MB/s (about 20K events/s, twice the 4.7 MB/s average) gets salted.</p>
         </div>
       ),
     },
@@ -755,7 +704,7 @@ export const content: ProblemContent = {
             <p>
               Apache Flink consumes the enriched event stream from Kafka, deduplicates the tenant-scoped (site_id, event_id) pair within a bounded retention horizon, and executes tumbling and sliding windows to maintain live counters. All three live counters use processing time so they never wait for a watermark. Event-time accuracy for late mobile events comes from the hourly Spark job, and event-time session windows are used only where a streaming session view is required:
             </p>
-            <CodeBlock language="text" code={flinkStreamProcessingCode} />
+            <CodeBlock language="java" code={flinkStreamProcessingCode} />
           </section>
 
           <section>
@@ -763,7 +712,9 @@ export const content: ProblemContent = {
             <p>
               Apache Spark pulls event partitions from S3 on an hourly cadence and executes multi pass calculations that need broader temporal context. It also loads the deduplicated result into ClickHouse:
             </p>
-            <CodeBlock language="text" code={sparkEtlCode} />
+            <p>The hourly job for hour H starts at H+5 minutes so events delayed up to the 5-minute tolerance have reached S3:</p>
+            <ol>{sparkEtlSteps.map((step) => <li key={step}>{step}</li>)}</ol>
+            <p><strong>Nightly:</strong> run compaction that merges small files into 128 to 256 MB Parquet blocks in S3.</p>
           </section>
 
           <section>
@@ -869,7 +820,17 @@ export const content: ProblemContent = {
             <p>
               Out-of-order events from mobile devices and spotty networks make it difficult to determine when a user session concludes. The pipeline coordinates Flink session windows with event time, watermarks, and an explicit allowed-lateness policy.
             </p>
-            <CodeBlock language="text" code={sessionStitchCode} />
+            <p><strong>Session Definition:</strong> A sequence of user interactions within a site containing no inactivity gap greater than 30 minutes.</p>
+            <ol>
+              <li>Group incoming events by <code>site_id</code> and <code>client_id</code> using Flink session windows with a 30-minute inactivity gap.</li>
+              <li>Advance event time watermarks with a 5-minute bounded-out-of-orderness tolerance, then keep window state available for the separately configured allowed lateness. A session closes only after its 30-minute gap plus the 5-minute tolerance, so the streaming session output trails by about 35 minutes. That is why live dashboards show active users and rates, and session metrics come from the hourly batch.</li>
+            </ol>
+            <h4>Late Event Edge Case</h4>
+            <ul>
+              <li><strong>Condition</strong>: Mobile events arriving after the watermark has advanced beyond the session window.</li>
+              <li><strong>Streaming impact</strong>: Events arriving within the configured 5-minute allowed-lateness period can update or merge an existing session. Events arriving after window state has been cleaned up may form a separate session or be routed to a late-event stream. In this scenario we assume late events beyond the allowed lateness inflate real time session counts by about 1%.</li>
+              <li><strong>Batch mitigation</strong>: Hourly Spark jobs re-stitch raw S3 events using true event timestamps to reconcile accurate historical session counts.</li>
+            </ul>
           </section>
 
           <section>
@@ -877,7 +838,13 @@ export const content: ProblemContent = {
             <p>
               When a user abruptly closes a browser tab, pending asynchronous HTTP requests are often cancelled. The client SDK deploys background delivery methods and persistent local buffers to reduce telemetry loss during page lifecycle transitions:
             </p>
-            <CodeBlock language="text" code={beaconCode} />
+            <ol>
+              <li><strong>Primary transport (<code>navigator.sendBeacon</code>)</strong>: Queues an HTTP POST asynchronously without blocking page navigation. A successful return means the browser accepted the payload for transfer, not that the analytics server acknowledged it. Browser implementations also limit the queued payload size to roughly 64 KiB.</li>
+              <li><strong>Page lifecycle guidance</strong>: Flush on <code>visibilitychange</code> when the document becomes hidden, with <code>pagehide</code> as a fallback, rather than relying on <code>unload</code> or <code>beforeunload</code>.</li>
+              <li><strong>Fallback transport 1 (Pixel Tracking)</strong>: Sends an HTTP GET request to <code>/pixel.gif</code> with encoded event parameters. It can work in some browser contexts but may be blocked by content blockers and privacy tooling.</li>
+              <li><strong>Fallback transport 2 (Durable Client Buffer)</strong>: The web SDK saves unconfirmed events in browser storage and the mobile SDK uses app-local durable storage. Buffered batches retry when the application becomes active and connectivity returns.</li>
+              <li><strong>Tolerance threshold</strong>: Treat 2% to 5% event loss as an explicit product-level tolerance for this scenario rather than an industry-wide guarantee. Stronger requirements should use durable client queues, event IDs, and retry semantics.</li>
+            </ol>
           </section>
 
           <section>
@@ -885,7 +852,19 @@ export const content: ProblemContent = {
             <p>
               Maintaining exact distinct user sets in memory across tens of thousands of client websites creates severe memory bottlenecks. The system deploys Redis HyperLogLog for probabilistic cardinalities:
             </p>
-            <CodeBlock language="text" code={hyperloglogCode} />
+            <p>Counting distinct active users across 50,000 corporate websites in real time creates massive memory bottlenecks if tracking raw sets. Flink + HyperLogLog (HLL) solves this as follows:</p>
+            <ol>
+              <li><strong>Write</strong>: The Flink keyed window maintains an HLL-style sketch per site and one-minute bucket. Each <code>client_id</code> updates the sketch instead of materializing the full distinct-user set.</li>
+              <li><strong>Read</strong>: The window aggregate emits an estimated distinct-user count to Redis as <code>active_users:{"{site_id}"}</code>, with a 120-second TTL so stale live metrics expire naturally.</li>
+              <li><strong>Accuracy</strong>: HyperLogLog provides an approximate distinct count with a standard relative error of approximately 0.81% for the canonical configuration.</li>
+              <li><strong>Memory efficiency</strong>: A dense HyperLogLog sketch (the Redis form) consumes at most about 12 KB regardless of cardinality, and sketches from different workers or minutes can be merged.</li>
+            </ol>
+            <FormulaList items={[
+              { label: "One active minute bucket", formula: String.raw`50{,}000\ \text{sites} \times 12\ \text{KB} \approx 600\ \text{MB}`, note: "Before allocator and replication overhead." },
+              { label: "Retaining 60 minute buckets", formula: String.raw`60 \times 600\ \text{MB} \approx 36\ \text{GB}`, note: "Before overhead. Retention policy directly affects state sizing." },
+            ]} />
+            <p>Alternative Redis-native implementation:</p>
+            <CodeBlock language="bash" code={hyperloglogRedisCode} />
           </section>
 
           <section>
@@ -907,7 +886,24 @@ export const content: ProblemContent = {
             <p>
               Balancing dashboard update immediacy against historical analytical precision requires clear delineation between processing time and event time:
             </p>
-            <CodeBlock language="text" code={eventTimeCode} />
+            <p>Dashboard query:</p>
+            <CodeBlock language="sql" code={eventTimeQuery} />
+            <ContentTable
+              headers={["Time model", "Advantage", "Disadvantage"]}
+              rows={[
+                {
+                  "Time model": "Processing Time: Count events at the moment they reach the ingestion collector.",
+                  Advantage: "Stable output because historical numbers never shift retroactively. The Flink speed layer uses this model so live counters stay fresh.",
+                  Disadvantage: "Inaccurate because delayed mobile events are attributed to the wrong time window.",
+                },
+                {
+                  "Time model": "Event Time: Count events using the client side recorded creation timestamp.",
+                  Advantage: "Provides more faithful historical attribution based on when the user action occurred, subject to timestamp quality, clock skew, duplicates, and the configured lateness policy.",
+                  Disadvantage: "Dynamic shifting occurs because metrics for the latest hour update as delayed events arrive.",
+                },
+              ]}
+            />
+            <p><strong>Operational convention:</strong> The batch layer uses event time. The hourly job starts 5 minutes after the hour, and historical reports show the current and previous hour as provisional because later runs can still fold in late events.</p>
           </section>
         </div>
       ),
@@ -926,7 +922,18 @@ export const content: ProblemContent = {
             <p>
               Privacy regulations require systems to erase individual user histories upon request, presenting significant challenges for append only columnar files stored in S3:
             </p>
-            <CodeBlock language="text" code={gdprCode} />
+            <h4>GDPR, CCPA, and Erasure Compliance</h4>
+            <ol>
+              <li><strong>Consent and Opt-Out</strong>: Suppress client SDK telemetry collection where consent is the required legal basis until the applicable consent signal is granted.</li>
+              <li><strong>Right to Erasure</strong>: Publish user deletion requests keyed by <code>site_id</code> and <code>client_id</code> to the dedicated <code>deletion_requests</code> Kafka topic so downstream storage and analytical consumers can apply the same erasure decision. Raw Kafka topics use bounded retention, so directly identifying fields should be minimized before publication or retained only for the documented short retention period.</li>
+              <li><strong>Managing Immutable S3 Parquet Storage</strong>: Deleting a single client record directly in Parquet requires rewriting affected partition files. Mark deleted identifiers in ClickHouse immediately so analytical queries exclude them, then run background S3 rewrite jobs on a cadence that satisfies the applicable erasure SLA. Weekly is an illustrative cadence, not a universal compliance requirement.</li>
+            </ol>
+            <h4>Tracking Alternatives</h4>
+            <ol>
+              <li><strong>First-Party Cookies</strong>: Set tracking identifiers strictly on the host domain, which remains durable within the browser but clears if the user switches browsers.</li>
+              <li><strong>Server-Side Collection</strong>: Route analytics payloads through the customer origin server instead of direct browser endpoints, reducing client side ad-blocker suppression.</li>
+              <li><strong>Privacy-First Aggregate Analytics</strong>: Record aggregate pageview counts without storing unique client fingerprints or IP addresses. This can reduce privacy exposure and may change consent obligations depending on jurisdiction and implementation, but it does not universally eliminate legal requirements.</li>
+            </ol>
           </section>
 
           <section>

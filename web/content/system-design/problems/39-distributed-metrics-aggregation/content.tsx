@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Hosts reporting", calculation: "Given workload assumption", value: "500K" },
@@ -544,75 +544,71 @@ export const content: ProblemContent = {
             <p>
               Standard relational databases struggle under massive append volume and wide time-range aggregations. Specialized time series engines use append oriented write paths and compressed time series blocks. Prometheus style engines commonly use delta-of-delta timestamp encoding and XOR floating point compression, while exact storage internals vary by engine:
             </p>
-            <CodeBlock language="text" code={`Relational Database Limitations (such as PostgreSQL):
-  At 10M inserts per second, write-ahead logs and B-tree indexes saturate disk I/O bandwidth.
-  Evaluating "avg cpu for last 6 hours across 1,000 hosts" triggers full table scans lasting minutes.
-
-Specialized Time Series Engine (VictoriaMetrics, InfluxDB, Cortex, or Mimir):
-  1. High write throughput through append-oriented write paths and compressed time-series block layouts.
-  2. Prometheus-style object-store TSDBs organize data into time-bounded blocks, with exact block and chunk behavior varying by engine.
-  3. High-density compression can use delta-of-delta timestamps and XOR float encoding, with ~1.5 bytes per sample treated as an illustrative target rather than a universal guarantee.
-  4. Background compaction and automatic downsampling organize historical retention tiers.`} />
+            <p>At 10M inserts per second, PostgreSQL write-ahead logs and B-tree indexes can saturate disk I/O. A query for average CPU over six hours across 1,000 hosts can also require a large table scan.</p>
+            <p>Specialized engines such as VictoriaMetrics, InfluxDB, Cortex, and Mimir address this workload in four ways:</p>
+            <ul>
+              <li>Append-oriented writes and compressed time-series blocks support high ingestion rates.</li>
+              <li>Object-store TSDBs organize samples into time-bounded blocks. Exact block and chunk behavior depends on the engine.</li>
+              <li>Delta-of-delta timestamps and XOR floating-point encoding reduce storage. The roughly 1.5 bytes per sample figure is an illustrative target, not a universal guarantee.</li>
+              <li>Background compaction and downsampling move older data into cheaper retention tiers.</li>
+            </ul>
           </section>
           <section>
             <h3>Tiered Downsampling Strategy</h3>
             <p>
               Recent telemetry demands fine grained resolution for active troubleshooting, whereas long term trend analysis requires only coarse aggregate statistics. Scheduled compaction jobs downsample historical data into progressive rollup tiers:
             </p>
-            <CodeBlock language="text" code={`Resolution Tiers:
-  Raw (10-second intervals):  Retained for 30 days  (Full operational detail for active debugging)
-  1-minute rollups:           Retained for 6 months (6x fewer points)
-  1-hour rollups:             Retained for 2 years  (360x fewer points)
-  1-day rollups:              Retained for 5 years  (8,640x fewer points)
-
-Compressed payload at 1.5 bytes per value, one value per point: ~81 TB
-  Raw 30d: 10M points/sec x 1.5 bytes x 30 days ≈ 39 TB
-  1-minute 6mo: (100M series / 60s) x 1.5 bytes x 180 days ≈ 39 TB
-  1-hour 2y: (100M series / 3600s) x 1.5 bytes x 730 days ≈ 2.6 TB
-  1-day 5y: (100M series / 86400s) x 1.5 bytes x 1,825 days ≈ 0.27 TB
-
-Rollup points keep 4 values (average, min, max, count), so the rollup tiers cost 4x:
-  39 TB raw + 4 x (39 + 2.6 + 0.27) TB ≈ 206 TB
-  + ~25% for label indexes and block metadata ≈ 257 TB
-  x 2 for compaction and growth headroom ≈ 515 TB, budgeted as ~500 TB
-  No 3x replication factor: S3 already replicates blocks, and only the last 2 hours live on 3 ingesters.
-Comparison: retaining the same 10M points/sec at raw resolution for 5 years would take about 10M x 1.5 bytes x 157.7M seconds ≈ 2.4 PB compressed before labels, or about 25 PB at the 16-byte logical size.`} />
+            <ContentTable headers={["Resolution", "Retention", "Purpose"]} rows={[
+              { Resolution: "Raw, 10 seconds", Retention: "30 days", Purpose: "Full detail for active debugging" },
+              { Resolution: "1-minute rollups", Retention: "6 months", Purpose: "6x fewer points" },
+              { Resolution: "1-hour rollups", Retention: "2 years", Purpose: "360x fewer points" },
+              { Resolution: "1-day rollups", Retention: "5 years", Purpose: "8,640x fewer points" },
+            ]} />
+            <p>At 1.5 bytes per value and one value per point, the four tiers require about 81 TB before multi-aggregate rollups:</p>
+            <FormulaList items={[
+              { label: "Raw, 30 days", formula: String.raw`10\mathrm{M} \times 1.5\ \mathrm{bytes} \times 30\ \mathrm{days} \approx 39\ \mathrm{TB}` },
+              { label: "1 minute, 6 months", formula: String.raw`(100\mathrm{M} / 60\mathrm{s}) \times 1.5\ \mathrm{bytes} \times 180\ \mathrm{days} \approx 39\ \mathrm{TB}` },
+              { label: "1 hour, 2 years", formula: String.raw`(100\mathrm{M} / 3600\mathrm{s}) \times 1.5\ \mathrm{bytes} \times 730\ \mathrm{days} \approx 2.6\ \mathrm{TB}` },
+              { label: "1 day, 5 years", formula: String.raw`(100\mathrm{M} / 86400\mathrm{s}) \times 1.5\ \mathrm{bytes} \times 1825\ \mathrm{days} \approx 0.27\ \mathrm{TB}` },
+            ]} />
+            <p>Rollup points retain average, minimum, maximum, and count, so the rollup tiers cost four times as much. The resulting budget is about 206 TB. Adding roughly 25% for indexes and metadata gives about 257 TB, and 2x compaction and growth headroom gives a working budget of about 500 TB.</p>
+            <p>S3 already replicates blocks, so there is no additional 3x storage multiplier. Only the last two hours live on three ingesters. Retaining the same raw samples for five years would require about 2.4 PB compressed before labels, or about 25 PB at the 16-byte logical size.</p>
           </section>
           <section>
             <h3>Query Routing Across Rollup Tiers</h3>
             <p>
               The query frontend chooses a tier from the query step, not from the age of the data. It reads the coarsest tier whose resolution is no coarser than the step, and it only uses raw data when the window is covered by the 30-day raw retention. This keeps every panel near a thousand points per series regardless of how wide the time range is.
             </p>
-            <CodeBlock language="text" code={`Points per series by tier for a 90-day window:
-  Raw 10s:   90 x 8,640 = 777,600 points (and raw is retained only 30 days)
-  1 minute:  90 x 1,440 = 129,600 points
-  1 hour:    90 x 24    = 2,160 points
-
-Rule: panel step = window / ~1000 pixels.
-  1 hour window  -> step 4s   -> raw 10s tier
-  6 hour window  -> step 22s  -> raw 10s tier
-  30 day window  -> step ~43m -> 1-minute tier (1-hour is coarser than the step)
-  90 day window  -> step ~2h  -> 1-hour tier
-If the chosen tier is behind (builder lag), fall back to the next finer tier for the missing gap.`} />
+            <ContentTable headers={["Resolution", "Retention", "Purpose"]} rows={[
+              { Resolution: "Raw, 10 seconds", Retention: "30 days", Purpose: "Full detail for active debugging" },
+              { Resolution: "1-minute rollups", Retention: "6 months", Purpose: "6x fewer points" },
+              { Resolution: "1-hour rollups", Retention: "2 years", Purpose: "360x fewer points" },
+              { Resolution: "1-day rollups", Retention: "5 years", Purpose: "8,640x fewer points" },
+            ]} />
+            <p>At 1.5 bytes per value and one value per point, the four tiers require about 81 TB before multi-aggregate rollups:</p>
+            <FormulaList items={[
+              { label: "Raw, 30 days", formula: String.raw`10\mathrm{M} \times 1.5\ \mathrm{bytes} \times 30\ \mathrm{days} \approx 39\ \mathrm{TB}` },
+              { label: "1 minute, 6 months", formula: String.raw`(100\mathrm{M} / 60\mathrm{s}) \times 1.5\ \mathrm{bytes} \times 180\ \mathrm{days} \approx 39\ \mathrm{TB}` },
+              { label: "1 hour, 2 years", formula: String.raw`(100\mathrm{M} / 3600\mathrm{s}) \times 1.5\ \mathrm{bytes} \times 730\ \mathrm{days} \approx 2.6\ \mathrm{TB}` },
+              { label: "1 day, 5 years", formula: String.raw`(100\mathrm{M} / 86400\mathrm{s}) \times 1.5\ \mathrm{bytes} \times 1825\ \mathrm{days} \approx 0.27\ \mathrm{TB}` },
+            ]} />
+            <p>Rollup points retain average, minimum, maximum, and count, so the rollup tiers cost four times as much. The resulting budget is about 206 TB. Adding roughly 25% for indexes and metadata gives about 257 TB, and 2x compaction and growth headroom gives a working budget of about 500 TB.</p>
+            <p>S3 already replicates blocks, so there is no additional 3x storage multiplier. Only the last two hours live on three ingesters. Retaining the same raw samples for five years would require about 2.4 PB compressed before labels, or about 25 PB at the 16-byte logical size.</p>
           </section>
           <section>
             <h3>Mitigating Cardinality Explosion</h3>
             <p>
               Cardinality explosion occurs when dynamic metadata values, such as customer identifiers or request IDs, are assigned to metric labels. Because every unique label combination generates an independent time series, runaway cardinality rapidly exhausts index memory and crashes ingestion workers:
             </p>
-            <CodeBlock language="text" code={`Problem Mechanics:
-  Each unique request_id creates an entirely new time series.
-  10,000 requests/sec * 86,400 sec/day = 864M potential unique time series per day in the worst case when every request_id is new.
-
-System Impact:
-  Ingester out-of-memory crashes, unbounded index expansion, and query timeouts.
-
-Mitigation Strategies:
-  1. Label cardinality limits: Reject metrics exceeding 10,000 unique values per label key.
-  2. Ingestion relabeling: Drop or hash high-cardinality metadata fields before indexing.
-  3. Active series caps: 1M active series per tenant and 100,000 per metric name, so one metric cannot consume a whole tenant quota.
-  4. Proactive monitoring: Track top metrics by series creation velocity and alert operators.
-  5. Cost per series: about 8 KB of memory per replica, so 1M runaway series cost about 24 GB across 3 ingesters.`} />
+            <p>Each unique <code>request_id</code> creates a new time series. If every request ID is new, 10,000 requests per second can create 864M potential series per day. This can exhaust ingester memory, expand the index without bound, and time out queries.</p>
+            <p>The platform limits that damage in four ways:</p>
+            <ol>
+              <li>Reject metrics that exceed 10,000 unique values for one label key.</li>
+              <li>Drop or hash high-cardinality metadata before indexing.</li>
+              <li>Cap active series at 1M per tenant and 100,000 per metric name so one metric cannot consume the tenant quota.</li>
+              <li>Track the fastest-growing metrics and alert operators on unusual series creation.</li>
+            </ol>
+            <p>Each series costs about 8 KB of memory per replica, so 1M runaway series cost about 24 GB across 3 ingesters.</p>
           </section>
           <section>
             <h3>Kafka Buffer for Spike Absorption</h3>
@@ -671,31 +667,30 @@ Mitigation Strategies:
             <p>
               Each tenant scoped time series is identified by a deterministic hash of the tenant ID and canonically sorted label pairs and stored in a sequence of compressed two-hour logical blocks. Physical chunk sizes vary by storage engine. The hash is a routing identifier rather than a guaranteed unique primary key, so the index retains enough canonical label data to detect and resolve rare hash collisions:
             </p>
-            <CodeBlock language="text" code={`Series Definition:
-  cpu_usage{host="h1", region="us-east", env="prod"}
-
-Storage Representation:
-  Series ID: hash(tenant_id + canonical_sorted_labels) = 0xABCD1234
-  Logical Block: 2-hour immutable block containing up to 720 samples at 10-second resolution
-    Physical chunks inside the block may be smaller depending on the storage engine
-    Timestamps: Delta-of-delta integer compression (Gorilla-style encoding)
-    Values: XOR double-precision floating point compression
-  Compression Efficiency: Approximately 1.37 to 1.5 bytes per recorded sample as an illustrative target for well-compressing numeric series`} />
+            <ContentTable headers={["Resolution", "Points in a 90-day window"]} rows={[
+              { Resolution: "Raw, 10 seconds", "Points in a 90-day window": "90 x 8,640 = 777,600 points. Raw is retained for only 30 days." },
+              { Resolution: "1 minute", "Points in a 90-day window": "90 x 1,440 = 129,600 points" },
+              { Resolution: "1 hour", "Points in a 90-day window": "90 x 24 = 2,160 points" },
+            ]} />
+            <p>Panel step is approximately window divided by 1,000 pixels. The frontend selects the coarsest tier that is no coarser than that step:</p>
+            <ContentTable headers={["Window", "Approximate step", "Selected tier"]} rows={[
+              { Window: "1 hour", "Approximate step": "4 seconds", "Selected tier": "Raw, 10 seconds" },
+              { Window: "6 hours", "Approximate step": "22 seconds", "Selected tier": "Raw, 10 seconds" },
+              { Window: "30 days", "Approximate step": "43 minutes", "Selected tier": "1-minute rollups. One-hour data is coarser than the step." },
+              { Window: "90 days", "Approximate step": "2 hours", "Selected tier": "1-hour rollups" },
+            ]} />
+            <p>If the selected tier is behind because its builder has not caught up, the query falls back to the next finer tier for the missing interval.</p>
           </section>
           <section>
             <h3>Inverted Postings Index for Label Filtering</h3>
             <p>
               An inverted postings index maps each label key-value pair to a sorted list of matching series IDs, allowing multidimensional queries to execute as efficient postings list intersections:
             </p>
-            <CodeBlock language="text" code={`Inverted Postings Lists:
-  Label "region=us-east": Series IDs [0xABCD1234, 0xDEF56789, 0x9876FEDC]
-  Label "host=h1":        Series IDs [0xABCD1234, 0x11223344]
-
-Query Execution for cpu_usage{region="us-east", host="h1"}:
-  Step 1: Intersect postings lists for "region=us-east" and "host=h1"
-  Step 2: Identify matching Series ID (0xABCD1234)
-  Step 3: Retrieve index chunks matching the requested time window
-  Step 4: Decompress sample blocks and execute mathematical aggregations`} />
+            <ul>
+              <li><code>region=us-east</code> maps to series IDs <code>0xABCD1234</code>, <code>0xDEF56789</code>, and <code>0x9876FEDC</code>.</li>
+              <li><code>host=h1</code> maps to series IDs <code>0xABCD1234</code> and <code>0x11223344</code>.</li>
+            </ul>
+            <p>For <code>{`cpu_usage{region="us-east", host="h1"}`}</code>, the query intersects both postings lists and finds series ID <code>0xABCD1234</code>. It then retrieves chunks for the requested time range, decompresses the samples, and performs the aggregation.</p>
           </section>
         </div>
       ),
@@ -736,40 +731,38 @@ Query Execution for cpu_usage{region="us-east", host="h1"}:
             <p>
               Calculating global percentiles across a distributed fleet requires mathematically mergeable data structures, because averaging per-node percentiles introduces severe mathematical error:
             </p>
-            <CodeBlock language="text" code={`Mathematical Constraint:
-  Averaging per-node p99 values produces false percentiles and masks latency spikes.
-
-Mergeable Aggregation Solutions:
-  1. Histogram Buckets (Recommended): Pre-define static latency boundaries (such as le=0.1, le=0.5, le=1.0) and sum counts across reporting nodes.
-  2. T-Digest: Streaming quantile algorithm that clusters sample distributions with bounded memory. It is most accurate near the tails such as p99 and p99.9, and its error depends on the compression setting.
-  3. DDSketch: Fully mergeable sketch offering relative error guarantees across arbitrary percentile evaluations with bounded memory for a configured accuracy and value range.
-
-Cost of classic histograms: 12 buckets plus sum and count is 14 series per histogram, so reserve them for key latency metrics or use native histograms where supported.`} />
+            <p>Averaging per-node p99 values produces false percentiles and masks latency spikes. Use mergeable aggregation structures instead:</p>
+            <ul>
+              <li><strong>Histogram buckets</strong> sum counts across nodes using fixed latency boundaries such as <code>le=0.1</code>, <code>le=0.5</code>, and <code>le=1.0</code>.</li>
+              <li><strong>T-Digest</strong> compresses a streaming distribution with bounded memory and is most accurate near tails such as p99 and p99.9. Error depends on its compression setting.</li>
+              <li><strong>DDSketch</strong> merges across nodes and provides relative error guarantees for arbitrary percentiles within its configured accuracy and value range.</li>
+            </ul>
+            <p>A classic histogram with 12 buckets plus sum and count creates 14 series per histogram. Reserve it for key latency metrics or use native histograms where supported.</p>
           </section>
           <section>
             <h3>Write Ahead Log (WAL) for Ingester Crash Recovery</h3>
             <p>
               To provide crash recovery without turning every query into a disk operation, ingesters record admitted samples to an append-only write ahead log on local NVMe before the configured durability acknowledgment:
             </p>
-            <CodeBlock language="text" code={`Durability Lifecycle:
-  1. Sample arrives at the ingester and appends sequentially to the local disk WAL before the configured durability acknowledgment.
-  2. Sample updates active in-memory chunk block for real-time querying.
-  3. Every 2 hours, completed chunks seal, compress, and flush to persistent S3 object storage blocks.
-  4. On a process crash, the restarted ingester replays the WAL for its head. Replay of a large head takes minutes, not seconds, and depends on series count, so the other 2 replicas keep serving writes and reads meanwhile. A write is acknowledged after 2 of 3 replicas accept it, so a lost disk or host loses nothing.`} />
+            <ol>
+              <li>The ingester appends the sample to its local disk WAL before sending the configured durability acknowledgment.</li>
+              <li>The sample also updates the active in-memory chunk for real-time queries.</li>
+              <li>Every two hours, completed chunks are sealed, compressed, and written to persistent S3 blocks.</li>
+              <li>After a crash, the ingester replays its WAL head. A large head can take minutes, so the other two replicas continue serving reads and writes. A write is acknowledged after two of three replicas accept it, so losing one disk or host does not lose the acknowledged sample.</li>
+            </ol>
           </section>
           <section>
             <h3>Multi Tenant Isolation and Rate Limiting</h3>
             <p>
               Multi-tenant observability clusters enforce strict ingestion quotas and query boundaries to prevent noisy tenants from degrading system health:
             </p>
-            <CodeBlock language="text" code={`Per-Tenant Enforced Quotas:
-  Maximum ingestion throughput: 100,000 samples per second
-  Maximum active series count: 1,000,000 unique series
-  Maximum label keys per series: 30 labels
-  Maximum label value length: 2,048 characters
-
-Isolation Mechanisms:
-  Tenant-aware consistent hash sharding, dedicated query worker pools, and billing usage telemetry.`} />
+            <ContentTable headers={["Limit", "Value"]} rows={[
+              { Limit: "Maximum ingestion throughput", Value: "100,000 samples per second" },
+              { Limit: "Maximum active series", Value: "1,000,000 unique series" },
+              { Limit: "Maximum label keys per series", Value: "30 labels" },
+              { Limit: "Maximum label value length", Value: "2,048 characters" },
+            ]} />
+            <p>Tenant-aware consistent hash sharding, dedicated query worker pools, and billing usage telemetry provide isolation between tenants.</p>
           </section>
 
           <section>
@@ -886,26 +879,24 @@ Isolation Mechanisms:
             <p>
               The choice between pull based and push based ingestion fundamentally shapes network topology, agent resource footprints, and service discovery mechanisms:
             </p>
-            <CodeBlock language="text" code={`Pull-Based Ingestion (Prometheus Scrape Loops):
-  Mechanics: Central scraper periodically polls HTTP /metrics endpoints across registered targets.
-  Advantages:
-    - Server dictates collection pacing, which bounds the rate at which targets are scraped.
-    - Scrape failures provide a direct signal that a target is unreachable or unhealthy.
-    - Central scheduling makes unexpected client-side sending bursts less likely to overload the collector.
-  Disadvantages:
-    - Requires centralized service discovery such as the Kubernetes API or Consul to track dynamic endpoints.
-    - Poor fit for short-lived batch jobs and serverless functions that terminate between scrape intervals.
-    - Scaling requires complex hierarchical federation trees.
-
-Push-Based Ingestion (StatsD and OpenTelemetry Gateways):
-  Mechanics: Lightweight client agents batch measurements and push asynchronously to ingestion gateways.
-  Advantages:
-    - Seamlessly supports ephemeral containers, mobile clients, and short-lived lambda workers.
-    - Agents pre-aggregate high-frequency telemetry at the edge, reducing network bandwidth by 10x.
-    - Simplifies network routing when clients reside behind private corporate firewalls.
-  Disadvantages:
-    - Ingestion gateways require dedicated buffering tiers (such as Kafka) to absorb traffic surges.
-    - Detecting node failure requires heartbeat leases rather than simple scrape timeouts.`} />
+            <h4>Pull-based ingestion</h4>
+            <p>A central Prometheus scraper periodically polls each target's HTTP <code>/metrics</code> endpoint.</p>
+            <ul>
+              <li>The server controls scrape timing and detects unreachable targets directly.</li>
+              <li>Central scheduling makes unexpected client bursts less likely.</li>
+              <li>Dynamic endpoints require service discovery such as Kubernetes or Consul.</li>
+              <li>Short-lived jobs and serverless functions can terminate between scrapes.</li>
+              <li>Large deployments need more complex federation.</li>
+            </ul>
+            <h4>Push-based ingestion</h4>
+            <p>StatsD and OpenTelemetry agents batch measurements and send them asynchronously to an ingestion gateway.</p>
+            <ul>
+              <li>Ephemeral containers, mobile clients, and short-lived functions can send before they terminate.</li>
+              <li>Agents can pre-aggregate frequent measurements at the edge, reducing network traffic.</li>
+              <li>Clients behind private firewalls need only an outbound route.</li>
+              <li>The gateway needs a buffer such as Kafka for traffic spikes.</li>
+              <li>Failure detection requires heartbeat leases instead of scrape timeouts.</li>
+            </ul>
           </section>
 
           <section>
@@ -913,29 +904,12 @@ Push-Based Ingestion (StatsD and OpenTelemetry Gateways):
             <p>
               Evaluating percentiles across distributed fleets involves significant trade-offs between mathematical precision, memory consumption, and query computational overhead:
             </p>
-            <CodeBlock language="text" code={`Fixed Histogram Buckets (Prometheus):
-  Mechanics: Increments cumulative counter buckets partitioned by pre-defined boundaries.
-  Trade-offs:
-    ✓ Buckets sum cleanly across thousands of nodes to calculate fleet-wide quantiles.
-    ✓ Constant memory overhead per time series regardless of sample volume.
-    ✗ Requires estimating latency distributions upfront, because bucket boundaries cannot be adjusted retroactively without data migration.
-
-Client-Side Summaries:
-  Mechanics: Computes quantile estimates on the client instance over a sliding window.
-  Trade-offs:
-    ✓ Highly accurate on a single host without pre-configured bucket boundaries.
-    ✗ Summaries cannot be merged across hosts, which means averaging per-node p99 values produces mathematically invalid fleet percentiles.
-
-Streaming Sketches (T-Digest and DDSketch):
-  Mechanics: Compress sample distributions into compact structures that can be merged across reporting nodes.
-  Trade-offs:
-    ✓ Support arbitrary quantiles (p50, p90, p99, p99.9) with mergeable properties.
-    ✓ Bounded memory, with observed error depending on the selected sketch and configuration.
-    ✗ Higher CPU overhead during query evaluation compared to simple bucket additions.
-
-HdrHistogram:
-  ✓ Useful when a fixed latency range and high-resolution histogram are appropriate.
-  ✗ Less flexible than T-Digest when distributions or percentile ranges vary widely.`} />
+            <ContentTable headers={["Approach", "Strengths", "Limitations"]} rows={[
+              { Approach: "Fixed histogram buckets", Strengths: "Counts merge across nodes and memory stays constant per series.", Limitations: "Bucket boundaries must be chosen in advance and cannot be changed retroactively without migration." },
+              { Approach: "Client-side summaries", Strengths: "Accurate on a single host without bucket configuration.", Limitations: "Per-host quantiles cannot be merged into a valid fleet percentile." },
+              { Approach: "Streaming sketches", Strengths: "T-Digest and DDSketch merge across nodes, support arbitrary percentiles, and use bounded memory.", Limitations: "Queries cost more CPU than adding buckets, and error depends on configuration." },
+              { Approach: "HdrHistogram", Strengths: "Provides high resolution within a fixed latency range.", Limitations: "Less flexible than T-Digest when distributions or percentile ranges vary widely." },
+            ]} />
           </section>
 
           <section>
@@ -943,20 +917,16 @@ HdrHistogram:
             <p>
               Scaling time series storage beyond a single machine requires selecting between hierarchical federated instances and centralized object-storage architectures:
             </p>
-            <CodeBlock language="text" code={`Hierarchical Federation (Prometheus Scrape Trees):
-  Mechanics: Regional Prometheus instances scrape local clusters, while a global master scrapes rollups.
-  Trade-offs:
-    ✓ Complete operational autonomy per region with zero shared storage dependencies.
-    ✗ Cross-region queries must evaluate multiple hierarchical tiers, and pre-aggregated rollups discard fine-grained raw sample details.
-    ✗ High administrative overhead maintaining hundreds of individual server configurations.
-
-Object-Store Metrics Architecture (Cortex, Mimir, Thanos):
-  Mechanics: Cortex and Mimir provide distributed ingestion and query paths backed by object storage, while Thanos extends Prometheus with object-store retention and federated querying. Exact replication, Kafka usage, indexing, and read-path behavior depend on the selected engine and architecture mode.
-  Trade-offs:
-    ✓ Separation of compute and storage allows horizontal scaling of query and ingest workers independently.
-    ✓ Object storage (S3) provides nearly infinite, highly cost-effective long-term retention.
-    ✗ Operational complexity requires managing multiple microservices (distributor, ingester, querier, compactor).
-    ✗ Querying cold historical blocks introduces higher initial latency until indices are cached.`} />
+            <h4>Hierarchical federation</h4>
+            <p>Regional Prometheus instances scrape local clusters and a global instance scrapes their rollups. Regions remain operationally independent, but cross-region queries traverse multiple tiers, rollups discard raw detail, and managing many server configurations adds operational work.</p>
+            <h4>Object-store metrics architecture</h4>
+            <p>Cortex and Mimir provide distributed ingestion and query paths backed by object storage. Thanos extends Prometheus with object-store retention and federated querying. Replication, Kafka usage, indexing, and read behavior depend on the selected engine and mode.</p>
+            <ul>
+              <li>Compute and storage scale independently for query and ingestion workers.</li>
+              <li>S3 provides inexpensive long-term retention.</li>
+              <li>Distributor, ingester, querier, and compactor services add operational complexity.</li>
+              <li>Cold historical blocks have higher initial query latency until their indexes are cached.</li>
+            </ul>
           </section>
         </div>
       ),

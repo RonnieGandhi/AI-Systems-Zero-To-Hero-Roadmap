@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1, diagram2 } from "./ascii";
@@ -76,7 +76,7 @@ export const content: ConceptContent = {
           <div >
             <div >
               <p className="font-bold concept-subsection">🎬 Immutable Event Stream</p>
-              <p className="concept-subsection">Never execute database `UPDATE` or `DELETE` statements. State updates are strictly modeled as append-only events (`OrderCreated`, `OrderCancelled`).</p>
+              <p className="concept-subsection">Never execute database <code>UPDATE</code> or <code>DELETE</code> statements. State updates are strictly modeled as append-only events (<code>OrderCreated</code>, <code>OrderCancelled</code>).</p>
             </div>
             <div >
               <p className="font-bold concept-subsection">🔪 Strict Command/Query Split</p>
@@ -89,7 +89,7 @@ export const content: ConceptContent = {
           </div>
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Event sourcing is powerful but operationally heavy, so don't propose it for a simple CRUD app. Justify it with requirements: audit trail, replay, temporal queries. Mention snapshotting so replays don't scan millions of events.</p>
+            <p className="concept-subsection">Event sourcing is powerful but operationally heavy, so don&apos;t propose it for a simple CRUD app. Justify it with requirements: audit trail, replay, temporal queries. Mention snapshotting so replays don&apos;t scan millions of events.</p>
           </div>
         </div>
       )
@@ -124,7 +124,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: the CQRS path. <strong>Step 1 (command):</strong> the write side validates and appends an event to the store. <strong>Step 2 (event log):</strong> the immutable sequence is persisted in Kafka or an event store. <strong>Step 3 (projection):</strong> an async consumer builds read-optimized views in SQL, Redis, or Elasticsearch. <strong>Step 4 (query):</strong> reads hit the projection and never replay the full log. <strong>Step 5 (rebuild):</strong> a new projection replays events from offset zero.</p>
+          <p>The CQRS path turns validated writes into independently queried projections.</p>
+          <FlowList
+            items={[
+              { title: "Command", children: "The write side validates and appends an event to the store." },
+              { title: "Event log", children: "The immutable sequence is persisted in Kafka or an event store." },
+              { title: "Projection", children: "An async consumer builds read-optimized views in SQL, Redis, or Elasticsearch." },
+              { title: "Query", children: "Reads hit the projection and never replay the full log." },
+              { title: "Rebuild", children: "A new projection replays events from offset zero." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
         
           <div className="concept-subsection">

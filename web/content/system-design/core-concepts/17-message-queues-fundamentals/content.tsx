@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -74,7 +74,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="mb-3">When synchronous request-response can't absorb a traffic spike or decouple failure domains, we drop a message queue between producer and consumer. The queue buffers, throttles, and isolates.</p>
+          <p className="mb-3">When synchronous request-response can&apos;t absorb a traffic spike or decouple failure domains, we drop a message queue between producer and consumer. The queue buffers, throttles, and isolates.</p>
           <div className="-col gap-3">
             <div>
               <p className="font-bold concept-subsection">What:</p>
@@ -106,16 +106,16 @@ export const content: ConceptContent = {
             </div>
             <div >
               <p className="font-bold concept-subsection">⏱️ Visibility Timeout</p>
-              <p className="concept-subsection">In SQS, when a consumer pulls a message the broker hides it from other consumers for a set period, and if no delete or ACK arrives before the timeout the message becomes visible again. RabbitMQ gets a similar effect by requeuing unacknowledged messages when the consumer's channel closes.</p>
+              <p className="concept-subsection">In SQS, when a consumer pulls a message the broker hides it from other consumers for a set period, and if no delete or ACK arrives before the timeout the message becomes visible again. RabbitMQ gets a similar effect by requeuing unacknowledged messages when the consumer&apos;s channel closes.</p>
             </div>
             <div >
               <p className="font-bold concept-subsection">💀 Dead-Letter Queue (DLQ)</p>
-              <p className="concept-subsection">If a message fails consumer processing N times, move it to a DLQ to prevent 'poison pills' from blocking the active queue.</p>
+              <p className="concept-subsection">If a message fails consumer processing N times, move it to a DLQ to prevent &ldquo;poison pills&rdquo; from blocking the active queue.</p>
             </div>
           </div>
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">At-least-once delivery is the default, so say how you handle duplicates with idempotency keys. Mention visibility timeout and DLQ for poison messages. Don't confuse a task queue (delete after ACK) with Kafka (retained log).</p>
+            <p className="concept-subsection">At-least-once delivery is the default, so say how you handle duplicates with idempotency keys. Mention visibility timeout and DLQ for poison messages. Don&apos;t confuse a task queue (delete after ACK) with Kafka (retained log).</p>
           </div>
         </div>
       )
@@ -150,12 +150,21 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: the async path. <strong>Step 1 (produce):</strong> the API validates the request, publishes a message to the queue, and returns a 202 and job id immediately. <strong>Step 2 (persist):</strong> the broker writes the message to durable storage. <strong>Step 3 (consume):</strong> a worker pulls the message, processes it, and acks on success. <strong>Step 4 (retry):</strong> on failure, requeue with backoff or move to the DLQ. <strong>Step 5 (scale):</strong> add workers horizontally, and state whether ordering is required per partition.</p>
+          <p>The async path separates request acceptance from durable processing.</p>
+          <FlowList
+            items={[
+              { title: "Produce", children: "The API validates the request, publishes a message to the queue, and returns a 202 and job id immediately." },
+              { title: "Persist", children: "The broker writes the message to durable storage." },
+              { title: "Consume", children: "A worker pulls the message, processes it, and acks on success." },
+              { title: "Retry", children: "On failure, requeue with backoff or move to the DLQ." },
+              { title: "Scale", children: "Add workers horizontally, and state whether ordering is required per partition." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
         
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Contrast with Kafka explicitly, for example "SQS for task queues with delete-on-ack, Kafka when multiple consumers need replay." That one comparison shows protocol maturity.</p>
+            <p className="concept-subsection">Contrast with Kafka explicitly, for example &ldquo;SQS for task queues with delete-on-ack, Kafka when multiple consumers need replay.&rdquo; That one comparison shows protocol maturity.</p>
           </div>
         </div>
       )
@@ -200,7 +209,7 @@ export const content: ConceptContent = {
           <div >
             <span className="font-bold text-accent">☠️ The Poison Pill Blockade</span>
             <p className="concept-subsection mb-2"><strong>Problem:</strong> A corrupted message payload (e.g. invalid JSON) triggers parser exceptions inside consumer workers. The worker crashes without sending an ACK. The broker redelivers the message to worker B, which also crashes. In a strictly ordered queue, or while the message keeps being redelivered, it stalls the consumers working on it and wastes retries.</p>
-            <p ><strong>Mitigation:</strong> Enforce strict **Dead-Letter Queue (DLQ)** retry counts (e.g., a maximum of 3 delivery attempts). After the third failed attempt, move the payload to a DLQ for offline analysis.</p>
+            <p ><strong>Mitigation:</strong> Enforce strict <strong>Dead-Letter Queue (DLQ)</strong> retry counts (e.g., a maximum of 3 delivery attempts). After the third failed attempt, move the payload to a DLQ for offline analysis.</p>
           </div>
 
           <div >

@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FormulaList, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -14,105 +14,6 @@ const capacityRows = [
   { metric: "Storage for trend history", calculation: "Given", value: "10 GB/day" },
 ];
 
-const velocityFormula = `Motivation: Why velocity takes precedence over raw mention volume:
-  - High-baseline topic ("Taylor Swift"): Consistently generates 500,000 mentions/hour.
-    Not trending because this represents normal expected volume.
-  - Low-baseline topic ("#ObscureEvent"): Typically generates 10 mentions/hour, surges to 5,000.
-    Trending because this represents a 500x statistical anomaly.
-
-Interval Normalization:
-  The current measurement and historical baseline MUST use the same evaluation interval.
-  For a 5-minute scoring window, convert the hourly baseline to its equivalent 5-minute rate:
-    V_baseline_5m = V_baseline_hourly / 12
-
-Mathematical Formulation:
-  velocity = (V_current - V_baseline) / max(V_baseline, min_floor = 10)
-  where V_current and V_baseline are counts for the same evaluation interval and min_floor is 10 mentions per interval
-  Apply a separate minimum-support threshold so tiny samples do not rank highly only because their baseline is small.
-
-Concrete Numerical Walkthrough:
-  Topic A (Celebrity):
-    V_current = 200,000 mentions
-    V_baseline = 100,000 mentions
-    velocity = (200,000 - 100,000) / 100,000 = 1.0 (2x normal baseline)
-
-  Topic B (Breaking Event):
-    V_current = 5,000 mentions
-    V_baseline = 10 mentions
-    velocity = (5,000 - 10) / 10 = 499.0 (500x normal baseline)
-
-Outcome:
-  Topic B ranks substantially higher than Topic A despite a 40x lower absolute volume.
-  This formula surfaces genuinely surprising, newsworthy events across any topic scale.
-
-Optional Exponential Smoothing:
-  smoothed_velocity_t = lambda * velocity_t + (1 - lambda) * smoothed_velocity_(t-1)
-  where 0 < lambda <= 1
-
-Natural Decay Dynamics:
-  Following a surge, the rolling baseline gradually incorporates the higher volume,
-  causing computed velocity to drop back toward zero as the topic transitions:
-  Emerging -> Peak -> Decaying -> Normalized`;
-
-const spamDetection = `Inline Stream Filtering Heuristics in Apache Flink:
-
-1. Account Age Weighting:
-   If more than 30% of mentions originate from accounts younger than 7 days,
-   penalize the final velocity score by multiplying it by 0.2.
-
-2. Account Diversity Ratio:
-   For promoted candidate topics, estimate distinct account count with HyperLogLog.
-   If more than 50% of volume stems from fewer than 100 unique account IDs,
-   suppress the topic completely to block coordinated bot farms.
-
-3. Near-Duplicate Text Clustering (SimHash):
-   Compute 64-bit SimHash fingerprints only for promoted candidate topics.
-   Bucket fingerprints by leading bits before Hamming-distance comparison so the system
-   avoids all-pairs comparison across the full 500,000 events/sec ingress stream.
-   If more than 60% of candidate posts exhibit a Hamming distance <= 3,
-   mark the volume as copy paste astroturfing and suppress.
-
-4. Growth Velocity Curve:
-   As a heuristic, organic human trends often ramp gradually over a 15 to 30 minute window.
-   Bot campaigns can manifest as an instantaneous step function within a single minute,
-   triggering automated rate-limiting flags.
-
-5. Geographic Telemetry Validation:
-   Detect mismatches between the targeted trending region and the timezone or IP origin
-   of participating accounts as an anomaly signal rather than an automatic block,
-   because VPNs, travel, and shared networks can produce legitimate mismatches.`;
-
-const baselineMgmt = `Seasonal Baseline Model: Day of Week combined with Hour of Day
-
-Historical Source of Truth:
-  ClickHouse topic_hourly_counts retains hourly mention aggregates for the prior 35 days.
-
-Redis Storage Key:
-  baseline:{region}:{topic_id}:{day_of_week}:{hour}
-  Cache TTL: 2,592,000 seconds (30 days), refreshed weekly.
-  day_of_week and hour use the region's canonical local timezone.
-
-Batch Calculation (Apache Spark, scheduled weekly):
-  V_baseline_hourly = average(historical hourly volume for this day and hour across the prior 4 weeks)
-  V_baseline_5m = V_baseline_hourly / 12
-
-Concrete Example ("#MondayMotivation"):
-  - Historical Monday 08:00 baseline: 50,000 mentions/hour (regular recurring morning spike)
-  - Historical Tuesday 08:00 baseline: 2,000 mentions/hour
-
-Evaluation Scenarios:
-  The following worked examples use the same hourly interval for current and baseline counts so the original arithmetic remains directly comparable. Production scoring uses the 5-minute window after converting the hourly baseline with V_baseline_5m = V_baseline_hourly / 12.
-
-  - Scenario 1 (Monday at 08:00 with 55,000 mentions):
-    velocity = (55,000 - 50,000) / 50,000 = 0.1
-    Result: Not trending because volume matches expected Monday morning seasonality.
-
-  - Scenario 2 (Tuesday at 08:00 with 20,000 mentions):
-    velocity = (20,000 - 2,000) / 2,000 = 9.0
-    Result: Actively trending because a 10x surge is highly unusual for a Tuesday.
-
-Cold-Start Provisioning:
-  Unseen topics with no historical record default to min_floor = 10 as their baseline.`;
 
 const kafkaEventDesign = `Topic: raw-events
 Configuration:
@@ -284,37 +185,6 @@ Content-Type: application/json
   "computed_at": "2026-07-10T10:05:00Z"
 }`;
 
-const redisModel = `# Redis Data Structures
-
-Normal key: trending:{region}
-Type: Sorted Set (ZSET)
-Score: velocity (IEEE 754 floating point)
-Member: topic_id
-Tie-break: deterministic secondary ordering by topic_id when velocity scores are equal
-TTL: None (periodically refreshed and pruned to top 50 every 60 seconds)
-Query: ZREVRANGEBYSCORE trending:US +inf -inf WITHSCORES LIMIT 0 20
-
-Hot-region keys: trending:{region}:{shard}
-Use only when a regional leaderboard becomes a read hot spot. Query shards in parallel and merge their local top-K results before returning the regional board.
-
-Key: topic_ctx:{region}:{topic_id}
-Type: Hash (HSET)
-Fields:
-  display_topic: string (for example, "#WorldCup2026")
-  volume: string (for example, "2.3M")
-  started_at: ISO 8601 timestamp string
-  category: string (for example, "Sports")
-  context: string (editorial summary or breaking snippet)
-  representative_post_ids: JSON array of post IDs
-TTL: 86,400 seconds (24 hours)
-Query: HGETALL topic_ctx:US:entity:fifa-world-cup-2026
-
-Key: baseline:{region}:{topic_id}:{day_of_week}:{hour}
-Type: Integer string
-Value: Rolling 4-week historical average mention volume for this regional hourly slot
-TTL: 2,592,000 seconds (30 days), refreshed weekly
-Query: GET baseline:US:entity:monday-motivation:1:8`;
-
 const flinkState = `# Apache Flink Keyed State Specification: Keyed by (topic_id: String, region: String)
 KeyedStateDescriptor:
   minute_buckets:
@@ -383,206 +253,6 @@ const ftTableRows = [
   { concern: "Topic cardinality explosion", solution: "Track all topics in the fixed-footprint Count-Min Sketch and promote only a bounded candidate set above the heavy-hitter threshold." },
   { concern: "Event-time watermark stall", solution: "Monitor partition watermarks and source idleness. Mark inactive partitions idle so one stalled partition cannot indefinitely hold back downstream window evaluation." },
 ];
-
-const windowBoundary = `Tumbling Window Split Boundary Condition:
-  Window 1: [10:00, 10:05) -> Records 2,500 mentions
-  Window 2: [10:05, 10:10) -> Records 2,500 mentions
-  Real-world event: 5,000 mentions concentrated between 10:04 and 10:06
-  Failure mode: Both windows observe only half the surge volume, causing the spike to miss the velocity threshold.
-
-Sliding Window Resolution:
-  Configuration: 5-minute event time window width with 1-minute slide interval
-  Evaluation at T=10:06: Window covers [10:01, 10:06] and captures all 5,000 mentions intact.
-  Allowed lateness: Events arriving after the configured lateness bound are no longer eligible to update the active window and are counted in late-data metrics or routed to a late-data side output.
-  State overhead: Requires 5x more state tracking inside Flink RocksDB to maintain overlapping buckets, which is justified by reliable detection.`;
-
-const hotKey = `Regional Partition Hotspot:
-  Event: Super Bowl broadcast drives a 10x traffic surge concentrated in the US region.
-  Baseline failure mode: Without load spreading, the US region or a single hot topic can concentrate
-  disproportionate work on one Kafka partition or Flink task while other workers remain largely idle.
-
-Remediation Patterns:
-  1. Multi-Stage Hierarchical Partitioning:
-     Split hot regions into geographic sub-keys (US-East, US-West, US-Central).
-     Each sub-partition aggregates independently, followed by a secondary Flink merge stage.
-
-  2. Key Salting with Event Shards:
-     Partition incoming events by compound key: (region, topic_hash, event_hash % 100).
-     Spreads a hot topic across 100 first-stage worker shards, followed by a second-stage merge by (region, topic_id).
-
-  3. Redis Read Sharding:
-     Store regional leaderboards as trending:{region}:{shard} and query each shard in parallel,
-     then merge the shard-local top-K results before returning the regional board.`;
-
-const staleTrend = `Stale Baseline False-Positive Anomaly:
-  Context: The hashtag "#MondayMotivation" experiences an expected surge every Monday morning.
-  Failure mode: The weekly Spark batch job fails silently, leaving a 2-week-old baseline in place.
-  Outcome: The normal Monday surge gets evaluated against an outdated, lower baseline,
-  causing the topic to register an enormous velocity score and rank falsely as breaking news.
-
-Automated Detection and Fallback:
-  1. Freshness Monitoring: Emit a warning when baseline age exceeds 7 days and escalate to a hard failure at 14 days.
-  2. Conservative Fallback Heuristic:
-     When baseline age exceeds 14 days, evaluate:
-       fallback_baseline = max(V_baseline, V_current * 0.5)
-     This formula guarantees that velocity cannot exceed 1.0 solely due to stale baseline data.
-  3. Resilience: Trigger automated Spark job retries with exponential backoff and failure alerting.`;
-
-const checkpointReplay = `Worker Crash and Checkpoint Replay Scenario (simplified single-partition example):
-  T=10:00: Flink persists state checkpoint at Kafka offset 1000.
-  T=10:00 to 10:03: Worker ingests events from offset 1001 to 1500.
-  T=10:03: Worker process crashes before writing the next checkpoint.
-  Recovery: Flink restarts the task from offset 1000, causing events 1001 to 1500 to be re-read.
-  Naive risk: Replaying events can repeat downstream side effects that were emitted after the last completed checkpoint. Flink's restored state itself starts from the checkpoint boundary before replaying those records.
-
-Idempotent Resolution:
-  1. Checkpointed State and Offsets:
-     Flink stores source offsets together with operator state in the checkpoint snapshot,
-     so recovery resumes from a consistent state boundary.
-  2. Exactly-Once Kafka Outputs:
-     Flink can use Kafka transactions so downstream Kafka consumers observe committed results
-     only after the checkpoint and transactional output are completed.
-  3. Idempotent Redis Materialization:
-     Rankings in Redis are written using idempotent ZADD commands with explicit scores,
-     so replaying an identical velocity calculation overwrites the score rather than incrementing.
-     Kafka transactions do not make Redis itself transactional.
-  4. Managed State Recovery:
-     Worker memory state restores exclusively from the RocksDB snapshot rather than re-reading Redis.`;
-
-const trendSuppression = `Content Moderation and Crisis Response Pipeline:
-  Challenge: Breaking violent events or crises surge instantly in velocity,
-  creating the risk that graphic or sensitive content trends inappropriately.
-
-Protection Stages:
-  1. Automated Keyword Blocklist:
-     Explicit, violent, and hate terms are dropped before reaching scoring operators.
-  2. Sentiment and Acceleration Correlation:
-     Surges combining high negative sentiment with sensitive keywords trigger urgent human review.
-  3. Trust and Safety Control Panel:
-     On-call safety personnel can instantly suppress abusive tags across all regional boards.
-  4. Contextual Story Banners:
-     Rather than displaying a raw hashtag, platform curators replace the entry with a verified
-     news headline and authoritative journalistic source link.`;
-
-const exactVsApprox = `Exact Counting with Hash Maps:
-  - Memory Complexity: O(N) where N represents unique topics per hour (10,000,000 topics).
-  - Storage Demand: Requires approximately 2 GB of RAM per Flink worker node under the stated workload assumption.
-  - Failure Risk: Unbounded cardinality spikes can trigger JVM garbage collection thrashing or OOM crashes.
-
-Count-Min Sketch (Approximate Frequency Estimation):
-  - Fixed Footprint: The design reserves 200 KB for 4 hash functions and an array width of 2,000 slots, plus implementation overhead.
-  - Accuracy Bounds: Counts do not under-estimate true frequency, but additive overestimation depends on sketch width and traffic volume.
-  - Production Tuning: Choose sketch width and depth from an explicit error budget rather than treating 200 KB as a universal accuracy setting.
-
-Hybrid Sketch and Promote Architecture:
-  1. Stream Ingestion: All 10,000,000 topics increment the compact 200 KB Count-Min Sketch.
-  2. Promotion Threshold: When a topic's estimated frequency crosses the heavy-hitter threshold,
-     it becomes eligible for promotion to an exact tracking hash map.
-  3. Bounded State: Only roughly 10,000 candidate topics are maintained in exact memory at a time,
-     with a hard cap that evicts the lowest estimated candidates when necessary.
-  4. Leaderboard Precision: Top-K ranking runs exclusively on promoted exact counters.
-  5. Memory Economy: Core sketch plus candidate counters are approximately 2.2 MB before auxiliary lifecycle,
-     SimHash, and metadata state, preserving the original design estimate of roughly 1,000-fold reduction.`;
-
-const flinkVsSpark = `Streaming Engine Architectural Comparison:
-
-Feature             Apache Flink          Spark Structured      Kafka Streams
-────────────────────────────────────────────────────────────────────────────────
-Processing Model    True streaming        Micro-batch by        True streaming
-                    execution             default, while        execution
-                                          Continuous
-                                          Processing is separate
-
-Windowing Engine    Rich sliding,         Event-time windows    Event-time windows
-                    session, and tumbling and watermarks        with grace periods
-
-Keyed State         Managed keyed state   Stateful operators    Local RocksDB state
-                    with Embedded        use state stores and  stores with changelog
-                    RocksDB option       checkpointing         topics
-
-Exactly-Once        Checkpointed state   Replayable sources,   exactly_once_v2 when
-                    consistency, where   checkpointing, and     configured for
-                    end-to-end depends   idempotent or         Kafka-native flows
-                    on sink semantics    transactional sinks
-
-Latency             Low latency,         Workload and trigger  Millisecond-scale
-                    event-driven         dependent, where     event processing is
-                    execution            micro-batch can       possible for common
-                                         trade latency for     topologies
-                                         throughput
-
-Best Suited For     Complex event       Unified SQL/data      Kafka-centric
-                    processing with     processing and        applications with
-                    large keyed state   existing Spark stack  local state and joins
-
-Selection Verdict:
-Apache Flink is a strong fit for trending topics because it combines event time windows,
-stateful streaming, and low latency execution with scalable keyed state.`;
-
-const personalizedTrends = `Personalized Trends Architecture (Staff Level Extension):
-
-Global and Regional Baseline:
-  Standard trending produces the top 20 topics for a geographic region, serving identical
-  rankings to all users in that territory from Redis cache.
-
-Personalization Layer:
-  Blends broad regional news with individual user engagement history without fragmenting
-  the underlying stream aggregation pipeline.
-
-Algorithm:
-  1. Profile Vectors: Offline Spark jobs generate 64-dimensional user interest vectors daily.
-  2. Topic Embeddings: Trending topics receive category vectors generated from entity analysis.
-  3. Real-Time Re-ranking:
-     relevance = cosine_similarity(topic_embedding, user_interest_embedding)
-     final_score = (w1 * velocity) + (w2 * relevance)
-     Example weights: w1 = 0.0930769231, w2 = 2.0384615385
-
-Concrete Example:
-  User follows #Technology and #ArtificialIntelligence.
-  - Global topic #WorldCup: velocity = 15.0, user relevance = 0.1 -> blended score = 1.6
-  - Niche topic #GPT5Release: velocity = 5.0, user relevance = 0.9 -> blended score = 2.3
-  Result: The personalized feed elevates #GPT5Release while retaining #WorldCup in view.
-
-Latency Guardrail:
-  Re-ranking evaluates only the top 50 regional candidates at query time, with a p99 target of under 10 ms.`;
-
-const categoryClassification = `Automated Topic Categorization Pipeline:
-
-Objective:
-  Assign broad taxonomy tags (Sports, Politics, Tech, Entertainment) to facilitate category-specific
-  trend boards and provide context to downstream recommendation engines.
-
-Multi-Stage Classification Flow:
-  1. Named Entity Recognition (NER):
-     Extract recognized proper nouns from post text (for example, "Taylor Swift" -> PERSON).
-  2. Knowledge Graph Resolution:
-     Map extracted entities to Wikidata or knowledge graph nodes ("Taylor Swift" -> Musician).
-  3. Lightweight Topic Modeling:
-     Run pre-trained embeddings or lightweight BERT classifiers across sample post clusters.
-  4. Curated Hashtag Taxonomy:
-     Direct keyword lookups for major recurring tags (for example, #WorldCup -> Sports).
-
-Fallback Handling:
-  Topics with ambiguous or unclassified signals default to the generic "Trending" category.`;
-
-const multiLangMerge = `Cross-Lingual Trend Entity Merging:
-
-Challenge:
-  A global event produces distinct language-specific hashtags:
-  - Spanish: "#CopaDelMundo"
-  - English: "#WorldCup"
-  - Japanese: "#ワールドカップ"
-
-Without Entity Resolution:
-  The identical sporting event occupies three distinct positions on a global or bilingual leaderboard,
-  diluting engagement volume and crowding out other newsworthy topics.
-
-With Entity Resolution:
-  1. Entity Dictionary: An offline dictionary maps multilingual synonyms to a canonical entity ID
-     ("FIFA World Cup 2026").
-  2. Aggregation Key: Flink partitions and counts by canonical entity_id rather than raw text.
-  3. Localized Display: The serving layer displays the user's localized text variant while reporting
-     the aggregated global volume (for example, displaying "2.3M posts").`;
 
 export const content: ProblemContent = {
   slug: "43-trending-topics",
@@ -919,7 +589,53 @@ export const content: ProblemContent = {
             <p>
               Raw mention count favors topics with high constant volume, such as celebrity names, which fail to capture newsworthy spikes. By tracking velocity as the relative surge above a historical baseline, the system highlights emerging conversations regardless of their baseline scale.
             </p>
-            <CodeBlock language="text" code={velocityFormula} />
+            <h4>Why velocity takes precedence over raw mention volume</h4>
+            <p>
+              A high-baseline topic such as <strong>Taylor Swift</strong> consistently generates 500,000 mentions/hour. It is not trending because this represents normal expected volume. A low-baseline topic such as <strong>#ObscureEvent</strong> typically generates 10 mentions/hour and surges to 5,000. It is trending because this represents a 500x statistical anomaly.
+            </p>
+            <h4>Interval normalization</h4>
+            <p>
+              The current measurement and historical baseline MUST use the same evaluation interval. For a 5-minute scoring window, convert the hourly baseline to its equivalent 5-minute rate:
+            </p>
+            <Formula>{String.raw`V_{\text{baseline\_5m}} = \frac{V_{\text{baseline\_hourly}}}{12}`}</Formula>
+            <h4>Mathematical formulation</h4>
+            <Formula>{String.raw`\text{velocity} = \frac{V_{\text{current}} - V_{\text{baseline}}}{\max(V_{\text{baseline}}, \text{min\_floor} = 10)}`}</Formula>
+            <p>
+              Here <code>V_current</code> and <code>V_baseline</code> are counts for the same evaluation interval and <code>min_floor</code> is 10 mentions per interval. Apply a separate minimum-support threshold so tiny samples do not rank highly only because their baseline is small.
+            </p>
+            <h4>Concrete numerical walkthrough</h4>
+            <FormulaList
+              items={[
+                {
+                  label: "Topic A (Celebrity)",
+                  formula: String.raw`\frac{200{,}000 - 100{,}000}{100{,}000} = 1.0`,
+                  note: "V_current = 200,000 mentions and V_baseline = 100,000 mentions, so current volume is 2x the normal baseline.",
+                },
+                {
+                  label: "Topic B (Breaking Event)",
+                  formula: String.raw`\frac{5{,}000 - 10}{10} = 499.0`,
+                  note: "V_current = 5,000 mentions and V_baseline = 10 mentions, so current volume is 500x the normal baseline.",
+                },
+              ]}
+            />
+            <p>
+              Topic B ranks substantially higher than Topic A despite a 40x lower absolute volume. This formula surfaces genuinely surprising, newsworthy events across any topic scale.
+            </p>
+            <h4>Optional exponential smoothing</h4>
+            <Formula>{String.raw`\text{smoothed\_velocity}_t = \lambda \times \text{velocity}_t + (1 - \lambda) \times \text{smoothed\_velocity}_{t-1}, \quad 0 < \lambda \leq 1`}</Formula>
+            <h4>Natural decay dynamics</h4>
+            <p>
+              Following a surge, the rolling baseline gradually incorporates the higher volume, causing computed velocity to drop back toward zero as the topic transitions:
+            </p>
+            <FlowList
+              ordered={false}
+              items={[
+                { title: "Emerging", children: "The topic begins accelerating above its baseline." },
+                { title: "Peak", children: "The topic reaches its highest observed velocity." },
+                { title: "Decaying", children: "The rolling baseline absorbs the higher volume and velocity falls." },
+                { title: "Normalized", children: "Computed velocity returns toward zero." },
+              ]}
+            />
           </section>
 
           <section>
@@ -927,7 +643,31 @@ export const content: ProblemContent = {
             <p>
               Coordinated bot networks frequently attempt to game trending leaderboards using automated astroturfing campaigns. The streaming pipeline evaluates multi dimensional behavioral heuristics inline to neutralize inorganic surges before they enter scoring stages.
             </p>
-            <CodeBlock language="text" code={spamDetection} />
+            <p>Apache Flink applies these stream filtering heuristics inline:</p>
+            <FlowList
+              items={[
+                {
+                  title: "Account Age Weighting",
+                  children: "If more than 30% of mentions originate from accounts younger than 7 days, penalize the final velocity score by multiplying it by 0.2.",
+                },
+                {
+                  title: "Account Diversity Ratio",
+                  children: "For promoted candidate topics, estimate distinct account count with HyperLogLog. If more than 50% of volume stems from fewer than 100 unique account IDs, suppress the topic completely to block coordinated bot farms.",
+                },
+                {
+                  title: "Near-Duplicate Text Clustering (SimHash)",
+                  children: "Compute 64-bit SimHash fingerprints only for promoted candidate topics. Bucket fingerprints by leading bits before Hamming-distance comparison so the system avoids all-pairs comparison across the full 500,000 events/sec ingress stream. If more than 60% of candidate posts exhibit a Hamming distance <= 3, mark the volume as copy paste astroturfing and suppress.",
+                },
+                {
+                  title: "Growth Velocity Curve",
+                  children: "As a heuristic, organic human trends often ramp gradually over a 15 to 30 minute window. Bot campaigns can manifest as an instantaneous step function within a single minute, triggering automated rate-limiting flags.",
+                },
+                {
+                  title: "Geographic Telemetry Validation",
+                  children: "Detect mismatches between the targeted trending region and the timezone or IP origin of participating accounts as an anomaly signal rather than an automatic block, because VPNs, travel, and shared networks can produce legitimate mismatches.",
+                },
+              ]}
+            />
           </section>
 
           <section>
@@ -935,7 +675,46 @@ export const content: ProblemContent = {
             <p>
               Topic volume naturally exhibits strong cyclical patterns across hours of the day and days of the week. Maintaining rolling seasonal baselines ensures regular cyclical spikes are recognized as normal traffic rather than false positive breaking news.
             </p>
-            <CodeBlock language="text" code={baselineMgmt} />
+            <h4>Seasonal baseline model: day of week combined with hour of day</h4>
+            <p>
+              ClickHouse <code>topic_hourly_counts</code> is the historical source of truth, retaining hourly mention aggregates for the prior 35 days. Redis stores the baseline at <code>baseline:{"{region}:{topic_id}:{day_of_week}:{hour}"}</code> with a cache TTL of 2,592,000 seconds (30 days), refreshed weekly. The <code>day_of_week</code> and <code>hour</code> use the region&apos;s canonical local timezone.
+            </p>
+            <p>Apache Spark performs the batch calculation weekly:</p>
+            <FormulaList
+              items={[
+                {
+                  label: "Hourly baseline",
+                  formula: String.raw`V_{\text{baseline\_hourly}} = \operatorname{average}(\text{historical hourly volume for this day and hour across the prior 4 weeks})`,
+                },
+                {
+                  label: "Five-minute baseline",
+                  formula: String.raw`V_{\text{baseline\_5m}} = \frac{V_{\text{baseline\_hourly}}}{12}`,
+                },
+              ]}
+            />
+            <h4>Concrete example: #MondayMotivation</h4>
+            <ul>
+              <li>Historical Monday 08:00 baseline: 50,000 mentions/hour (regular recurring morning spike).</li>
+              <li>Historical Tuesday 08:00 baseline: 2,000 mentions/hour.</li>
+            </ul>
+            <p>
+              The following worked examples use the same hourly interval for current and baseline counts so the original arithmetic remains directly comparable. Production scoring uses the 5-minute window after converting the hourly baseline with <code>V_baseline_5m = V_baseline_hourly / 12</code>.
+            </p>
+            <FormulaList
+              items={[
+                {
+                  label: "Scenario 1: Monday at 08:00 with 55,000 mentions",
+                  formula: String.raw`\text{velocity} = \frac{55{,}000 - 50{,}000}{50{,}000} = 0.1`,
+                  note: "Not trending because volume matches expected Monday morning seasonality.",
+                },
+                {
+                  label: "Scenario 2: Tuesday at 08:00 with 20,000 mentions",
+                  formula: String.raw`\text{velocity} = \frac{20{,}000 - 2{,}000}{2{,}000} = 9.0`,
+                  note: "Actively trending because a 10x surge is highly unusual for a Tuesday.",
+                },
+              ]}
+            />
+            <p><strong>Cold-start provisioning:</strong> Unseen topics with no historical record default to <code>min_floor = 10</code> as their baseline.</p>
           </section>
 
           <section>
@@ -995,7 +774,32 @@ export const content: ProblemContent = {
             <p>
               Redis sorted sets store regional leaderboards scored by velocity for logarithmic range queries, while associated hashes store topic metadata and volume strings.
             </p>
-            <CodeBlock language="text" code={redisModel} />
+            <ContentTable
+              headers={["Key", "Structure", "Contents and lifecycle", "Query"]}
+              rows={[
+                {
+                  key: "trending:{region}",
+                  structure: "Sorted Set (ZSET)",
+                  contents: "Score: velocity (IEEE 754 floating point). Member: topic_id. Tie-break: deterministic secondary ordering by topic_id when velocity scores are equal. TTL: None (periodically refreshed and pruned to top 50 every 60 seconds)",
+                  query: "ZREVRANGEBYSCORE trending:US +inf -inf WITHSCORES LIMIT 0 20",
+                },
+                {
+                  key: "topic_ctx:{region}:{topic_id}",
+                  structure: "Hash (HSET)",
+                  contents: "display_topic: string (for example, \"#WorldCup2026\"). volume: string (for example, \"2.3M\"). started_at: ISO 8601 timestamp string. category: string (for example, \"Sports\"). context: string (editorial summary or breaking snippet). representative_post_ids: JSON array of post IDs. TTL: 86,400 seconds (24 hours)",
+                  query: "HGETALL topic_ctx:US:entity:fifa-world-cup-2026",
+                },
+                {
+                  key: "baseline:{region}:{topic_id}:{day_of_week}:{hour}",
+                  structure: "Integer string",
+                  contents: "Value: Rolling 4-week historical average mention volume for this regional hourly slot. TTL: 2,592,000 seconds (30 days), refreshed weekly",
+                  query: "GET baseline:US:entity:monday-motivation:1:8",
+                },
+              ]}
+            />
+            <p>
+              Hot-region keys use <code>trending:{"{region}:{shard}"}</code> only when a regional leaderboard becomes a read hot spot. Query shards in parallel and merge their local top-K results before returning the regional board.
+            </p>
           </section>
           <section>
             <h3>Apache Flink Streaming State</h3>
@@ -1036,31 +840,123 @@ export const content: ProblemContent = {
             <p>
               When fixed tumbling windows are used, an event spike that spans the boundary between two windows gets split in half, preventing either window from detecting a significant surge. Implementing sliding windows with overlapping intervals ensures the full spike is captured within a single evaluation window.
             </p>
-            <CodeBlock language="text" code={windowBoundary} />
+            <p><strong>Tumbling window split boundary condition:</strong></p>
+            <ContentTable
+              headers={["Window or event", "Observed mentions"]}
+              rows={[
+                { window: "Window 1: [10:00, 10:05)", mentions: "2,500" },
+                { window: "Window 2: [10:05, 10:10)", mentions: "2,500" },
+                { window: "Real-world event concentrated between 10:04 and 10:06", mentions: "5,000" },
+              ]}
+            />
+            <p>
+              Both windows observe only half the surge volume, causing the spike to miss the velocity threshold. A 5-minute event time window width with a 1-minute slide interval resolves this: evaluation at T=10:06 covers [10:01, 10:06] and captures all 5,000 mentions intact.
+            </p>
+            <p>
+              Events arriving after the configured lateness bound are no longer eligible to update the active window and are counted in late-data metrics or routed to a late-data side output. Overlapping buckets require 5x more state tracking inside Flink RocksDB, which is justified by reliable detection.
+            </p>
 
             <h4>Hot Key Partition Skew</h4>
             <p>
               High-profile regional events, such as the Super Bowl in the United States, generate disproportionate traffic spikes on a single Kafka partition and Flink worker. Key salting and two-stage aggregation distribute this load across worker instances.
             </p>
-            <CodeBlock language="text" code={hotKey} />
+            <p>
+              A Super Bowl broadcast drives a 10x traffic surge concentrated in the US region. Without load spreading, the US region or a single hot topic can concentrate disproportionate work on one Kafka partition or Flink task while other workers remain largely idle.
+            </p>
+            <FlowList
+              items={[
+                {
+                  title: "Multi-Stage Hierarchical Partitioning",
+                  children: "Split hot regions into geographic sub-keys (US-East, US-West, US-Central). Each sub-partition aggregates independently, followed by a secondary Flink merge stage.",
+                },
+                {
+                  title: "Key Salting with Event Shards",
+                  children: "Partition incoming events by compound key: (region, topic_hash, event_hash % 100). This spreads a hot topic across 100 first-stage worker shards, followed by a second-stage merge by (region, topic_id).",
+                },
+                {
+                  title: "Redis Read Sharding",
+                  children: "Store regional leaderboards as trending:{region}:{shard} and query each shard in parallel, then merge the shard-local top-K results before returning the regional board.",
+                },
+              ]}
+            />
 
             <h4>Stale Trend: Outdated Baselines</h4>
             <p>
               If upstream batch jobs that update historical baselines experience silent failures, normal recurring events get compared against outdated baselines and trigger false positive trending alerts. Active freshness monitoring and fallback baseline formulas prevent stale trends.
             </p>
-            <CodeBlock language="text" code={staleTrend} />
+            <p>
+              The hashtag <strong>#MondayMotivation</strong> experiences an expected surge every Monday morning. If the weekly Spark batch job fails silently and leaves a 2-week-old baseline in place, the normal Monday surge gets evaluated against an outdated, lower baseline. The topic registers an enormous velocity score and ranks falsely as breaking news.
+            </p>
+            <FlowList
+              items={[
+                {
+                  title: "Freshness Monitoring",
+                  children: "Emit a warning when baseline age exceeds 7 days and escalate to a hard failure at 14 days.",
+                },
+                {
+                  title: "Conservative Fallback Heuristic",
+                  children: "When baseline age exceeds 14 days, evaluate the fallback baseline below. This formula guarantees that velocity cannot exceed 1.0 solely due to stale baseline data.",
+                },
+                {
+                  title: "Resilience",
+                  children: "Trigger automated Spark job retries with exponential backoff and failure alerting.",
+                },
+              ]}
+            />
+            <Formula>{String.raw`\text{fallback\_baseline} = \max(V_{\text{baseline}}, V_{\text{current}} \times 0.5)`}</Formula>
 
             <h4>Flink Checkpoint Recovery: Replay Idempotency</h4>
             <p>
               When a Flink worker crashes between periodic checkpoints, restarting from the last committed offset causes intermediate Kafka events to be processed a second time. Using Kafka transactional producers and idempotent Redis sorted set operations prevents count doubling.
             </p>
-            <CodeBlock language="text" code={checkpointReplay} />
+            <p>In this simplified single-partition example:</p>
+            <FlowList
+              items={[
+                { title: "T=10:00", children: "Flink persists state checkpoint at Kafka offset 1000." },
+                { title: "T=10:00 to 10:03", children: "The worker ingests events from offset 1001 to 1500." },
+                { title: "T=10:03", children: "The worker process crashes before writing the next checkpoint." },
+                { title: "Recovery", children: "Flink restarts the task from offset 1000, causing events 1001 to 1500 to be re-read." },
+              ]}
+            />
+            <p>
+              Replaying events can repeat downstream side effects that were emitted after the last completed checkpoint. Flink&apos;s restored state itself starts from the checkpoint boundary before replaying those records.
+            </p>
+            <FlowList
+              items={[
+                {
+                  title: "Checkpointed State and Offsets",
+                  children: "Flink stores source offsets together with operator state in the checkpoint snapshot, so recovery resumes from a consistent state boundary.",
+                },
+                {
+                  title: "Exactly-Once Kafka Outputs",
+                  children: "Flink can use Kafka transactions so downstream Kafka consumers observe committed results only after the checkpoint and transactional output are completed.",
+                },
+                {
+                  title: "Idempotent Redis Materialization",
+                  children: "Rankings in Redis are written using idempotent ZADD commands with explicit scores, so replaying an identical velocity calculation overwrites the score rather than incrementing. Kafka transactions do not make Redis itself transactional.",
+                },
+                {
+                  title: "Managed State Recovery",
+                  children: "Worker memory state restores exclusively from the RocksDB snapshot rather than re-reading Redis.",
+                },
+              ]}
+            />
 
             <h4>Trend Suppression: Sensitive Content</h4>
             <p>
               During breaking tragedies or emergencies, raw velocity surges can surface sensitive, graphic, or exploitative topics to the top of public boards. Multi-stage automated filtering paired with editorial tooling ensures responsible contextualization.
             </p>
-            <CodeBlock language="text" code={trendSuppression} />
+            <p>
+              Breaking violent events or crises surge instantly in velocity, creating the risk that graphic or sensitive content trends inappropriately. The content moderation and crisis response pipeline applies these protection stages:
+            </p>
+            <FlowList
+              items={[
+                { title: "Automated Keyword Blocklist", children: "Explicit, violent, and hate terms are dropped before reaching scoring operators." },
+                { title: "Sentiment and Acceleration Correlation", children: "Surges combining high negative sentiment with sensitive keywords trigger urgent human review." },
+                { title: "Trust and Safety Control Panel", children: "On-call safety personnel can instantly suppress abusive tags across all regional boards." },
+                { title: "Contextual Story Banners", children: "Rather than displaying a raw hashtag, platform curators replace the entry with a verified news headline and authoritative journalistic source link." },
+              ]}
+            />
           </section>
         </div>
       ),
@@ -1183,7 +1079,31 @@ export const content: ProblemContent = {
             <p>
               Tracking exact counts for 10 million distinct topics per hour exhausts worker memory, whereas an approximate sketch dramatically reduces memory at the cost of bounded overestimation error. A hybrid sketch-and-promote architecture balances both approaches.
             </p>
-            <CodeBlock language="text" code={exactVsApprox} />
+            <ContentTable
+              headers={["Approach", "Memory and accuracy", "Operational implication"]}
+              rows={[
+                {
+                  approach: "Exact Counting with Hash Maps",
+                  memory: "Memory Complexity: O(N) where N represents unique topics per hour (10,000,000 topics). Storage Demand: approximately 2 GB of RAM per Flink worker node under the stated workload assumption.",
+                  implication: "Unbounded cardinality spikes can trigger JVM garbage collection thrashing or OOM crashes.",
+                },
+                {
+                  approach: "Count-Min Sketch (Approximate Frequency Estimation)",
+                  memory: "Fixed Footprint: 200 KB for 4 hash functions and an array width of 2,000 slots, plus implementation overhead. Counts do not under-estimate true frequency, but additive overestimation depends on sketch width and traffic volume.",
+                  implication: "Choose sketch width and depth from an explicit error budget rather than treating 200 KB as a universal accuracy setting.",
+                },
+              ]}
+            />
+            <p>The hybrid sketch-and-promote architecture works as follows:</p>
+            <FlowList
+              items={[
+                { title: "Stream Ingestion", children: "All 10,000,000 topics increment the compact 200 KB Count-Min Sketch." },
+                { title: "Promotion Threshold", children: "When a topic's estimated frequency crosses the heavy-hitter threshold, it becomes eligible for promotion to an exact tracking hash map." },
+                { title: "Bounded State", children: "Only roughly 10,000 candidate topics are maintained in exact memory at a time, with a hard cap that evicts the lowest estimated candidates when necessary." },
+                { title: "Leaderboard Precision", children: "Top-K ranking runs exclusively on promoted exact counters." },
+                { title: "Memory Economy", children: "Core sketch plus candidate counters are approximately 2.2 MB before auxiliary lifecycle, SimHash, and metadata state, preserving the original design estimate of roughly 1,000-fold reduction." },
+              ]}
+            />
           </section>
 
           <section>
@@ -1191,7 +1111,50 @@ export const content: ProblemContent = {
             <p>
               Selecting the appropriate stream processing engine requires balancing latency requirements, windowing capabilities, and state management complexity across the pipeline.
             </p>
-            <CodeBlock language="text" code={flinkVsSpark} />
+            <ContentTable
+              headers={["Feature", "Apache Flink", "Spark Structured Streaming", "Kafka Streams"]}
+              rows={[
+                {
+                  feature: "Processing Model",
+                  flink: "True streaming execution",
+                  spark: "Micro-batch by default, while Continuous Processing is separate",
+                  kafka: "True streaming execution",
+                },
+                {
+                  feature: "Windowing Engine",
+                  flink: "Rich sliding, session, and tumbling",
+                  spark: "Event-time windows and watermarks",
+                  kafka: "Event-time windows with grace periods",
+                },
+                {
+                  feature: "Keyed State",
+                  flink: "Managed keyed state with Embedded RocksDB option",
+                  spark: "Stateful operators use state stores and checkpointing",
+                  kafka: "Local RocksDB state stores with changelog topics",
+                },
+                {
+                  feature: "Exactly-Once",
+                  flink: "Checkpointed state consistency, where end-to-end depends on sink semantics",
+                  spark: "Replayable sources, checkpointing, and idempotent or transactional sinks",
+                  kafka: "exactly_once_v2 when configured for Kafka-native flows",
+                },
+                {
+                  feature: "Latency",
+                  flink: "Low latency, event-driven execution",
+                  spark: "Workload and trigger dependent, where micro-batch can trade latency for throughput",
+                  kafka: "Millisecond-scale event processing is possible for common topologies",
+                },
+                {
+                  feature: "Best Suited For",
+                  flink: "Complex event processing with large keyed state",
+                  spark: "Unified SQL/data processing and existing Spark stack",
+                  kafka: "Kafka-centric applications with local state and joins",
+                },
+              ]}
+            />
+            <p>
+              <strong>Selection verdict:</strong> Apache Flink is a strong fit for trending topics because it combines event time windows, stateful streaming, and low latency execution with scalable keyed state.
+            </p>
           </section>
 
           <section>
@@ -1199,7 +1162,40 @@ export const content: ProblemContent = {
             <p>
               Reordering trending topics for individual users risks introducing filter bubbles and complicates regional caching. Personalization should operate as an optional post scoring re-ranking phase applied to the top regional candidates rather than requiring an independent counting pipeline. This design keeps streaming state unified while allowing personalized blending based on user interest embeddings.
             </p>
-            <CodeBlock language="text" code={personalizedTrends} />
+            <p>
+              Standard trending produces the top 20 topics for a geographic region, serving identical rankings to all users in that territory from Redis cache. The personalization layer blends broad regional news with individual user engagement history without fragmenting the underlying stream aggregation pipeline.
+            </p>
+            <FlowList
+              items={[
+                { title: "Profile Vectors", children: "Offline Spark jobs generate 64-dimensional user interest vectors daily." },
+                { title: "Topic Embeddings", children: "Trending topics receive category vectors generated from entity analysis." },
+                { title: "Real-Time Re-ranking", children: "Blend velocity with relevance using the formulas and example weights below." },
+              ]}
+            />
+            <FormulaList
+              items={[
+                {
+                  label: "Relevance",
+                  formula: String.raw`\text{relevance} = \operatorname{cosine\_similarity}(\text{topic\_embedding}, \text{user\_interest\_embedding})`,
+                },
+                {
+                  label: "Final score",
+                  formula: String.raw`\text{final\_score} = (w_1 \times \text{velocity}) + (w_2 \times \text{relevance})`,
+                  note: "Example weights: w1 = 0.0930769231, w2 = 2.0384615385.",
+                },
+              ]}
+            />
+            <p>A user follows #Technology and #ArtificialIntelligence:</p>
+            <ContentTable
+              headers={["Topic", "Velocity", "User relevance", "Blended score"]}
+              rows={[
+                { topic: "Global topic #WorldCup", velocity: "15.0", relevance: "0.1", score: "1.6" },
+                { topic: "Niche topic #GPT5Release", velocity: "5.0", relevance: "0.9", score: "2.3" },
+              ]}
+            />
+            <p>
+              The personalized feed elevates #GPT5Release while retaining #WorldCup in view. Re-ranking evaluates only the top 50 regional candidates at query time, with a p99 target of under 10 ms.
+            </p>
           </section>
 
           <section>
@@ -1207,7 +1203,18 @@ export const content: ProblemContent = {
             <p>
               Categorizing topics into verticals such as Sports, Politics, and Entertainment enables vertical-specific trend filtering and enriches candidate ranking context without relying solely on manual taxonomy mapping.
             </p>
-            <CodeBlock language="text" code={categoryClassification} />
+            <p>
+              The automated topic categorization pipeline assigns broad taxonomy tags (Sports, Politics, Tech, Entertainment) to facilitate category-specific trend boards and provide context to downstream recommendation engines.
+            </p>
+            <FlowList
+              items={[
+                { title: "Named Entity Recognition (NER)", children: "Extract recognized proper nouns from post text, classifying \"Taylor Swift\" as a PERSON, for example." },
+                { title: "Knowledge Graph Resolution", children: "Map extracted entities to Wikidata or knowledge graph nodes, classifying \"Taylor Swift\" as a Musician." },
+                { title: "Lightweight Topic Modeling", children: "Run pre-trained embeddings or lightweight BERT classifiers across sample post clusters." },
+                { title: "Curated Hashtag Taxonomy", children: "Direct keyword lookups for major recurring tags, mapping #WorldCup to Sports, for example." },
+              ]}
+            />
+            <p>Topics with ambiguous or unclassified signals default to the generic <strong>Trending</strong> category.</p>
           </section>
 
           <section>
@@ -1215,7 +1222,23 @@ export const content: ProblemContent = {
             <p>
               Global events spark concurrent discussions across multiple languages and distinct hashtags. Resolving different linguistic variants to a shared entity identifier prevents identical news stories from fragmenting attention and crowding regional leaderboards.
             </p>
-            <CodeBlock language="text" code={multiLangMerge} />
+            <p>A global event produces distinct language-specific hashtags:</p>
+            <ul>
+              <li>Spanish: <strong>#CopaDelMundo</strong></li>
+              <li>English: <strong>#WorldCup</strong></li>
+              <li>Japanese: <strong>#ワールドカップ</strong></li>
+            </ul>
+            <p>
+              Without entity resolution, the identical sporting event occupies three distinct positions on a global or bilingual leaderboard, diluting engagement volume and crowding out other newsworthy topics.
+            </p>
+            <p>Cross-lingual trend entity merging resolves this in three stages:</p>
+            <FlowList
+              items={[
+                { title: "Entity Dictionary", children: "An offline dictionary maps multilingual synonyms to a canonical entity ID (\"FIFA World Cup 2026\")." },
+                { title: "Aggregation Key", children: "Flink partitions and counts by canonical entity_id rather than raw text." },
+                { title: "Localized Display", children: "The serving layer displays the user's localized text variant while reporting the aggregated global volume (for example, displaying \"2.3M posts\")." },
+              ]}
+            />
           </section>
         </div>
       ),

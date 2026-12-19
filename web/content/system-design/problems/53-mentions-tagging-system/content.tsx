@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -51,53 +51,25 @@ const mentionsSchema = `CREATE TABLE mentions (
     INDEX idx_mentioned_user (mentioned_user, created_at DESC)
 );`;
 
-const editMentionDiffCode = `User edits post text after publish:
-  Original: "Lunch with @alice"
-  Edited:   "Lunch with @alice and @bob"
+const kafkaEventDesign = `topic: mentions
+partitions: 64
+partition_key: mentioned_user_id # routes notifications to correct shard
+retention: 7 days
+replication_factor: 3
+min_insync_replicas: 2
 
-Diff algorithm (on PATCH /posts/{id}):
-  1. Parse old and new mention sets from stored offsets + fresh regex pass
-  2. added = new_mentions - old_mentions   -> insert rows + Kafka notify
-  3. removed = old_mentions - new_mentions -> mark status='removed', no re-notify
-  4. unchanged = intersection              -> skip
+producer: Mention Service after validation + permission check
+event: { event_id, post_id, author_id, mentioned_user_ids[], content_type, timestamp }
 
-Idempotency: UNIQUE(content_id, mentioned_user) prevents duplicate rows on re-save.
-Notification policy: notify only on newly added mentions, never on removal.
-Rate limit edits: max 5 edits/post/hour to prevent mention-spam via edit loop.`;
+consumer_groups:
+  notification: "push and email dispatch to each mentioned user"
+  mention-feed: "compile the tagged in feed index per user"
+  analytics: "stream mention volume metrics to ClickHouse"
 
-const mentionSpamLimitsCode = `Per-author limits (Redis counters, sliding window):
-  max 20 mentions per post
-  max 50 mentions per hour per author
-  max 200 mentions per day per author
-  max 10 distinct users mentioned per minute (burst)
-
-Per-target protection:
-  Celebrity digest mode: >100 mentions/min -> batch notifications
-  Block list: mention stored but notification suppressed
-  New account (<7 days): cap 30 mentions/day until trust score rises
-
-Abuse signals trigger shadow suppression:
-  >80% mentions to non-followers
-  Same @target spammed from >20 accounts in 1 hour
-  Autocomplete enumeration: >100 prefix queries/min -> 429`;
-
-const kafkaEventDesign = `Topic: mentions
-  Partitions: 64
-  Partition key: mentioned_user_id (routes notifications to correct shard)
-  Retention: 7 days
-  Replication factor: 3, min.insync.replicas: 2
-
-Producer: Mention Service after validation + permission check
-  Event: { event_id, post_id, author_id, mentioned_user_ids[], content_type, timestamp }
-
-Consumer groups:
-  1. notification: push and email dispatch to each mentioned user
-  2. mention-feed: compile the "tagged in" feed index per user
-  3. analytics: stream mention volume metrics to ClickHouse
-
-Sync path: POST content -> store post -> validate mentions -> publish -> 201 Created.
-Async path: notifications and feed indexes proceed without blocking post creation.
-DLQ: mentions-dlq, alerting when notification consumer lag exceeds 30 seconds.`;
+execution_paths:
+  sync: "POST content -> store post -> validate mentions -> publish -> 201 Created"
+  async: "notifications and feed indexes proceed without blocking post creation"
+  dlq: "mentions-dlq, alerting when notification consumer lag exceeds 30 seconds"`;
 
 export const content: ProblemContent = {
   slug: "53-mentions-tagging-system",
@@ -377,14 +349,28 @@ export const content: ProblemContent = {
             <p>
               Users frequently edit captions after publishing, requiring mention sets to diff cleanly without triggering duplicate alerts. On PATCH requests, compare parsed mention sets against stored records, notify only net-new recipients, and mark removed mentions inactive without mutating historical post body text.
             </p>
-            <CodeBlock language="text" code={editMentionDiffCode} />
+            <p>A user edits post text after publish. The original is &quot;Lunch with @alice&quot;, and the edited text is &quot;Lunch with @alice and @bob&quot;.</p>
+            <FlowList items={[
+              { title: "Parse the sets.", children: <>On <code>PATCH /posts/{"{id}"}</code>, parse old and new mention sets from stored offsets + a fresh regex pass.</> },
+              { title: "Add mentions.", children: <><code>added = new_mentions - old_mentions</code>, then insert rows + Kafka notify.</> },
+              { title: "Remove mentions.", children: <><code>removed = old_mentions - new_mentions</code>, then mark <code>status=&apos;removed&apos;</code> with no re-notify.</> },
+              { title: "Skip unchanged mentions.", children: <><code>unchanged = intersection</code>.</> },
+            ]} />
+            <p><code>UNIQUE(content_id, mentioned_user)</code> prevents duplicate rows on re-save. Notify only on newly added mentions, never on removal. Rate limit edits to max 5 edits/post/hour to prevent mention-spam via an edit loop.</p>
           </section>
           <section>
             <h3>Mention Spam Rate Limits</h3>
             <p>
               Automated spam syndicates attempt to bypass feed filters by tagging high volumes of strangers. Defenses apply sliding window counters in Redis across author, target, and minute burst dimensions before insertion.
             </p>
-            <CodeBlock language="text" code={mentionSpamLimitsCode} />
+            <ContentTable
+              headers={["Control", "Limits and behavior"]}
+              rows={[
+                { control: "Per-author limits (Redis counters, sliding window)", behavior: "Max 20 mentions per post, max 50 mentions per hour per author, max 200 mentions per day per author, max 10 distinct users mentioned per minute (burst)." },
+                { control: "Per-target protection", behavior: "Celebrity digest mode: >100 mentions/min -> batch notifications. Block list: mention stored but notification suppressed. New account (<7 days): cap 30 mentions/day until trust score rises." },
+                { control: "Abuse signals trigger shadow suppression", behavior: ">80% mentions to non-followers. Same @target spammed from >20 accounts in 1 hour. Autocomplete enumeration: >100 prefix queries/min -> 429." },
+              ]}
+            />
           </section>
           <section>
             <h3>Autocomplete Architecture</h3>
@@ -405,7 +391,7 @@ export const content: ProblemContent = {
             <p>
               Once mention rows commit, the publish path emits a single event keyed by <code>mentioned_user_id</code> so all downstream consumers, including push notifications, the mentions inbox feed, and analytics, process in parallel without blocking the author. For messaging architecture patterns, review <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues Fundamentals</Link>.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -441,13 +427,16 @@ export const content: ProblemContent = {
           <section>
             <h3>Redis and Kafka Architecture</h3>
             <p>Redis maintains lexicographic autocomplete sets, privacy configurations, and unread badges, while Kafka partitions event streams by mentioned user ID.</p>
-            <CodeBlock language="text" code={`Redis:
-  usernames              -> Sorted Set (lexicographic autocomplete)
-  mention_settings:{uid} -> Hash { allow_from: "everyone" | "followers" | "nobody" }
-  blocked_by:{uid}       -> SET of blocked user_ids
-  mentions_feed:{uid}    -> List (TTL: 5 min)
-
-Kafka topic: mention-events (partitioned by mentioned_user_id)`} />
+            <ContentTable
+              headers={["Redis key", "Value and policy"]}
+              rows={[
+                { key: "usernames", value: "Sorted Set (lexicographic autocomplete)" },
+                { key: "mention_settings:{uid}", value: "Hash { allow_from: \"everyone\" | \"followers\" | \"nobody\" }" },
+                { key: "blocked_by:{uid}", value: "SET of blocked user_ids" },
+                { key: "mentions_feed:{uid}", value: "List (TTL: 5 min)" },
+              ]}
+            />
+            <p>Kafka topic: <code>mention-events</code>, partitioned by <code>mentioned_user_id</code>.</p>
           </section>
         </div>
       ),

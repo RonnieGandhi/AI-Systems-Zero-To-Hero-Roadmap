@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -24,7 +24,7 @@ const tableSortedSets = [
   {
     "use": "Global Leaderboards",
     "cmd": "ZADD rankings score user_id",
-    "why": "Retrieve rankings in $O(\\log N)$ time"
+    "why": "Retrieve rankings in `O(log N)` time"
   },
   {
     "use": "Sliding Window Rate Limiters",
@@ -105,7 +105,7 @@ export const content: ConceptContent = {
             </div>
             <div >
               <p className="font-bold concept-subsection">🔒 Atomic Lock Guards</p>
-              <p className="concept-subsection">Leverage atomic primitives like `SET NX` or Lua scripts to safely coordinate transactions across multiple application workers.</p>
+              <p className="concept-subsection">Leverage atomic primitives like <code>SET NX</code> or Lua scripts to safely coordinate transactions across multiple application workers.</p>
             </div>
           </div>
           <div className="concept-subsection">
@@ -145,7 +145,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: Redis placement. <strong>Step 1 (session store):</strong> a hash per user with a TTL for stateless app servers. <strong>Step 2 (rate limiting):</strong> a sliding window counter or token bucket in a sorted set. <strong>Step 3 (leaderboard):</strong> ZADD, ZRANK and ZREVRANGE on sorted sets, where updates and rank lookups are O(log n) and a range read adds the number of elements returned. <strong>Step 4 (pub/sub fan-out):</strong> publish events to channels for live updates. <strong>Step 5 (persistence note):</strong> state whether RDB snapshots or AOF durability is required.</p>
+          <p>Place Redis deliberately for each workload, then state its durability requirements.</p>
+          <FlowList
+            items={[
+              { title: "Session store.", children: "Use a hash per user with a TTL for stateless app servers." },
+              { title: "Rate limiting.", children: "Use a sliding window counter or token bucket in a sorted set." },
+              { title: "Leaderboard.", children: <><code>ZADD</code>, <code>ZRANK</code> and <code>ZREVRANGE</code> on sorted sets, where updates and rank lookups are <code>O(log n)</code> and a range read adds the number of elements returned.</> },
+              { title: "Pub/sub fan-out.", children: "Publish events to channels for live updates." },
+              { title: "Persistence note.", children: "State whether RDB snapshots or AOF durability is required." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
         </div>
       )
@@ -199,15 +208,15 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <p className="mb-2">Hot keys, memory eviction, and single-threaded CPU are Redis failure modes we volunteer:</p>
           <div >
-            <span className="font-bold text-accent">🛑 O(N) Main Thread Blocker (`KEYS` Pitfall)</span>
+            <span className="font-bold text-accent">🛑 <code>O(N)</code> Main Thread Blocker (<code>KEYS</code> Pitfall)</span>
             <p className="concept-subsection mb-2"><strong>Problem:</strong> Executing commands like <code>KEYS *</code> on millions of keys scans the entire dataset sequentially. Because Redis is single-threaded, this blocks all other incoming writes and reads, triggering client connection timeouts.</p>
-            <p ><strong>Mitigation:</strong> Never run <code>KEYS</code> in production. Use **SCAN** to iterate incrementally via safe cursors without blocking the main event thread.</p>
+            <p ><strong>Mitigation:</strong> Never run <code>KEYS</code> in production. Use <code>SCAN</code> to iterate incrementally via safe cursors without blocking the main event thread.</p>
           </div>
 
           <div >
             <span className="font-bold text-accent">💧 Dirty Read Failures (Asynchronous Replication)</span>
             <p className="concept-subsection mb-2"><strong>Problem:</strong> Redis master-to-replica replication is asynchronous. If a master node crashes immediately after acknowledging a write but before replicating, promotion of the replica leads to lost updates.</p>
-            <p ><strong>Mitigation:</strong> For mission-critical writes where data loss is unacceptable, use the `WAIT` command to block until a number of replicas acknowledge the write. This narrows the loss window but does not make Redis strongly consistent, because a failover can still promote a replica that missed the write.</p>
+            <p ><strong>Mitigation:</strong> For mission-critical writes where data loss is unacceptable, use the <code>WAIT</code> command to block until a number of replicas acknowledge the write. This narrows the loss window but does not make Redis strongly consistent, because a failover can still promote a replica that missed the write.</p>
           </div>
         </div>
       )
@@ -261,7 +270,7 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>Atomic Transactions via Lua Scripting</h3>
-          <p >To perform multi-step conditional updates without locking overhead (like verifying a user's rate limits and incrementing their requests count), execute **Lua scripts**. Redis guarantees that Lua scripts run atomically, preventing other threads from modifying the state in the middle of execution:</p>
+          <p >To perform multi-step conditional updates without locking overhead (like verifying a user's rate limits and incrementing their requests count), execute <strong>Lua scripts</strong>. Redis guarantees that Lua scripts run atomically, preventing other threads from modifying the state in the middle of execution:</p>
           <CodeBlock language="lua" code={"-- Atomic Rate Limit Check Lua\nlocal current = redis.call('INCR', KEYS[1])\nif current == 1 then\n    redis.call('EXPIRE', KEYS[1], ARGV[1])\nend\nif current > tonumber(ARGV[2]) then\n    return 0 -- Rejected\nend\nreturn 1 -- Allowed"} />
           
           <h3>Persistence Tuning: RDB vs AOF</h3>
@@ -270,7 +279,7 @@ export const content: ConceptContent = {
             <li><strong>RDB (Redis Database Backup)</strong>: Periodic point-in-time snapshots (e.g. every 5 minutes). High recovery speeds, but crashes can cause minutes of data loss.</li>
             <li><strong>AOF (Append Only File)</strong>: Log every write operation sequentially. Minimal data loss (fsync every 1s), but larger file footprints and slower reboot times.</li>
           </ol>
-          <p >**Production Best Practice**: Combine both! Use RDB snapshots for rapid disaster boots, and tail them with AOF lines to reconstruct missing transactions.</p>
+          <p><strong>Production Best Practice</strong>: Combine both! Use RDB snapshots for rapid disaster boots, and tail them with AOF lines to reconstruct missing transactions.</p>
 
           <h3>Redlock Controversy (Distributed Locks)</h3>
           <p >Redis <code>SET key token NX EX ttl</code> locks work for single-instance coordination. <strong>Redlock</strong> (multi-master quorum) was proposed for fault tolerance but is debated, because clock drift and long GC pauses can violate safety. Interview signal: prefer a consensus store like etcd or ZooKeeper for correctness-critical locks, and use Redis locks with fencing tokens and short TTLs for best-effort coordination such as rate limits and cron leaders.</p>

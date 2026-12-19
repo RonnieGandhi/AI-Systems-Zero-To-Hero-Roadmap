@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -61,11 +61,11 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="mb-3">You can't debug a distributed system from logs alone. We instrument metrics (what), logs (why), and traces (where in the call graph), and tie them together with a shared trace ID.</p>
+          <p className="mb-3">You can&apos;t debug a distributed system from logs alone. We instrument metrics (what), logs (why), and traces (where in the call graph), and tie them together with a shared trace ID.</p>
           <div className="-col gap-3">
             <div>
               <p className="font-bold concept-subsection">What:</p>
-              <p className="concept-subsection">Observability measures a distributed system's internal health based on its external outputs: structured Logs, real-time numeric Metrics, and distributed Traces.</p>
+              <p className="concept-subsection">Observability measures a distributed system&apos;s internal health based on its external outputs: structured Logs, real-time numeric Metrics, and distributed Traces.</p>
             </div>
             <div>
               <p className="font-bold concept-subsection">Purpose:</p>
@@ -97,7 +97,7 @@ export const content: ConceptContent = {
             </div>
             <div >
               <p className="font-bold concept-subsection">🕸️ Distributed Request Tracing</p>
-              <p className="concept-subsection">Trace request flows across servers. Gateways generate a `trace_id` header propagated to all downstream RPC calls to group child `spans` together.</p>
+              <p className="concept-subsection">Trace request flows across servers. Gateways generate a <code>trace_id</code> header propagated to all downstream RPC calls to group child <code>spans</code> together.</p>
             </div>
           </div>
           <div className="concept-subsection">
@@ -137,7 +137,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: a traced request. <strong>Step 1 (ingress):</strong> the gateway generates a trace-id and opens the root span. <strong>Step 2 (propagate):</strong> inject trace context headers on every RPC hop. <strong>Step 3 (span per service):</strong> each microservice records start and end times, tags, and errors. <strong>Step 4 (export):</strong> spans batch to a collector such as Jaeger or Tempo. <strong>Step 5 (correlate):</strong> link metrics (RED) and logs via the trace-id for incident drill-down.</p>
+          <p>Follow one traced request from ingress through context propagation, span export, and incident analysis.</p>
+          <FlowList
+            items={[
+              { title: "Ingress.", children: <>The gateway generates a <code>trace-id</code> and opens the root span.</> },
+              { title: "Propagate.", children: "Inject trace context headers on every RPC hop." },
+              { title: "Record a span per service.", children: "Each microservice records start and end times, tags, and errors." },
+              { title: "Export.", children: "Batch spans to a collector such as Jaeger or Tempo." },
+              { title: "Correlate.", children: <>Link metrics (RED) and logs via the <code>trace-id</code> for incident drill-down.</> },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
 
           <div className="concept-subsection">
@@ -244,12 +253,20 @@ export const content: ConceptContent = {
 
           <ol className="list-decimal pl-4 space-y-1">
             <li><strong>Context Object</strong>: An in-memory key-value map holding metadata, primarily:
-              <CodeBlock language="text" code="trace_id: a7e39f88b022e11a5c4d0e7b9f31a2c6 (32 hex chars)\nparent_span_id: c08f921b332d4a15 (16 hex chars)\nspan_id: e39b2b8c2d1c4f07 (16 hex chars)\ntrace_flags: 01 (Sampled)" />
+              <ContentTable
+                headers={["Field", "Value", "Meaning"]}
+                rows={[
+                  { field: "trace_id", value: "a7e39f88b022e11a5c4d0e7b9f31a2c6", meaning: "32 hex chars" },
+                  { field: "parent_span_id", value: "c08f921b332d4a15", meaning: "16 hex chars" },
+                  { field: "span_id", value: "e39b2b8c2d1c4f07", meaning: "16 hex chars" },
+                  { field: "trace_flags", value: "01", meaning: "Sampled" },
+                ]}
+              />
             </li>
             <li><strong>Injection (Client Side)</strong>: When Service A calls Service B via HTTP/gRPC, the tracing library serializes this Context map into standardized headers (W3C Trace Context format):
               <CodeBlock language="http" code="traceparent: 00-a7e39f88b022e11a5c4d0e7b9f31a2c6-e39b2b8c2d1c4f07-01" />
             </li>
-            <li><strong>Extraction (Server Side)</strong>: Upon receiving the request, Service B's tracing middleware extracts the `traceparent` header, instantiates B's parent context, and creates a child span linked to the caller.</li>
+            <li><strong>Extraction (Server Side)</strong>: Upon receiving the request, Service B&apos;s tracing middleware extracts the <code>traceparent</code> header, instantiates B&apos;s parent context, and creates a child span linked to the caller.</li>
           </ol>
           <p >This trace-correlation flow runs inside application middlewares, so common frameworks need little manual code once auto-instrumentation is enabled. The traceparent header has four dash-separated fields: version (00), the 128-bit trace id, the caller&apos;s 64-bit span id, and trace flags.</p>
         </div>

@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -468,7 +468,7 @@ export const content: ProblemContent = {
           </div>
           <ul>
             <li><strong>Post comments</strong>: Allow users to submit real time comments on active live videos or streaming events.</li>
-            <li><strong>Real-time delivery</strong>: Broadcast sampled comments to active viewers within 200 ms in their serving region (human perception threshold for "instant").</li>
+            <li><strong>Real-time delivery</strong>: Broadcast sampled comments to active viewers within 200 ms in their serving region (human perception threshold for &ldquo;instant&rdquo;).</li>
             <li><strong>Pinned comments</strong>: Enable hosts and moderators to pin selected comments to the top of the chat panel.</li>
             <li><strong>Flat comment stream</strong>: Comments appear in a single chronological panel (nested reply threads are out of scope for this real time design as detailed in the additional considerations section).</li>
             <li><strong>Automated moderation</strong>: Filter profanity, detect spam bots, and enforce block lists dynamically.</li>
@@ -504,15 +504,14 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <p>Comment rate during a viral live stream drives Kafka partitions, regional Redis fan-out, and WebSocket socket writes, so compute both ingress and downstream egress before sizing cluster nodes.</p>
           <CapacityTable rows={capacityRows} />
-          <CodeBlock language="text" code={`I/O and Bandwidth Calculations:
-- Ingestion Data Rate: 500,000 comments/sec (global) x 200 bytes = 100 MB/s write load.
-- Storage Footprint (Raw):
-  - 100 MB/s x 3,600 seconds = 360 GB per hour.
-  - Cassandra compression reduces this by ~3x, requiring ~120 GB per hour of persistent disk.
-- WebSocket fan-out:
-  - 10M viewers x 50 displayed comments/sec = 500M outbound WebSocket messages/sec.
-  - 500M messages/sec x 200 bytes = 100 GB/s raw payload egress before protocol, JSON, and TLS overhead.
-  - With the 100-node connection baseline, each gateway handles about 5M socket writes/sec and ~1 GB/s (~8 Gbps) raw payload at 50 comments/sec.`} />
+          <FormulaList items={[
+            { label: "Ingestion data rate", formula: String.raw`500{,}000\ \mathrm{comments/s} \times 200\ \mathrm{bytes} = 100\ \mathrm{MB/s}` },
+            { label: "Raw storage per hour", formula: String.raw`100\ \mathrm{MB/s} \times 3{,}600\ \mathrm{s} = 360\ \mathrm{GB/hour}` },
+            { label: "Persistent storage with ~3x compression", formula: String.raw`360\ \mathrm{GB/hour} / 3 \approx 120\ \mathrm{GB/hour}` },
+            { label: "WebSocket fan-out", formula: String.raw`10\mathrm{M\ viewers} \times 50\ \mathrm{comments/s} = 500\mathrm{M\ messages/s}` },
+            { label: "Raw payload egress", formula: String.raw`500\mathrm{M\ messages/s} \times 200\ \mathrm{bytes} = 100\ \mathrm{GB/s}`, note: "Before protocol, JSON, and TLS overhead." },
+            { label: "Per gateway at the 100-node baseline", formula: String.raw`500\mathrm{M} / 100 = 5\mathrm{M\ socket\ writes/s} \approx 1\ \mathrm{GB/s} \approx 8\ \mathrm{Gbps}`, note: "At 50 displayed comments per second." },
+          ]} />
         </div>
       ),
     },
@@ -617,7 +616,7 @@ export const content: ProblemContent = {
           <section>
             <h3>4. Event Bus Design and Ingestion Pipeline</h3>
             <p>
-              Apache <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Kafka</Link> decouples high volume comment ingestion from downstream storage and offline intelligence pipelines. Partitioning by stream identifier preserves event order for normal streams while enabling parallel consumption across streams. A mega stream that exceeds one partition's sustainable throughput can add a shard identifier and accept approximate cross-shard ordering:
+              Apache <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Kafka</Link> decouples high volume comment ingestion from downstream storage and offline intelligence pipelines. Partitioning by stream identifier preserves event order for normal streams while enabling parallel consumption across streams. A mega stream that exceeds one partition&apos;s sustainable throughput can add a shard identifier and accept approximate cross-shard ordering:
             </p>
             <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>

@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -137,22 +137,7 @@ CREATE TABLE returns (
     INDEX idx_order (order_id)
 );`;
 
-const redisOrders = `# Order status cache (avoids direct database queries for polling)
-order_status:{order_id}   --> Hash { status, tracking, updated_at }
-TTL: 300
 
-# Idempotency token cache (prevents duplicate checkout execution)
-idempotency:{key}         --> order_id (if already processed)
-TTL: 86400
-
-# User recent orders list (for rapid profile loading)
-user_orders:{user_id}     --> List of order_ids (last 20)
-TTL: 3600`;
-
-const kafkaOrders = `Topic: order-events       (placed, confirmed, shipped, delivered: captures state transitions)
-Topic: payment-events     (payment authorization outcome consumed by order orchestrator)
-Topic: shipment-events    (carrier checkpoint updates from tracking webhooks)
-Topic: return-events      (return initiated, parcel received, refund authorized)`;
 
 const ftRows = [
   { concern: "Duplicate order placement", solution: "Idempotency keys generated per checkout session enforced via database UNIQUE constraints." },
@@ -163,29 +148,32 @@ const ftRows = [
   { concern: "Database node failure", solution: "PostgreSQL synchronous standby replication ensuring zero data loss failovers." },
 ];
 
-const kafkaEventDesign = `Topic: order-events
-  Partitions: 128
-  Partition key: order_id (preserves per-order state transition ordering)
-  Retention: 30 days (allows saga replay and regulatory audit compliance)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `order-events:
+  partitions: 128
+  partition_key: order_id  # preserves per-order state transition ordering
+  retention: 30 days  # allows saga replay and regulatory audit compliance
+  replication_factor: 3
+  min.insync.replicas: 2
+  producer: Order Service following PostgreSQL transaction commit (transactional outbox pattern)
+  event: { order_id, user_id, status, items[], payment_id, timestamp }
+  consumer_groups:
+    notification: email, SMS, and push alerts on confirmed, shipped, and delivered states
+    shipping: generates shipping labels and assigns carriers upon payment confirmation
+    search-indexer: CDC to Elasticsearch for customer service dashboard queries
+    analytics: ClickHouse order funnel metrics
+    recommendation: co-purchase association mining
+  dlq: order-events-dlq, triggering alerts when consumer lag exceeds 60 seconds
 
-Producer: Order Service following PostgreSQL transaction commit (transactional outbox pattern)
-  Event: { order_id, user_id, status, items[], payment_id, timestamp }
-
-Consumer groups:
-  1. notification: email, SMS, and push alerts on confirmed, shipped, and delivered states
-  2. shipping: generates shipping labels and assigns carriers upon payment confirmation
-  3. search-indexer: CDC to Elasticsearch for customer service dashboard queries
-  4. analytics: ClickHouse order funnel metrics
-  5. recommendation: co-purchase association mining
-
-Topic: payment-events (success or failure) -> Order Service saga compensation
-Topic: shipment-events (carrier webhooks) -> Tracking Service
-Topic: return-events (initiated, received, refunded) -> Inventory release workflows
-
-Sync path: POST /orders saga (inventory reservation and payment authorization) in under 500 ms.
-Async path: notifications, warehouse label generation, and search indexing never block order confirmation.
-DLQ: order-events-dlq, triggering alerts when consumer lag exceeds 60 seconds.`;
+payment-events:
+  events: success or failure
+  consumer: Order Service saga compensation
+shipment-events:
+  events: carrier webhooks
+  consumer: Tracking Service
+return-events:
+  events: initiated, received, refunded
+  consumer: Inventory release workflows
+`;
 
 export const content: ProblemContent = {
   slug: "69-order-management-system",
@@ -352,7 +340,8 @@ export const content: ProblemContent = {
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Order state changes publish to an event streaming bus using the transactional outbox pattern. Downstream consumers for warehouse fulfillment, notification dispatch, and search indexing operate asynchronously, completely decoupled from the synchronous place-order path. Learn more in <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues Fundamentals</Link>.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
+            <p>The synchronous <code>POST /orders</code> saga (inventory reservation and payment authorization) completes in under 500 ms. Notifications, warehouse label generation, and search indexing run asynchronously and never block order confirmation.</p>
           </section>
         </div>
       ),
@@ -367,39 +356,23 @@ export const content: ProblemContent = {
             <h3>Distributed Saga Orchestration</h3>
             <p>The saga pattern is the central architecture topic for distributed order workflows. Walk through each sequential forward step and its corresponding compensating transaction before detailing service boundaries. For a detailed breakdown of 2PC vs Saga, review <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link> and <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Microservices Patterns: Saga and Outbox</Link>.</p>
             <p>Step 1 records the initial order entity, Step 2 reserves inventory in the <Link prefetch={false} href="/system-design/problems/66-inventory-management-system" className="content-internal-link">Inventory Management System</Link>, Step 3 captures payment, and Step 4 confirms the order. If any step fails, compensating transactions execute in reverse order to release holds and restore consistency.</p>
-            <CodeBlock language="text" code={`Placing an order involves multiple services. Use SAGA pattern (not 2PC):
-
-Step 1: Create order (Order Service)
-  INSERT order with status = 'PLACED'
-  
-Step 2: Reserve inventory (Inventory Service)
-  For each item: reserve stock at selected warehouse
-  If ANY item out of stock --> compensate: cancel order, release other reservations
-  
-Step 3: Charge payment (Payment Service)
-  Authorize + capture payment
-  If payment fails --> compensate: release all inventory reservations, mark order PAYMENT_FAILED
-  
-Step 4: Confirm order (Order Service)
-  Update status = 'PAYMENT_CONFIRMED'
-  Publish order-confirmed event
-  
-Step 5 (async): Generate invoice, send confirmation email, update analytics
-
-Saga compensation (rollback):
-  If Step 3 fails (payment declined):
-    - Undo Step 2: release inventory reservations
-    - Undo Step 1: mark order as PAYMENT_FAILED
-    - Notify user: "Payment failed. Your items are still in your cart."
-
-  If Step 2 fails (out of stock):
-    - Undo Step 1: mark order as CANCELLED
-    - Notify user: "Sorry, [item] is no longer available."
-
-Why SAGA (not distributed transaction / 2PC)?
-  2PC: requires all services to hold locks simultaneously --> blocks everything if one is slow
-  SAGA: each step commits independently; compensating transactions undo on failure
-  At e-commerce scale, SAGA is the industry standard (Amazon, Shopify, etc.)`} />
+            <p>Placing an order involves multiple services, so use the SAGA pattern rather than 2PC.</p>
+            <FlowList items={[
+              { title: "Create order (Order Service).", children: <>INSERT the order with <code>status = &apos;PLACED&apos;</code>.</> },
+              { title: "Reserve inventory (Inventory Service).", children: "For each item, reserve stock at the selected warehouse. If ANY item is out of stock, compensate: cancel the order and release other reservations." },
+              { title: "Charge payment (Payment Service).", children: "Authorize + capture payment. If payment fails, compensate: release all inventory reservations and mark the order PAYMENT_FAILED." },
+              { title: "Confirm order (Order Service).", children: <>Update <code>status = &apos;PAYMENT_CONFIRMED&apos;</code> and publish the <code>order-confirmed</code> event.</> },
+              { title: "Run asynchronous follow-up work.", children: "Generate the invoice, send the confirmation email, and update analytics." },
+            ]} />
+            <ContentTable
+              caption="Saga compensation (rollback)"
+              headers={["Failure", "Compensation and notification"]}
+              rows={[
+                { failure: "Step 3 fails: payment declined", compensation: 'Undo Step 2: release inventory reservations. Undo Step 1: mark order as PAYMENT_FAILED. Notify user: "Payment failed. Your items are still in your cart."' },
+                { failure: "Step 2 fails: out of stock", compensation: 'Undo Step 1: mark order as CANCELLED. Notify user: "Sorry, [item] is no longer available."' },
+              ]}
+            />
+            <p><strong>Why SAGA rather than a distributed transaction / 2PC?</strong> 2PC requires all services to hold locks simultaneously, which blocks everything if one is slow. SAGA lets each step commit independently and uses compensating transactions to undo work on failure. At e-commerce scale, SAGA is the industry standard (Amazon, Shopify, etc.).</p>
           </section>
         </div>
       ),
@@ -413,22 +386,21 @@ Why SAGA (not distributed transaction / 2PC)?
           <section>
             <h3>Multi-Warehouse Fulfillment</h3>
             <p>Multi-warehouse orders represent a common real-world operational requirement. Explain how parent order states derive dynamically from child shipment states, ensuring partial shipments and cancellations compose cleanly.</p>
-            <CodeBlock language="text" code={`Split Shipments: Multi-Warehouse Example:
-
-An order with 3 items sourced from different warehouses is automatically split:
-- Item A: only available at WH-NYC
-- Item B: only available at WH-LAX
-- Item C: available at both warehouses, allocated to WH-NYC due to regional proximity
-
-Result: 2 independent shipments:
-- Shipment 1 (WH-NYC): Item A + Item C -> FedEx tracking ID 12345
-- Shipment 2 (WH-LAX): Item B -> UPS tracking ID 67890
-
-Each shipment has its own tracking, carrier, state machine, and EDD.
-Parent order state is derived:
-- If any shipment SHIPPED -> order = PARTIALLY_SHIPPED
-- All shipments DELIVERED -> order = DELIVERED
-- Partial cancellation cancels one shipment independently.`} />
+            <p>An order with 3 items sourced from different warehouses is automatically split:</p>
+            <ul>
+              <li><strong>Item A</strong>: only available at WH-NYC</li>
+              <li><strong>Item B</strong>: only available at WH-LAX</li>
+              <li><strong>Item C</strong>: available at both warehouses, allocated to WH-NYC due to regional proximity</li>
+            </ul>
+            <p>The result is 2 independent shipments:</p>
+            <ContentTable
+              headers={["Shipment", "Warehouse", "Items", "Carrier and tracking"]}
+              rows={[
+                { shipment: "Shipment 1", warehouse: "WH-NYC", items: "Item A + Item C", tracking: "FedEx tracking ID 12345" },
+                { shipment: "Shipment 2", warehouse: "WH-LAX", items: "Item B", tracking: "UPS tracking ID 67890" },
+              ]}
+            />
+            <p>Each shipment has its own tracking, carrier, state machine, and EDD. The parent order state is derived: if any shipment is SHIPPED, the order is PARTIALLY_SHIPPED. If all shipments are DELIVERED, the order is DELIVERED. Partial cancellation cancels one shipment independently.</p>
           </section>
         </div>
       ),
@@ -442,22 +414,15 @@ Parent order state is derived:
           <section>
             <h3>Client-Generated Idempotency Keys</h3>
             <p>Network timeouts during checkout are guaranteed at massive scale, so interviewers expect client-generated idempotency tokens rather than relying solely on server-side deduplication.</p>
-            <CodeBlock language="text" code={`Problem: User clicks "Place Order" and network times out. User clicks again.
-  Without idempotency: two identical orders created, charged twice.
-
-Solution:
-  Client generates idempotency_key (UUID) on checkout page load.
-  Both clicks send same idempotency_key.
-  
-  Server:
-    1. Check Redis: GET idempotency:{key}
-       If exists --> return cached order (already processed)
-    2. Check PostgreSQL: SELECT order_id FROM orders WHERE idempotency_key = ?
-       If exists --> return existing order
-    3. If neither exists --> proceed with order creation
-    4. After creation: SET idempotency:{key} {order_id} in Redis (TTL 24h)
-    
-  Result: exactly one order, regardless of retries.`} />
+            <p><strong>Problem</strong>: the user clicks &quot;Place Order&quot; and the network times out, then clicks again. Without idempotency, two identical orders are created and charged twice.</p>
+            <p>The client generates <code>idempotency_key</code> (UUID) on checkout page load, and both clicks send the same <code>idempotency_key</code>. The server then:</p>
+            <FlowList items={[
+              { title: "Check Redis.", children: <>Run <code>GET idempotency:{"{key}"}</code>. If it exists, return the cached order (already processed).</> },
+              { title: "Check PostgreSQL.", children: <>Run <code>SELECT order_id FROM orders WHERE idempotency_key = ?</code>. If it exists, return the existing order.</> },
+              { title: "Create only if neither exists.", children: "Proceed with order creation." },
+              { title: "Cache the result after creation.", children: <>Run <code>SET idempotency:{"{key}"} {"{order_id}"}</code> in Redis with TTL 24h.</> },
+            ]} />
+            <p><strong>Result</strong>: exactly one order, regardless of retries.</p>
           </section>
         </div>
       ),
@@ -497,12 +462,27 @@ Solution:
           <section>
             <h3>Redis: Caching and Idempotency</h3>
             <p>Fast in-memory structures cache order tracking summaries for status polling and enforce 24-hour idempotency deduplication.</p>
-            <CodeBlock language="text" code={redisOrders} />
+            <ContentTable
+              headers={["Purpose", "Key", "Value", "TTL"]}
+              rows={[
+                { purpose: "Order status cache (avoids direct database queries for polling)", key: "order_status:{order_id}", value: "Hash { status, tracking, updated_at }", ttl: "300" },
+                { purpose: "Idempotency token cache (prevents duplicate checkout execution)", key: "idempotency:{key}", value: "order_id (if already processed)", ttl: "86400" },
+                { purpose: "User recent orders list (for rapid profile loading)", key: "user_orders:{user_id}", value: "List of order_ids (last 20)", ttl: "3600" },
+              ]}
+            />
           </section>
           <section>
             <h3>Kafka Event Streaming Specifications</h3>
             <p>State changes stream across dedicated event partitions to synchronize payment, shipping, and reverse return lifecycles.</p>
-            <CodeBlock language="text" code={kafkaOrders} />
+            <ContentTable
+              headers={["Topic", "Purpose"]}
+              rows={[
+                { topic: "order-events", purpose: "Placed, confirmed, shipped, delivered: captures state transitions" },
+                { topic: "payment-events", purpose: "Payment authorization outcome consumed by order orchestrator" },
+                { topic: "shipment-events", purpose: "Carrier checkpoint updates from tracking webhooks" },
+                { topic: "return-events", purpose: "Return initiated, parcel received, refund authorized" },
+              ]}
+            />
           </section>
         </div>
       ),
@@ -557,53 +537,32 @@ Solution:
           </section>
           <section>
             <h3>Saga vs 2PC for Distributed Order Placement</h3>
-            <CodeBlock language="text" code={`2PC (Two-Phase Commit):
-  Coordinator asks all services: "Can you commit?"
-  All say yes --> "Commit." All commit atomically.
-  
-  Problems at e-commerce scale:
-  - Coordinator is SPOF
-  - All services hold locks during prepare phase --> latency, blocking
-  - If any service is slow --> ALL are blocked
-  - Not supported across heterogeneous systems (different DBs, services)
-
-Saga (Choreography or Orchestration):
-  Each step commits locally. Failures trigger compensating transactions.
-  
-  Choreography: each service publishes event; next service reacts
-    Order created --> Inventory listens, reserves stock --> Payment listens, charges
-    Loose coupling but hard to debug (no central view of saga progress)
-  
-  Orchestration (recommended): central orchestrator coordinates steps
-    Order Service calls Inventory, then Payment, then Shipping
-    On failure: orchestrator calls compensating actions in reverse order
-    Easy to monitor, debug, and modify
-
-  Trade-off:
-    2PC: strong consistency, but fragile and slow at scale
-    Saga: eventual consistency during saga execution, but resilient and fast
-    For e-commerce: Saga is the clear winner. Brief inconsistency during
-    the 2-second order placement window is acceptable.`} />
+            <p><strong>2PC (Two-Phase Commit)</strong>: the coordinator asks all services, &quot;Can you commit?&quot; If all say yes, it says &quot;Commit&quot; and all commit atomically.</p>
+            <p>Problems at e-commerce scale:</p>
+            <ul>
+              <li>Coordinator is SPOF</li>
+              <li>All services hold locks during the prepare phase, causing latency and blocking</li>
+              <li>If any service is slow, ALL are blocked</li>
+              <li>Not supported across heterogeneous systems (different DBs, services)</li>
+            </ul>
+            <p><strong>Saga (Choreography or Orchestration)</strong>: each step commits locally, and failures trigger compensating transactions.</p>
+            <FlowList ordered={false} items={[
+              { title: "Choreography.", children: <>Each service publishes an event and the next service reacts: Inventory listens for the order-created event and reserves stock, then Payment listens for that reservation and charges. This is loosely coupled but hard to debug because there is no central view of saga progress.</> },
+              { title: "Orchestration (recommended).", children: "A central orchestrator coordinates steps: Order Service calls Inventory, then Payment, then Shipping. On failure, the orchestrator calls compensating actions in reverse order. This is easy to monitor, debug, and modify." },
+            ]} />
+            <p><strong>Trade-off</strong>: 2PC provides strong consistency but is fragile and slow at scale. Saga provides eventual consistency during saga execution but is resilient and fast. For e-commerce, Saga is the clear winner: brief inconsistency during the 2-second order placement window is acceptable.</p>
           </section>
           <section>
             <h3>Order Search: Why Elasticsearch</h3>
-            <CodeBlock language="text" code={`Customer service needs: "Find all orders for user X with product Y shipped in March"
-
-PostgreSQL can do this, but:
-  - Full-text search across product names, addresses is slow
-  - Complex compound filters with pagination are expensive
-  - At 10M orders/day, queries slow down without heavy indexing
-
-Elasticsearch:
-  - Index order data (denormalized): order_id, user, items, status, dates
-  - Support full-text search + filters + aggregations
-  - Sub-200ms response for complex queries
-  
-  CDC pipeline: PostgreSQL --> Debezium --> Kafka --> ES consumer --> Elasticsearch
-  Lag: < 5 seconds from order placed to searchable in ES
-  
-  Use PostgreSQL for: order placement, state transitions (ACID)
-  Use Elasticsearch for: search, customer service dashboard, analytics queries`} />
+            <p>Customer service needs to answer: <strong>&quot;Find all orders for user X with product Y shipped in March&quot;</strong>.</p>
+            <ContentTable
+              headers={["Store", "Role and behavior"]}
+              rows={[
+                { store: "PostgreSQL", role: "Order placement and state transitions (ACID). It can run the search, but full-text search across product names and addresses is slow, complex compound filters with pagination are expensive, and at 10M orders/day queries slow down without heavy indexing" },
+                { store: "Elasticsearch", role: "Search, customer service dashboard, and analytics queries. Index denormalized order data (order_id, user, items, status, dates), support full-text search + filters + aggregations, and answer complex queries in sub-200ms" },
+              ]}
+            />
+            <p>The CDC pipeline sends changes from PostgreSQL through Debezium, Kafka, and the ES consumer to Elasticsearch, with lag &lt; 5 seconds from order placed to searchable in ES.</p>
           </section>
         </div>
       ),

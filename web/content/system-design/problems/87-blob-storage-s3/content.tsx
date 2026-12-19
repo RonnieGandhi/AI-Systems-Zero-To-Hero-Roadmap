@@ -23,32 +23,33 @@ const capacityRows = [
   { metric: "Lifecycle event volume", calculation: "10M events/s x 200 B", value: "~2 GB/s, about 0.5 PB for a 3-day Kafka retention" },
 ];
 
-const kafkaEventDesign = `Topic: object-lifecycle-events
-  Partitions: 1,024 (partition by hash(bucket_name, object_key))
-  Volume: 10M events/sec x 200 B = 2 GB/sec at peak, about 10K events/sec per partition
-  Events: ObjectCreated, ObjectRemoved, ObjectRestoreInitiated, StorageClassTransition
-  Retention: 3 days (replay window, billing and audit records go to durable usage logs)
-  Producers: Outbox relay that reads the durable event record committed with the metadata
-  Consumers: Lifecycle Manager, Garbage Collector, usage metering, audit pipeline
+const kafkaEventDesign = `topics:
+  object-lifecycle-events:
+    partitions: 1024
+    partition_key: "hash(bucket_name, object_key)"
+    volume: "10M events/sec x 200 B = 2 GB/sec at peak, about 10K events/sec per partition"
+    events: [ObjectCreated, ObjectRemoved, ObjectRestoreInitiated, StorageClassTransition]
+    retention: "3 days (replay window, billing and audit records go to durable usage logs)"
+    producers: "Outbox relay that reads the durable event record committed with the metadata"
+    consumers: [Lifecycle Manager, Garbage Collector, usage metering, audit pipeline]
+  replication-repair-events:
+    partitions: 64
+    partition_key: data_node_id
+    events: [ReplicaLost, ChecksumMismatch, RebuildStarted, RebuildCompleted]
+    producers: [Anti-entropy scrubber, Placement Service]
+    consumers: "Replication Repair workers (rebuild the missing copy in the right AZ)"
+  multipart-upload-events:
+    events: [UploadInitiated, PartUploaded, UploadCompleted, UploadAborted]
+    partition_key: upload_id
+    consumers: "stale multipart abort job (Lifecycle Manager)"
 
-Topic: replication-repair-events
-  Partitions: 64 (partition by data_node_id)
-  Events: ReplicaLost, ChecksumMismatch, RebuildStarted, RebuildCompleted
-  Producers: Anti-entropy scrubber, Placement Service
-  Consumers: Replication Repair workers (rebuild the missing copy in the right AZ)
+execution_paths:
+  put: "validate IAM -> write data nodes -> commit metadata + durable event record -> 200"
+  async: "relay publishes the event, GC scans tombstones, lifecycle rules transition IA to Glacier, repair fixes bit-rot"
 
-Topic: multipart-upload-events
-  Events: UploadInitiated, PartUploaded, UploadCompleted, UploadAborted
-  Partition key: upload_id
-  Consumers: stale multipart abort job (Lifecycle Manager)
-
-PUT path:
-  validate IAM -> write data nodes -> commit metadata + durable event record -> 200
-  Async: relay publishes the event, GC scans tombstones, lifecycle rules transition IA to Glacier, repair fixes bit-rot
-
-Publication rule:
-  If metadata commits but Kafka is temporarily unavailable, the durable event record is retried
-  Object visibility does not depend on a one-shot Kafka publish succeeding`;
+publication_rule:
+  retry: "If metadata commits but Kafka is temporarily unavailable, the durable event record is retried"
+  visibility: "Object visibility does not depend on a one-shot Kafka publish succeeding"`;
 
 export const content: ProblemContent = {
   slug: "87-blob-storage-s3",
@@ -319,7 +320,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
 
         </div>
@@ -409,18 +410,14 @@ interface PresignResponse {
           </section>
           <section>
             <h3>Object and Listing Indexes</h3>
-            <CodeBlock language="text" code={`Authoritative namespace index (one ordered index, range partitioned by key):
-  (bucket_name, object_key, version_id) -> version record + data locations
-  (bucket_name, object_key)             -> current_version_id (pointer, stored next to its versions)
-  Delete markers are versions. A commit touches one key, so it is one partition transaction.
-  GET/HEAD find the range through a cached partition map. LIST range scans by prefix with a continuation cursor.
-  Ranges split by size and by request load, so a hot prefix gets its own range.
-
-Multipart state:
-  (bucket_name, object_key, upload_id) -> uploaded part numbers, ETags, checksums, placement
-
-Durable event record:
-  stored in the same range and committed in the same transaction as the version, read by the outbox relay`} />
+            <p>The authoritative namespace index is one ordered index, range partitioned by key:</p>
+            <ul>
+              <li><code>(bucket_name, object_key, version_id)</code> maps to version record + data locations.</li>
+              <li><code>(bucket_name, object_key)</code> maps to <code>current_version_id</code>, a pointer stored next to its versions.</li>
+            </ul>
+            <p>Delete markers are versions. A commit touches one key, so it is one partition transaction. GET/HEAD find the range through a cached partition map. LIST range scans by prefix with a continuation cursor. Ranges split by size and by request load, so a hot prefix gets its own range.</p>
+            <p>Multipart state uses <code>(bucket_name, object_key, upload_id)</code> to map to uploaded part numbers, ETags, checksums, and placement.</p>
+            <p>The durable event record is stored in the same range and committed in the same transaction as the version, then read by the outbox relay.</p>
           </section>
         </div>
       ),

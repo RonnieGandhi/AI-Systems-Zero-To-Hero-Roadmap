@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, processingPipelineAscii, rssDistributionAscii } from "./ascii";
@@ -175,27 +175,29 @@ const clickhouseSchema = `CREATE TABLE episode_plays (
 PARTITION BY toYYYYMM(timestamp)
 ORDER BY (show_id, episode_id, timestamp);`;
 
-const kafkaEventDesign = `Topic: episode-uploaded
-  Partitions: 64
-  Partition key: show_id (serialize processing per podcast show)
-  Retention: 7 days
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `topic: episode-uploaded
+  partitions: 64
+  partition_key: show_id  # serialize processing per podcast show
+  retention: 7 days
+  replication.factor: 3
+  min.insync.replicas: 2
 
-Producer: Creator Service on S3 upload complete
-  Event: { episode_id, show_id, s3_key, format, chapters[] }
+producer: Creator Service on S3 upload complete
+  event: "{ episode_id, show_id, s3_key, format, chapters[] }"
 
-Consumer groups:
-  1. transcode-pipeline: normalize (-16 LUFS), transcode to MP3, AAC, and Opus, and generate waveform JSON
-  2. rss-regenerator: rebuild RSS XML, purge CDN cache, and ping aggregator webhooks
-  3. subscriber-notifier: push new episode notifications to subscribed listeners
-  4. stt-pipeline: Whisper transcription and Elasticsearch full-text indexing
+consumer_groups:
+  transcode-pipeline: normalize (-16 LUFS), transcode to MP3, AAC, and Opus, and generate waveform JSON
+  rss-regenerator: rebuild RSS XML, purge CDN cache, and ping aggregator webhooks
+  subscriber-notifier: push new episode notifications to subscribed listeners
+  stt-pipeline: Whisper transcription and Elasticsearch full-text indexing
 
-Topic: playback-events (play, seek, complete) for ClickHouse analytics and IAB metrics
-Topic: ad-events (impression, 50%, complete) for monetization reporting
-Topic: download-events for compliance filters in dynamic ad insertion
+related_topics:
+  playback-events: play, seek, complete for ClickHouse analytics and IAB metrics
+  ad-events: impression, 50%, complete for monetization reporting
+  download-events: compliance filters in dynamic ad insertion
 
-Sync path: upload ACK and episode status set to processing, with asynchronous publishing
-DLQ: episode-uploaded-dlq after 3 retries`;
+sync_path: upload ACK and episode status set to processing, with asynchronous publishing
+dlq: episode-uploaded-dlq after 3 retries`;
 
 export const content: ProblemContent = {
   slug: "64-podcast-delivery-platform",
@@ -260,7 +262,7 @@ export const content: ProblemContent = {
       { "question": "5 PB catalog storage tiers?", "answer": "Recent high-traffic episodes reside in S3 Standard, while episodes older than one year transition to Glacier Instant Retrieval. All transcoded renditions can be regenerated from pristine master recordings preserved with 11 nines of durability, honoring creator contracts.", "level": "senior" }
     ],
     "evolution": [
-      { "phase": "Phase 1: Single CDN and PostgreSQL", "description": "Upload, transcode MP3, RSS XML generated on read.", "components": ["S3", "PostgreSQL", "CDN"], "trigger": "RSS poll melts DB; 100K episodes/day" },
+      { "phase": "Phase 1: Single CDN and PostgreSQL", "description": "Upload, transcode MP3, RSS XML generated on read.", "components": ["S3", "PostgreSQL", "CDN"], "trigger": "RSS polls melt the DB at 100K episodes/day" },
       { "phase": "Phase 2: Async pipeline and cached RSS", "description": "Kafka processing, Redis RSS cache, multi-format audio.", "components": ["Kafka", "Redis RSS", "AAC/Opus"], "trigger": "5M concurrent streams" },
       { "phase": "Phase 3: DAI and multi-CDN", "description": "Dynamic ads, multi-CDN failover, offline signed downloads, ClickHouse analytics.", "components": ["DAI service", "Multi-CDN", "ClickHouse plays"], "trigger": "25 PB/day download bill" }
     ],
@@ -272,7 +274,7 @@ export const content: ProblemContent = {
       ],
       "incidents": [
         { "scenario": "CDN failure", "detection": "502 on stream", "mitigation": "DNS failover second CDN < 30s" },
-        { "scenario": "Stale RSS after publish", "detection": "Aggregators miss episode", "mitigation": "Purge feed cache; ping hubs" },
+        { "scenario": "Stale RSS after publish", "detection": "Aggregators miss episode", "mitigation": "Purge the feed cache and ping hubs" },
         { "scenario": "DAI failure", "detection": "Ad stitch errors", "mitigation": "Serve ad-free stream" }
       ],
       "costDrivers": ["CDN download 25 PB/day", "Stream 640 Gbps", "S3 5 PB + 5 TB/day new"],
@@ -296,7 +298,7 @@ export const content: ProblemContent = {
             <li><strong>RSS feed</strong>: Generate and serve RSS/Atom feeds for distribution to Apple Podcasts, Spotify, etc.</li>
             <li><strong>Show management</strong>: Create shows (series), manage episodes, schedule future releases</li>
             <li><strong>Discovery</strong>: Browse by category, charts (top podcasts), search, recommendations</li>
-            <li><strong>Subscriptions</strong>: Users subscribe to shows; new episodes appear in their feed</li>
+            <li><strong>Subscriptions</strong>: Users subscribe to shows, and new episodes appear in their feed</li>
             <li><strong>Playback state</strong>: Sync playback position across devices (resume where you left off)</li>
             <li><strong>Analytics</strong>: Download counts, listener demographics, retention graphs per episode</li>
             <li><strong>Monetization</strong>: Dynamic ad insertion (pre-roll, mid-roll, post-roll), premium subscriptions</li>
@@ -317,7 +319,7 @@ export const content: ProblemContent = {
             <li><strong>Durability</strong>: Audio files never lost</li>
             <li><strong>Scalability</strong>: 5M+ podcast shows, 100M+ episodes, 100M+ active listeners/month</li>
             <li><strong>Global</strong>: Low-latency playback worldwide via CDN</li>
-            <li><strong>Bandwidth Efficiency</strong>: Adaptive bitrate; compressed audio formats (Opus, AAC)</li>
+            <li><strong>Bandwidth Efficiency</strong>: Adaptive bitrate and compressed audio formats (Opus, AAC)</li>
             <li><strong>Analytics Accuracy</strong>: Download/listen counts accurate within ±1%</li>
             <li><strong>RSS Compliance</strong>: Valid RSS 2.0 with iTunes podcast extensions</li>
           </ul>
@@ -365,70 +367,69 @@ export const content: ProblemContent = {
             <p>We start with the audio processing pipeline because every downstream surface, including RSS syndication, native app playback, and dynamic ad insertion, depends on normalized, multi-bitrate files landing in object storage.</p>
             <p>Creators upload raw audio (WAV, FLAC, MP3). The pipeline normalizes loudness to industry standards, trims silence, transcodes into multiple formats and bitrates, and generates waveforms, chapters, and optional transcripts before anything is published.</p>
             <AsciiDiagram diagram={processingPipelineAscii} />
-            <CodeBlock language="text" code={`Step 1: Validate + Probe (FFprobe: extract duration, format, code, reject if >12 hrs or >2GB)
-Step 2: Normalize Audio
-  - Normalize loudness: target -16 LUFS (loudness standard for podcasts)
-    ffmpeg -i input.wav -af "loudnorm=I=-16:TP=-1.5:LRA=11" normalized.wav
-  - Silence trimming: remove > 3 seconds of silence at start/end
-Step 3: Transcode to Multiple Formats/Bitrates
-  - MP3 128 kbps: Universal compatibility (RSS feed reference)
-  - AAC 128 kbps: iOS/Android native high quality
-  - Opus 48 kbps: Incredible compression for modern clients (50% smaller than MP3!)
-Step 4: Chapter Markers (Embed in ID3/M4A tags: { title, start_time, end_time })
-Step 5: Generate Waveform (RMS amplitude per 100ms for custom seekbars, ~50KB JSON)
-Step 6: Speech-to-Text Transcription (Whisper API, cost-optimized: only run for shows with >100 subs)`} />
+            <FlowList items={[
+              { title: "Step 1: Validate + Probe", children: "FFprobe: extract duration, format, code, reject if >12 hrs or >2GB." },
+              { title: "Step 2: Normalize Audio", children: "Normalize loudness to target -16 LUFS (loudness standard for podcasts), and remove > 3 seconds of silence at start/end." },
+              { title: "Step 3: Transcode to Multiple Formats/Bitrates", children: "MP3 128 kbps provides universal compatibility as the RSS feed reference. AAC 128 kbps provides iOS/Android native high quality. Opus 48 kbps provides incredible compression for modern clients (50% smaller than MP3!)." },
+              { title: "Step 4: Chapter Markers", children: <>Embed in ID3/M4A tags: <code>{"{ title, start_time, end_time }"}</code>.</> },
+              { title: "Step 5: Generate Waveform", children: "RMS amplitude per 100ms for custom seekbars, ~50KB JSON." },
+              { title: "Step 6: Speech-to-Text Transcription", children: "Whisper API, cost-optimized: only run for shows with >100 subs." },
+            ]} />
+            <CodeBlock language="bash" code={`ffmpeg -i input.wav -af "loudnorm=I=-16:TP=-1.5:LRA=11" normalized.wav`} />
           </section>
 
           <section>
             <h3>2. RSS Feed Service: The Core Distribution Mechanism</h3>
             <p>Podcasts are distributed via RSS. Every external aggregator (Spotify, Apple, Overcast) polls RSS feeds constantly.</p>
             <AsciiDiagram diagram={rssDistributionAscii} />
-            <CodeBlock language="text" code={`Feed serving at scale:
-  5M shows x polled every 15-30 minutes by 10+ aggregators = ~30M feed requests/hour
-  
-Strategy:
-  1. Pre-generate RSS XML for each show → store in S3
-  2. Serve via CDN with 15-minute TTL
-  3. On new episode publish: regenerate feed XML → invalidate CDN cache
-  4. Conditional requests: ETag/If-Modified-Since → 304 Not Modified (saves 90% bandwidth)
-  
-Stable RSS URL format: https://feeds.example.com/shows/{show_id}/rss`} />
+            <h4>Feed serving at scale</h4>
+            <Formula>{String.raw`5\mathrm{M\ shows} \times \text{polled every }15\text{--}30\ \mathrm{minutes} \times 10+\ \mathrm{aggregators} \approx 30\mathrm{M\ feed\ requests/hour}`}</Formula>
+            <h4>Strategy</h4>
+            <FlowList items={[
+              { title: "Pre-generate", children: "Pre-generate RSS XML for each show and store it in S3." },
+              { title: "Cache", children: "Serve via CDN with 15-minute TTL." },
+              { title: "Invalidate on publish", children: "When a new episode is published, regenerate the feed XML and invalidate the CDN cache." },
+              { title: "Answer conditionally", children: "Answer conditional ETag/If-Modified-Since requests with 304 Not Modified (saves 90% bandwidth)." },
+            ]} />
+            <p>Stable RSS URL format: <code>https://feeds.example.com/shows/{"{show_id}"}/rss</code></p>
           </section>
 
           <section>
             <h3>3. Playback Sync: Resume Across Devices</h3>
             <p>Syncs playback position dynamically, allowing a seamless transition from phone commute to desktop browser.</p>
-            <CodeBlock language="text" code={`Sync mechanism:
-  Client reports position every 30 seconds:
-    POST /api/v1/playback/progress  { episode_id, position_seconds, speed }
-  On opening:
-    GET /api/v1/playback/progress/{episode_id}  → resumes from stored point
-
-Storage: Redis
-  Key: playback:{user_id}:{episode_id}
-  Value: Hash { position, speed, duration, updated_at }
-  TTL: 90 days (auto-cleanup old progress)
-
-Scale: 30M DAU x update every 30 sec = ~100K writes/sec (easily handled by 10 Redis Cluster shards)`} />
+            <p>Client reports position every 30 seconds:</p>
+            <CodeBlock language="http" code={`POST /api/v1/playback/progress  { episode_id, position_seconds, speed }`} />
+            <p>On opening:</p>
+            <CodeBlock language="http" code={`GET /api/v1/playback/progress/{episode_id}  → resumes from stored point`} />
+            <h4>Storage: Redis</h4>
+            <ul>
+              <li><strong>Key</strong>: <code>playback:{"{user_id}"}:{"{episode_id}"}</code></li>
+              <li><strong>Value</strong>: <code>Hash {"{ position, speed, duration, updated_at }"}</code></li>
+              <li><strong>TTL</strong>: 90 days (auto-cleanup old progress)</li>
+            </ul>
+            <FormulaList items={[
+              { label: "Scale: easily handled by 10 Redis Cluster shards", formula: String.raw`30\mathrm{M\ DAU} \times \text{update every }30\ \mathrm{sec} \approx 100\mathrm{K\ writes/sec}` },
+            ]} />
           </section>
 
           <section>
             <h3>4. Dynamic Ad Insertion (DAI): The Revenue Engine</h3>
             <p>Rather than relying on static baked-in ads, Server-Side Ad Insertion (SSAI) stitches targeted commercial spots into audio streams dynamically at request time.</p>
-            <CodeBlock language="text" code={`SSAI Splicing Flow:
-  1. Creator marks ad breaks: { "breaks": [{"position": 0, "type": "pre-roll"}, {"position": 1200, "type": "mid-roll"}] }
-  2. On request, Ad Decision Service evaluates demographics, frequency caps, and targets ads.
-  3. Audio Stitching Service:
-     - Splicing HLS segments dynamically on edge.
-     - Segmented playlist: [segment_pre, ad_1, segment_mid, ad_2]
-     - Allows pre-encoded segments cached on CDN separately. No real-time heavy CPU re-encoding.
-
-Ad Impression Tracking:
-  Client fires event when passing ad bounds: { ad_id, event: "impression|start|50%|complete" } → Kafka → ClickHouse`} />
+            <FlowList items={[
+              { title: "Creator marks ad breaks", children: <code>{`{ "breaks": [{"position": 0, "type": "pre-roll"}, {"position": 1200, "type": "mid-roll"}] }`}</code> },
+              { title: "Select ads", children: "On request, Ad Decision Service evaluates demographics, frequency caps, and targets ads." },
+              { title: "Splice on the edge", children: "Audio Stitching Service splices HLS segments dynamically on edge." },
+              { title: "Build the playlist", children: <code>[segment_pre, ad_1, segment_mid, ad_2]</code> },
+              { title: "Cache segments", children: "Allows pre-encoded segments cached on CDN separately. No real-time heavy CPU re-encoding." },
+            ]} />
+            <h4>Ad Impression Tracking</h4>
+            <p>Client fires event when passing ad bounds:</p>
+            <CodeBlock language="json" code={`{ ad_id, event: "impression|start|50%|complete" }`} />
+            <p>Kafka sends events to ClickHouse.</p>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
 
         </div>
@@ -449,7 +450,7 @@ Ad Impression Tracking:
             <CodeBlock language="http" code={streamEpisodeExample} />
           </section>
           <section>
-            <h3>Get User's Subscription Feed</h3>
+            <h3>Get User&apos;s Subscription Feed</h3>
             <CodeBlock language="http" code={getFeedExample} />
           </section>
           <section>
@@ -477,21 +478,17 @@ Ad Impression Tracking:
 
           <section>
             <h3>Redis Key Schemas</h3>
-            <CodeBlock language="text" code={`# Playback progress
-playback:{user_id}:{episode_id}  → Hash { position, speed, updated_at } (TTL: 90 days)
-
-# User's episode queue
-queue:{user_id}  → List of episode_ids (ordered)
-
-# RSS feed cache
-rss:{show_id}  → String (RSS XML blob) (TTL: 15 minutes)
-
-# Podcast charts (Sorted Sets)
-charts:top:{category}    → Sorted Set { show_id: score }
-charts:trending          → Sorted Set { show_id: growth_score }
-
-# Episode download counter (incremented in Redis, flushed daily to ClickHouse)
-downloads:{episode_id}:{date}  → INT (INCR) (TTL: 2 days)`} />
+            <ContentTable
+              headers={["Purpose", "Key", "Type and value", "TTL"]}
+              rows={[
+                { Purpose: "Playback progress", Key: "playback:{user_id}:{episode_id}", "Type and value": "Hash { position, speed, updated_at }", TTL: "90 days" },
+                { Purpose: "User's episode queue", Key: "queue:{user_id}", "Type and value": "List of episode_ids (ordered)", TTL: "—" },
+                { Purpose: "RSS feed cache", Key: "rss:{show_id}", "Type and value": "String (RSS XML blob)", TTL: "15 minutes" },
+                { Purpose: "Podcast charts", Key: "charts:top:{category}", "Type and value": "Sorted Set { show_id: score }", TTL: "—" },
+                { Purpose: "Podcast charts", Key: "charts:trending", "Type and value": "Sorted Set { show_id: growth_score }", TTL: "—" },
+                { Purpose: "Episode download counter (incremented in Redis, flushed daily to ClickHouse)", Key: "downloads:{episode_id}:{date}", "Type and value": "INT (INCR)", TTL: "2 days" },
+              ]}
+            />
           </section>
 
           <section>
@@ -513,10 +510,15 @@ Bucket: podcast-artwork
 
           <section>
             <h3>Kafka Message Bus Topics</h3>
-            <CodeBlock language="text" code={`Topic: episode-published     (triggers RSS regeneration and push notifications)
-Topic: playback-events       (play, seek, complete events feeding ClickHouse analytics)
-Topic: download-events       (download started events used for IAB compliance filters)
-Topic: ad-events             (ad impressions feeding monetization statistics)`} />
+            <ContentTable
+              headers={["Topic", "Purpose"]}
+              rows={[
+                { Topic: "episode-published", Purpose: "Triggers RSS regeneration and push notifications" },
+                { Topic: "playback-events", Purpose: "Play, seek, complete events feeding ClickHouse analytics" },
+                { Topic: "download-events", Purpose: "Download started events used for IAB compliance filters" },
+                { Topic: "ad-events", Purpose: "Ad impressions feeding monetization statistics" },
+              ]}
+            />
           </section>
 
           <section>
@@ -547,13 +549,12 @@ Topic: ad-events             (ad impressions feeding monetization statistics)`} 
           <section>
             <h3>Specific: Download Counting Accuracy (IAB Standard)</h3>
             <p>Advertisers pay per 1000 downloads (CPM), making overcounting (fraud) or undercounting (lost revenue) highly sensitive issues.</p>
-            <CodeBlock language="text" code={`IAB Podcast Measurement Guidelines:
-  1. Deduplication: In Flink stream, generate key = SHA256(ip + user_agent + episode_id).
-     Window of 24 hours. Ignore matches within this window.
-  2. Bot filtering: Filter out automated crawlers matching the IAB bot list.
-  3. Byte-range filtering:
-     - Ignore byte 0-1000 requests (metadata fetching only).
-     - Ignore downloads where total bytes served < 50% of episode size.`} />
+            <FlowList items={[
+              { title: "Deduplication", children: <>In Flink stream, generate <code>key = SHA256(ip + user_agent + episode_id)</code>. Window of 24 hours. Ignore matches within this window.</> },
+              { title: "Bot filtering", children: "Filter out automated crawlers matching the IAB bot list." },
+              { title: "Ignore metadata probes", children: "Byte-range filtering ignores byte 0-1000 requests (metadata fetching only)." },
+              { title: "Ignore partial downloads", children: "Ignore downloads where total bytes served < 50% of episode size." },
+            ]} />
           </section>
         </div>
       ),
@@ -610,32 +611,34 @@ Topic: ad-events             (ad impressions feeding monetization statistics)`} 
           <section>
             <h3>2. Silence Detection and Skip</h3>
             <p>Automatically skipping silent gaps to keep podcasts fast and engaging.</p>
-            <CodeBlock language="text" code={`Detection: Analyze RMS amplitude in 50ms windows. If RMS < threshold for > 500ms, mark as silence.
-Adaptive threshold: Measure noise floor from first 2 seconds. Set threshold = noise_floor + 6 dB.
-
-1. Client-Side Skip (Chosen):
-   - Precompute silence bounds JSON: [(start1, end1), (start2, end2)].
-   - Client player seeks past bounds.
-   - Extremely flexible, zero extra storage or re-encoding costs.
-
-2. Server-Side Skip:
-   - Trim silences and save a condensed MP3.
-   - Saves CDN bandwidth, but breaks chapter markers and dynamic ad boundaries.`} />
+            <p><strong>Detection</strong>: Analyze RMS amplitude in 50ms windows. If RMS &lt; threshold for &gt; 500ms, mark as silence.</p>
+            <p><strong>Adaptive threshold</strong>: Measure noise floor from first 2 seconds.</p>
+            <Formula>{String.raw`\mathrm{threshold} = \mathrm{noise\_floor} + 6\ \mathrm{dB}`}</Formula>
+            <ContentTable
+              headers={["Approach", "Implementation", "Trade-off"]}
+              rows={[
+                { Approach: "Client-Side Skip (Chosen)", Implementation: "Precompute silence bounds JSON: [(start1, end1), (start2, end2)]. Client player seeks past bounds.", "Trade-off": "Extremely flexible, zero extra storage or re-encoding costs." },
+                { Approach: "Server-Side Skip", Implementation: "Trim silences and save a condensed MP3.", "Trade-off": "Saves CDN bandwidth, but breaks chapter markers and dynamic ad boundaries." },
+              ]}
+            />
           </section>
 
           <section>
             <h3>3. Podcast Discovery: Charts and Recommendations</h3>
             <p>For comprehensive ranking system designs, multi-stage candidate generation, and vector retrieval, explore the <Link prefetch={false} href="/system-design/problems/65-video-recommendation-engine" className="content-internal-link">Video Recommendation Engine</Link>.</p>
-            <CodeBlock language="text" code={`Charts Ranking Formula:
-  score = w1 x new_subscribers_7d + w2 x downloads_7d + w3 x listener_retention + w4 x growth_velocity
-
-  - High velocity weighting allows rising trending podcasts to break into charts.
-  - Computed daily via Spark and cached in Redis Sorted Sets: charts:top:{category}.
-
-Recommendations:
-  - Collaborative Filtering: User-show subscription matrices factored for matching shows.
-  - Content-based: Generate semantic embeddings from title, description, and STT transcripts.
-  - Serve recommendations via cosine similarity rankings, cached in Redis.`} />
+            <FormulaList items={[
+              { label: "Charts Ranking Formula", formula: String.raw`\mathrm{score} = w_1 \times \mathrm{new\_subscribers\_7d} + w_2 \times \mathrm{downloads\_7d} + w_3 \times \mathrm{listener\_retention} + w_4 \times \mathrm{growth\_velocity}` },
+            ]} />
+            <ul>
+              <li>High velocity weighting allows rising trending podcasts to break into charts.</li>
+              <li>Computed daily via Spark and cached in Redis Sorted Sets: <code>charts:top:{"{category}"}</code>.</li>
+            </ul>
+            <h4>Recommendations</h4>
+            <ul>
+              <li><strong>Collaborative Filtering</strong>: User-show subscription matrices factored for matching shows.</li>
+              <li><strong>Content-based</strong>: Generate semantic embeddings from title, description, and STT transcripts.</li>
+              <li>Serve recommendations via cosine similarity rankings, cached in Redis.</li>
+            </ul>
           </section>
         </div>
       ),

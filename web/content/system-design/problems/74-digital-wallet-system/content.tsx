@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -39,25 +39,6 @@ const faultToleranceRows = [
   { concern: "Cross-shard P2P transfer", solution: "Saga with a compensating transaction: debit the sender, then credit the recipient. Replayed legs are no-ops, and the debit is reversed only after the recipient shard definitively rejects the credit" },
 ];
 
-const doubleEntryLedger = `Every transaction creates at least TWO ledger entries (a payment with a fee leg creates three):
-  Debits and credits balance. Sum of all entries of a transaction = 0.
-
-P2P Transfer: Alice sends $50 to Bob
-  Entry 1: Alice's wallet DEBIT  -$50
-  Entry 2: Bob's wallet   CREDIT +$50
-  Sum: 0 (Balanced)
-
-Top-up: Alice adds $100 from bank
-  Entry 1: Alice's wallet  CREDIT +$100
-  Entry 2: External_bank   DEBIT  -$100
-  Sum: 0 (Balanced)
-
-Merchant Payment: Alice pays $25 to Merchant M
-  Entry 1: Alice's wallet      DEBIT  -$25
-  Entry 2: Merchant M's wallet CREDIT +$24.25
-  Entry 3: Platform fee account CREDIT +$0.75 (3% commission)
-  Sum: 0 (Balanced)`;
-
 const atomicUpdate = `-- Same-shard transfer of $50 from Alice to Bob, written as pseudo-SQL.
 -- Two concurrent requests try to spend Alice's last $50. One transaction, one commit.
 
@@ -88,28 +69,6 @@ BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE;
     RAISE 'Insufficient funds';  -- rolls back everything, including the idempotency key
   END IF;
 COMMIT;`;
-
-const idempotentTxn = `User clicks "Send $50" but the network times out. The client retries.
-
-Every API call includes an idempotency_key (generated client-side per action):
-  POST /api/v1/wallet/transfer
-  Idempotency-Key: "txn-uuid-abc-123"
-  { "to_user_id": "bob", "amount": 50.00 }
-
-Server:
-  1. Fast path: Redis GET idempotency:{key}. On a hit, return the cached response, no money moves.
-     On a miss, SELECT * FROM transactions WHERE idempotency_key = 'txn-uuid-abc-123'
-     to catch a retry that arrives after the Redis entry expired. A saga still in debit_done
-     answers with a pending status, not with a new attempt.
-  2. Nothing found: BEGIN, and make the first statement an INSERT into transactions with the
-     idempotency_key, inside the SAME transaction that moves the money.
-       - Inserted: check the balance, update both balances, write the ledger entries and the outbox row.
-       - Unique violation (a racing duplicate): ROLLBACK, SELECT the stored row, return its result.
-         This attempt debited nothing.
-  3. COMMIT. The key row, the balance changes, the ledger entries and the outbox row
-     become durable together, or none of them do.
-  4. Only after COMMIT: Redis SET idempotency:{key} {result} EX 86400.
-     A crash before this step costs the fast path only, because the transactions row still answers the retry.`;
 
 const walletsSchema = `CREATE TABLE wallets (
     wallet_id       UUID PRIMARY KEY,
@@ -183,13 +142,6 @@ CREATE TABLE outbox (
 );
 CREATE INDEX idx_unpublished ON outbox (published, created_at) WHERE published = FALSE;`;
 
-const redisKeys = `balance:{user_id}:{currency}  → DECIMAL (cached balance), TTL 60s
-idempotency:{key}             → JSON (cached response, written only after COMMIT), TTL 86400s
-daily_spent:{user_id}         → DECIMAL (INCRBY on each spend), TTL until the next UTC midnight
-monthly_spent:{user_id}       → DECIMAL (INCRBY on each spend), TTL until the end of the UTC month
-fraud:velocity:{user_id}      → ZSET (timestamps of recent txns), TTL 300s
-fraud:device:{user_id}        → SET of known device fingerprints, TTL 35 days, refreshed on use`;
-
 const topUpApi = `POST /api/v1/wallet/top-up
 Idempotency-Key: "topup-uuid"
 { "amount": 100.00, "currency": "USD", "source": "bank_transfer", "source_ref": "bank-txn-id" }
@@ -212,71 +164,6 @@ Response: 200 OK
 GET /api/v1/wallet/balance
 Response: 200 OK
 { "balances": [{"currency": "USD", "available": 75.00, "pending": 0.00}] }`;
-
-const crossShardSaga = `SAME-SHARD (Alice and Bob on same PostgreSQL shard):
-  PostgreSQL transaction wraps BOTH operations:
-    BEGIN; INSERT txn (idempotency key); UPDATE alice balance; INSERT ledger; UPDATE bob balance;
-           INSERT ledger; INSERT outbox; COMMIT;
-    If any step fails → entire transaction rolls back.
-
-CROSS-SHARD (Alice on shard 1, Bob on shard 2):
-  Cannot use single DB transaction across shards. Use saga pattern.
-  Each leg is its own commit and carries the same transaction_id, so replaying a leg changes nothing.
-
-  Step 1: Debit Alice (shard 1)
-    BEGIN; INSERT txn status='debit_done' (with the idempotency key); UPDATE alice balance -= 50;
-           INSERT ledger; INSERT outbox; COMMIT;
-
-  Step 2: Credit Bob (shard 2)
-    BEGIN; INSERT txn leg status='completed' (PRIMARY KEY transaction_id); UPDATE bob balance += 50;
-           INSERT ledger; INSERT outbox; COMMIT;
-    A replayed credit fails on the transaction_id key, so Bob is never credited twice.
-
-  Step 3: Close the saga (shard 1)
-    UPDATE txn SET status='completed' WHERE transaction_id = ? AND status = 'debit_done';
-    Safe to repeat, because the status guard matches at most once.
-
-  If shard 2 answers with a rejection (for example the wallet is frozen):
-    Shard 2 commits its leg as status='failed' under the same transaction_id, so no later retry can credit Bob.
-    Only then, compensating transaction on shard 1:
-    BEGIN; UPDATE txn SET status='reversed' WHERE transaction_id = ? AND status = 'debit_done';
-           if one row changed: UPDATE alice balance += 50; INSERT reversal ledger; INSERT outbox; COMMIT;
-
-  If shard 2 times out, the answer is ambiguous. Never reverse on a timeout.
-    Retry the credit instead, because the retry is idempotent.`;
-
-const pgVsDynamo = `PostgreSQL (Recommended):
-  - ACID with serializable isolation for critical paths
-  - CHECK(balance >= 0): database rejects any update that would violate this
-  - Multi-row atomic: debit Alice + credit Bob + 2 ledger entries + outbox = 1 commit
-  - Rich query support for compliance and reconciliation
-  - Partitioning: ledger_entries partitioned by month for fast queries
-
-DynamoDB:
-  - Has transactions (up to 100 items in TransactWriteItems)
-  - No CHECK constraints → every write path must carry a condition expression for balance >= 0
-  - No JOINs → reconciliation queries become application-level nightmares
-
-Cassandra (Poor fit):
-  - Established releases have no general multi-partition transactions → hard to debit + credit atomically
-    (Cassandra 6.0 adds them with Accord, which is still new)
-  - Consistency is tunable → below QUORUM, two reads might show different balances
-  → Hard to defend in a financial audit`;
-
-const transactionalOutbox = `Direct Kafka publish (naive approach):
-  1. BEGIN; UPDATE balance; INSERT ledger; COMMIT;
-  2. kafka.send("txn-events", event)  // Failure point without transaction atomicity
-  ✗ No atomicity between DB commit and event publish.
-
-Transactional Outbox (Recommended):
-  1. BEGIN;
-       UPDATE balance; INSERT ledger; INSERT INTO outbox (payload);
-     COMMIT;  // all-or-nothing, including the outbox row
-  2. Background poller: SELECT * FROM outbox WHERE published = FALSE ORDER BY created_at;
-  3. For each: kafka.send(event) → on success: UPDATE outbox SET published = TRUE;
-  
-  ✓ Atomicity: outbox row committed with the transaction
-  ✓ At-least-once delivery: poller retries until published = TRUE`;
 
 const balanceCheckSql = `-- Hourly check, run on a replica of every shard.
 -- amount is stored unsigned and entry_type supplies the sign.
@@ -301,28 +188,6 @@ const retryRows = [
   { failure: "A top-up or withdrawal webhook is delivered twice", retry: "The handler moves the pending row with UPDATE ... WHERE status = 'pending' and writes the ledger entries in the same transaction only if one row changed", effect: "Credited or refunded once" },
   { failure: "An outbox event is published twice", retry: "Consumers dedupe on txn_id, and settlement in particular must", effect: "No duplicate bank payout" },
 ];
-
-const kafkaEventDesign = `Topic: txn-events
-  Partitions: 256
-  Partition key: wallet_id (preserves per-wallet transaction ordering)
-  Retention: 30 days (compliance + replay)
-  Replication factor: 3, min.insync.replicas: 2
-
-Producer: Transactional outbox (same DB txn as ledger INSERT; never direct publish)
-  Event: { txn_id, wallet_id, type, amount, currency, counterparty_id, balance_after, timestamp }
-
-Consumer groups:
-  1. notification: email/SMS/push on every balance change
-  2. fraud-detection: velocity, geo-anomaly, mule network scoring
-  3. analytics: ClickHouse txn volume trends
-  4. kyc-aml: sanctions screening on large transfers
-  5. settlement: daily batch net positions to bank gateway
-
-Sync path: double-entry ledger INSERT + outbox row in single ACID txn < 100ms
-  (inside the 200 ms p99 commit SLO, with the ~50 ms cross-shard saga hop on top)
-Async path: outbox poller publishes to Kafka, consumers are at-least-once and idempotent
-  (settlement dedupes on txn_id, because a replayed event would otherwise double a net position)
-DLQ: txn-events-dlq, alert if outbox unpublished rows > 1000`;
 
 export const content: ProblemContent = {
   slug: "74-digital-wallet-system",
@@ -592,7 +457,7 @@ export const content: ProblemContent = {
             <li><strong>Withdraw</strong>: Cash out wallet balance to bank account</li>
             <li><strong>Multi-currency</strong>: Hold balances in multiple currencies with conversion</li>
             <li><strong>Rewards/cashback</strong>: Credit rewards directly to wallet</li>
-            <li><strong>Spending limits</strong>: Configurable daily and monthly transaction limits, set by the wallet's KYC level</li>
+            <li><strong>Spending limits</strong>: Configurable daily and monthly transaction limits, set by the wallet&apos;s KYC level</li>
           </ul>
         </>
       ),
@@ -608,7 +473,7 @@ export const content: ProblemContent = {
             <li><strong>Strong Consistency (ACID)</strong>: Balance must NEVER go negative, and a double-spend must be impossible</li>
             <li><strong>Effectively-once posting</strong>: At-least-once delivery with idempotency keys, so duplicate requests return the same ledger entry</li>
             <li><strong>Low Latency</strong>: A P2P transfer completes in under 500 ms end to end, and the transfer commit has a p99 under 200 ms</li>
-            <li><strong>High Availability</strong>: 99.99% on the commit path, because the wallet is the user's money</li>
+            <li><strong>High Availability</strong>: 99.99% on the commit path, because the wallet is the user&apos;s money</li>
             <li><strong>Auditability</strong>: Every balance change has an immutable audit trail (double-entry ledger)</li>
             <li><strong>Security</strong>: PCI DSS, encryption at rest and in transit, fraud detection</li>
             <li><strong>Scale</strong>: 100M+ wallets, 50M+ transactions/day</li>
@@ -648,7 +513,7 @@ export const content: ProblemContent = {
             State the budgets before you draw. A P2P transfer should complete in under 500 ms end to end, covering the gateway, the pre-commit checks and the ledger commit. The transfer commit itself has a p99 SLO under 200 ms, because the synchronous ledger and outbox transaction takes under 100 ms and a cross-shard saga adds about 50 ms. The commit path targets 99.99% availability.
           </p>
           <p>
-            In the diagram, the Transaction Orchestrator runs the pre-commit checks against Redis (the idempotency key, the daily and monthly spend counters and the fraud velocity rules) and then commits the double-entry ledger rows and an outbox row to the user's PostgreSQL shard in one transaction. A poller publishes the outbox rows to the Kafka txn-events topic, and the notification, fraud, analytics, KYC and AML, and settlement consumers read from there.
+            In the diagram, the Transaction Orchestrator runs the pre-commit checks against Redis (the idempotency key, the daily and monthly spend counters and the fraud velocity rules) and then commits the double-entry ledger rows and an outbox row to the user&apos;s PostgreSQL shard in one transaction. A poller publishes the outbox rows to the Kafka txn-events topic, and the notification, fraud, analytics, KYC and AML, and settlement consumers read from there.
           </p>
           <AsciiDiagram diagram={architectureAscii} />
         </div>
@@ -666,7 +531,20 @@ export const content: ProblemContent = {
             <p>
               Every money movement creates balanced debit and credit entries. This is the same invariant explored in <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link>, but scoped to user wallets rather than a full chart of accounts. The wallet service owns user-facing balances, while platform fee and external-bank accounts are internal ledger accounts.
             </p>
-            <CodeBlock language="text" code={doubleEntryLedger} />
+            <p>Every transaction creates at least TWO ledger entries (a payment with a fee leg creates three). Debits and credits balance: the sum of all entries of a transaction is 0.</p>
+            <ContentTable
+              headers={["Flow", "Entry", "Account", "Direction", "Amount", "Sum"]}
+              rows={[
+                { flow: "P2P Transfer: Alice sends $50 to Bob", entry: "Entry 1", account: "Alice's wallet", direction: "DEBIT", amount: "-$50", sum: "0 (Balanced)" },
+                { flow: "", entry: "Entry 2", account: "Bob's wallet", direction: "CREDIT", amount: "+$50", sum: "" },
+                { flow: "Top-up: Alice adds $100 from bank", entry: "Entry 1", account: "Alice's wallet", direction: "CREDIT", amount: "+$100", sum: "0 (Balanced)" },
+                { flow: "", entry: "Entry 2", account: "External_bank", direction: "DEBIT", amount: "-$100", sum: "" },
+                { flow: "Merchant Payment: Alice pays $25 to Merchant M", entry: "Entry 1", account: "Alice's wallet", direction: "DEBIT", amount: "-$25", sum: "0 (Balanced)" },
+                { flow: "", entry: "Entry 2", account: "Merchant M's wallet", direction: "CREDIT", amount: "+$24.25", sum: "" },
+                { flow: "", entry: "Entry 3", account: "Platform fee account", direction: "CREDIT", amount: "+$0.75 (3% commission)", sum: "" },
+              ]}
+            />
+            <Formula>{String.raw`\sum \mathrm{entries\ per\ transaction} = 0`}</Formula>
             <p><strong>Why double-entry?</strong> It is self-validating because the entries must sum to zero, it leaves a complete audit trail, it is a regulatory requirement, and it turns reconciliation into a simple sum.</p>
             <p>The sign in the examples is a reading aid. The <code>ledger_entries</code> table stores <code>amount</code> unsigned and lets <code>entry_type</code> carry the direction, so the stored form of the invariant is that credits equal debits per transaction and currency. The hourly job checks it at transaction granularity, which is stronger than one global sum because a global sum can hide two offsetting errors.</p>
             <CodeBlock language="sql" code={balanceCheckSql} />
@@ -683,7 +561,16 @@ export const content: ProblemContent = {
           <section>
             <h3>Idempotent Transactions</h3>
             <p>Idempotency keys are non-negotiable at 50M transactions/day, so walk through the Redis fast path, the UNIQUE constraint, and FOR UPDATE as three defense layers. For the general pattern, see <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>.</p>
-            <CodeBlock language="text" code={idempotentTxn} />
+            <p>User clicks &quot;Send $50&quot; but the network times out, so the client retries. Every API call includes an <code>idempotency_key</code> generated client-side per action:</p>
+            <CodeBlock language="http" code={`POST /api/v1/wallet/transfer
+Idempotency-Key: "txn-uuid-abc-123"
+{ "to_user_id": "bob", "amount": 50.00 }`} />
+            <FlowList items={[
+              { title: "Check the fast path.", children: <>Redis <code>GET idempotency:{"{key}"}</code>. On a hit, return the cached response, no money moves. On a miss, <code>SELECT * FROM transactions WHERE idempotency_key = &apos;txn-uuid-abc-123&apos;</code> to catch a retry that arrives after the Redis entry expired. A saga still in <code>debit_done</code> answers with a pending status, not with a new attempt.</> },
+              { title: "Claim the key.", children: <>If nothing is found, BEGIN, and make the first statement an INSERT into transactions with the <code>idempotency_key</code>, inside the SAME transaction that moves the money. If inserted, check the balance, update both balances, and write the ledger entries and the outbox row. On a unique violation (a racing duplicate), ROLLBACK, SELECT the stored row, and return its result; this attempt debited nothing.</> },
+              { title: "Commit together.", children: "COMMIT. The key row, the balance changes, the ledger entries and the outbox row become durable together, or none of them do." },
+              { title: "Cache after commit.", children: <>Only after COMMIT: Redis <code>SET idempotency:{"{key}"} {"{result}"} EX 86400</code>. A crash before this step costs the fast path only, because the transactions row still answers the retry.</> },
+            ]} />
             <p><strong>Three layers of defense:</strong> a Redis fast path that answers in under 1 ms, the PostgreSQL UNIQUE constraint on idempotency_key, and the application-level FOR UPDATE lock inside the transaction.</p>
             <p>The order of the steps is what keeps retries safe. A check followed by a separate insert would let two concurrent copies both pass the check and both move money, so the key is inserted first, in the same transaction as the debit, credit and ledger rows. The rule is that money moves only in the transaction that wins the key, and the table below walks through each place where a retry can occur.</p>
             <ContentTable headers={["Failure point", "What the retry does", "Money effect"]} rows={retryRows} />
@@ -696,13 +583,24 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Settlement and Reconciliation</h3>
-            <p>A daily batch calculates each user's net position, settles with the bank through ACH, SWIFT or SEPA, and then reconciles the bank confirmations against the ledger. Merchant settlement runs weekly or daily. For the PSP and bank rails behind this step, see <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link>.</p>
+            <p>A daily batch calculates each user&apos;s net position, settles with the bank through ACH, SWIFT or SEPA, and then reconciles the bank confirmations against the ledger. Merchant settlement runs weekly or daily. For the PSP and bank rails behind this step, see <Link prefetch={false} href="/system-design/problems/24-payment-gateway" className="content-internal-link">Payment Gateway</Link>.</p>
           </section>
 
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Every committed money movement becomes one event on a single topic, and five consumer groups read it independently. For the delivery guarantees behind this, see <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <p><strong>Topic: txn-events.</strong> 256 partitions. Partition key: <code>wallet_id</code> (preserves per-wallet transaction ordering). Retention: 30 days (compliance + replay). Replication factor: 3, <code>min.insync.replicas: 2</code>.</p>
+            <p><strong>Producer:</strong> Transactional outbox in the same DB transaction as the ledger INSERT, never a direct publish. Event: <code>{'{ txn_id, wallet_id, type, amount, currency, counterparty_id, balance_after, timestamp }'}</code>.</p>
+            <FlowList items={[
+              { title: "notification.", children: "email/SMS/push on every balance change." },
+              { title: "fraud-detection.", children: "velocity, geo-anomaly, mule network scoring." },
+              { title: "analytics.", children: "ClickHouse txn volume trends." },
+              { title: "kyc-aml.", children: "sanctions screening on large transfers." },
+              { title: "settlement.", children: "daily batch net positions to bank gateway." },
+            ]} />
+            <p>Sync path: double-entry ledger INSERT + outbox row in single ACID txn &lt; 100ms (inside the 200 ms p99 commit SLO, with the ~50 ms cross-shard saga hop on top).</p>
+            <p>Async path: outbox poller publishes to Kafka, consumers are at-least-once and idempotent (settlement dedupes on <code>txn_id</code>, because a replayed event would otherwise double a net position).</p>
+            <p>DLQ: <code>txn-events-dlq</code>, alert if outbox unpublished rows &gt; 1000.</p>
           </section>
         </div>
       ),
@@ -735,7 +633,17 @@ export const content: ProblemContent = {
           <section>
             <h3>Redis</h3>
             <p>Redis holds only derived or short-lived state. The balance cache serves display reads, while every spend goes to PostgreSQL. A spend counter that is missing, for example after a Redis restart, is rebuilt from the <code>transactions</code> table, so losing Redis cannot reset how much a user has already sent.</p>
-            <CodeBlock language="text" code={redisKeys} />
+            <ContentTable
+              headers={["Key", "Value and purpose", "TTL"]}
+              rows={[
+                { key: "balance:{user_id}:{currency}", "Value and purpose": "DECIMAL (cached balance)", ttl: "60s" },
+                { key: "idempotency:{key}", "Value and purpose": "JSON (cached response, written only after COMMIT)", ttl: "86400s" },
+                { key: "daily_spent:{user_id}", "Value and purpose": "DECIMAL (INCRBY on each spend)", ttl: "Until the next UTC midnight" },
+                { key: "monthly_spent:{user_id}", "Value and purpose": "DECIMAL (INCRBY on each spend)", ttl: "Until the end of the UTC month" },
+                { key: "fraud:velocity:{user_id}", "Value and purpose": "ZSET (timestamps of recent txns)", ttl: "300s" },
+                { key: "fraud:device:{user_id}", "Value and purpose": "SET of known device fingerprints", ttl: "35 days, refreshed on use" },
+              ]}
+            />
           </section>
         </div>
       ),
@@ -751,13 +659,33 @@ export const content: ProblemContent = {
           <section>
             <h3>Partial Failure in P2P Transfer</h3>
             <p>A same-shard transfer commits as one local transaction. A cross-shard transfer cannot, so it runs as a saga with a compensating reversal, as covered in <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>. A saga stuck for more than 5 minutes goes to a manual ops queue.</p>
-            <CodeBlock language="text" code={crossShardSaga} />
+            <p><strong>Same shard (Alice and Bob on the same PostgreSQL shard):</strong> a PostgreSQL transaction wraps BOTH operations: <code>BEGIN; INSERT txn (idempotency key); UPDATE alice balance; INSERT ledger; UPDATE bob balance; INSERT ledger; INSERT outbox; COMMIT;</code>. If any step fails, the entire transaction rolls back.</p>
+            <p><strong>Cross shard (Alice on shard 1, Bob on shard 2):</strong> a single DB transaction cannot span shards, so use the saga pattern. Each leg is its own commit and carries the same <code>transaction_id</code>, so replaying a leg changes nothing.</p>
+            <FlowList items={[
+              { title: "Debit Alice (shard 1).", children: <><code>BEGIN; INSERT txn status=&apos;debit_done&apos; (with the idempotency key); UPDATE alice balance -= 50; INSERT ledger; INSERT outbox; COMMIT;</code></> },
+              { title: "Credit Bob (shard 2).", children: <><code>BEGIN; INSERT txn leg status=&apos;completed&apos; (PRIMARY KEY transaction_id); UPDATE bob balance += 50; INSERT ledger; INSERT outbox; COMMIT;</code> A replayed credit fails on the <code>transaction_id</code> key, so Bob is never credited twice.</> },
+              { title: "Close the saga (shard 1).", children: <><code>UPDATE txn SET status=&apos;completed&apos; WHERE transaction_id = ? AND status = &apos;debit_done&apos;;</code> Safe to repeat, because the status guard matches at most once.</> },
+            ]} />
+            <p>If shard 2 answers with a rejection (for example the wallet is frozen), shard 2 commits its leg as <code>status=&apos;failed&apos;</code> under the same <code>transaction_id</code>, so no later retry can credit Bob. Only then run the compensating transaction on shard 1: <code>BEGIN; UPDATE txn SET status=&apos;reversed&apos; WHERE transaction_id = ? AND status = &apos;debit_done&apos;; if one row changed: UPDATE alice balance += 50; INSERT reversal ledger; INSERT outbox; COMMIT;</code></p>
+            <p>If shard 2 times out, the answer is ambiguous. Never reverse on a timeout. Retry the credit instead, because the retry is idempotent.</p>
           </section>
 
           <section>
             <h3>Transactional Outbox vs Direct Kafka Publish</h3>
             <p>A direct publish after the commit can lose the event, so the event is written to an outbox table inside the same transaction instead. The pattern is described in <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Microservices Patterns: Strangler, Saga, Outbox</Link>.</p>
-            <CodeBlock language="text" code={transactionalOutbox} />
+            <p><strong>Direct Kafka publish (naive approach):</strong></p>
+            <FlowList items={[
+              { title: "Commit the money movement.", children: "BEGIN; UPDATE balance; INSERT ledger; COMMIT;" },
+              { title: "Publish separately.", children: "kafka.send(\"txn-events\", event) // Failure point without transaction atomicity" },
+            ]} />
+            <p>✗ No atomicity between DB commit and event publish.</p>
+            <p><strong>Transactional Outbox (Recommended):</strong></p>
+            <FlowList items={[
+              { title: "Commit the transaction and event.", children: "BEGIN. UPDATE balance. INSERT ledger. INSERT INTO outbox (payload). COMMIT. All steps are atomic, including the outbox row." },
+              { title: "Poll unpublished rows.", children: "Background poller: SELECT * FROM outbox WHERE published = FALSE ORDER BY created_at" },
+              { title: "Publish and mark.", children: "For each: kafka.send(event) → on success: UPDATE outbox SET published = TRUE;" },
+            ]} />
+            <p>✓ Atomicity: outbox row committed with the transaction. ✓ At-least-once delivery: poller retries until <code>published = TRUE</code>.</p>
           </section>
         </div>
       ),
@@ -784,7 +712,7 @@ export const content: ProblemContent = {
               </li>
               <li>Lead with correctness over speed: a double charge is worse than 500 ms of end-to-end latency, the transfer commit p99 stays under 200 ms, and idempotency is the most critical pattern.</li>
               <li>Clarify scope boundaries: this article covers consumer wallet flows (top-up, P2P, merchant pay), whereas <Link prefetch={false} href="/system-design/problems/78-banking-ledger-system" className="content-internal-link">Banking Ledger System</Link> covers institutional ledger needs such as chart of accounts, trial balance, and 7-year audit logs.</li>
-              <li>Walk through P2P transfer as a cross-shard saga: debit the sender on shard 1, credit the recipient on shard 2, and run a compensating reversal on the sender's shard if the credit fails.</li>
+              <li>Walk through P2P transfer as a cross-shard saga: debit the sender on shard 1, credit the recipient on shard 2, and run a compensating reversal on the sender&apos;s shard if the credit fails.</li>
               <li>Explain three-layer idempotency: Redis fast-path check, PostgreSQL UNIQUE on idempotency_key, application-level FOR UPDATE lock.</li>
               <li>Cover KYC tier limits enforced at transfer time: Level 1 ($500/day, $2,000/month) through Level 3 ($50K/day, $200K/month) based on verification depth.</li>
               <li>Mention transactional outbox for Kafka events: never publish balance-change notifications outside the DB transaction.</li>
@@ -823,7 +751,14 @@ export const content: ProblemContent = {
           <section>
             <h3>Why PostgreSQL (Not DynamoDB/Cassandra) for Wallets</h3>
             <p>Wallet ledgers trade ACID guarantees against horizontal scale, balancing PostgreSQL sharding against eventual balance snapshots. The consistency vocabulary is covered in <Link prefetch={false} href="/system-design/core-concepts/07-cap-theorem-and-consistency-models" className="content-internal-link">CAP Theorem and Consistency Models</Link>.</p>
-            <CodeBlock language="text" code={pgVsDynamo} />
+            <ContentTable
+              headers={["Database", "Fit for wallet ledgers"]}
+              rows={[
+                { database: "PostgreSQL (Recommended)", "Fit for wallet ledgers": "ACID with serializable isolation for critical paths. CHECK(balance >= 0): database rejects any update that would violate this. Multi-row atomic: debit Alice + credit Bob + 2 ledger entries + outbox = 1 commit. Rich query support for compliance and reconciliation. Partitioning: ledger_entries partitioned by month for fast queries" },
+                { database: "DynamoDB", "Fit for wallet ledgers": "Has transactions (up to 100 items in TransactWriteItems). No CHECK constraints → every write path must carry a condition expression for balance >= 0. No JOINs → reconciliation queries become application-level nightmares" },
+                { database: "Cassandra (Poor fit)", "Fit for wallet ledgers": "Established releases have no general multi-partition transactions → hard to debit + credit atomically (Cassandra 6.0 adds them with Accord, which is still new). Consistency is tunable → below QUORUM, two reads might show different balances. Hard to defend in a financial audit" },
+              ]}
+            />
           </section>
 
           <section>

@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, Formula, FormulaList, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1, diagram2, diagram3 } from "./ascii";
@@ -113,7 +113,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="mb-3">Users type a few words and expect the best documents back in well under a second. A database scan with LIKE '%word%' reads every row and cannot rank, so search engines flip the data around. An inverted index records, for every term, which documents contain it, so a query touches only the lists for its own terms.</p>
+          <p className="mb-3">Users type a few words and expect the best documents back in well under a second. A database scan with LIKE &apos;%word%&apos; reads every row and cannot rank, so search engines flip the data around. An inverted index records, for every term, which documents contain it, so a query touches only the lists for its own terms.</p>
           <div className="-col gap-3">
             <div>
               <p className="font-bold concept-subsection">What:</p>
@@ -189,7 +189,15 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: the system. <strong>Step 1 (analyze):</strong> run documents and queries through the same analyzer chain. <strong>Step 2 (index):</strong> write postings (doc id, term frequency, positions) into an in-memory buffer, and turn it into a new immutable segment on every refresh. <strong>Step 3 (retrieve):</strong> look up each query term and merge the sorted postings lists, rarest term first. <strong>Step 4 (score):</strong> rank candidates with BM25 using corpus-wide term statistics. <strong>Step 5 (scatter-gather):</strong> repeat per shard, merge the local top K at a coordinator, and pass roughly the top 1,000 to a re-ranker. <strong>Step 6 (fetch):</strong> load titles and snippets for only the final 10.</p>
+          <p>Documents move through the same analyzer as queries before entering the index. Retrieval combines matching, scoring, and a final fetch of only the results on the page.</p>
+          <FlowList items={[
+            { title: "Analyze.", children: "Run documents and queries through the same analyzer chain." },
+            { title: "Index.", children: "Write postings (doc id, term frequency, and positions) into an in-memory buffer, and turn it into a new immutable segment on every refresh." },
+            { title: "Retrieve.", children: "Look up each query term and merge the sorted postings lists, rarest term first." },
+            { title: "Score.", children: "Rank candidates with BM25 using corpus-wide term statistics." },
+            { title: "Scatter and gather.", children: "Repeat retrieval per shard, merge the local top K at a coordinator, and pass roughly the top 1,000 to a re-ranker." },
+            { title: "Fetch.", children: "Load titles and snippets for only the final 10." },
+          ]} />
           <AsciiDiagram diagram={diagram1} />
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
@@ -213,31 +221,37 @@ export const content: ConceptContent = {
           </ul>
 
           <h3>Scoring: TF-IDF vs BM25</h3>
-          <p >TF-IDF scores tf x ln(N / df). Rare terms weigh more through IDF, but the score grows linearly with term frequency, so a page that repeats a word 100 times scores 10 times a page that says it 10 times, which rewards keyword stuffing. BM25 fixes this with saturation and length normalization:</p>
-          <CodeBlock language="text" code={`score(D, Q) = sum over each query term t of
-              IDF(t) x tf x (k1 + 1) / ( tf + k1 x (1 - b + b x |D| / avgdl) )
-
-IDF(t) = ln( 1 + (N - df + 0.5) / (df + 0.5) )
-
-tf    occurrences of t in document D      |D|    length of D in terms
-df    documents that contain t            avgdl  average document length
-N     documents in the corpus             k1 = 1.2 and b = 0.75 are the usual defaults`} />
-          <p >The parameter k1 sets saturation, because the tf factor approaches k1 + 1 = 2.2 and never exceeds it, so each extra occurrence helps less. The parameter b sets length normalization, where b = 0 ignores document length and b = 1 normalizes fully, so a longer document needs more occurrences to score the same. This IDF is the Lucene form with the +1 inside the log, which keeps it non-negative. The classic form written in the Search Engine problem omits the +1 and goes negative for a term that appears in more than half of the documents. The formula above is the textbook one with the constant (k1 + 1) in the numerator. Lucene 8 and later, and therefore Elasticsearch 7 and later, drop that constant, which divides every score here by 2.2 without changing the order, so the score an engine reports is smaller than the numbers below while the ranking agrees.</p>
+          <p>TF-IDF scores <Formula inline>{"\\mathrm{tf} \\times \\ln(N / \\mathrm{df})"}</Formula>. Rare terms weigh more through IDF, but the score grows linearly with term frequency, so a page that repeats a word 100 times scores 10 times a page that says it 10 times, which rewards keyword stuffing. BM25 fixes this with saturation and length normalization:</p>
+          <Formula>{"\\operatorname{score}(D,Q)=\\sum_{t\\in Q}\\operatorname{IDF}(t)\\frac{\\operatorname{tf}(t,D)(k_1+1)}{\\operatorname{tf}(t,D)+k_1\\left(1-b+b\\frac{|D|}{\\operatorname{avgdl}}\\right)}"}</Formula>
+          <Formula>{"\\operatorname{IDF}(t)=\\ln\\left(1+\\frac{N-\\operatorname{df}(t)+0.5}{\\operatorname{df}(t)+0.5}\\right)"}</Formula>
+          <ContentTable headers={["Symbol", "Meaning"]} rows={[
+            { symbol: <Formula inline>{"\\operatorname{tf}(t,D)"}</Formula>, meaning: "Occurrences of term t in document D" },
+            { symbol: <Formula inline>{"|D|"}</Formula>, meaning: "Length of document D in terms" },
+            { symbol: <Formula inline>{"\\operatorname{df}(t)"}</Formula>, meaning: "Documents that contain term t" },
+            { symbol: <Formula inline>{"\\operatorname{avgdl}"}</Formula>, meaning: "Average document length" },
+            { symbol: <Formula inline>{"N"}</Formula>, meaning: "Documents in the corpus" },
+            { symbol: <Formula inline>{"k_1=1.2,\\ b=0.75"}</Formula>, meaning: "Usual defaults for saturation and length normalization" },
+          ]} />
+          <p>The parameter <Formula inline>{"k_1"}</Formula> sets saturation, because the term-frequency factor approaches <Formula inline>{"k_1+1=2.2"}</Formula> and never exceeds it, so each extra occurrence helps less. The parameter <Formula inline>{"b"}</Formula> sets length normalization: <Formula inline>{"b=0"}</Formula> ignores document length and <Formula inline>{"b=1"}</Formula> normalizes fully, so a longer document needs more occurrences to score the same.</p>
+          <p>This IDF is the Lucene form with the +1 inside the log, which keeps it non-negative. The classic form written in the Search Engine problem omits the +1 and goes negative for a term that appears in more than half of the documents. The formula above is the textbook one with the constant <Formula inline>{"k_1+1"}</Formula> in the numerator. Lucene 8 and later, and therefore Elasticsearch 7 and later, drop that constant, which divides every score here by 2.2 without changing the order. The score an engine reports is therefore smaller than the numbers below while the ranking agrees.</p>
 
           <h3>Worked example on the diagram corpus</h3>
-          <p >Take the query brown dog over the four documents in the diagram, with N = 4, lengths 3, 5, 3, 3, and so avgdl = 14 / 4 = 3.5.</p>
-          <CodeBlock language="text" code={`IDF(brown) = ln(1 + (4 - 3 + 0.5) / (3 + 0.5)) = ln(1.4286) = 0.3567     (df = 3)
-IDF(dog)   = ln(1 + (4 - 2 + 0.5) / (2 + 0.5)) = ln(2.0)    = 0.6931     (df = 2)
-
-length term for |D| = 3:  1.2 x (0.25 + 0.75 x 3 / 3.5) = 1.2 x 0.89286 = 1.0714
-length term for |D| = 5:  1.2 x (0.25 + 0.75 x 5 / 3.5) = 1.2 x 1.32143 = 1.5857
-tf factor = tf x 2.2 / (tf + length term)
-
-D4 (length 3): brown 1 x 2.2 / (1 + 1.0714) = 1.0621, dog 1.0621
-               score = (0.3567 + 0.6931) x 1.0621 = 1.115
-D2 (length 5): brown 2 x 2.2 / (2 + 1.5857) = 1.2271, dog 1 x 2.2 / (1 + 1.5857) = 0.8508
-               score = 0.3567 x 1.2271 + 0.6931 x 0.8508 = 0.4377 + 0.5897 = 1.027
-D1 (length 3): brown only, score = 0.3567 x 1.0621 = 0.379`} />
+          <p>Take the query brown dog over the four documents in the diagram, with <Formula inline>{"N=4"}</Formula>, lengths 3, 5, 3, and 3, so <Formula inline>{"\\operatorname{avgdl}=14/4=3.5"}</Formula>.</p>
+          <FormulaList items={[
+            { label: "IDF for brown", formula: "\\ln\\left(1+\\frac{4-3+0.5}{3+0.5}\\right)=\\ln(1.4286)=0.3567", note: "df = 3" },
+            { label: "IDF for dog", formula: "\\ln\\left(1+\\frac{4-2+0.5}{2+0.5}\\right)=\\ln(2.0)=0.6931", note: "df = 2" },
+            { label: "Length term for |D| = 3", formula: "1.2\\left(0.25+0.75\\frac{3}{3.5}\\right)=1.2(0.89286)=1.0714" },
+            { label: "Length term for |D| = 5", formula: "1.2\\left(0.25+0.75\\frac{5}{3.5}\\right)=1.2(1.32143)=1.5857" },
+            { label: "Term-frequency factor", formula: "\\frac{\\operatorname{tf}\\times2.2}{\\operatorname{tf}+\\text{length term}}" },
+          ]} />
+          <FormulaList items={[
+            { label: "D4, length 3", formula: "\\frac{1\\times2.2}{1+1.0714}=1.0621", note: "The factor for both brown and dog." },
+            { label: "D4 score", formula: "(0.3567+0.6931)\\times1.0621=1.115" },
+            { label: "D2 brown factor", formula: "\\frac{2\\times2.2}{2+1.5857}=1.2271" },
+            { label: "D2 dog factor", formula: "\\frac{1\\times2.2}{1+1.5857}=0.8508" },
+            { label: "D2 score", formula: "0.3567\\times1.2271+0.6931\\times0.8508=0.4377+0.5897=1.027" },
+            { label: "D1 score, length 3", formula: "0.3567\\times1.0621=0.379", note: "D1 contains brown only." },
+          ]} />
           <ContentTable headers={["Doc", "Length", "brown factor", "dog factor", "Score", "Why"]} rows={tableBm25} />
           <p className="concept-subsection">D2 mentions brown twice and still loses to D4, for two separate reasons. First, saturation: inside D2 the second occurrence lifts the brown factor from 0.851 (what a single occurrence earns at length 5, as the dog factor shows) to 1.227, which is 44 percent more (1.227 / 0.851 = 1.442) where TF-IDF would have doubled it. Second, length: D2 is longer than average, and its length term of 1.586 against 1.071 discounts every factor, so D2&apos;s brown factor ends up only 15.5 percent above D4&apos;s 1.062 (1.227 / 1.062 = 1.155) and its dog factor falls below D4&apos;s. With k1 = 1.2 no term can contribute more than IDF x 2.2, so brown tops out at 0.357 x 2.2 = 0.785 however often it repeats.</p>
         </div>
@@ -287,7 +301,7 @@ D1 (length 3): brown only, score = 0.3567 x 1.0621 = 0.379`} />
           </div>
           <div className="concept-subsection">
             <p className="font-bold">Classic mistakes</p>
-            <p className="concept-subsection">Proposing LIKE '%word%' on the main database, choosing term partitioning because only the relevant shards are hit, treating the search index as the system of record, forgetting that a refresh delays visibility, comparing raw BM25 scores across shards with different statistics, and running a cross-encoder over the whole corpus instead of the top few hundred candidates.</p>
+            <p className="concept-subsection">Proposing LIKE &apos;%word%&apos; on the main database, choosing term partitioning because only the relevant shards are hit, treating the search index as the system of record, forgetting that a refresh delays visibility, comparing raw BM25 scores across shards with different statistics, and running a cross-encoder over the whole corpus instead of the top few hundred candidates.</p>
           </div>
         </div>
       ),
@@ -369,10 +383,11 @@ D1 (length 3): brown only, score = 0.3567 x 1.0621 = 0.379`} />
           <h3>Lexical, vector, and hybrid search</h3>
           <ContentTable headers={["Aspect", "Lexical (inverted index)", "Vector (ANN)"]} rows={tableLexVec} />
           <p className="concept-subsection">Hybrid retrieval runs both retrievers in parallel and fuses the two ranked lists. BM25 scores are unbounded while cosine similarity lives in a narrow range, so adding raw scores is fragile. Reciprocal Rank Fusion uses ranks only, with k = 60 as the common default.</p>
-          <CodeBlock language="text" code={`RRF score(d) = sum over retrievers of 1 / (k + rank of d in that retriever), with k = 60
-
-doc A: rank 2 in BM25, rank 1 in the dense list    1/62 + 1/61 = 0.0161 + 0.0164 = 0.0325
-doc B: rank 1 in BM25, absent from the dense list  1/61 = 0.0164`} />
+          <Formula>{"\\operatorname{RRF}(d)=\\sum_{r\\in R}\\frac{1}{k+\\operatorname{rank}_r(d)},\\qquad k=60"}</Formula>
+          <FormulaList items={[
+            { label: "Doc A", formula: "\\frac{1}{62}+\\frac{1}{61}=0.0161+0.0164=0.0325", note: "Rank 2 in BM25 and rank 1 in the dense list." },
+            { label: "Doc B", formula: "\\frac{1}{61}=0.0164", note: "Rank 1 in BM25 and absent from the dense list." },
+          ]} />
           <p >Doc A wins because both retrievers like it, even though doc B tops the BM25 list. Hybrid costs about 20 ms of extra latency in the <Link prefetch={false} href="/system-design/problems/113-vector-database-semantic-search" className="content-internal-link">Vector Database &amp; Semantic Search</Link> problem and means keeping two indexes in sync with the source of truth. Use it when queries mix identifiers and concepts, and skip it when one side clearly covers the workload. The dense side is explained in <Link prefetch={false} href="/system-design/core-concepts/35-vector-embeddings-and-ann-search" className="content-internal-link">Vector Embeddings &amp; ANN Search</Link>.</p>
         </div>
       ),

@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Log lines / sec", calculation: "Scenario peak ingestion rate", value: "1M" },
@@ -57,32 +57,34 @@ const faultToleranceRows = [
   { concern: "Disk full", solution: "ILM enforces retention, alerts when disk usage exceeds 80%, and emergency deletion is limited to data already beyond policy" },
 ];
 
-const kafkaEventDesign = `Topic: logs-raw
-  Partitions: 1,024
-  Partition key: hash(service_name, source_id) (spreads a busy service across sources while preserving per-source ordering)
-  Retention: 48 hours (buffer for reprocessing and live tail)
-  Replication factor: 3, min.insync.replicas: 2
-  Producer durability: acks=all, enable.idempotence=true, retries enabled
-  Broker safety: unclean.leader.election.enable=false (prefer availability loss over acknowledged data loss)
+const kafkaEventDesign = `topic: logs-raw
+  partitions: 1,024
+  partition_key: hash(service_name, source_id)  # spreads a busy service across sources while preserving per-source ordering
+  retention: 48 hours  # buffer for reprocessing and live tail
+  replication.factor: 3
+  min.insync.replicas: 2
+  producer_durability: acks=all, enable.idempotence=true, retries enabled
+  broker_safety: unclean.leader.election.enable=false  # prefer availability loss over acknowledged data loss
 
-Producer: Log Agent (Vector or Filebeat) after parse, enrich, PII redaction, and compress stages
-  Event: { timestamp, event_id, service_name, source_id, host, level, message, trace_id, labels }
+producer: Log Agent (Vector or Filebeat) after parse, enrich, PII redaction, and compress stages
+  event: "{ timestamp, event_id, service_name, source_id, host, level, message, trace_id, labels }"
   event_id: stable unique identifier assigned once at collection and retained across retries and replays
 
-Consumer groups:
-  1. log-processor: deep parse, PII validation, and bulk index into Elasticsearch
-     5,000 docs per 5 seconds per worker equivalent
-     Elasticsearch document ID = event_id for idempotent indexing
-     Retry failed bulk items before offset acknowledgement
-     Permanently failed records go to logs-raw-dlq before the source offset is acknowledged
-  2. alert-evaluator: pattern match for critical alerts (OOM, disk full, error rate) and forward to PagerDuty or Slack
-  3. live-tail: shared consumer pool reads a bounded set of filtered topics and routes matching events to WebSocket sessions through a subscription registry, with event_id deduplication at the routing layer
+consumer_groups:
+  log-processor:
+    action: deep parse, PII validation, and bulk index into Elasticsearch
+    throughput: 5,000 docs per 5 seconds per worker equivalent
+    document_id: event_id for idempotent indexing
+    retries: Retry failed bulk items before offset acknowledgement
+    failures: Permanently failed records go to logs-raw-dlq before the source offset is acknowledged
+  alert-evaluator: pattern match for critical alerts (OOM, disk full, error rate) and forward to PagerDuty or Slack
+  live-tail: shared consumer pool reads a bounded set of filtered topics and routes matching events to WebSocket sessions through a subscription registry, with event_id deduplication at the routing layer
 
-Capacity note: 5,000 docs per 5 seconds is 1,000 docs/sec per worker equivalent. At 1M log lines/sec, the system needs approximately 1,000 effective worker equivalents or higher per-worker throughput, so Kafka partitions and indexer capacity must scale together. The 1,024 partition configuration leaves enough source parallelism for this illustrative target, with additional headroom provided by faster workers or future partition expansion.
+capacity_note: 5,000 docs per 5 seconds is 1,000 docs/sec per worker equivalent. At 1M log lines/sec, the system needs approximately 1,000 effective worker equivalents or higher per-worker throughput, so Kafka partitions and indexer capacity must scale together. The 1,024 partition configuration leaves enough source parallelism for this illustrative target, with additional headroom provided by faster workers or future partition expansion.
 
-Ingestion path: Agent local buffer to Kafka to stream processor to Elasticsearch hot tier (0 to 48 hours)
-Lifecycle tiering: Hot SSD cluster to warm HDD cluster to cold S3 Parquet to Glacier archive
-Dead-letter queue: logs-raw-dlq for records that fail processing after bounded retries. Alert on DLQ growth separately from consumer lag, and alert on log-processor lag exceeding 60 seconds`;
+ingestion_path: Agent local buffer to Kafka to stream processor to Elasticsearch hot tier (0 to 48 hours)
+lifecycle_tiering: Hot SSD cluster to warm HDD cluster to cold S3 Parquet to Glacier archive
+dead_letter_queue: logs-raw-dlq for records that fail processing after bounded retries. Alert on DLQ growth separately from consumer lag, and alert on log-processor lag exceeding 60 seconds`;
 
 export const content: ProblemContent = {
   slug: "41-log-aggregation-search",
@@ -373,7 +375,7 @@ export const content: ProblemContent = {
             <p>
               Kafka acts as the primary absorption shock absorber between thousands of log generating producers and the search indexing cluster.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -651,17 +653,21 @@ delete_phase:
             <p>
               The core architectural decision centers on whether to index every word across all message bodies into inverted indices, or to index only metadata labels while storing raw compressed message blocks.
             </p>
-            <CodeBlock language="text" code={`Full Inverted Indexing (Elasticsearch):
-  - Every word in every log line is indexed into an inverted index
-  - Bounded wildcard search queries on the dedicated message_wildcard field can meet the under 5 second target for recent data
-  - Ingestion CPU overhead is substantial during tokenization and segment creation
-  - Illustrative storage assumption: index files consume 1.5x to 2x the logical log volume
-
-Label-Only Indexing (Grafana Loki):
-  - Only metadata labels are indexed (such as service, level, host, and environment)
-  - Log message bodies persist as raw compressed chunks without inverted index overhead
-  - Illustrative workload assumption: achieves a 10x reduction in storage footprint and 10x higher ingestion throughput
-  - Full text search narrows streams by labels, then scans matching compressed chunks, increasing query latency for broad time ranges`} />
+            <ContentTable
+              headers={["Approach", "Index and storage", "Query and ingestion trade-off"]}
+              rows={[
+                {
+                  Approach: "Full Inverted Indexing (Elasticsearch)",
+                  "Index and storage": "Every word in every log line is indexed into an inverted index. Illustrative storage assumption: index files consume 1.5x to 2x the logical log volume.",
+                  "Query and ingestion trade-off": "Bounded wildcard search queries on the dedicated message_wildcard field can meet the under 5 second target for recent data. Ingestion CPU overhead is substantial during tokenization and segment creation.",
+                },
+                {
+                  Approach: "Label-Only Indexing (Grafana Loki)",
+                  "Index and storage": "Only metadata labels are indexed (such as service, level, host, and environment). Log message bodies persist as raw compressed chunks without inverted index overhead. Illustrative workload assumption: achieves a 10x reduction in storage footprint and 10x higher ingestion throughput.",
+                  "Query and ingestion trade-off": "Full text search narrows streams by labels, then scans matching compressed chunks, increasing query latency for broad time ranges.",
+                },
+              ]}
+            />
             <p>
               <strong>Decision Matrix</strong>. Select <strong>Grafana Loki</strong> when operational queries predominantly filter by known service tags, environments, or container metadata. Select <strong>Elasticsearch</strong> when engineering incident response requires arbitrary full text wildcard searches and complex distributed aggregations across the entire microservice fleet. High cardinality labels should be controlled explicitly in either design because unbounded label growth can increase memory, index, and query costs.
             </p>
@@ -706,11 +712,10 @@ Label-Only Indexing (Grafana Loki):
             <p>
               Unstructured logs require complex and fragile Grok or regular expression processing pipelines that break easily when log formats evolve:
             </p>
-            <CodeBlock language="text" code={`Unstructured raw log line:
-2026-03-14 10:00:00 ERROR [payment-service] User 12345 payment failed: timeout after 5000ms
-
-Structured JSON log line:
-{"timestamp":"2026-03-14T10:00:00Z","level":"ERROR","service":"payment-service","user_id":"12345","message":"payment failed","event_id":"evt_abc123","error":"timeout","duration_ms":5000,"trace_id":"abc123"}`} />
+            <p>Unstructured raw log line:</p>
+            <CodeBlock language="text" code={`2026-03-14 10:00:00 ERROR [payment-service] User 12345 payment failed: timeout after 5000ms`} />
+            <p>Structured JSON log line:</p>
+            <CodeBlock language="json" code={`{"timestamp":"2026-03-14T10:00:00Z","level":"ERROR","service":"payment-service","user_id":"12345","message":"payment failed","event_id":"evt_abc123","error":"timeout","duration_ms":5000,"trace_id":"abc123"}`} />
             <p><strong>Why JSON wins</strong>:</p>
             <ol>
               <li><strong>No application specific regex parsing</strong>: Structured fields avoid runtime Grok or regex extraction in the indexer for fields that are already typed, while JSON parsing itself remains necessary.</li>
@@ -744,22 +749,15 @@ Structured JSON log line:
               At 4.3 TB/day compressed logical volume, keeping one year of data on hot SSD at the stated $0.10/GB-month price costs approximately <strong>$1.88M / year</strong> before index and replica overhead.
               Applying an aggressive tiering lifecycle architecture reduces the storage-only estimate to approximately <strong>$451K / year</strong> under the stated illustrative prices:
             </p>
-            <CodeBlock language="text" code={`Annual Storage Cost Model:
-Assumptions:
-  - 4.3 TB/day compressed logical log volume
-  - Storage prices are stated per GB-month
-  - Excludes Elasticsearch index overhead, replicas, compute, requests, and egress
-
-  - Hot tier (2 days):       4.3 x 2 x 1000 x $0.10 x 12 = $10,320/year
-  - Warm tier (28 days):     4.3 x 28 x 1000 x $0.03 x 12 = $43,344/year
-  - Cold tier (335 days):    4.3 x 335 x 1000 x $0.023 x 12 = $397,578/year
-  -------------------------------------------------------------------------
-  Tiered total: ~$451,242/year
-
-Pure hot storage:
-  4.3 x 365 x 1000 x $0.10 x 12 = ~$1,883,400/year
-
-Estimated reduction: ~76% through architectural tiering.`} />
+            <p>Assumptions: 4.3 TB/day compressed logical log volume, with storage prices stated per GB-month. This excludes Elasticsearch index overhead, replicas, compute, requests, and egress.</p>
+            <FormulaList items={[
+              { label: "Hot tier (2 days)", formula: String.raw`4.3 \times 2 \times 1000 \times \$0.10 \times 12 = \$10{,}320/\mathrm{year}` },
+              { label: "Warm tier (28 days)", formula: String.raw`4.3 \times 28 \times 1000 \times \$0.03 \times 12 = \$43{,}344/\mathrm{year}` },
+              { label: "Cold tier (335 days)", formula: String.raw`4.3 \times 335 \times 1000 \times \$0.023 \times 12 = \$397{,}578/\mathrm{year}` },
+              { label: "Tiered total", formula: String.raw`\approx \$451{,}242/\mathrm{year}` },
+              { label: "Pure hot storage", formula: String.raw`4.3 \times 365 \times 1000 \times \$0.10 \times 12 \approx \$1{,}883{,}400/\mathrm{year}` },
+              { label: "Estimated reduction through architectural tiering", formula: String.raw`\approx 76\%` },
+            ]} />
             <p style={{ marginTop: "0.8rem" }}>
               <strong>Additional Cost Levers</strong>
             </p>

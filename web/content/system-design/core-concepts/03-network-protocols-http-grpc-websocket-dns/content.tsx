@@ -283,7 +283,7 @@ export const content: ConceptContent = {
 
           <h4>Cursor Pagination vs Offset</h4>
           <p >Offset pagination (<strong>?offset=10000&amp;limit=20</strong>) degrades on large tables because the database must scan and discard 10,000 rows before returning the next page. <strong>Cursor pagination</strong> encodes the last seen sort key into an opaque token and queries with an indexed predicate like <strong>WHERE id &gt; :cursor ORDER BY id LIMIT 20</strong>, which seeks straight into the index so the cost stays roughly flat regardless of page depth. The trade-off is that cursors cannot jump to an arbitrary page number such as page 47 of search results.</p>
-          <CodeBlock language="text" code={"# Offset (slow at depth)\nGET /posts?offset=10000&limit=20\n\n# Cursor (stable cost)\nGET /posts?cursor=eyJpZCI6MTIzfQ&limit=20\n# resolves to: SELECT * FROM posts WHERE id > 123 ORDER BY id LIMIT 20"} />
+          <CodeBlock language="http" code={"# Offset (slow at depth)\nGET /posts?offset=10000&limit=20\n\n# Cursor (stable cost)\nGET /posts?cursor=eyJpZCI6MTIzfQ&limit=20\n# resolves to: SELECT * FROM posts WHERE id > 123 ORDER BY id LIMIT 20"} />
 
           <h4>Idempotency Keys</h4>
           <p >Network retries make duplicate POST requests inevitable. Clients send a unique <strong>Idempotency-Key</strong> header, and the API gateway or service stores the key-to-response mapping in Redis for a bounded window such as 24 hours. A retry with the same key returns the cached response instead of creating a second payment or order. Critical for payment and booking APIs where exactly-once semantics matter at the business layer.</p>

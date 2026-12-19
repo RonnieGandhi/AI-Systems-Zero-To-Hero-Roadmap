@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -150,7 +150,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: a streaming topology. <strong>Step 1 (source):</strong> consume from a Kafka partition with offset tracking. <strong>Step 2 (parse and transform):</strong> map, filter, and enrich with a join to reference data. <strong>Step 3 (window):</strong> a tumbling, sliding, or session window for aggregates. <strong>Step 4 (sink):</strong> write results to a DB, cache, or downstream topic. <strong>Step 5 (checkpoint):</strong> state backend snapshots for exactly-once recovery.</p>
+          <p>A streaming topology moves events from ingestion through transformation and aggregation to durable outputs and recovery state.</p>
+          <FlowList
+            items={[
+              { title: "Source.", children: "Consume from a Kafka partition with offset tracking." },
+              { title: "Parse and transform.", children: "Map, filter, and enrich with a join to reference data." },
+              { title: "Window.", children: "Use a tumbling, sliding, or session window for aggregates." },
+              { title: "Sink.", children: "Write results to a DB, cache, or downstream topic." },
+              { title: "Checkpoint.", children: "Take state backend snapshots for exactly-once recovery." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
         </div>
       )

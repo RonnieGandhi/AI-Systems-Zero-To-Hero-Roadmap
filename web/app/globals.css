@@ -2559,9 +2559,11 @@ html[data-theme="dark"] .code-block-panel {
   .problem-content-layout .prose-section-body ul,
   .problem-content-layout .prose-section-body ol,
   .problem-content-layout .prose-section-body li,
+  .problem-content-layout .prose-section-body th,
   .problem-content-layout .prose-section-body td {
-    font-size: 1.0625rem !important;
-    line-height: 1.78 !important;
+    font-family: inherit !important;
+    font-size: var(--problem-text-size) !important;
+    line-height: var(--problem-text-leading) !important;
   }
 
   .problem-content-layout .prose-section-body h3 {
@@ -2868,21 +2870,24 @@ html:not([data-theme="dark"]) .token.inserted {
   color: #16a34a;
 }
 
-/* Normal Text Block Style (Optimized for Explanation/Text Blocks) */
-.code-block-text-normal {
+/* Intentional fixed-width examples stay flat and scroll within the article. */
+.problem-content-layout .prose-section-body pre.code-block-text-normal {
   display: block;
-  font-family: var(--font-sans), sans-serif !important;
-  font-size: 0.89rem !important;
-  line-height: 1.75 !important;
+  max-width: 100%;
+  font-family: var(--font-mono), monospace !important;
+  font-size: 0.9em !important;
+  line-height: 1.65 !important;
+  letter-spacing: normal;
   color: var(--fg) !important;
   background: transparent !important;
   border: none !important;
   padding: 0.2rem 0 !important;
   margin: 1.25rem 0 !important;
-  /* Generous margin above and below as requested */
-  white-space: pre-wrap !important;
-  overflow-wrap: break-word !important;
+  white-space: pre !important;
+  overflow-wrap: normal !important;
+  overflow-x: auto !important;
   border-radius: 0 !important;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Circular Reading Progress Tracker Styles */
@@ -3008,8 +3013,9 @@ html:not([data-theme="dark"]) .token.inserted {
 }
 
 .problem-content-layout .prose-section-body p,
-.problem-content-layout .prose-section-body li,
+.problem-content-layout .prose-section-body ul,
 .problem-content-layout .prose-section-body ol,
+.problem-content-layout .prose-section-body li,
 .problem-content-layout .prose-section-body td,
 .problem-content-layout .prose-section-body blockquote {
   font-size: var(--problem-text-size);
@@ -3054,8 +3060,9 @@ html:not([data-theme="dark"]) .token.inserted {
 }
 
 .problem-content-layout .prose-section-body th {
-  font-family: var(--font-sora), sans-serif;
-  font-size: 0.92em;
+  font-family: inherit;
+  font-size: var(--problem-text-size);
+  line-height: var(--problem-text-leading);
 }
 
 .problem-content-layout .prose-section-body td {
@@ -5174,6 +5181,23 @@ ul.minute-cut-list li::before,
   border-left: 0;
 }
 
+/* Headings, bold subsection labels, and table headers use their own typography. */
+.problem-content-layout .prose-section-body :is(h1, h2, h3, h4, h5, h6, th) :not(pre) > code,
+.problem-content-layout .prose-section-body :is(h1, h2, h3, h4, h5, h6, th) > code,
+.problem-content-layout .prose-section-body p.font-bold :not(pre) > code,
+.problem-content-layout .prose-section-body span.font-bold :not(pre) > code {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+}
+
 .problem-content-layout .problem-section-non-functional ul > li strong {
   padding: 0;
   background: transparent;
@@ -5226,14 +5250,24 @@ ul.minute-cut-list li::before,
 }
 
 .problem-content-layout .prose-section-body p,
-.problem-content-layout .prose-section-body li,
+.problem-content-layout .prose-section-body ul,
 .problem-content-layout .prose-section-body ol,
+.problem-content-layout .prose-section-body li,
 .problem-content-layout .prose-section-body td,
 .problem-content-layout .prose-section-body blockquote {
+  font-family: inherit;
   font-size: inherit;
   line-height: inherit;
   letter-spacing: 0.002em;
   color: color-mix(in srgb, var(--fg), transparent 5%);
+}
+
+.problem-content-layout .prose-section-body th {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: 0.002em;
+  font-weight: 650;
 }
 
 .problem-content-layout .prose-section-body p {
@@ -5308,6 +5342,22 @@ ul.minute-cut-list li::before,
   color: var(--accent-2);
   font-size: 0.83em;
   font-weight: 500;
+}
+
+.problem-content-layout .prose-section-body :is(h1, h2, h3, h4, h5, h6, th) :not(pre) > code,
+.problem-content-layout .prose-section-body :is(h1, h2, h3, h4, h5, h6, th) > code,
+.problem-content-layout .prose-section-body p.font-bold :not(pre) > code,
+.problem-content-layout .prose-section-body span.font-bold :not(pre) > code {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
 }
 
 .problem-content-layout .content-tip {
@@ -5434,6 +5484,10 @@ ul.minute-cut-list li::before,
 
 .problem-content-layout .content-table {
   min-width: 560px;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
 }
 
 .problem-content-layout .mermaid-wrap {
@@ -5478,11 +5532,14 @@ ul.minute-cut-list li::before,
   }
 
   .problem-content-layout .prose-section-body p,
-  .problem-content-layout .prose-section-body li,
+  .problem-content-layout .prose-section-body ul,
   .problem-content-layout .prose-section-body ol,
+  .problem-content-layout .prose-section-body li,
+  .problem-content-layout .prose-section-body th,
   .problem-content-layout .prose-section-body td {
-    font-size: 1rem !important;
-    line-height: 1.72 !important;
+    font-family: inherit !important;
+    font-size: var(--problem-text-size) !important;
+    line-height: var(--problem-text-leading) !important;
   }
 
   .problem-content-layout .prose-section-card > .prose-section-heading,
@@ -5602,4 +5659,98 @@ ul.minute-cut-list li::before,
 .problem-content-layout .prose-section-body .concept-subsection > p + p,
 .problem-content-layout .prose-section-body .concept-subsection > span + p {
   margin-top: 0.35rem;
+}
+
+/* Formula, prose, and short process content uses the article typography. */
+.problem-content-layout .content-formula {
+  max-width: 100%;
+  color: var(--fg);
+}
+
+.problem-content-layout .content-formula-display {
+  margin: 1rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+  font-size: 1.02em;
+  line-height: 1.6;
+  -webkit-overflow-scrolling: touch;
+}
+
+.problem-content-layout .content-formula-inline {
+  display: inline;
+  font-size: 0.95em;
+}
+
+.problem-content-layout .content-formula-list {
+  margin: 1rem 0;
+}
+
+.problem-content-layout .content-formula-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 0.35fr) minmax(0, 1fr);
+  gap: 0.25rem 1.5rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 35%);
+}
+
+.problem-content-layout .content-formula-row:last-child {
+  border-bottom: 0;
+}
+
+.problem-content-layout .content-formula-label {
+  font-family: var(--font-sora), sans-serif;
+  font-size: 0.9rem;
+  font-weight: 650;
+  color: var(--fg);
+}
+
+.problem-content-layout .content-formula-expression .content-formula-display {
+  margin: 0;
+}
+
+.problem-content-layout .content-formula-note {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.problem-content-layout .content-prose-block {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.problem-content-layout .content-prose-block > * + * {
+  margin-top: 0.8rem;
+}
+
+.problem-content-layout .content-flow-list {
+  margin: 0.75rem 0;
+  padding-left: 1.5rem;
+}
+
+.problem-content-layout .content-flow-list > li {
+  margin: 0.5rem 0;
+  padding-left: 0.25rem;
+}
+
+.problem-content-layout .content-flow-list > li > strong {
+  display: inline;
+  margin-right: 0.35rem;
+}
+
+.problem-content-layout .content-flow-list > li > span {
+  display: inline;
+}
+
+@media (max-width: 640px) {
+  .problem-content-layout .content-formula-row {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+  }
+
+  .problem-content-layout .content-formula-note {
+    grid-column: 1;
+  }
 }

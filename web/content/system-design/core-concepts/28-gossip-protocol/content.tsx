@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, FlowList, Formula, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -20,7 +20,7 @@ const tableAccrualValues = [
   },
   {
     "threshold": "phi = 8",
-    "probability": "About a 0.000001% chance (10^-8) that the heartbeat is merely late, so the node has almost certainly crashed or is partitioned.",
+    "probability": "About a 0.000001% chance (10⁻⁸) that the heartbeat is merely late, so the node has almost certainly crashed or is partitioned.",
     "action": "Mark the node down. Cassandra's default phi_convict_threshold is 8, and a down node is handled by hints and later repair rather than automatic re-replication."
   }
 ];
@@ -61,7 +61,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="mb-3">When you can't afford a central coordinator for membership and health, nodes gossip state to random peers until the cluster converges. We see this pattern in Cassandra, Consul, and Dynamo-style systems.</p>
+          <p className="mb-3">When you can&apos;t afford a central coordinator for membership and health, nodes gossip state to random peers until the cluster converges. We see this pattern in Cassandra, Consul, and Dynamo-style systems.</p>
           <div className="-col gap-3">
             <div>
               <p className="font-bold concept-subsection">What:</p>
@@ -102,7 +102,7 @@ export const content: ConceptContent = {
           </div>
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Gossip is eventually consistent, so don't use it for strong consistency requirements. It is good for failure detection and cluster membership. Mention the phi accrual failure detector if they push on how you avoid false positives.</p>
+            <p className="concept-subsection">Gossip is eventually consistent, so don&apos;t use it for strong consistency requirements. It is good for failure detection and cluster membership. Mention the phi accrual failure detector if they push on how you avoid false positives.</p>
           </div>
         </div>
       )
@@ -137,7 +137,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: a gossip round. <strong>Step 1 (seed):</strong> a node picks a random peer every T seconds. <strong>Step 2 (exchange):</strong> the two swap membership and failure state vectors. <strong>Step 3 (merge):</strong> each unions the state and increments version counters. <strong>Step 4 (converge):</strong> after O(log N) rounds, all nodes share a consistent view. <strong>Step 5 (failure mark):</strong> a node that stays absent past the suspect threshold is marked dead.</p>
+          <p>Each gossip round exchanges and merges state until the cluster converges.</p>
+          <FlowList
+            items={[
+              { title: "Seed.", children: <>A node picks a random peer every <Formula inline>T</Formula> seconds.</> },
+              { title: "Exchange.", children: "The two swap membership and failure state vectors." },
+              { title: "Merge.", children: "Each unions the state and increments version counters." },
+              { title: "Converge.", children: <>After <Formula inline>{String.raw`O(\log N)`}</Formula> rounds, all nodes share a consistent view.</> },
+              { title: "Failure mark.", children: "A node that stays absent past the suspect threshold is marked dead." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
         
           <div className="concept-subsection">
@@ -246,14 +255,18 @@ export const content: ConceptContent = {
           <p >This indirect-probe step is what separates SWIM from naive heartbeat timeouts, because a single network blip between A and B does not falsely eject B.</p>
 
           <h3>Convergence Arithmetic</h3>
-          <p >With push gossip where each informed node tells one random peer per round, the informed set roughly doubles early on, then slows down at the end because random picks often hit nodes that already know. The expected time to inform all N nodes is about log2(N) + ln(N) rounds.</p>
-          <CodeBlock language="text" code={`N = 1,000  : log2 = 10.0, ln = 6.9  -> about 17 rounds
-N = 10,000 : log2 = 13.3, ln = 9.2  -> about 23 rounds
-At a 1 second gossip interval, 1,000 nodes converge in roughly 17 seconds.`} />
+          <p >With push gossip where each informed node tells one random peer per round, the informed set roughly doubles early on, then slows down at the end because random picks often hit nodes that already know. The expected time to inform all <Formula inline>N</Formula> nodes is about <Formula inline>{String.raw`\log_2 N + \ln N`}</Formula> rounds.</p>
+          <FormulaList
+            items={[
+              { label: "N = 1,000", formula: String.raw`\log_2 N = 10.0,\quad \ln N = 6.9 \quad\Rightarrow\quad \text{about 17 rounds}` },
+              { label: "N = 10,000", formula: String.raw`\log_2 N = 13.3,\quad \ln N = 9.2 \quad\Rightarrow\quad \text{about 23 rounds}` },
+            ]}
+          />
+          <p>At a 1 second gossip interval, 1,000 nodes converge in roughly 17 seconds.</p>
           <p className="concept-subsection">Growing the cluster 10x adds only about 6 rounds. A larger fanout shortens the time further at the cost of more messages per round. Per-node traffic stays constant as the cluster grows.</p>
 
           <h3>Decentralized Consensus vs Gossip Dissemination</h3>
-          <p >System designers often confuse **Consensus Protocols** (e.g., Raft, Paxos) with **Gossip Protocols** (e.g., SWIM). While both orchestrate cluster states, they target opposite priorities on the CAP spectrum:</p>
+          <p >System designers often confuse <strong>Consensus Protocols</strong> (e.g., Raft, Paxos) with <strong>Gossip Protocols</strong> (e.g., SWIM). While both orchestrate cluster states, they target opposite priorities on the CAP spectrum:</p>
           
           <h4>1. Consensus Protocols (CP Focus)</h4>
           <p className="mb-2">Target strict consistency. A single elected leader coordinates all state updates. If a network partition occurs, writes are rejected to protect data safety, sacrificing availability.</p>

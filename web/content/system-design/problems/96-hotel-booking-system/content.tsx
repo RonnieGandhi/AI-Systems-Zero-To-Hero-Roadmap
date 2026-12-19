@@ -2,7 +2,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Hotels", calculation: "Given", value: "1M" },
@@ -25,64 +25,6 @@ const capacityRows = [
   { metric: "Split of the peak attempts", calculation: "3,125 x 5 holds and 1,875 x 5 confirmations", value: "15,625 holds + 9,375 confirmations" },
   { metric: "Live availability queries / sec if search checked the database", calculation: "50K searches x 50 hotels per result page", value: "2.5M" },
 ];
-
-const searchFlow = `1. User searches "NYC, Dec 20-25, 2 guests"
-2. Search Service queries Elasticsearch (geo + filters)
-3. For top 50 results: check the availability bitmap in Redis
-   (fallback to PostgreSQL for cache miss)
-4. Pricing Service computes dynamic price per hotel per night
-5. Return sorted results (by price, rating, or relevance)`;
-
-const bookingFlow = `1. User selects hotel + room type + dates
-2. Booking Service runs one Lua script that checks every night of the stay has a counter of at least 1
-   and decrements the availability counter of each night (per hotel, room type and night) atomically,
-   or decrements none and rejects the hold when any night is at 0.
-   It stores the hold with a 15 minute TTL, indexes it by expiry time, and creates the reservation
-   (status=PENDING, hold_expires_at set)
-3. Payment Service charges card (authorization hold or immediate charge, by rate plan)
-4. Booking Service: BEGIN PostgreSQL transaction
-5. SELECT ... FOR UPDATE on room-night inventory rows, in date order
-6. Check availability for ALL dates in range
-7. Decrement booked_rooms for each room-night
-8. Update reservation status=CONFIRMED
-9. COMMIT
-10. Delete the hold WITHOUT giving the counters back (the held rooms are now booked), and publish booking-events and inventory-updates to Kafka
-11. Notification Service sends confirmation email
-
-If the hold expired before step 4, its counters were given back and another guest may hold the last room:
-  the Booking Service first tries to take the counters again, and when that fails
-  (or step 6 fails) the Payment Service refunds the charge through the saga, and the client retry is idempotent
-Expiry or cancel of a hold: the release Lua script adds 1 back to each night counter exactly once`;
-
-const inventoryModel = `Unlike ticketing where each seat is unique:
-  Hotels have POOLED inventory: "5 Deluxe King rooms available on Dec 20"
-
-Room-Night Inventory:
-  hotel_id + room_type + date → available_count
-
-  Hotel ABC, Deluxe King:
-  Dec 20: 5 available (of 10 total)
-  Dec 21: 3 available
-  Dec 22: 0 available (SOLD OUT)
-  Dec 23: 7 available
-
-A stay with first night Dec 20 and last night Dec 23 (checkout Dec 24) requires ALL 4 nights to have availability
-  → Atomic decrement across all 4 dates in one transaction
-  → Here the attempt fails because Dec 22 is sold out`;
-
-const overbookingStrategy = `Hotels and airlines intentionally overbook. This design caps it at 5-10% per hotel (data-driven):
-  10 rooms, sell 11 reservations
-  Historical no-show rate: 15% → expect 1-2 no-shows (11 x 15% = 1.65)
-  If all 11 show up → "walk" lowest-priority guest to partner hotel
-
-Implementation:
-  available_count = total_rooms - booked_rooms, and it can go negative
-  (down to total_rooms - overbooking_limit)
-  overbooking_limit = total_rooms x overbooking_factor (e.g., 1.1)
-
-  Decision: ML model predicts no-show probability per booking
-  - Business traveler, booked recently: low no-show risk
-  - Leisure, booked 6 months ago, no prepayment: high no-show risk`;
 
 const availabilityBitmap = `# Availability bitmap: one key per hotel, room type and month, one bit per day
 # Bit index is the day of month minus 1, and 1 means available, 0 means booked
@@ -144,44 +86,6 @@ WHERE hotel_id = $1 AND room_type = $2 AND date BETWEEN $3 AND $4;
 UPDATE reservations SET status = 'CONFIRMED'
 WHERE reservation_id = $5 AND status = 'PENDING';
 COMMIT;`;
-
-const shardingStrategy = `Shard by hotel_id:
-  room_inventory: Shard key = hotel_id
-  Booking transaction: hits ONE shard (single-shard ACID transaction)
-  1M hotels / 16 shards = ~62,500 hotels per shard
-
-  Within each shard: partition room_inventory by date range
-    PARTITION BY RANGE (date), 1 month per partition
-
-Search (cross-shard):
-  Step 1: Elasticsearch returns matching hotels (not sharded by hotel)
-  Step 2: Read each hotel's Redis availability bitmap, then group the cache misses by shard → fan-out availability queries
-  Step 3: Merge results → return to client with prices
-
-Optimization: Redis cache per hotel with availability bitmap
-  Key: avail:{hotel_id}:{room_type}:{month}
-  Value: bitmask (1 bit per day, 1=available, 0=booked)`;
-
-const vsTicketing = `Ticketing: Each seat is unique → seat-level locking
-Hotel: Pooled inventory → count-based → simpler locking
-Ticketing: One event, one time → no date-range complexity
-Hotel: Multi-night stays → must lock ALL dates atomically
-Ticketing: No overbooking (each seat is physical)
-Hotel: Controlled overbooking is standard industry practice`;
-
-const searchStaleness = `Problem: Search shows "5 rooms available" → user clicks → booking fails
-
-Option 1: Real-time availability on every search result
-  → 50K searches/sec x 50 hotels = 2.5M DB queries/sec → DB dies
-
-Option 2: Cached availability with staleness (Recommended)
-  Redis bitmap per hotel, refreshed every 30 seconds
-  and invalidated on every booking or cancellation (Kafka inventory-updates)
-  Final check at booking time (authoritative DB with FOR UPDATE)
-  Acceptable UX: < 1% of booking attempts fail due to staleness
-
-Option 3: Pessimistic display (show fewer rooms than available)
-  Cache shows "available" only if real availability > 2`;
 
 const searchExample = `GET /api/hotels/search?location=NYC&checkin=2026-12-20&checkout=2026-12-25&guests=2&sort=price
 
@@ -647,7 +551,13 @@ export const content: ProblemContent = {
             <h3>Search Service and Elasticsearch</h3>
             <p>Search is read-heavy and cacheable, so begin here because it is the user entry point, while making clear that Elasticsearch is not the source of truth for availability.</p>
             <p>The Search Service evaluates bounding-box geo queries, full-text hotel name queries, and faceted filters (star rating, amenities, price range). Elasticsearch returns candidate hotels, the Search Service validates the top 50 against the Redis availability bitmap, the Pricing Service computes dynamic rates, and the service returns sorted results.</p>
-            <CodeBlock language="text" code={searchFlow} />
+            <FlowList items={[
+              { title: "Search.", children: "User searches \"NYC, Dec 20-25, 2 guests\"." },
+              { title: "Find candidates.", children: "Search Service queries Elasticsearch (geo + filters)." },
+              { title: "Validate availability.", children: "For top 50 results: check the availability bitmap in Redis (fallback to PostgreSQL for cache miss)." },
+              { title: "Price the stay.", children: "Pricing Service computes dynamic price per hotel per night." },
+              { title: "Return results.", children: "Return sorted results (by price, rating, or relevance)." },
+            ]} />
           </section>
 
           <section>
@@ -660,7 +570,20 @@ export const content: ProblemContent = {
             <h3>Booking Service: Critical Path</h3>
             <p>The booking service requires careful scrutiny, because pessimistic row locks and multi-night atomicity separate a passing design from a staff-level solution.</p>
             <p>PostgreSQL ACID transactions with <code>SELECT FOR UPDATE</code> prevent double-booking. Under the hold-and-confirm pattern, the system holds the stay by atomically decrementing the Redis availability counter of every night (per room type) with a 15-minute TTL and records the reservation as <code>PENDING</code>, processes card payment, and then transitions the reservation to <code>CONFIRMED</code> inside the locking transaction. Multi-night atomicity guarantees that all room-night rows across the entire date range lock together.</p>
-            <CodeBlock language="text" code={bookingFlow} />
+            <FlowList items={[
+              { title: "Select the stay.", children: "User selects hotel + room type + dates." },
+              { title: "Place the hold.", children: <>Booking Service runs one Lua script that checks every night of the stay has a counter of at least 1 and decrements the availability counter of each night (per hotel, room type and night) atomically, or decrements none and rejects the hold when any night is at 0. It stores the hold with a 15 minute TTL, indexes it by expiry time, and creates the reservation (<code>status=PENDING</code>, <code>hold_expires_at</code> set).</> },
+              { title: "Charge the card.", children: "Payment Service charges card (authorization hold or immediate charge, by rate plan)." },
+              { title: "Begin confirmation.", children: "Booking Service: BEGIN PostgreSQL transaction." },
+              { title: "Lock the nights.", children: "SELECT ... FOR UPDATE on room-night inventory rows, in date order." },
+              { title: "Check every date.", children: "Check availability for ALL dates in range." },
+              { title: "Decrement inventory.", children: <>Decrement <code>booked_rooms</code> for each room-night.</> },
+              { title: "Confirm.", children: <>Update reservation <code>status=CONFIRMED</code>.</> },
+              { title: "Commit.", children: "COMMIT." },
+              { title: "Close the hold.", children: "Delete the hold WITHOUT giving the counters back (the held rooms are now booked), and publish booking-events and inventory-updates to Kafka." },
+              { title: "Notify.", children: "Notification Service sends confirmation email." },
+            ]} />
+            <p>If the hold expired before the confirmation transaction, its counters were given back and another guest may hold the last room. The Booking Service first tries to take the counters again, and when that fails (or the availability check fails) the Payment Service refunds the charge through the saga, and the client retry is idempotent. Expiry or cancel of a hold runs the release Lua script, which adds 1 back to each night counter exactly once.</p>
             <p>Concurrent stays that overlap, such as Dec 20 to 23 and Dec 22 to 25, share the night of Dec 22. Every transaction locks its rows in ascending date order, so the second transaction waits on the Dec 22 row until the first commits and then reads the decremented count. Because both lock in the same order, they can never wait on each other in a cycle.</p>
             <p>The hold script is what stops two guests from holding the last room. It checks every night counter, decrements all of them or none, stores the hold with its TTL and indexes it by expiry time. Confirm deletes the hold without returning the counters because the rooms are now booked. Cancel and expiry run a release script that returns each counter exactly once, and a sweeper handles expiry because a key TTL alone cannot increment a counter. If Redis is lost, each hotel&apos;s counters are rebuilt from PostgreSQL as overbooking_limit minus booked_rooms minus the unexpired PENDING reservations, holds for that hotel pause until they exist, and the locked confirm keeps the system safe meanwhile.</p>
             <p>Payment runs before the transaction so that row locks are never held across a call to an external provider. The cost is a rare race. If the hold has expired and another guest took the last room, the locked check fails after the card was charged, so the Payment Service refunds the charge as a compensating step, the same saga idea covered in <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions: 2PC vs Saga</Link>. The client retry is idempotent because the reservation_id is the client-generated Idempotency-Key.</p>
@@ -675,13 +598,28 @@ export const content: ProblemContent = {
           <section>
             <h3>Calendar-Based Inventory Model</h3>
             <p>Hotels operate on pooled inventory rather than seat-level assignment. Each room-night functions as an independent availability counter, simplifying individual row locking but requiring multi-date transactional atomicity.</p>
-            <CodeBlock language="text" code={inventoryModel} />
+            <p>Unlike ticketing where each seat is unique, hotels have <strong>POOLED inventory</strong>: &quot;5 Deluxe King rooms available on Dec 20.&quot; Room-night inventory maps <code>hotel_id + room_type + date</code> to <code>available_count</code>.</p>
+            <ContentTable
+              headers={["Hotel ABC, Deluxe King", "Availability"]}
+              rows={[
+                { "Hotel ABC, Deluxe King": "Dec 20", availability: "5 available (of 10 total)" },
+                { "Hotel ABC, Deluxe King": "Dec 21", availability: "3 available" },
+                { "Hotel ABC, Deluxe King": "Dec 22", availability: "0 available (SOLD OUT)" },
+                { "Hotel ABC, Deluxe King": "Dec 23", availability: "7 available" },
+              ]}
+            />
+            <p>A stay with first night Dec 20 and last night Dec 23 (checkout Dec 24) requires ALL 4 nights to have availability. The atomic decrement must cover all 4 dates in one transaction. Here the attempt fails because Dec 22 is sold out.</p>
           </section>
 
           <section>
             <h3>Overbooking Strategy</h3>
             <p>Controlled overbooking is common industry practice: evaluate historical no-show probabilities and define explicit walk policies to protect guest experience during sold-out nights.</p>
-            <CodeBlock language="text" code={overbookingStrategy} />
+            <p>Hotels and airlines intentionally overbook. This design caps it at 5-10% per hotel (data-driven): 10 rooms sell 11 reservations. At a 15% historical no-show rate, expect 1-2 no-shows (11 x 15% = 1.65). If all 11 show up, &quot;walk&quot; the lowest-priority guest to a partner hotel.</p>
+            <FormulaList items={[
+              { label: "Available count", formula: String.raw`\mathrm{available\_count} = \mathrm{total\_rooms} - \mathrm{booked\_rooms}`, note: "It can go negative, down to total_rooms - overbooking_limit." },
+              { label: "Overbooking limit", formula: String.raw`\mathrm{overbooking\_limit} = \mathrm{total\_rooms} \times \mathrm{overbooking\_factor}`, note: "For example, overbooking_factor = 1.1." },
+            ]} />
+            <p>An ML model predicts no-show probability per booking. A business traveler who booked recently has low no-show risk, while a leisure guest who booked 6 months ago with no prepayment has high no-show risk.</p>
             <p>The cap lives in the data, not in application code. Each room_inventory row carries its own overbooking_limit, so the same locked check that enforces availability also enforces the overbooking ceiling, and a hotel with a lower no-show rate simply gets a lower limit.</p>
           </section>
 
@@ -781,7 +719,14 @@ export const content: ProblemContent = {
             <p>
               While an event <Link prefetch={false} href="/system-design/problems/23-ticketing-system" className="content-internal-link">Ticketing System</Link> manages discrete physical seat units where each seat is unique and overbooking is strictly prohibited, hotel booking operates on pooled room-night inventory across date ranges with controlled overbooking.
             </p>
-            <CodeBlock language="text" code={vsTicketing} />
+            <ContentTable
+              headers={["Event ticketing", "Hotel booking"]}
+              rows={[
+                { "Event ticketing": "Each seat is unique → seat-level locking", "Hotel booking": "Pooled inventory → count-based → simpler locking" },
+                { "Event ticketing": "One event, one time → no date-range complexity", "Hotel booking": "Multi-night stays → must lock ALL dates atomically" },
+                { "Event ticketing": "No overbooking (each seat is physical)", "Hotel booking": "Controlled overbooking is standard industry practice" },
+              ]}
+            />
           </section>
           <section>
             <h3>Related Problems and Concepts</h3>
@@ -827,7 +772,13 @@ export const content: ProblemContent = {
           <section>
             <h3>Scalability: Sharding Strategy</h3>
             <p>Sharding by hotel_id keeps every booking on one shard, which is what lets the confirm stay an ordinary ACID transaction instead of a distributed one. Search is the only cross-shard operation.</p>
-            <CodeBlock language="text" code={shardingStrategy} />
+            <p>The <code>room_inventory</code> shard key is <code>hotel_id</code>, so a booking transaction hits ONE shard (single-shard ACID transaction): 1M hotels / 16 shards = ~62,500 hotels per shard. Within each shard, <code>PARTITION BY RANGE (date)</code> gives 1 month per partition.</p>
+            <FlowList items={[
+              { title: "Find candidates.", children: "Elasticsearch returns matching hotels (not sharded by hotel)." },
+              { title: "Read availability.", children: "Read each hotel's Redis availability bitmap, then group the cache misses by shard → fan-out availability queries." },
+              { title: "Merge.", children: "Merge results → return to client with prices." },
+            ]} />
+            <p>The optimization is a Redis cache per hotel with an availability bitmap. Key: <code>avail:{"{hotel_id}"}:{"{room_type}"}:{"{month}"}</code>. Value: bitmask (1 bit per day, 1=available, 0=booked).</p>
           </section>
 
           <section>
@@ -864,7 +815,15 @@ export const content: ProblemContent = {
           <section>
             <h3>Search Staleness vs Real-Time Availability</h3>
             <p>Showing live availability on every result would crush the database, while a cached bitmap trades a small booking failure rate for a much cheaper search path.</p>
-            <CodeBlock language="text" code={searchStaleness} />
+            <p>The problem is search showing &quot;5 rooms available&quot;, the user clicking, and booking then failing.</p>
+            <ContentTable
+              headers={["Option", "Design", "Consequence"]}
+              rows={[
+                { option: "1. Real-time availability on every search result", design: "Check every result against the authoritative database", consequence: "50K searches/sec x 50 hotels = 2.5M DB queries/sec → DB dies" },
+                { option: "2. Cached availability with staleness (Recommended)", design: "Redis bitmap per hotel, refreshed every 30 seconds and invalidated on every booking or cancellation (Kafka inventory-updates). Final check at booking time (authoritative DB with FOR UPDATE)", consequence: "Acceptable UX: < 1% of booking attempts fail due to staleness" },
+                { option: "3. Pessimistic display", design: "Show fewer rooms than available", consequence: "Cache shows \"available\" only if real availability > 2" },
+              ]}
+            />
             <p>At the 5x holiday peak, Option 1 would grow from 2.5M to 12.5M database queries per second, so Option 1 cannot survive the peak. Option 2 is the recommended design, with Option 3 as an optional tweak that hides nearly sold-out hotels, and the locked check at booking time keeps correctness independent of how stale the bitmap is.</p>
           </section>
         </div>

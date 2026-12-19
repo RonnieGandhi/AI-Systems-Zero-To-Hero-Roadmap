@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList, Formula, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -10,17 +10,17 @@ export const summary = "Dense vector embeddings capture semantic meaning, and ap
 const tableSimilarityMetrics = [
   {
     metric: "Cosine similarity",
-    formula: "dot(a,b) / (||a|| x ||b||)",
+    formula: <Formula inline>{String.raw`\frac{\mathbf{a} \cdot \mathbf{b}}{\lVert\mathbf{a}\rVert\,\lVert\mathbf{b}\rVert}`}</Formula>,
     when: "Default for normalized text embeddings, giving a scale-invariant direction match",
   },
   {
     metric: "Dot product",
-    formula: "Σ aᵢ x bᵢ",
+    formula: <Formula inline>{String.raw`\sum_i a_i b_i`}</Formula>,
     when: "When vectors are pre-normalized, since it is fastest on SIMD/GPU",
   },
   {
     metric: "L2 (Euclidean) distance",
-    formula: "√Σ(aᵢ − bᵢ)²",
+    formula: <Formula inline>{String.raw`\sqrt{\sum_i (a_i - b_i)^2}`}</Formula>,
     when: "Image embeddings and geographic coords, equivalent to cosine if normalized",
   },
 ];
@@ -165,7 +165,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: RAG retrieval. <strong>Step 1 (embed):</strong> chunk documents and generate vectors via the embedding model. <strong>Step 2 (index):</strong> insert into an ANN index (HNSW, IVF). <strong>Step 3 (query):</strong> embed the user question, and a k-NN search returns the top-k chunks. <strong>Step 4 (augment):</strong> inject the chunks into the LLM prompt context. <strong>Step 5 (filter):</strong> apply a metadata pre-filter before ANN to reduce the search space.</p>
+          <p>RAG retrieval connects offline indexing to query-time context assembly.</p>
+          <FlowList
+            items={[
+              { title: "Embed", children: "Chunk documents and generate vectors via the embedding model." },
+              { title: "Index", children: "Insert into an ANN index (HNSW, IVF)." },
+              { title: "Query", children: "Embed the user question, and a k-NN search returns the top-k chunks." },
+              { title: "Augment", children: "Inject the chunks into the LLM prompt context." },
+              { title: "Filter", children: "Apply a metadata pre-filter before ANN to reduce the search space." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
           <h3>Cosine similarity computation</h3>
           <CodeBlock language="typescript" code={`const dot = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i], 0);
@@ -241,7 +250,7 @@ const finalScore = 0.3 * bm25Normalized + 0.7 * cosineSim;`} />
           </div>
           <div >
             <span className="font-bold text-accent">💾 RAM Explosion at Scale</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> 1B x 768-dim x 4 bytes ≈ 3 TB raw vectors before HNSW graph overhead.</p>
+            <p className="concept-subsection mb-2"><strong>Problem:</strong> <Formula inline>{String.raw`1\text{B} \times 768\ \text{dimensions} \times 4\ \text{bytes} \approx 3\ \text{TB}`}</Formula> of raw vectors before HNSW graph overhead.</p>
             <p ><strong>Mitigation:</strong> Product quantization (PQ), int8 scalar quantization, tiering the hot catalog in RAM with the cold catalog on disk (DiskANN), or sharding across nodes.</p>
           </div>
         </div>
@@ -311,18 +320,27 @@ const finalScore = 0.3 * bm25Normalized + 0.7 * cosineSim;`} />
           </ul>
 
           <h3>IVF + PQ Memory Math</h3>
-          <p >IVF with 4096 centroids partitions vectors into clusters. At query time, probe the nearest <code>nprobe</code> centroids (for example, 32 of 4096) to search only about 0.8% of the corpus (32 / 4096, assuming balanced clusters). Product Quantization splits each 768-dim vector into 96 sub-vectors of 8 dims, each mapped to one of 256 centroids (1 byte each), which gives 96 bytes vs 3072 bytes raw (32x smaller, before the IVF and codebook overhead), with approximate distance via lookup tables.</p>
+          <p>IVF with 4096 centroids partitions vectors into clusters. At query time, probe the nearest <code>nprobe</code> centroids (for example, 32 of 4096), searching only about 0.8% of the corpus when clusters are balanced. Product Quantization splits each 768-dim vector into 96 sub-vectors of 8 dims, each mapped to one of 256 centroids (1 byte each), with approximate distance via lookup tables.</p>
+          <FormulaList
+            items={[
+              { label: "IVF search space", formula: String.raw`32 / 4096 \approx 0.8\%\ \text{of the corpus}` },
+              { label: "PQ vector size", formula: String.raw`96 \times 1 = 96\ \text{bytes},\quad 768 \times 4 = 3072\ \text{bytes raw}` },
+              { label: "Compression", formula: String.raw`3072 / 96 = 32\times\ \text{smaller}`, note: "Before the IVF and codebook overhead." },
+            ]}
+          />
 
           <h3>Hybrid Sparse + Dense Retrieval</h3>
-          <CodeBlock language="text" code={`# Reciprocal Rank Fusion (RRF), no score normalization needed
-def rrf_score(rank_sparse, rank_dense, k=60):
-    return 1/(k + rank_sparse) + 1/(k + rank_dense)
-
-# Pipeline:
-# 1. BM25 top-100 from Elasticsearch
-# 2. ANN top-100 from Milvus/FAISS
-# 3. Merge by doc_id, compute RRF, return top-20
-# 4. Cross-encoder rerank top-20 to produce the final top-10`} />
+          <p>Reciprocal Rank Fusion (RRF) needs no score normalization:</p>
+          <CodeBlock language="python" code={`def rrf_score(rank_sparse, rank_dense, k=60):
+    return 1/(k + rank_sparse) + 1/(k + rank_dense)`} />
+          <FlowList
+            items={[
+              { title: "BM25 top-100", children: "Retrieve from Elasticsearch." },
+              { title: "ANN top-100", children: "Retrieve from Milvus/FAISS." },
+              { title: "Merge by doc_id", children: "Compute RRF and return top-20." },
+              { title: "Cross-encoder rerank", children: "Rerank top-20 to produce the final top-10." },
+            ]}
+          />
           <p >Sparse retrieval catches exact entity names and SKUs, while dense retrieval catches paraphrases (where &quot;laptop&quot; matches &quot;notebook computer&quot;). The <Link prefetch={false} href="/system-design/problems/101-search-ranking-learning-to-rank" className="content-internal-link">Search Ranking (Learning to Rank)</Link> problem extends this with a learning-to-rank model on hand-crafted and embedding features.</p>
 
           <h3>RAG Chunking Strategy</h3>

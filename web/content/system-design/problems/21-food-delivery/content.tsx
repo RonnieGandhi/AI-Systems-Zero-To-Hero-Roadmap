@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, orderStateMachine, realtimeTrackingDataFlow } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FormulaList, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Orders / day", calculation: "Given", value: "30M" },
@@ -159,147 +159,7 @@ const ftTableRows = [
   { concern: "Peak load (dinner rush)", solution: "Auto-scale the order service fleet, buffer incoming orders in Kafka, and activate payment gateway circuit breakers." },
 ];
 
-const sagaPattern = `Forward Transactions:
-  1. Create Order (Order Service)          --> Compensation: Mark Order CANCELLED
-  2. Authorize Payment (Payment Service)   --> Compensation: Release Payment Authorization
-  3. Notify Restaurant (Restaurant Svc)    --> Compensation: Cancel Order at Restaurant
-  4. Dispatch Dasher (Dispatch Service)    --> Compensation: Cancel Courier Dispatch
-
-Compensation Execution:
-  If Step 3 fails, the saga orchestrator executes compensations in reverse order:
-  Step 2 (Release Payment Authorization) followed by Step 1 (Mark Order CANCELLED).`;
-
-const dynDeliveryFee = `delivery_fee = base_fee + distance_fee + surge_fee
-base_fee = 2.99
-distance_fee = max(0.0, (distance_miles - 3.0) * 0.50)
-surge_fee = demand_multiplier * 1.00 # applied during peak hours`;
-
-const dispatchAlgorithm = `Problem Definition:
-  Given 100 ready orders and 80 available dashers in a city zone, compute optimal assignments.
-
-Naive Approach:
-  Assign the nearest courier to each restaurant in isolation.
-  Flaw: Globally suboptimal. Order A takes Dasher X (closest).
-  Order B's only viable option was also Dasher X, leaving Order B stranded with excessive delay.
-
-Optimal Approach: Hungarian Algorithm (Bipartite Graph Matching, O(n³))
-  Construct cost matrix: C[i][j] = cost of assigning dasher j to order i
-  Cost Formula:
-    Cost = α * distance_to_restaurant + β * estimated_delivery_time + γ * dasher_utilization
-  Solve for global minimum total assignment cost.
-  
-  Computational Complexity:
-    At 100 orders x 80 dashers: 100³ = 1,000,000 operations, executing in under 10 ms.
-    Execute in 30-second batch windows rather than per-order dispatch to maximize global efficiency.
-
-Scale-Out Approach: Large Metros (10,000 orders x 5,000 dashers)
-  The Hungarian algorithm becomes computationally prohibitive at O(n³).
-  Production Strategy:
-    1. Greedy approximation with local k-opt neighborhood search refinement.
-    2. Linear programming (LP) relaxation solved via simplex or interior point methods.
-
-Real-Time Hard Constraints:
-  Pickup wait constraint: Maximum 5 minutes from READY state to courier pickup.
-  End-to-end food freshness target: Maximum 30 minutes from preparation completion to customer delivery.
-  Courier capacity limit: Strict maximum of 2 concurrent active deliveries per dasher.
-  Courier soft preferences: Route distance preferences factored into scoring weights.`;
-
 const etaModel = `total_eta = prep_time + dasher_to_restaurant_time + restaurant_to_customer_time + buffer;`;
-
-const dispatchRaceCondition1 = `Scenario:
-  Two dispatch workers evaluate distinct orders concurrently.
-  Both score Dasher X as the optimal candidate for their respective orders.
-  Without coordination, both attempt to assign Dasher X, causing a race condition.
-
-Solution 1: Distributed Lock (Redis SETNX)
-  Before dispatching an offer to Dasher X:
-    SET dasher:lock:{dasher_id} {order_id} NX EX 30
-    NX: Atomically set only if the key does not already exist
-    EX: Set a 30-second TTL to prevent deadlock if the worker crashes
-
-  Lock Evaluation:
-    If SET succeeds: Worker owns the dasher assignment and sends the dispatch offer.
-    If SET fails: Dasher is already locked, so worker advances to the next candidate.
-    On dasher acceptance or decline: Worker immediately releases the Redis lock.
-
-  Trade-offs:
-    Advantage: Simple implementation with sub-millisecond Redis latency.
-    Drawback: False exclusion occurs if a dasher is locked for 30 seconds when an order is declined.
-    Mitigation: Enforce a 15-second response window with immediate lock release on decline.`;
-
-const dispatchRaceCondition2 = `Solution 2: Optimistic Concurrency Control in Database
-  UPDATE dashers 
-  SET current_order_count = current_order_count + 1, 
-      version = version + 1
-  WHERE dasher_id = ? AND current_order_count < 2 AND version = ?
-
-  Evaluation:
-    If rows_affected == 1: Assignment succeeds with atomic concurrency protection.
-    If rows_affected == 0: Concurrent update has occurred, so retry with the next candidate dasher.
-
-  Trade-offs:
-    Advantage: Eliminates external lock management by leveraging transactional database state.
-    Drawback: Incurs higher latency due to relational database round-trips.
-
-Solution 3: Centralized Single-Writer Queue per Spatial Zone (Production Standard)
-  Partition the metropolitan area into spatial zones using Uber H3 resolution-7 hexagons.
-  Assign exactly one dispatch worker per zone to act as the authoritative single writer.
-  The worker consumes orders from the Kafka partition mapped to that specific zone.
-  Because processing is serialized per zone, race conditions are eliminated by design.
-
-  Trade-offs:
-    Advantage: Zero lock contention with natural support for 30-second batch matching algorithms.
-    Drawback: Orders near zone perimeters might miss optimal couriers positioned across the boundary.
-    Mitigation: Configure zones with a 1 km overlap, enabling workers to query adjacent zone candidates.
-
-Recommendation:
-  Adopt Solution 3 for large-scale multi-city deployments (DoorDash production pattern).
-  Use Solution 1 for earlier stage architectures or simpler single-city setups.`;
-
-const stateMachineFailures = `Scenario 1: Restaurant tablet disconnects after order confirmation
-  Detection: Heartbeat signal absent from restaurant tablet for 2 minutes.
-  Recovery Sequence:
-    T+2 min: Dispatch automated SMS notification to restaurant contact number.
-    T+5 min: Trigger automated phone call with IVR prompt asking the kitchen to confirm.
-    T+8 min: If no response received, automatically cancel order.
-    Compensation: Refund customer in full and release courier assignment.
-    Customer UX: Notify customer of restaurant unavailability and recommend nearby alternatives.
-  Edge Case: Kitchen prepared food before tablet lost connectivity.
-    When tablet reconnects, system checks cancellation state.
-    If food was prepared, platform covers costs under partnership SLA guarantees.
-
-Scenario 2: Dasher mobile application crashes during delivery transit (PICKED_UP state)
-  Detection: GPS telemetry stream absent for 3 consecutive minutes.
-  Recovery Sequence:
-    T+3 min: Dispatch push notification and SMS alert to courier.
-    T+5 min: Trigger automated phone call to courier device.
-    T+8 min: If courier remains unreachable, evaluate reassignment.
-  Handling Challenge:
-    If courier already picked up the food and went offline, customer receives full refund and remake.
-    If courier reconnects, resume tracking and publish updated ETA.
-  Prevention:
-    Require proof of pickup where courier scans or enters the restaurant verification code.
-
-Scenario 3: Payment capture fails following successful delivery
-  Flow:
-    Payment authorized at checkout and captured upon courier delivery confirmation.
-  Handling:
-    Retry capture 3 times using exponential backoff.
-    If all retries fail, route transaction to asynchronous payment recovery queue.
-    Restaurant and dasher receive full payment while the platform absorbs transient risk.
-    Enforce idempotency key on payment capture to guarantee customers are never charged twice.
-    Flag account for mandatory upfront payment capture on subsequent orders.
-
-Scenario 4: Customer requests cancellation during food preparation (PREPARING state)
-  Cancellation Policy by Lifecycle State:
-    PLACED (unconfirmed): Full refund is issued with zero merchant penalty.
-    CONFIRMED (not yet cooking): Full refund is issued and restaurant receives nominal courtesy fee.
-    PREPARING: Partial 50% refund is issued and restaurant retains food preparation reimbursement.
-    READY or PICKED_UP: No refund is permitted because food is prepared and courier is en route.
-  Cost Settlement:
-    Platform absorbs costs for early cancellations as merchant acquisition expense.
-    Customer covers preparation costs once kitchen cooking is actively underway.
-    Restaurants always receive full compensation for ingredients and labor once preparation begins.`;
 
 const foodDeliveryApiInterface = `export interface PlaceOrderRequest {
   restaurantId: string;
@@ -767,7 +627,7 @@ export const content: ProblemContent = {
                   <li>Push coordinate updates to the customer client application every 4 seconds.</li>
                 </ol>
               </li>
-              <li><strong>Customer Experience</strong>: Real-time map displays the courier's live location, vehicle heading, estimated arrival time, and remaining distance.</li>
+              <li><strong>Customer Experience</strong>: Real-time map displays the courier&apos;s live location, vehicle heading, estimated arrival time, and remaining distance.</li>
               <li><strong>Delivery Trail Storage</strong>: The system writes historical vehicle routes to Cassandra in the <code>delivery_trail</code> table partitioned by order_id with clustering by timestamp, applying a 30-day TTL for dispute resolution and operational analytics.</li>
             </ul>
           </section>
@@ -883,7 +743,16 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
           <section>
             <h3><Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Saga Pattern</Link> for Order Placement</h3>
             <p>Courier dropouts, restaurant timeouts, and concurrent assignment collisions require idempotent compensation and automated circuit breaking. The saga coordinates multi-service transactions with compensating actions instead of locking distributed databases.</p>
-            <CodeBlock language="text" code={sagaPattern} />
+            <ContentTable
+              headers={["Forward transaction", "Compensation"]}
+              rows={[
+                { "Forward transaction": "1. Create Order (Order Service)", "Compensation": "Mark Order CANCELLED" },
+                { "Forward transaction": "2. Authorize Payment (Payment Service)", "Compensation": "Release Payment Authorization" },
+                { "Forward transaction": "3. Notify Restaurant (Restaurant Svc)", "Compensation": "Cancel Order at Restaurant" },
+                { "Forward transaction": "4. Dispatch Dasher (Dispatch Service)", "Compensation": "Cancel Courier Dispatch" },
+              ]}
+            />
+            <p>If Step 3 fails, the saga orchestrator executes compensations in reverse order: Step 2 (Release Payment Authorization) followed by Step 1 (Mark Order CANCELLED).</p>
           </section>
         </div>
       ),
@@ -897,7 +766,12 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
           <section>
             <h3>Dynamic Delivery Fees</h3>
             <p>Dynamic pricing, scheduled orders, multi-restaurant batching, and fraud detection are advanced production considerations. This section begins with delivery fee calculation based on base rates, distance mileage, and peak surge multipliers:</p>
-            <CodeBlock language="text" code={dynDeliveryFee} />
+            <FormulaList items={[
+              { label: "Total delivery fee", formula: String.raw`\mathrm{delivery\_fee} = \mathrm{base\_fee} + \mathrm{distance\_fee} + \mathrm{surge\_fee}` },
+              { label: "Base fee", formula: String.raw`\mathrm{base\_fee} = 2.99` },
+              { label: "Distance fee", formula: String.raw`\mathrm{distance\_fee} = \max(0.0, (\mathrm{distance\_miles} - 3.0) \times 0.50)` },
+              { label: "Surge fee", formula: String.raw`\mathrm{surge\_fee} = \mathrm{demand\_multiplier} \times 1.00`, note: "Applied during peak hours." },
+            ]} />
           </section>
 
           <section>
@@ -933,7 +807,26 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
           <section>
             <h3>Dispatch Matching Algorithm: The Core Challenge</h3>
             <p>Mathematical modeling of the global assignment optimization problem:</p>
-            <CodeBlock language="text" code={dispatchAlgorithm} />
+            <p>Given 100 ready orders and 80 available dashers in a city zone, compute optimal assignments.</p>
+            <h4>Naive Approach</h4>
+            <p>Assign the nearest courier to each restaurant in isolation. This is globally suboptimal. Order A takes Dasher X, the closest. Order B&apos;s only viable option was also Dasher X, leaving Order B stranded with excessive delay.</p>
+            <h4>Optimal Approach: Hungarian Algorithm (Bipartite Graph Matching, O(n³))</h4>
+            <p>Construct a cost matrix where <code>C[i][j]</code> is the cost of assigning dasher j to order i, then solve for the global minimum total assignment cost.</p>
+            <Formula>{String.raw`\mathrm{Cost} = \alpha \times \mathrm{distance\_to\_restaurant} + \beta \times \mathrm{estimated\_delivery\_time} + \gamma \times \mathrm{dasher\_utilization}`}</Formula>
+            <p>At 100 orders x 80 dashers: 100³ = 1,000,000 operations, executing in under 10 ms. Execute in 30-second batch windows rather than per-order dispatch to maximize global efficiency.</p>
+            <h4>Scale-Out Approach: Large Metros (10,000 orders x 5,000 dashers)</h4>
+            <p>The Hungarian algorithm becomes computationally prohibitive at O(n³). Production strategies are:</p>
+            <ol>
+              <li>Greedy approximation with local k-opt neighborhood search refinement.</li>
+              <li>Linear programming (LP) relaxation solved via simplex or interior point methods.</li>
+            </ol>
+            <h4>Real-Time Hard Constraints</h4>
+            <ul>
+              <li>Pickup wait constraint: Maximum 5 minutes from READY state to courier pickup.</li>
+              <li>End-to-end food freshness target: Maximum 30 minutes from preparation completion to customer delivery.</li>
+              <li>Courier capacity limit: Strict maximum of 2 concurrent active deliveries per dasher.</li>
+              <li>Courier soft preferences: Route distance preferences factored into scoring weights.</li>
+            </ul>
           </section>
 
           <section>
@@ -974,8 +867,27 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
             <p>Your interviewer will evaluate your dispatch architecture and concurrency controls. Contrast centralized and distributed dispatch strategies and justify the choice for peak dinner rushes.
               Hundreds of orders can become ready simultaneously during dinner rushes. Concurrent dispatch workers can then attempt to assign the same optimal courier, so the system needs strict synchronization such as <Link prefetch={false} href="/system-design/problems/29-distributed-lock-manager" className="content-internal-link">Distributed Locking</Link>.
             </p>
-            <CodeBlock language="text" code={dispatchRaceCondition1} />
-            <CodeBlock language="text" code={dispatchRaceCondition2} />
+            <p>Two dispatch workers evaluate distinct orders concurrently. Both score Dasher X as the optimal candidate for their respective orders. Without coordination, both attempt to assign Dasher X, causing a race condition.</p>
+            <h4>Solution 1: Distributed Lock (Redis SETNX)</h4>
+            <p>Before dispatching an offer to Dasher X:</p>
+            <CodeBlock language="redis" code={`SET dasher:lock:{dasher_id} {order_id} NX EX 30`} />
+            <ul>
+              <li><strong>NX</strong>: Atomically set only if the key does not already exist.</li>
+              <li><strong>EX</strong>: Set a 30-second TTL to prevent deadlock if the worker crashes.</li>
+            </ul>
+            <p>If SET succeeds, the worker owns the dasher assignment and sends the dispatch offer. If SET fails, the dasher is already locked, so the worker advances to the next candidate. On dasher acceptance or decline, the worker immediately releases the Redis lock.</p>
+            <p><strong>Advantage:</strong> Simple implementation with sub-millisecond Redis latency. <strong>Drawback:</strong> False exclusion occurs if a dasher is locked for 30 seconds when an order is declined. <strong>Mitigation:</strong> Enforce a 15-second response window with immediate lock release on decline.</p>
+            <h4>Solution 2: Optimistic Concurrency Control in Database</h4>
+            <CodeBlock language="sql" code={`UPDATE dashers
+SET current_order_count = current_order_count + 1,
+    version = version + 1
+WHERE dasher_id = ? AND current_order_count < 2 AND version = ?`} />
+            <p>If <code>rows_affected == 1</code>, assignment succeeds with atomic concurrency protection. If <code>rows_affected == 0</code>, a concurrent update has occurred, so retry with the next candidate dasher.</p>
+            <p><strong>Advantage:</strong> Eliminates external lock management by leveraging transactional database state. <strong>Drawback:</strong> Incurs higher latency due to relational database round-trips.</p>
+            <h4>Solution 3: Centralized Single-Writer Queue per Spatial Zone (Production Standard)</h4>
+            <p>Partition the metropolitan area into spatial zones using Uber H3 resolution-7 hexagons. Assign exactly one dispatch worker per zone to act as the authoritative single writer. The worker consumes orders from the Kafka partition mapped to that specific zone. Because processing is serialized per zone, race conditions are eliminated by design.</p>
+            <p><strong>Advantage:</strong> Zero lock contention with natural support for 30-second batch matching algorithms. <strong>Drawback:</strong> Orders near zone perimeters might miss optimal couriers positioned across the boundary. <strong>Mitigation:</strong> Configure zones with a 1 km overlap, enabling workers to query adjacent zone candidates.</p>
+            <p><strong>Recommendation:</strong> Adopt Solution 3 for large-scale multi-city deployments (DoorDash production pattern). Use Solution 1 for earlier stage architectures or simpler single-city setups.</p>
           </section>
 
           <section>
@@ -983,7 +895,44 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
             <p>
               Handling real-world operational anomalies across disconnected restaurant tablets, offline couriers, failed payment captures, and mid-prep cancellations requires explicit recovery state machines.
             </p>
-            <CodeBlock language="text" code={stateMachineFailures} />
+            <h4>Scenario 1: Restaurant tablet disconnects after order confirmation</h4>
+            <p>Detection: Heartbeat signal absent from restaurant tablet for 2 minutes.</p>
+            <FlowList items={[
+              { title: "T+2 min", children: "Dispatch automated SMS notification to restaurant contact number." },
+              { title: "T+5 min", children: "Trigger automated phone call with IVR prompt asking the kitchen to confirm." },
+              { title: "T+8 min", children: "If no response received, automatically cancel order." },
+            ]} />
+            <p>Compensation: Refund customer in full and release courier assignment. Customer UX: Notify customer of restaurant unavailability and recommend nearby alternatives.</p>
+            <p><strong>Edge case:</strong> The kitchen prepared food before the tablet lost connectivity. When the tablet reconnects, the system checks cancellation state. If food was prepared, the platform covers costs under partnership SLA guarantees.</p>
+            <h4>Scenario 2: Dasher mobile application crashes during delivery transit (PICKED_UP state)</h4>
+            <p>Detection: GPS telemetry stream absent for 3 consecutive minutes.</p>
+            <FlowList items={[
+              { title: "T+3 min", children: "Dispatch push notification and SMS alert to courier." },
+              { title: "T+5 min", children: "Trigger automated phone call to courier device." },
+              { title: "T+8 min", children: "If courier remains unreachable, evaluate reassignment." },
+            ]} />
+            <p>If the courier already picked up the food and went offline, the customer receives a full refund and remake. If the courier reconnects, resume tracking and publish an updated ETA.</p>
+            <p><strong>Prevention:</strong> Require proof of pickup where the courier scans or enters the restaurant verification code.</p>
+            <h4>Scenario 3: Payment capture fails following successful delivery</h4>
+            <p>Payment is authorized at checkout and captured upon courier delivery confirmation.</p>
+            <ul>
+              <li>Retry capture 3 times using exponential backoff.</li>
+              <li>If all retries fail, route the transaction to an asynchronous payment recovery queue.</li>
+              <li>Restaurant and dasher receive full payment while the platform absorbs transient risk.</li>
+              <li>Enforce an idempotency key on payment capture to guarantee customers are never charged twice.</li>
+              <li>Flag the account for mandatory upfront payment capture on subsequent orders.</li>
+            </ul>
+            <h4>Scenario 4: Customer requests cancellation during food preparation (PREPARING state)</h4>
+            <ContentTable
+              headers={["Lifecycle state", "Cancellation policy"]}
+              rows={[
+                { "Lifecycle state": "PLACED (unconfirmed)", "Cancellation policy": "Full refund is issued with zero merchant penalty." },
+                { "Lifecycle state": "CONFIRMED (not yet cooking)", "Cancellation policy": "Full refund is issued and restaurant receives nominal courtesy fee." },
+                { "Lifecycle state": "PREPARING", "Cancellation policy": "Partial 50% refund is issued and restaurant retains food preparation reimbursement." },
+                { "Lifecycle state": "READY or PICKED_UP", "Cancellation policy": "No refund is permitted because food is prepared and courier is en route." },
+              ]}
+            />
+            <p><strong>Cost settlement:</strong> The platform absorbs costs for early cancellations as merchant acquisition expense. The customer covers preparation costs once kitchen cooking is actively underway. Restaurants always receive full compensation for ingredients and labor once preparation begins.</p>
           </section>
 
           <section>
@@ -1007,7 +956,7 @@ WebSocket: /ws/v1/orders/{order_id}/track`} />
                 Raw mobile GPS suffers from a ±10–30 meter inaccuracy due to atmospheric distortions and urban canyons caused by multipath reflection off skyscrapers. Without smoothing, the customer interface would display the courier jumping between buildings or crossing rivers erratically.
               </p>
               <p>
-                We apply a <strong>Kalman Filter</strong> to predict the next logical coordinates using the dasher's previous speed, heading, and current reading, heavily discounting GPS measurements when the sensor reports low confidence.
+                We apply a <strong>Kalman Filter</strong> to predict the next logical coordinates using the dasher&apos;s previous speed, heading, and current reading, heavily discounting GPS measurements when the sensor reports low confidence.
               </p>
 
               <h4>Map Snapping</h4>

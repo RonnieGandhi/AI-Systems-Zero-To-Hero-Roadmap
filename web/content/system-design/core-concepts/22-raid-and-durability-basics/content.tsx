@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -63,7 +63,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="mb-3">RAID protects a single machine's disks from hardware failure, but not from fires or accidental deletes. In cloud interviews we mention it when discussing bare-metal DB hosts or explaining why S3 uses erasure coding instead.</p>
+          <p className="mb-3">RAID protects a single machine&apos;s disks from hardware failure, but not from fires or accidental deletes. In cloud interviews we mention it when discussing bare-metal DB hosts or explaining why S3 uses erasure coding instead.</p>
           <div className="-col gap-3">
             <div>
               <p className="font-bold concept-subsection">What:</p>
@@ -104,7 +104,7 @@ export const content: ConceptContent = {
           </div>
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Don't propose RAID for a cloud-native design, because EBS already replicates. RAID matters for on-prem DB servers or when explaining durability layers. Know RAID 0 (striping, no redundancy), RAID 1 (mirror), and RAID 5/6 (parity) at a high level.</p>
+            <p className="concept-subsection">Don&apos;t propose RAID for a cloud-native design, because EBS already replicates. RAID matters for on-prem DB servers or when explaining durability layers. Know RAID 0 (striping, no redundancy), RAID 1 (mirror), and RAID 5/6 (parity) at a high level.</p>
           </div>
         </div>
       )
@@ -156,7 +156,7 @@ export const content: ConceptContent = {
 
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Say "RAID is not backup", because it protects vs disk failure, not accidental delete or ransomware. Interviewers nod when you distinguish redundancy from backup.</p>
+            <p className="concept-subsection">Say &ldquo;RAID is not backup&rdquo;, because it protects vs disk failure, not accidental delete or ransomware. Interviewers nod when you distinguish redundancy from backup.</p>
           </div>
         </div>
       )
@@ -248,9 +248,23 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <h3>The XOR Math behind RAID 5</h3>
           <p >To secure data with minimal storage overhead, RAID 5 leverages the logical <strong>Exclusive OR (XOR)</strong> operator, shown here with two data disks and one parity block:</p>
-          <CodeBlock language="text" code={"Data Block 1 = 10101010\nData Block 2 = 11110000\nParity Block = Block 1 ⊕ Block 2\n             = 01011010"} />
+          <FormulaList
+            items={[
+              { label: "Data Block 1", formula: "10101010" },
+              { label: "Data Block 2", formula: "11110000" },
+              { label: "Parity Block", formula: String.raw`\text{Block 1} \oplus \text{Block 2} = 01011010` },
+            ]}
+          />
           <p >If Disk A crashes (losing Data Block 1), the controller recomputes it dynamically by executing the XOR operation across the surviving drive and the parity block:</p>
-          <CodeBlock language="text" code={"Block 1 = Block 2 ⊕ Parity Block\n        = 11110000 ⊕ 01011010\n        = 10101010  (Perfect recovery!)"} />
+          <FormulaList
+            items={[
+              {
+                label: "Block 1 recovery",
+                formula: String.raw`\text{Block 2} \oplus \text{Parity Block} = 11110000 \oplus 01011010 = 10101010`,
+                note: "Perfect recovery!",
+              },
+            ]}
+          />
           <p >This mathematically restores missing bytes on-the-fly, sacrificing slight CPU computation cycles to achieve substantial hardware economy.</p>
         </div>
       )

@@ -1,6 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
 import Link from "@/components/link";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -51,23 +51,24 @@ const imagesSchema = `CREATE TABLE images (
 
 
 
-const kafkaEventDesign = `Topic: image-processing
-  Partitions: 128 (scale worker pool horizontally)
-  Partition key: image_id (preserves per-image processing order)
-  Retention: 7 days (replay failed jobs)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `topic: image-processing
+  partitions: 128  # scale worker pool horizontally
+  partition_key: image_id  # preserves per-image processing order
+  retention: 7 days  # replay failed jobs
+  replication.factor: 3
+  min.insync.replicas: 2
 
-Producer: S3 upload-complete event (idempotent producer)
-  Event: { image_id, s3_key, user_id, content_type, upload_timestamp }
+producer: S3 upload-complete event (idempotent producer)
+  event: "{ image_id, s3_key, user_id, content_type, upload_timestamp }"
 
-Consumer groups:
-  1. image-workers: validate → format convert → resize variants → moderation → S3 /processed
-  2. metadata-writer: UPDATE images SET status=ready, variants[] in MySQL
-  3. cdn-warmer: pre-warm CDN edge cache for thumb/sm/md/lg variants
+consumer_groups:
+  image-workers: validate → format convert → resize variants → moderation → S3 /processed
+  metadata-writer: UPDATE images SET status=ready, variants[] in MySQL
+  cdn-warmer: pre-warm CDN edge cache for thumb/sm/md/lg variants
 
-Sync path: presigned PUT ACK < 200ms; return image_id immediately
-Async path: 5 pre-gen variants + CDN redirect on read; workers idempotent by image_id
-DLQ: image-processing-dlq after 3 retries. Alert when consumer lag > 120s`;
+sync_path: presigned PUT ACK < 200ms; return image_id immediately
+async_path: 5 pre-gen variants + CDN redirect on read; workers idempotent by image_id
+dlq: image-processing-dlq after 3 retries. Alert when consumer lag > 120s`;
 
 export const content: ProblemContent = {
   slug: "62-image-processing-pipeline",
@@ -228,19 +229,18 @@ export const content: ProblemContent = {
           <section>
             <h3>Async Processing Queue: Kafka + Worker Pool</h3>
             <p>The S3 upload completion event is published to Kafka topic <code>image-processing</code> (partition by image_id for ordering). Workers pull jobs, process, ACK on success.</p>
-            <CodeBlock language="text" code={`Scale:
-  1,200 images/sec upload x 5 variants x 200ms avg = ~1,200 workers (I/O bound)
-  Moderation ML adds GPU pool: 200K inferences/sec ÷ 4 batch = 50 GPUs
-
-Backpressure:
-  Consumer lag > 60s → scale workers (K8s HPA on lag metric)
-  Lag > 5 min → shed low-priority reprocessing, alert on-call
-
-Partial failure:
-  Variant 3/5 fails → mark partial, retry failed variants only
-  Idempotency key = image_id + variant_spec → safe to retry
-
-DLQ: after 3 retries → human review queue for corrupt uploads`} />
+            <FormulaList items={[
+              { label: "Scale: I/O-bound workers", formula: String.raw`1{,}200\ \mathrm{images/sec} \times 5\ \mathrm{variants} \times 200\mathrm{ms\ avg} \approx 1{,}200\ \mathrm{workers}` },
+              { label: "Moderation ML GPU pool", formula: String.raw`200\mathrm{K\ inferences/sec} \div 4\ \mathrm{batch} = 50\ \mathrm{GPUs}` },
+            ]} />
+            <h4>Backpressure</h4>
+            <ul>
+              <li>Consumer lag &gt; 60s: scale workers (K8s HPA on lag metric).</li>
+              <li>Lag &gt; 5 min: shed low-priority reprocessing and alert on-call.</li>
+            </ul>
+            <h4>Partial failure</h4>
+            <p>If variant 3/5 fails, mark partial and retry failed variants only. <code>Idempotency key = image_id + variant_spec</code> makes retries safe.</p>
+            <p><strong>DLQ</strong>: after 3 retries, send corrupt uploads to the human review queue.</p>
           </section>
           <section>
             <h3>Pre-Processing vs On-Demand: Hybrid Architecture</h3>
@@ -260,7 +260,7 @@ DLQ: after 3 retries → human review queue for corrupt uploads`} />
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
 
         </div>

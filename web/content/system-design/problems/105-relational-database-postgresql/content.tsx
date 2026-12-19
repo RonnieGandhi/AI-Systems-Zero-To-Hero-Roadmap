@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, btreeAscii, mvccAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { CodeBlock, CapacityTable } from "@/content/components";
 
 const executionPlanExample = `EXPLAIN ANALYZE SELECT * FROM users WHERE age > 30 ORDER BY name LIMIT 10;
 
@@ -13,30 +13,30 @@ Limit  (cost=0.42..1.53 rows=10 width=45) (actual time=0.045..0.055 rows=10 loop
 Planning Time: 0.150 ms
 Execution Time: 0.080 ms`;
 
-const walExample = `LSN 0/1A2B3C: 
-  Transaction ID: 5092
-  Resource Manager: Heap
-  Action: INSERT
-  Relation: users (filenode: 16384)
-  Block: 42
-  Offset: 12
-  Tuple Data: (id=5, name='Bob', age=35)`;
+const walExample = `lsn: 0/1A2B3C
+transaction_id: 5092
+resource_manager: Heap
+action: INSERT
+relation: users (filenode: 16384)
+block: 42
+offset: 12
+tuple_data: "(id=5, name='Bob', age=35)"`;
 
-const postgresProtocolExample = `// Frontend (Client) -> Backend (PostgreSQL)
-// Query Message ('Q')
-Q: "SELECT id, name FROM users WHERE age > 30;"
-
-// Backend -> Frontend
-// Row Description ('T')
-T: [Field1: "id" (Int4), Field2: "name" (VarChar)]
-// Data Row ('D')
-D: [5, "Bob"]
-// Data Row ('D')
-D: [12, "Alice"]
-// Command Complete ('C')
-C: "SELECT 2"
-// Ready For Query ('Z')
-Z: (Transaction Status: Idle)`;
+const postgresProtocolExample = `message_flow:
+  - direction: "Frontend (Client) -> Backend (PostgreSQL)"
+    message: "Query Message ('Q')"
+    value: "SELECT id, name FROM users WHERE age > 30;"
+  - direction: "Backend -> Frontend"
+    message: "Row Description ('T')"
+    value: "[Field1: id (Int4), Field2: name (VarChar)]"
+  - message: "Data Row ('D')"
+    value: "[5, Bob]"
+  - message: "Data Row ('D')"
+    value: "[12, Alice]"
+  - message: "Command Complete ('C')"
+    value: "SELECT 2"
+  - message: "Ready For Query ('Z')"
+    value: "(Transaction Status: Idle)"`;
 
 const diskPageSchema = `// Simplified 8 KB page layout in PostgreSQL
 
@@ -358,9 +358,9 @@ export const content: ProblemContent = {
             </p>
             <ul>
               <li>When a query requests a row, the storage engine checks whether the page containing that row is already in the Buffer Pool.</li>
-              <li>If it is (Cache Hit), it's returned immediately.</li>
-              <li>If not, the page is loaded from storage into the Buffer Pool, and an older page may be evicted according to PostgreSQL's clock sweep based replacement policy.</li>
-              <li>Modifications are made in memory first. The page becomes <strong>"dirty"</strong>.</li>
+              <li>If it is (Cache Hit), it&apos;s returned immediately.</li>
+              <li>If not, the page is loaded from storage into the Buffer Pool, and an older page may be evicted according to PostgreSQL&apos;s clock sweep based replacement policy.</li>
+              <li>Modifications are made in memory first. The page becomes <strong>&quot;dirty&quot;</strong>.</li>
             </ul>
           </section>
 
@@ -379,7 +379,7 @@ export const content: ProblemContent = {
               <li><strong>Checkpoint</strong>: A checkpoint flushes dirty data pages and records a redo starting point. A checkpoint is not a transaction commit and does not itself determine whether an individual transaction is committed.</li>
               <li><strong>Full page writes</strong>: With full page writes enabled, the first modification to a data page after a checkpoint can log the full page image in WAL to protect against torn page writes. This increases WAL volume after checkpoints.</li>
             </ul>
-            <CodeBlock language="text" code={walExample} />
+            <CodeBlock language="yaml" code={walExample} />
           </section>
 
           <section>
@@ -391,7 +391,7 @@ export const content: ProblemContent = {
               <li>Each heap tuple carries MVCC metadata including <code>xmin</code> and <code>xmax</code>, which identify the inserting and deleting or updating transaction IDs.</li>
               <li>Tuple visibility is evaluated against the transaction snapshot, including transaction IDs that were committed, aborted, or still in progress. It is more precise than a simple <code>xmin/xmax</code> comparison.</li>
               <li><strong>Transaction status and hint bits</strong>: PostgreSQL uses transaction status data to determine whether relevant XIDs committed or aborted, and hint bits can cache visibility information in tuple headers so repeated checks do not always require another status lookup.</li>
-              <li>Repeatable Read provides a stable snapshot for the transaction, while Serializable adds PostgreSQL's Serializable Snapshot Isolation checks to detect dangerous dependency patterns.</li>
+              <li>Repeatable Read provides a stable snapshot for the transaction, while Serializable adds PostgreSQL&apos;s Serializable Snapshot Isolation checks to detect dangerous dependency patterns.</li>
               <li><strong>Vacuum Horizon</strong>: VACUUM cannot remove tuple versions that might still be visible to an active transaction. Long running transactions can therefore hold back cleanup and increase table bloat.</li>
               <li><strong>Autovacuum</strong>: PostgreSQL normally schedules background vacuum and analyze work based on table activity. The goal is to reclaim reusable space and keep planner statistics current before bloat or transaction ID aging becomes dangerous.</li>
             </ul>
@@ -401,7 +401,7 @@ export const content: ProblemContent = {
             <h3>5. Indexes (B tree and Hash)</h3>
             <p>B tree indexes reduce point lookup search from O(N) scanning to O(log N) tree navigation. A tree depth of 3 to 4 at billion row scale means only a few index levels must be traversed, although some pages may already be cached and an index scan may also need a heap page fetch.</p>
             <p>
-              Indexes reduce point lookup search from O(N) scanning to O(log N) tree navigation. PostgreSQL's B tree access method is the general purpose ordered index structure.
+              Indexes reduce point lookup search from O(N) scanning to O(log N) tree navigation. PostgreSQL&apos;s B tree access method is the general purpose ordered index structure.
             </p>
             <AsciiDiagram diagram={btreeAscii} />
             <ul>
@@ -457,7 +457,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Message Flow (Query)</h3>
             <p>PostgreSQL does not expose its database engine through REST. Clients normally use the stateful binary TCP based <strong>PostgreSQL Wire Protocol</strong>, which carries query, row description, data row, completion, and transaction state messages.</p>
-            <CodeBlock language="text" code={postgresProtocolExample} />
+            <CodeBlock language="yaml" code={postgresProtocolExample} />
             <p>
               This stateful connection model is why <strong>PgBouncer</strong> is useful at scale. In session pooling mode it keeps backend sessions attached for the client session, while transaction or statement pooling can multiplex more aggressively when the application does not depend on session state.
             </p>
@@ -472,7 +472,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>PostgreSQL stores tables and indexes as fixed size database pages, usually 8 KB in a standard PostgreSQL build. The database page size is an engine format choice and should not be confused with the underlying filesystem or device block size.</p>
-          <CodeBlock language="text" code={diskPageSchema} />
+          <CodeBlock language="c" code={diskPageSchema} />
           <ul>
             <li><strong>Line Pointers (ItemIds)</strong>: Grow forward from the page header and point to tuple locations through offset and length metadata.</li>
             <li><strong>Tuple Data</strong>: Grows backward from the free space region. The space between item identifiers and tuple data is available for new allocations.</li>

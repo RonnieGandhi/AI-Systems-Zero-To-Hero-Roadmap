@@ -321,7 +321,7 @@ export const content: ConceptContent = {
 
           <h3>Rate Limit Transparency</h3>
           <p >When returning 429, include headers so clients self-throttle without guessing:</p>
-          <CodeBlock language="text" code={`X-RateLimit-Limit: 1000
+          <CodeBlock language="http" code={`X-RateLimit-Limit: 1000
 X-RateLimit-Remaining: 0
 X-RateLimit-Reset: 1717084800
 Retry-After: 42`} />

@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, Formula, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -235,11 +235,11 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>The Kirsch-Mitzenmacher Optimization Trick</h3>
-          <p >To calculate $K$ independent hashes per element, a naive Bloom filter implementation requires executing $K$ independent hash function loops. If $K = 8$, computing 8 distinct hashes per key consumes valuable CPU cycles.</p>
+          <p >To calculate <Formula inline>K</Formula> independent hashes per element, a naive Bloom filter implementation requires executing <Formula inline>K</Formula> independent hash function loops. If <Formula inline>K = 8</Formula>, computing 8 distinct hashes per key consumes valuable CPU cycles.</p>
           <p className="font-semibold mb-2">The two-hash trick</p>
-          <p className="mb-2">Kirsch and Mitzenmacher mathematically proved that you can simulate $K$ independent hash functions using only **two** hash calculations (e.g., $h_1(x)$ and $h_2(x)$) via the following formula:</p>
-          <CodeBlock language="text" code="g_i(x) = (h_1(x) + i * h_2(x)) mod m" />
-          <p className="concept-subsection">By running a fast loop where $i$ ranges from $0$ to $K-1$, the system generates $K$ highly uniform, collision-resistant index mappings with only two hash invocations, which cuts the hashing work from K calls to two.</p>
+          <p className="mb-2">Kirsch and Mitzenmacher mathematically proved that you can simulate <Formula inline>K</Formula> independent hash functions using only **two** hash calculations (e.g., <Formula inline>h_1(x)</Formula> and <Formula inline>h_2(x)</Formula>) via the following formula:</p>
+          <Formula>{String.raw`g_i(x) = (h_1(x) + i \times h_2(x)) \bmod m`}</Formula>
+          <p className="concept-subsection">By running a fast loop where <Formula inline>i</Formula> ranges from <Formula inline>0</Formula> to <Formula inline>K-1</Formula>, the system generates <Formula inline>K</Formula> highly uniform, collision-resistant index mappings with only two hash invocations, which cuts the hashing work from K calls to two.</p>
 
           <h3>Worked Sizing Example</h3>
           <p >For n expected elements and a target false positive rate p, the optimal bit count is m = -n ln p / (ln 2)^2 and the optimal hash count is k = (m/n) ln 2.</p>

@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -25,27 +25,6 @@ const ftRows = [
   { concern: "Novelty effect", solution: "Run experiments for at least 14 days (two weekly cycles) and track the lift over time" },
   { concern: "Duplicate or replayed events", solution: "Collector stamps event_id, Flink dedupes on it, and ClickHouse upserts keep the latest version, so a replay is idempotent" },
 ];
-
-const kafkaEventDesign = `Topic: experiment-events
-  Partitions: 64 (about 9K events/s each at the 580K/s average, scale to 640 at 10x)
-  Partition key: user_id (co-locate all events for one user)
-  Retention: 7 days (replay for ClickHouse backfill)
-  Replication factor: 3, min.insync.replicas: 2
-
-Producer: Event Collector (stateless HTTP service, idempotent producer).
-  SDKs batch events and POST them to the collector, never to Kafka directly.
-  Event: { event_id, user_id, experiment_id, variant, event_type: "exposure"|"conversion", value, timestamp }
-
-Consumer groups:
-  1. metric-aggregator: Flink dedupes on event_id, keeps the first exposure per (experiment_id, user_id),
-     keeps per-user daily running totals in state and upserts them to ClickHouse every minute
-  2. guardrail-monitor: crash_rate, p99_latency, error_rate per variant,
-     auto-pause after a sustained one-sided z > 3 regression
-  3. srm-detector: chi-squared test on assignment counts (expected 50/50 vs actual)
-
-Sync path: assignment is a deterministic hash with no Kafka on the read path (< 5 ms)
-Async path: 50B events/day (~580K/s average) -> Flink pre-aggregates before ClickHouse insert
-DLQ: experiment-events-dlq. Alert on consumer lag > 60 s, page above 5 min.`;
 
 export const content: ProblemContent = {
   slug: "80-ab-testing-platform",
@@ -390,54 +369,54 @@ function getVariant(userId: string, exp: Experiment): string | null {
             <p>
               With 1,000 concurrent experiments, overlapping tests on the same surface corrupt attribution, because it becomes impossible to tell whether the green button or the new layout drove the conversion lift. Experiment layers partition the hash space so each user enters at most one experiment per layer, while independent layers (UI vs backend) run in parallel without interaction.
             </p>
-            <CodeBlock language="text" code={`Problem: Experiment A tests checkout button color. Experiment B tests checkout page layout.
-If the same user is in both, which caused the conversion improvement?
-
-Solution: Experiment Layers (Google's Overlapping Experiment Infrastructure)
-
-  Layer 1 (UI experiments), salt "checkout_ui":
-    Experiment A: button color, owns buckets 0-1999
-    Experiment B: header layout, owns buckets 2000-3999
-    Within a layer: a user is in AT MOST one experiment
-
-  Layer 2 (Backend experiments), salt "recs":
-    Experiment C: recommendation algorithm
-    Independent of Layer 1 because the salt differs
-
-Implementation:
-  bucket = hash(layer_salt + user_id) % 10000
-  Each experiment owns a non-overlapping range of buckets.
-  An experiment alone on a surface simply gets its own layer.
-
-Catch: a layer's 10,000 buckets are shared, so two 50% experiments cannot both run.
-  When a range is reused after an experiment ends, rotate the salt or wait out a washout period.`} />
+            <p>The problem is Experiment A testing checkout button color while Experiment B tests checkout page layout. If the same user is in both, which caused the conversion improvement? The solution is Experiment Layers (Google&apos;s Overlapping Experiment Infrastructure).</p>
+            <ContentTable
+              headers={["Layer", "Salt", "Experiments and bucket ranges"]}
+              rows={[
+                { layer: "Layer 1 (UI experiments)", salt: "checkout_ui", "Experiments and bucket ranges": "Experiment A: button color, owns buckets 0-1999. Experiment B: header layout, owns buckets 2000-3999. Within a layer: a user is in AT MOST one experiment" },
+                { layer: "Layer 2 (Backend experiments)", salt: "recs", "Experiments and bucket ranges": "Experiment C: recommendation algorithm. Independent of Layer 1 because the salt differs" },
+              ]}
+            />
+            <FormulaList items={[
+              { label: "Layer bucket", formula: String.raw`\mathrm{bucket} = \operatorname{hash}(\mathrm{layer\_salt} + \mathrm{user\_id}) \bmod 10000` },
+            ]} />
+            <p>Each experiment owns a non-overlapping range of buckets. An experiment alone on a surface simply gets its own layer.</p>
+            <p>The catch is that a layer&apos;s 10,000 buckets are shared, so two 50% experiments cannot both run. When a range is reused after an experiment ends, rotate the salt or wait out a washout period.</p>
           </section>
           <section>
             <h3>Statistical Analysis Engine</h3>
             <p>
               Raw event counts are not experiment results, because product teams need lift, confidence intervals, and guardrail checks before shipping. An hourly batch job on ClickHouse rollups runs two-proportion z-tests and applies multiple-comparison correction. Streaming guardrail checks run separately and pause variants that degrade crash rate or latency.
             </p>
-            <CodeBlock language="text" code={`0. Planned sample size per arm (80% power, alpha 0.05, baseline 5.0%, detect 5.5%):
-   n = 2 x (1.96 + 0.84)^2 x p(1-p) / delta^2, with p = 5.25% (the average rate)
-     = 2 x 7.84 x 0.0497 / 0.005^2 ≈ 31K users per arm
-1. Conversion rate per variant
-2. Relative lift = (treatment_rate - control_rate) / control_rate
-3. Statistical significance (two-proportion z-test):
-   p_pooled = total_conversions / total_impressions
-   se = sqrt(p_pooled * (1-p_pooled) * (1/n_control + 1/n_treatment))
-   z = (treatment_rate - control_rate) / se
-   p_value = 2 * (1 - norm_cdf(abs(z)))
-4. Confidence interval (95%): CI = diff ± 1.96 * se
-5. Multiple comparison correction across metrics and variants: Bonferroni or Benjamini-Hochberg
-6. Before the planned sample size is reached, show an always-valid (mSPRT) p-value instead
-7. Guardrail metrics: auto-pause after a sustained one-sided z > 3 regression`} />
+            <FormulaList items={[
+              { label: "0. Planned sample size per arm", formula: String.raw`n = 2 \times (1.96 + 0.84)^2 \times p(1-p) / \delta^2 = 2 \times 7.84 \times 0.0497 / 0.005^2 \approx 31\mathrm{K\ users\ per\ arm}`, note: "80% power, alpha 0.05, baseline 5.0%, detect 5.5%, with p = 5.25% (the average rate)." },
+              { label: "1. Conversion rate", formula: String.raw`\mathrm{conversion\_rate} = \mathrm{conversions} / \mathrm{impressions}`, note: "Calculated per variant." },
+              { label: "2. Relative lift", formula: String.raw`\mathrm{relative\_lift} = (\mathrm{treatment\_rate} - \mathrm{control\_rate}) / \mathrm{control\_rate}` },
+              { label: "3. Pooled proportion", formula: String.raw`p_{\mathrm{pooled}} = \mathrm{total\_conversions} / \mathrm{total\_impressions}` },
+              { label: "3. Standard error", formula: String.raw`\mathrm{se} = \sqrt{p_{\mathrm{pooled}}(1-p_{\mathrm{pooled}})(1/n_{\mathrm{control}} + 1/n_{\mathrm{treatment}})}` },
+              { label: "3. Two-proportion z-test", formula: String.raw`z = (\mathrm{treatment\_rate} - \mathrm{control\_rate}) / \mathrm{se}` },
+              { label: "3. p-value", formula: String.raw`p_{\mathrm{value}} = 2(1 - \operatorname{norm\_cdf}(|z|))` },
+              { label: "4. Confidence interval (95%)", formula: String.raw`\mathrm{CI} = \mathrm{diff} \pm 1.96 \times \mathrm{se}` },
+            ]} />
+            <p>5. Apply multiple-comparison correction across metrics and variants with Bonferroni or Benjamini-Hochberg.</p>
+            <p>6. Before the planned sample size is reached, show an always-valid (mSPRT) p-value instead.</p>
+            <p>7. Guardrail metrics auto-pause after a sustained one-sided z &gt; 3 regression.</p>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>
               The event bus decouples fire-and-forget SDK telemetry from analytics compute, using the stream processing patterns in <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link>. Partitioning by <code>user_id</code> co-locates all events for one user so Flink can dedupe exposures and conversions and build per-user rollups before inserting them into ClickHouse. That way the raw 50B events per day never hit the OLAP store directly.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <p><strong>Topic: experiment-events.</strong> 64 partitions (about 9K events/s each at the 580K/s average, scale to 640 at 10x). Partition key: <code>user_id</code> (co-locate all events for one user). Retention: 7 days (replay for ClickHouse backfill). Replication factor: 3, <code>min.insync.replicas: 2</code>.</p>
+            <p><strong>Producer:</strong> Event Collector (stateless HTTP service, idempotent producer). SDKs batch events and POST them to the collector, never to Kafka directly. Event: <code>{'{ event_id, user_id, experiment_id, variant, event_type: "exposure"|"conversion", value, timestamp }'}</code>.</p>
+            <FlowList items={[
+              { title: "metric-aggregator.", children: "Flink dedupes on event_id, keeps the first exposure per (experiment_id, user_id), keeps per-user daily running totals in state and upserts them to ClickHouse every minute." },
+              { title: "guardrail-monitor.", children: "crash_rate, p99_latency, error_rate per variant, auto-pause after a sustained one-sided z > 3 regression." },
+              { title: "srm-detector.", children: "chi-squared test on assignment counts (expected 50/50 vs actual)." },
+            ]} />
+            <p>Sync path: assignment is a deterministic hash with no Kafka on the read path (&lt; 5 ms).</p>
+            <p>Async path: 50B events/day (~580K/s average) -&gt; Flink pre-aggregates before ClickHouse insert.</p>
+            <p>DLQ: <code>experiment-events-dlq</code>. Alert on consumer lag &gt; 60 s, page above 5 min.</p>
           </section>
 
         </div>
@@ -590,59 +569,44 @@ EXPIRE exp_snapshot:{version} 3600`} />
           <section>
             <h3>Peeking Problem</h3>
             <p>A/B platforms trade experiment velocity against statistical validity, because the faster a team wants an answer, the more it has to pay for sequential methods.</p>
-            <CodeBlock language="text" code={`Problem: checking p-value daily and stopping when p < 0.05.
-  The chance of at least one false p < 0.05 grows with every look:
-  about 19% after 10 looks and about 32% after 50 looks (nominal 5%).
-
-Why? Fixed-horizon tests assume you look at the data ONCE at a predetermined sample size.
-
-Solution:
-  1. Pre-determine sample size from a power analysis. Don't decide until it is reached.
-  2. Sequential testing: mSPRT always-valid p-values allow any number of looks,
-     and group sequential designs (O'Brien-Fleming) allow planned looks.
-  3. Bayesian approach: compute posterior probability continuously.`} />
+            <p>The problem is checking p-value daily and stopping when p &lt; 0.05. The chance of at least one false p &lt; 0.05 grows with every look: about 19% after 10 looks and about 32% after 50 looks (nominal 5%). Fixed-horizon tests assume you look at the data ONCE at a predetermined sample size.</p>
+            <FlowList items={[
+              { title: "Pre-determine sample size.", children: "Use a power analysis. Don't decide until it is reached." },
+              { title: "Use sequential testing.", children: "mSPRT always-valid p-values allow any number of looks, and group sequential designs (O'Brien-Fleming) allow planned looks." },
+              { title: "Use a Bayesian approach.", children: "Compute posterior probability continuously." },
+            ]} />
           </section>
           <section>
             <h3>Sample Ratio Mismatch (SRM) Detection</h3>
-            <CodeBlock language="text" code={`Experiment configured for 50/50 split. After 1 week:
-  Control: 502,000 users. Treatment: 498,000 users.
-
-Chi-squared test:
-  Expected: 500,000 each. Observed: 502,000 / 498,000.
-  chi2 = 2000^2/500000 + 2000^2/500000 = 16.0, p-value ≈ 0.00006 -> SIGNIFICANT MISMATCH
-
-Causes: bot traffic filtered differently, treatment causes more crashes,
-  redirect-based experiment with slower redirect, hash function not uniform.
-
-Impact: SRM invalidates the experiment. Results cannot be trusted.
-Action: investigate root cause. Fix. Re-run experiment.
-Alert rule: p < 0.001 (not a fixed percentage, which is wrong at small and large samples).`} />
+            <p>The experiment is configured for a 50/50 split. After 1 week, control has 502,000 users and treatment has 498,000 users. The chi-squared test expects 500,000 each and observes 502,000 / 498,000.</p>
+            <FormulaList items={[
+              { label: "Chi-squared statistic", formula: String.raw`\chi^2 = 2000^2/500000 + 2000^2/500000 = 16.0` },
+              { label: "Significance", formula: String.raw`p_{\mathrm{value}} \approx 0.00006 \rightarrow \mathrm{SIGNIFICANT\ MISMATCH}` },
+            ]} />
+            <p>Causes include bot traffic filtered differently, treatment causing more crashes, a redirect-based experiment with slower redirect, and a hash function that is not uniform.</p>
+            <p>SRM invalidates the experiment, so results cannot be trusted. Investigate the root cause, fix it, and re-run the experiment. Alert at p &lt; 0.001, not a fixed percentage, which is wrong at small and large samples.</p>
           </section>
           <section>
             <h3>Network Effects: When User Independence Breaks</h3>
-            <CodeBlock language="text" code={`A/B tests assume: user A's behavior is independent of user B's assignment.
-This breaks with network effects (social features).
-
-Solutions:
-  1. Cluster randomization: assign entire friend clusters to same variant
-  2. Geo-based randomization: assign entire cities to variants
-  3. Time-based (switchback): alternate treatment by time period
-
-For social platforms: cluster or geo randomization is necessary.
-For independent features (checkout UI): standard user-level randomization is fine.`} />
+            <p>A/B tests assume user A&apos;s behavior is independent of user B&apos;s assignment. This breaks with network effects (social features).</p>
+            <FlowList items={[
+              { title: "Cluster randomization.", children: "Assign entire friend clusters to the same variant." },
+              { title: "Geo-based randomization.", children: "Assign entire cities to variants." },
+              { title: "Time-based (switchback).", children: "Alternate treatment by time period." },
+            ]} />
+            <p>For social platforms, cluster or geo randomization is necessary. For independent features (checkout UI), standard user-level randomization is fine.</p>
           </section>
           <section>
             <h3>Feature Flags vs A/B Tests</h3>
             <p>Both control feature delivery, but feature flags focus on operational release management, as detailed in our <Link prefetch={false} href="/system-design/problems/89-feature-flag-system" className="content-internal-link">Feature Flag System</Link>, whereas A/B testing platforms prioritize statistical inference and experiment rigor.</p>
-            <CodeBlock language="text" code={`Feature flag: binary (on/off). Used for gradual rollout, kill switches.
-  No statistical analysis needed. Just monitoring.
-
-A/B test: controlled experiment with statistical rigor.
-  Requires control group, sufficient sample size, statistical analysis.
-
-In practice: same infrastructure serves both.
-  Feature flag = experiment with 1 variant + 100% traffic + no metrics.
-  A/B test = experiment with 2+ variants + metrics + statistical analysis.`} />
+            <ContentTable
+              headers={["Feature flag", "A/B test"]}
+              rows={[
+                { "Feature flag": "Binary (on/off). Used for gradual rollout, kill switches", "A/B test": "Controlled experiment with statistical rigor" },
+                { "Feature flag": "No statistical analysis needed. Just monitoring", "A/B test": "Requires control group, sufficient sample size, statistical analysis" },
+              ]}
+            />
+            <p>In practice, the same infrastructure serves both. A feature flag is an experiment with 1 variant + 100% traffic + no metrics. An A/B test is an experiment with 2+ variants + metrics + statistical analysis.</p>
           </section>
         </div>
       ),

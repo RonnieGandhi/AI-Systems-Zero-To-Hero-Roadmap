@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
@@ -25,31 +25,6 @@ const ftRows = [
   { technique: "Edge redundancy", application: "Deploy multiple edge servers per region with load balancer health checks." },
   { technique: "Budget reconciliation", application: "Daily background reconciliation catches any tracking drift between edge slices and central totals." },
 ];
-
-const kafkaEventDesign = `Topic: auction-logs
-  Partitions: 512 (partition by auction_id)
-  Retention: 7 days (~864 TB/day at 10M auctions/sec, tiered to S3 after 24h)
-  Producers: Ad Request Handler after auction completes (< 50ms path)
-  Payload: compact summary (about 1 KB) of the DSPs queried, their bid prices or no-bids, winner and clearing price
-  Consumers: billing settlement, fraud detection, ML bid-shading retraining
-
-Topic: impression-events
-  Partitions: 256 (partition by user_id)
-  Events: ad_served, viewable_impression (MRC standard)
-  Consumers: frequency-cap updater (Redis), attribution pipeline
-
-Topic: win-notifications
-  Partitions: 128 (partition by dsp_id)
-  Consumers: DSP billing adapters, budget decrement workers
-
-Topics: clicks, conversions
-  Carry click and conversion events into the attribution pipeline (not sized here)
-
-Auction path: fan-out to DSPs (30ms DSP timeout inside the 50ms deadline) -> collect bids -> return creative to publisher
-  Logging to Kafka is asynchronous fire-and-forget, so the auction response never waits on broker acknowledgment.
-  Replication (RF=3) protects each record once the brokers accept it.
-  Producer send() can still block when its buffer is full or metadata is missing, so set max.block.ms low
-  (or hand records to a bounded local queue that spills to local disk under pressure) so Kafka trouble never stalls an auction.`;
 
 export const content: ProblemContent = {
   slug: "90-realtime-bidding-system",
@@ -383,16 +358,21 @@ export const content: ProblemContent = {
           <section>
             <h3>Latency Budget Breakdown</h3>
             <p>Examine the millisecond budget line by line. The DSP processing timeout at 30ms is the largest single slice of time and directly dictates the no-bid fallback rate. The other five hops use 18ms, so the synchronous path totals 48ms and keeps 2ms of headroom under the 50ms deadline.</p>
-            <CodeBlock language="text" code={`Server-side deadline: 50ms p99 (DSPs get a 30ms window, no-bid if exceeded)
-  Ad request to SSP edge:       5ms
-  User data lookup (Redis):     2ms
-  Bid request to DSPs:          5ms (parallel HTTP/2, pre-warmed)
-  DSP processing + response:   30ms (timeout: no-bid if exceeded)
-  Auction logic + winner pick:  1ms
-  Ad markup to publisher:       5ms
-  Synchronous total:           48ms (5 + 2 + 5 + 30 + 1 + 5), 2ms headroom
-  Win notification + Kafka log: async (not on critical path)
-  Client ad render:            ~50ms additional (browser)`} />
+            <p>The server-side deadline is 50ms p99, with a 30ms DSP window and no-bid if exceeded.</p>
+            <ContentTable
+              headers={["Auction step", "Budget", "Notes"]}
+              rows={[
+                { "Auction step": "Ad request to SSP edge", budget: "5ms", notes: "" },
+                { "Auction step": "User data lookup (Redis)", budget: "2ms", notes: "" },
+                { "Auction step": "Bid request to DSPs", budget: "5ms", notes: "Parallel HTTP/2, pre-warmed" },
+                { "Auction step": "DSP processing + response", budget: "30ms", notes: "Timeout: no-bid if exceeded" },
+                { "Auction step": "Auction logic + winner pick", budget: "1ms", notes: "" },
+                { "Auction step": "Ad markup to publisher", budget: "5ms", notes: "" },
+                { "Auction step": "Synchronous total", budget: "48ms (5 + 2 + 5 + 30 + 1 + 5)", notes: "2ms headroom" },
+                { "Auction step": "Win notification + Kafka log", budget: "async", notes: "Not on critical path" },
+                { "Auction step": "Client ad render", budget: "~50ms additional (browser)", notes: "" },
+              ]}
+            />
           </section>
           <section>
             <h3>Budget Enforcement at Scale</h3>
@@ -400,25 +380,30 @@ export const content: ProblemContent = {
             <div className="p-3 rounded-lg border border-line bg-panel mt-3 mb-3">
               <p className="text-sm text-muted">In the room: in production ad tech, advertiser budgets, pacing and most frequency caps live inside each DSP, while an exchange mostly enforces floors, timeouts and per-DSP limits. This article models one platform that owns both sides so the budget design can be discussed end to end, so ask your interviewer which side of the market they want you to build.</p>
             </div>
-            <CodeBlock language="text" code={`Tier 1 (hot path, Redis):
-  Each edge server receives an allocated "budget slice" from the central campaign pool.
-  Check local slice only, avoiding cross-server network coordination.
-  When slice is exhausted, request a fresh slice from central store.
-
-Tier 2 (near real-time, Flink):
-  Aggregate all win notifications per campaign across Kafka partitions.
-  If spend approaches limit, broadcast a "stop bidding" signal to edge caches.
-  Processing latency: ~5 seconds behind real-time.
-
-Tier 3 (daily reconciliation):
-  ClickHouse aggregation reconciles edge logs against DSP billing reports.
-
-Overspend tolerance: ~2% to 5% (industry standard, contractually agreed)`} />
+            <ContentTable
+              headers={["Tier", "Mechanism"]}
+              rows={[
+                { tier: "Tier 1 (hot path, Redis)", mechanism: "Each edge server receives an allocated \"budget slice\" from the central campaign pool. Check local slice only, avoiding cross-server network coordination. When slice is exhausted, request a fresh slice from central store" },
+                { tier: "Tier 2 (near real-time, Flink)", mechanism: "Aggregate all win notifications per campaign across Kafka partitions. If spend approaches limit, broadcast a \"stop bidding\" signal to edge caches. Processing latency: ~5 seconds behind real-time" },
+                { tier: "Tier 3 (daily reconciliation)", mechanism: "ClickHouse aggregation reconciles edge logs against DSP billing reports" },
+              ]}
+            />
+            <p>Overspend tolerance: ~2% to 5% (industry standard, contractually agreed).</p>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>High-throughput event streaming decouples the time-critical auction response loop from offline billing, conversion attribution, and model retraining pipelines. The topic layout below builds on the partitioning and replication model in <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>, and Flink jobs consume the same topics as described in <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link>.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <ContentTable
+              headers={["Topic", "Partitioning and retention", "Purpose"]}
+              rows={[
+                { topic: "auction-logs", "Partitioning and retention": "512 partitions (partition by auction_id). Retention: 7 days (~864 TB/day at 10M auctions/sec, tiered to S3 after 24h)", purpose: "Producers: Ad Request Handler after auction completes (< 50ms path). Payload: compact summary (about 1 KB) of the DSPs queried, their bid prices or no-bids, winner and clearing price. Consumers: billing settlement, fraud detection, ML bid-shading retraining" },
+                { topic: "impression-events", "Partitioning and retention": "256 partitions (partition by user_id)", purpose: "Events: ad_served, viewable_impression (MRC standard). Consumers: frequency-cap updater (Redis), attribution pipeline" },
+                { topic: "win-notifications", "Partitioning and retention": "128 partitions (partition by dsp_id)", purpose: "Consumers: DSP billing adapters, budget decrement workers" },
+                { topic: "clicks, conversions", "Partitioning and retention": "Not sized here", purpose: "Carry click and conversion events into the attribution pipeline" },
+              ]}
+            />
+            <p>Auction path: <code>fan-out to DSPs (30ms DSP timeout inside the 50ms deadline) -&gt; collect bids -&gt; return creative to publisher</code>.</p>
+            <p>Logging to Kafka is asynchronous fire-and-forget, so the auction response never waits on broker acknowledgment. Replication (RF=3) protects each record once the brokers accept it. Producer <code>send()</code> can still block when its buffer is full or metadata is missing, so set <code>max.block.ms</code> low (or hand records to a bounded local queue that spills to local disk under pressure) so Kafka trouble never stalls an auction.</p>
           </section>
 
         </div>
@@ -549,13 +534,15 @@ ORDER BY (publisher_id, timestamp);`} />
           <section>
             <h3>How a DSP Bidder Operates (Within the 30ms Window)</h3>
             <p>When the DSP bidder receives an OpenRTB request from the exchange, it executes the following sequential evaluation pipeline before returning its bid. The steps total 24ms, which fits inside the 30ms DSP window and leaves about 6ms for the response to travel back.</p>
-            <CodeBlock language="text" code={`1. Cookie match lookup: map SSP user ID to DSP internal user profile using the table that earlier cookie-sync redirects filled (2ms)
-2. Campaign matching: evaluate which active campaigns target this user and placement (5ms)
-3. Bid price prediction: run ML inference models to calculate click probability and optimal bid (10ms)
-4. Budget check: verify campaign has sufficient remaining spend allowance (2ms)
-5. Frequency check: confirm user has not exceeded the campaign impression threshold (2ms)
-6. Select creative: pick the highest-performing creative asset for the user and slot format (2ms)
-7. Return bid response: serialize JSON payload and return over persistent connection (1ms)`} />
+            <FlowList items={[
+              { title: "Cookie match lookup (2ms).", children: "Map SSP user ID to DSP internal user profile using the table that earlier cookie-sync redirects filled." },
+              { title: "Campaign matching (5ms).", children: "Evaluate which active campaigns target this user and placement." },
+              { title: "Bid price prediction (10ms).", children: "Run ML inference models to calculate click probability and optimal bid." },
+              { title: "Budget check (2ms).", children: "Verify campaign has sufficient remaining spend allowance." },
+              { title: "Frequency check (2ms).", children: "Confirm user has not exceeded the campaign impression threshold." },
+              { title: "Select creative (2ms).", children: "Pick the highest-performing creative asset for the user and slot format." },
+              { title: "Return bid response (1ms).", children: "Serialize JSON payload and return over persistent connection." },
+            ]} />
           </section>
           <section>
             <h3>Interview Walkthrough</h3>
@@ -591,60 +578,44 @@ ORDER BY (publisher_id, timestamp);`} />
           <section>
             <h3>Second-Price Auction: How the Winner Is Selected</h3>
             <p>Second-price (Vickrey) auctions encourage truthful bidding, whereas modern first-price auctions demand sophisticated bid-shading algorithms from DSPs.</p>
-            <CodeBlock language="text" code={`Bid request goes to 5 DSPs. Responses:
-  DSP A: $3.20, DSP B: $2.80, DSP C: no-bid, DSP D: $4.10, DSP E: $1.50
-
-Second-price auction:
-  Winner: DSP D ($4.10)
-  Price paid: MIN(winning_bid, MAX(second_highest + $0.01, floor_price))
-            = MIN($4.10, MAX($3.20 + $0.01, $1.00)) = MIN($4.10, $3.21) = $3.21
-  (a single bid above the floor pays the floor, and the MIN caps the price at the winning bid)
-
-  DSP D bid $4.10 but pays only $3.21
-  Result: DSPs are incentivized to bid their true valuation (Vickrey auction)
-
-Industry transition:
-  Most exchanges moved to first-price, and Google Ad Manager completed its move in 2019
-  Under first-price, winner pays their exact bid ($4.10), prompting DSPs to employ bid-shading ML models.`} />
+            <p>A bid request goes to 5 DSPs. Responses: DSP A: $3.20, DSP B: $2.80, DSP C: no-bid, DSP D: $4.10, DSP E: $1.50.</p>
+            <p>In the second-price auction, DSP D wins with its $4.10 bid but pays only $3.21. A single bid above the floor pays the floor, and the MIN caps the price at the winning bid. DSPs are therefore incentivized to bid their true valuation (Vickrey auction).</p>
+            <FormulaList items={[
+              { label: "Price paid", formula: String.raw`\min(\mathrm{winning\_bid},\ \max(\mathrm{second\_highest} + \$0.01,\ \mathrm{floor\_price}))` },
+              { label: "Example", formula: String.raw`\min(\$4.10,\ \max(\$3.20 + \$0.01,\ \$1.00)) = \min(\$4.10,\ \$3.21) = \$3.21` },
+            ]} />
+            <p>Most exchanges moved to first-price, and Google Ad Manager completed its move in 2019. Under first-price, the winner pays their exact bid ($4.10), prompting DSPs to employ bid-shading ML models.</p>
           </section>
           <section>
             <h3>Budget Pacing: Preventing Exhaustion Before Noon</h3>
             <p>Without active pacing, high-converting morning traffic consumes the entire campaign allowance, leaving evening inventory unmonetized.</p>
-            <CodeBlock language="text" code={`Target hourly spend = daily_budget / 24
-  (a flat target ignores the daily traffic curve, so production pacers weight it by forecast traffic)
-
-Pacing algorithm:
-  pacing_factor = target_spend_so_far / actual_spend_so_far
-  (with no spend yet the ratio is undefined, so start at participation_rate = 1.0)
-  If pacing_factor > 1.2: underspending -> lift any throttle (participation is capped at 1.0,
-                          so catching up further needs wider targeting or higher bids)
-  If pacing_factor < 0.8: overspending -> participate in FEWER auctions
-  Otherwise (0.8 to 1.2): on pace -> bid on every eligible auction
-
-Implementation: probabilistic throttling
-  participation_rate = pacing_factor when pacing_factor < 0.8, otherwise 1.0
-  Example: a campaign that has spent twice its target so far has pacing_factor 0.5, so it bids in 50% of eligible auctions
-  For each eligible auction: IF random() < participation_rate THEN bid ELSE pass
-
-Business impact (illustrative): on a $100M annual spend, a 5% pacing inefficiency is $5M of budget
-that does not buy its intended inventory.`} />
+            <FormulaList items={[
+              { label: "Target hourly spend", formula: String.raw`\mathrm{target\_hourly\_spend} = \mathrm{daily\_budget} / 24`, note: "A flat target ignores the daily traffic curve, so production pacers weight it by forecast traffic." },
+              { label: "Pacing factor", formula: String.raw`\mathrm{pacing\_factor} = \mathrm{target\_spend\_so\_far} / \mathrm{actual\_spend\_so\_far}`, note: "With no spend yet the ratio is undefined, so start at participation_rate = 1.0." },
+              { label: "Participation rate", formula: String.raw`\mathrm{participation\_rate} = \begin{cases}\mathrm{pacing\_factor}, & \mathrm{pacing\_factor} < 0.8\\1.0, & \mathrm{otherwise}\end{cases}` },
+            ]} />
+            <ContentTable
+              headers={["Pacing factor", "State", "Action"]}
+              rows={[
+                { "Pacing factor": "> 1.2", state: "Underspending", action: "Lift any throttle (participation is capped at 1.0, so catching up further needs wider targeting or higher bids)" },
+                { "Pacing factor": "< 0.8", state: "Overspending", action: "Participate in FEWER auctions" },
+                { "Pacing factor": "0.8 to 1.2", state: "On pace", action: "Bid on every eligible auction" },
+              ]}
+            />
+            <p>The implementation uses probabilistic throttling: for each eligible auction, IF <code>random() &lt; participation_rate</code> THEN bid ELSE pass. A campaign that has spent twice its target so far has <code>pacing_factor 0.5</code>, so it bids in 50% of eligible auctions.</p>
+            <p>Business impact (illustrative): on a $100M annual spend, a 5% pacing inefficiency is $5M of budget that does not buy its intended inventory.</p>
           </section>
           <section>
             <h3>Budget Race Condition: Budget Slicing Across Edge Clusters</h3>
             <p>Centralized locks cannot sustain 10M queries per second. Slicing budgets regionally eliminates cross-edge coordination during auctions.</p>
-            <CodeBlock language="text" code={`Problem: Campaign budget = $5,000/day across 10 regional edge servers
-  Without coordination: all 10 edges see $5,000 allowance, risking 10x overspend
-
-Budget slicing solution:
-  Divide budget across edge servers proportionally every 30 seconds.
-  Each edge manages its own slice locally in in-memory Redis.
-  No network round-trip for budget checks yields sub-millisecond execution.
-  No inter-edge locks eliminates distributed lock contention.
-
-Overspend risk: bounded by the 30-second reconciliation window.
-  Mitigation: conservative slicing (allocate 90% of allowance, keep 10% central reserve).
-  Scale check: $5,000/day = ~$0.058/s, so 30 s carries ~$1.74 (0.035% of the budget), ~0.35% even at a 10x burst.
-  Expected overspend under normal pacing stays a small fraction of 1%, so measure it against the 2% to 5% tolerance.`} />
+            <p>The problem is a campaign budget of $5,000/day across 10 regional edge servers. Without coordination, all 10 edges see the $5,000 allowance, risking 10x overspend.</p>
+            <p>The budget slicing solution divides budget across edge servers proportionally every 30 seconds. Each edge manages its own slice locally in in-memory Redis. No network round-trip for budget checks yields sub-millisecond execution, and no inter-edge locks eliminates distributed lock contention.</p>
+            <p>Overspend risk is bounded by the 30-second reconciliation window. Mitigation is conservative slicing: allocate 90% of allowance and keep a 10% central reserve.</p>
+            <FormulaList items={[
+              { label: "Average spend rate", formula: String.raw`\$5{,}000/\mathrm{day} \approx \$0.058/\mathrm{s}` },
+              { label: "Exposure per reconciliation window", formula: String.raw`\$0.058/\mathrm{s} \times 30\mathrm{s} \approx \$1.74 = 0.035\%\ \mathrm{of\ the\ budget}`, note: "Approximately 0.35% even at a 10x burst." },
+            ]} />
+            <p>Expected overspend under normal pacing stays a small fraction of 1%, so measure it against the 2% to 5% tolerance.</p>
           </section>
         </div>
       ),

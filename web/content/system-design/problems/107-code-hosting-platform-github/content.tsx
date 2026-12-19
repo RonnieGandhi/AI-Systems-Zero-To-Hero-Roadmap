@@ -2,7 +2,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, gitObjectAscii, storageLayerAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 
 const gitMetadataApiSignatures = `type RepositoryId = string & { readonly __brand: "RepositoryId" };
 type PullRequestId = string & { readonly __brand: "PullRequestId" };
@@ -52,33 +52,10 @@ interface CodeHostingMetadataService {
   mergePullRequest(request: MergePullRequestRequest): Promise<PullRequestResponse>;
 }`;
 
-const gitCloneCommand = `git clone https://github.com/user/repo.git
+const gitCloneRequests = `GET /user/repo.git/info/refs?service=git-upload-pack
+POST /user/repo.git/git-upload-pack`;
 
-1. Client sends GET /user/repo.git/info/refs?service=git-upload-pack
-   - Router authenticates the request and maps the repository to its storage shard.
-   - Storage Node advertises references and capabilities for the repository.
-
-2. Client sends POST /user/repo.git/git-upload-pack
-   - Client negotiates the objects it already has with "want <commit-sha>" and "have <commit-sha>" lines.
-   - Storage Node traverses the reachable object graph and generates a packfile containing the negotiated objects.
-   - The packfile is streamed back to the client over the Git Smart HTTP connection.
-
-For SSH, the same upload-pack operation runs over the authenticated SSH channel rather than Smart HTTP.`;
-
-const gitPushCommand = `git push origin main
-
-1. Client sends the git-receive-pack request.
-   - Client sends a stream containing the new commits, trees, and blobs in a packfile, together with the requested ref update.
-   - Storage Node validates the received objects in a quarantine area, verifies object and ref integrity, and checks branch protection policy before publishing the ref update.
-   - The branch ref update uses the expected old object ID as a compare-and-swap condition so two concurrent pushes cannot silently overwrite each other.
-
-2. The authoritative ref update commits to the repository write quorum.
-   - A durable push event is recorded after the ref update and before downstream delivery is considered complete.
-   - Kafka consumers asynchronously trigger webhooks, pull request updates, and CI integrations.
-
-The push acknowledgment is tied to the authoritative repository commit point after the required write quorum is satisfied. Asynchronous consumers then propagate the change to secondary systems.`;
-
-const gitDataModel = `// 1. Git Object Storage (On Disk / Gitaly)
+const gitObjectDataModel = `// Git Object Storage (On Disk / Gitaly)
 // Git content is represented by immutable, content addressed objects.
 // Object formats can use SHA-1 or SHA-256 object IDs depending on repository format.
 Blob {
@@ -101,9 +78,9 @@ Commit {
 }
 
 // Refs are mutable metadata pointers, not Git objects.
-// Example: refs/heads/main -> commit object ID
+// Example: refs/heads/main -> commit object ID`;
 
-// 2. Relational Metadata (PostgreSQL)
+const gitDataModel = `// Relational Metadata (PostgreSQL)
 CREATE TABLE repositories (
     id BIGSERIAL PRIMARY KEY,
     owner_id UUID REFERENCES users(id),
@@ -163,26 +140,6 @@ const capacityRows = [
   { metric: "Open PRs", calculation: "Given", value: "50M active" },
   { metric: "Web UI page views/sec", calculation: "Given", value: "500K" },
 ];
-
-const mergeConflictFlow = `PR merge conflict resolution:
-
-1. User opens PR: feature-branch → main
-2. Background worker runs trial merge:
-   git merge-base main feature-branch
-   git merge-tree $(merge-base) main feature-branch
-3. If conflict:
-   - Persist merge status and conflict metadata in the PR record.
-   - Optionally store a synthetic merge result in a hidden ref for fast inspection.
-   - UI shows "Resolve conflicts" with a 3-way diff (base, ours, theirs).
-   - User resolves in the web editor or locally with git fetch and git merge main.
-4. If clean merge:
-   - Cache diff HTML in Redis with a key derived from (base_sha, head_sha).
-   - Store the tested merge result metadata so the UI can render it without recomputing the merge on every page view.
-5. On "Merge" click:
-   - Branch protection checks run against the current base and head state.
-   - The storage tier performs a compare-and-swap ref update. A fast-forward or merge commit is created as required.
-   - A durable repository event triggers webhooks and downstream CI integrations asynchronously.
-6. Scale: diff computation is proportional to the changed-file set in the chosen implementation. Cache by (base_sha, head_sha) pair.`;
 
 export const content: ProblemContent = {
   slug: "107-code-hosting-platform-github",
@@ -500,7 +457,14 @@ export const content: ProblemContent = {
             <p>
               PR pages are read heavy, while merge computation can be reused for a given (base_sha, head_sha) pair. A background worker runs trial merges when the PR opens or the base branch advances. It caches clean diffs in Redis and records merge test state so the web UI does not block on git merge-tree.
             </p>
-            <CodeBlock language="text" code={mergeConflictFlow} />
+            <FlowList items={[
+              { title: "Open the pull request", children: "The user opens a PR from feature-branch to main." },
+              { title: "Run a trial merge", children: <>A background worker runs <code>git merge-base main feature-branch</code> and <code>git merge-tree $(merge-base) main feature-branch</code>.</> },
+              { title: "Handle conflicts", children: <>Persist merge status and conflict metadata in the PR record. Optionally store a synthetic merge result in a hidden ref for fast inspection. The UI shows <q>Resolve conflicts</q> with a 3-way diff of base, ours, and theirs. The user resolves in the web editor or locally with <code>git fetch</code> and <code>git merge main</code>.</> },
+              { title: "Cache a clean merge", children: <>Cache diff HTML in Redis with a key derived from <code>(base_sha, head_sha)</code>. Store the tested merge result metadata so the UI can render it without recomputing the merge on every page view.</> },
+              { title: "Merge", children: "On Merge click, run branch protection checks against the current base and head state. The storage tier performs a compare-and-swap ref update and creates a fast-forward or merge commit as required. A durable repository event triggers webhooks and downstream CI integrations asynchronously." },
+            ]} />
+            <p>Diff computation is proportional to the changed-file set in the chosen implementation. Cache by the <code>(base_sha, head_sha)</code> pair.</p>
           </section>
 
           <section>
@@ -550,12 +514,25 @@ export const content: ProblemContent = {
           <section>
             <h3>Git Clone / Fetch (Read)</h3>
             <p>Standard REST APIs serve pull requests and issues, while Git code transfer uses Git Smart HTTP or SSH so the protocol can negotiate and transfer only the object set required by the client.</p>
-            <CodeBlock language="text" code={gitCloneCommand} />
+            <CodeBlock language="bash" code="git clone https://github.com/user/repo.git" />
+            <FlowList items={[
+              { title: "Discover references", children: <>The client sends <code>GET /user/repo.git/info/refs?service=git-upload-pack</code>. The router authenticates the request and maps the repository to its storage shard. The Storage Node advertises references and capabilities for the repository.</> },
+              { title: "Negotiate and transfer", children: <>The client sends <code>POST /user/repo.git/git-upload-pack</code>, negotiating the objects it already has with <code>want &lt;commit-sha&gt;</code> and <code>have &lt;commit-sha&gt;</code> lines. The Storage Node traverses the reachable object graph and generates a packfile containing the negotiated objects, then streams it back over Git Smart HTTP.</> },
+            ]} />
+            <CodeBlock language="http" code={gitCloneRequests} />
+            <p>For SSH, the same upload-pack operation runs over the authenticated SSH channel rather than Smart HTTP.</p>
           </section>
 
           <section>
             <h3>Git Push (Write)</h3>
-            <CodeBlock language="text" code={gitPushCommand} />
+            <CodeBlock language="bash" code="git push origin main" />
+            <FlowList items={[
+              { title: "Receive the pack", children: "The client sends the git-receive-pack request with a stream containing new commits, trees, and blobs in a packfile, together with the requested ref update." },
+              { title: "Validate before publishing", children: "The Storage Node validates received objects in a quarantine area, verifies object and ref integrity, and checks branch protection policy before publishing the ref update. The branch ref update uses the expected old object ID as a compare-and-swap condition so two concurrent pushes cannot silently overwrite each other." },
+              { title: "Commit the ref update", children: "The authoritative ref update commits to the repository write quorum. A durable push event is recorded after the ref update and before downstream delivery is considered complete." },
+              { title: "Notify downstream systems", children: "Kafka consumers asynchronously trigger webhooks, pull request updates, and CI integrations." },
+            ]} />
+            <p>The push acknowledgment is tied to the authoritative repository commit point after the required write quorum is satisfied. Asynchronous consumers then propagate the change to secondary systems.</p>
           </section>
 
           <section>
@@ -575,7 +552,10 @@ export const content: ProblemContent = {
           <section>
             <h3>Git Object Data and Relational Metadata</h3>
             <p>A code hosting platform separates immutable Git object data in the storage tier from relational metadata in PostgreSQL. Refs, memberships, pull requests, and branch policy remain metadata even though they determine which Git objects are reachable.</p>
-            <CodeBlock language="text" code={gitDataModel} />
+            <h4>Git Object Storage (On Disk / Gitaly)</h4>
+            <CodeBlock language="cpp" code={gitObjectDataModel} />
+            <h4>Relational Metadata (PostgreSQL)</h4>
+            <CodeBlock language="sql" code={gitDataModel} />
           </section>
         </div>
       ),

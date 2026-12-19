@@ -223,39 +223,39 @@ const notifTemplatesSchema = `CREATE TABLE notification_templates (
     PRIMARY KEY (template_id, version, channel, language)
 );`;
 
-const kafkaEventDesign = `Topic: push_notifications
-  Partitions: 128
-  Partition key: user_id (preserves per-user delivery order)
-  Retention: 7 days
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `topics:
+  push_notifications:
+    partitions: 128
+    partition_key: user_id # preserves per-user delivery order
+    retention: 7 days
+    replication_factor: 3
+    min_insync_replicas: 2
+  email_notifications:
+    partitions: 64
+    partition_key: user_id
+    retention: 7 days
+  sms_notifications:
+    partitions: 32
+    partition_key: user_id
+    retention: 7 days
+  notification_status:
+    partitions: 32
+    partition_key: notification_id
+    retention: 30 days # delivery webhook audit trail
 
-Topic: email_notifications
-  Partitions: 64
-  Partition key: user_id
-  Retention: 7 days
+producer: Notification Service (executes validation, deduplication, and template rendering)
+event_schema: { notification_id, request_id, user_id, channel, template_id, priority, payload, created_at }
 
-Topic: sms_notifications
-  Partitions: 32
-  Partition key: user_id
-  Retention: 7 days
+consumer_groups:
+  push-workers: "Persistent HTTP/2 connection pooling to APNs and FCM"
+  email-workers: "SendGrid and AWS SES with automated circuit-breaker failover"
+  sms-workers: "Twilio and Nexmo with regional country routing"
+  status-tracker: "Streams delivery receipts into Cassandra and ClickHouse"
+  dlq: "{channel}_notifications-dlq after 3 retries, with lag alerts above 60s"
 
-Topic: notification_status
-  Partitions: 32
-  Partition key: notification_id
-  Retention: 30 days (delivery webhook audit trail)
-
-Producer: Notification Service (executes validation, deduplication, and template rendering)
-  Event schema: { notification_id, request_id, user_id, channel, template_id, priority, payload, created_at }
-
-Consumer groups (per channel pipeline):
-  1. push-workers: Persistent HTTP/2 connection pooling to APNs and FCM
-  2. email-workers: SendGrid and AWS SES with automated circuit-breaker failover
-  3. sms-workers: Twilio and Nexmo with regional country routing
-  4. status-tracker: Streams delivery receipts into Cassandra and ClickHouse
-  Dead Letter Queue: {channel}_notifications-dlq after 3 retries, with lag alerts above 60s
-
-Synchronous Hot Path: Validate request -> Redis deduplication on request_id -> Enqueue to channel topics -> Return 202 Accepted
-Asynchronous Delivery Path: Channel worker pools deliver to providers -> Delivery Tracker processes provider webhooks`;
+execution_paths:
+  synchronous: "Validate request -> Redis deduplication on request_id -> Enqueue to channel topics -> Return 202 Accepted"
+  asynchronous: "Channel worker pools deliver to providers -> Delivery Tracker processes provider webhooks"`;
 
 export const content: ProblemContent = {
   slug: "05-notification-system",
@@ -655,7 +655,7 @@ export const content: ProblemContent = {
             <p>
               The Kafka event bus schema and consumer group topology structure message flow across partitions and dead-letter queues:
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -742,19 +742,14 @@ export const content: ProblemContent = {
             <p>
               In-memory data structures enforce request deduplication windows and hourly token-bucket rate limits:
             </p>
-            <CodeBlock language="text" code={`# Deduplication key (expires after 24 hours)
-Key:   notif:dedup:{request_id}
-Value: 1
-TTL:   86400
-
-# Per-user hourly rate limiter counter
-Key:   notif:rate:{user_id}:{channel}:{hour}
-Value: integer counter (incremented via INCR)
-TTL:   3600
-
-# Active device tokens cache
-Key:   device_tokens:{user_id}
-Value: SET of serialized {device_token, platform, app_version, last_active}`} />
+            <ContentTable
+              headers={["Purpose", "Key", "Value and TTL"]}
+              rows={[
+                { purpose: "Deduplication key (expires after 24 hours)", key: "notif:dedup:{request_id}", value: "1; TTL: 86400" },
+                { purpose: "Per-user hourly rate limiter counter", key: "notif:rate:{user_id}:{channel}:{hour}", value: "Integer counter incremented via INCR; TTL: 3600" },
+                { purpose: "Active device tokens cache", key: "device_tokens:{user_id}", value: "SET of serialized {device_token, platform, app_version, last_active}" },
+              ]}
+            />
           </section>
         </div>
       ),
@@ -868,11 +863,15 @@ Value: SET of serialized {device_token, platform, app_version, last_active}`} />
             <p>
               Kafka topics are partitioned by priority tier, ensuring critical alerts receive immediate processing resources:
             </p>
-            <CodeBlock language="text" code={`Topic Priority Allocation:
-  notifications_critical: Dedicated non-batched worker pool with p99 delivery latency under 5 seconds
-  notifications_high:     Standard transactional processing for order updates and account changes
-  notifications_normal:   General activity alerts and social updates
-  notifications_low:      Batched marketing campaigns and periodic digest summaries`} />
+            <ContentTable
+              headers={["Topic", "Allocation"]}
+              rows={[
+                { topic: "notifications_critical", allocation: "Dedicated non-batched worker pool with p99 delivery latency under 5 seconds" },
+                { topic: "notifications_high", allocation: "Standard transactional processing for order updates and account changes" },
+                { topic: "notifications_normal", allocation: "General activity alerts and social updates" },
+                { topic: "notifications_low", allocation: "Batched marketing campaigns and periodic digest summaries" },
+              ]}
+            />
           </section>
 
           <section>

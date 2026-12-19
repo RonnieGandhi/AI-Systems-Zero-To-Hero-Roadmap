@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, coordinatorAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Target cluster generation rate", calculation: "Design target", value: "1M IDs/sec cluster-wide" },
@@ -641,15 +641,16 @@ export const content: ProblemContent = {
           <section>
             <h3>Custom Epoch Sizing and Migration Runbook</h3>
             <p>Using a custom epoch starting at a recent date extends the useful lifespan of the 41-bit timestamp field:</p>
-            <CodeBlock language="text" code={`Standard Unix Epoch:  1970-01-01 00:00:00 UTC (41 bits exhaust in September 2039)
-Custom Project Epoch:  2020-01-01 00:00:00 UTC = 1577836800000 ms
-
-Calculation: 2^41 milliseconds = 2,199,023,255,552 ms ≈ 69.73 years
-Lifespan Coverage: Valid through approximately year 2089
-
-Epoch Migration Strategy (Prior to 2089):
-1. Deploy v2 schema widening timestamp bits or re-basing to Epoch 2 (e.g., 2085-01-01 UTC).
-2. Use high-order format version bits to distinguish ID generations during rollover.`} />
+            <ContentTable headers={["Epoch", "Coverage"]} rows={[
+              { Epoch: "Standard Unix Epoch: 1970-01-01 00:00:00 UTC", Coverage: "41 bits exhaust in September 2039" },
+              { Epoch: "Custom Project Epoch: 2020-01-01 00:00:00 UTC = 1577836800000 ms", Coverage: "Valid through approximately year 2089" },
+            ]} />
+            <Formula>{String.raw`2^{41}\ \mathrm{milliseconds} = 2{,}199{,}023{,}255{,}552\ \mathrm{ms} \approx 69.73\ \mathrm{years}`}</Formula>
+            <p>Before 2089, migrate the epoch without mixing identifier generations:</p>
+            <FlowList items={[
+              { title: "Deploy the v2 schema.", children: "Widen timestamp bits or re-base to Epoch 2, for example 2085-01-01 UTC." },
+              { title: "Distinguish the generations.", children: "Use high-order format version bits during rollover." },
+            ]} />
           </section>
 
           <section>
@@ -798,7 +799,7 @@ Epoch Migration Strategy (Prior to 2089):
             <ul>
               <li>JavaScript numbers use IEEE 754 double-precision floating-point format, with a maximum safe integer limit of <code>Number.MAX_SAFE_INTEGER = 2^53 - 1 = 9,007,199,254,740,991</code>.</li>
               <li>A 64-bit integer can reach ~9.22 * 10^18. Parsing raw 64-bit numbers in JSON payloads in web browsers silently truncates the least significant digits, causing identifier corruption.</li>
-              <li>All web API gateways and JSON serialization layers must format 64-bit Snowflake IDs as <strong>quoted strings</strong> (e.g., <code>"1541815603606036480"</code>) when communicating with web or Node.js clients.</li>
+              <li>All web API gateways and JSON serialization layers must format 64-bit Snowflake IDs as <strong>quoted strings</strong> (e.g., <code>{`"1541815603606036480"`}</code>) when communicating with web or Node.js clients.</li>
             </ul>
           </section>
 

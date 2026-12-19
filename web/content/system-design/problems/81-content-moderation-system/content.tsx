@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FormulaList, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -32,28 +32,34 @@ const ftRows = [
   { concern: "Poison message or failing consumer", solution: "After 3 failed attempts a message goes to a dead letter queue and its item falls to human review, never to allow" },
 ];
 
-const kafkaEventDesign = `Request topics, one per modality so each pipeline scales on its own:
-  moderation-text    64 partitions, key content_id
-  moderation-image   32 partitions, key content_id
-  moderation-video   16 partitions, key content_id
-  Retention: 7 days
-  Partition counts follow consumer parallelism (GPU workers), not bytes.
-  A single topic keyed by content_type would use at most 4 partitions (4 key values).
+const kafkaEventDesign = `# Request topics: one per modality so each pipeline scales on its own.
+request_topics:
+  moderation-text: { partitions: 64, key: content_id }
+  moderation-image: { partitions: 32, key: content_id }
+  moderation-video: { partitions: 16, key: content_id }
+retention: 7 days
+# Partition counts follow consumer parallelism (GPU workers), not bytes.
+# A single topic keyed by content_type would use at most 4 partitions (4 key values).
 
-Decision topic:
-  moderation-decisions, 64 partitions, key content_id (one item's decisions stay ordered)
-  Producers: the three pipelines (automatic), the review tool (human), the appeals service
+decision_topic:
+  name: moderation-decisions
+  partitions: 64
+  key: content_id # one item's decisions stay ordered
+  producers:
+    - the three pipelines (automatic)
+    - the review tool (human)
+    - the appeals service
+  consumer_groups:
+    user-notification: removal reason, appeal link, statement of reasons
+    model-feedback: reviewer decisions into the weekly retrain set
+    strike-service: progressive enforcement (warn, restrict, ban)
+    analytics: ClickHouse precision, recall, review time, model drift
+  # Every consumer dedupes on decision_id because delivery is at least once.
 
-Consumer groups on moderation-decisions:
-  1. user-notification: removal reason, appeal link, statement of reasons
-  2. model-feedback: reviewer decisions into the weekly retrain set
-  3. strike-service: progressive enforcement (warn, restrict, ban)
-  4. analytics: ClickHouse precision, recall, review time, model drift
-  Every consumer dedupes on decision_id because delivery is at least once.
-
-DLQ: one per request topic, for example moderation-text-dlq
-  After 3 failed attempts a message moves to the DLQ and its item goes to human review.
-CSAM hash hits never use these queues. The upload gateway blocks them synchronously.`;
+dlq:
+  pattern: one per request topic, for example moderation-text-dlq
+  policy: After 3 failed attempts a message moves to the DLQ and its item goes to human review.
+# CSAM hash hits never use these queues. The upload gateway blocks them synchronously.`;
 
 export const content: ProblemContent = {
   slug: "81-content-moderation-system",
@@ -367,15 +373,13 @@ export const content: ProblemContent = {
           <p>
             Scores map to actions in three bands. Below 0.3 the item is allowed. At 0.9 or above it is auto-removed. Between 0.3 and 0.9 the item is uncertain. For text that band is first sent to the LLM stage (about 10% of text), and whatever is still uncertain goes to the human queue. Every decision is published to the moderation-decisions topic, where notification, retraining, strike and analytics consumers read it independently of the publish path.
           </p>
-          <CodeBlock language="text" code={`score < 0.3            allow, publish (or keep published)
-0.3 <= score < 0.9     uncertain: text goes to the LLM stage, then to human review if still uncertain
-score >= 0.9           auto-remove, notify user, add a strike
-Per-category overrides (see the policy table): CSAM at 0.5 hides and escalates,
-spam at 0.8, nudity at 0.85, hate speech at 0.9.
-
-While a case waits for a human:
-  severity 100 and above (CSAM, violence): hidden until decided
-  lower severity: stays visible with distribution limited`} />
+          <ContentTable headers={["Score band", "Action"]} rows={[
+            { "Score band": "score < 0.3", Action: "Allow, publish (or keep published)" },
+            { "Score band": "0.3 <= score < 0.9", Action: "Uncertain: text goes to the LLM stage, then to human review if still uncertain" },
+            { "Score band": "score >= 0.9", Action: "Auto-remove, notify user, add a strike" },
+          ]} />
+          <p>Per-category overrides (see the policy table) are CSAM at 0.5, which hides and escalates. Spam is at 0.8, nudity at 0.85 and hate speech at 0.9.</p>
+          <p><strong>While a case waits for a human:</strong> severity 100 and above (CSAM, violence) is hidden until decided. Lower severity stays visible with distribution limited.</p>
         </div>
       ),
     },
@@ -393,88 +397,70 @@ While a case waits for a human:
             <p>
               Text is the highest-volume path at about 6K items per second on average, and it is the only one that blocks publishing. Layers 1 and 2 settle about 90% of traffic in under 100 ms. The LLM in layer 3 runs only on the uncertain band, where context matters and a false positive would silence legitimate speech. A Bloom filter has false positives, so a filter hit is confirmed against the exact term list (see <Link prefetch={false} href="/system-design/core-concepts/26-bloom-filter" className="content-internal-link">Bloom Filter</Link>) before it counts.
             </p>
-            <CodeBlock language="text" code={`Layer 1: Keyword and regex filter (< 1 ms)
-  Normalize first: Unicode folding, leetspeak, zero-width characters
-  Bloom filter as a fast negative check, then Aho-Corasick for multi-pattern match
-  Catches: obvious slurs, known spam phrases
-
-Layer 2: ML text classifier (< 50 ms per batch)
-  Fine-tuned DistilBERT, multi-label: P(hate), P(harassment), P(spam), P(violence)
-  Batch of 32 texts on one GPU in about 50 ms = 1.5 ms per text, about 640 texts/s per GPU
-
-Layer 3: LLM analysis (< 2 s, only if the score is 0.3 to 0.9)
-  About 10% of text = 50M calls a day at an assumed $0.01 = $500K a day
-  Low-trust authors wait for it. Trusted authors publish and are taken down if it says remove.
-
-Layer 4: Context enrichment
-  Author history, thread context and community norms adjust the final score`} />
+            <FlowList items={[
+              { title: "Layer 1: Keyword and regex filter (< 1 ms).", children: "Normalize first with Unicode folding, leetspeak and zero-width characters. Use a Bloom filter as a fast negative check, then Aho-Corasick for multi-pattern match. This catches obvious slurs and known spam phrases." },
+              { title: "Layer 2: ML text classifier (< 50 ms per batch).", children: "Fine-tuned DistilBERT is multi-label: P(hate), P(harassment), P(spam), P(violence). A batch of 32 texts on one GPU takes about 50 ms, or 1.5 ms per text and about 640 texts/s per GPU." },
+              { title: "Layer 3: LLM analysis (< 2 s, only if the score is 0.3 to 0.9).", children: "About 10% of text means 50M calls a day at an assumed $0.01, or $500K a day. Low-trust authors wait for it. Trusted authors publish and are taken down if it says remove." },
+              { title: "Layer 4: Context enrichment.", children: "Author history, thread context and community norms adjust the final score." },
+            ]} />
           </section>
           <section>
             <h3>Image Moderation Pipeline</h3>
             <p>
               Images use a hash-first strategy. PhotoDNA matches against known CSAM hashes in under 10 ms, blocks the upload, and starts an NCMEC report without consuming any ML latency budget. Only after the hash check passes does the classifier score nudity, violence and hate symbols. OCR sends text embedded in memes through the text pipeline, which would otherwise be bypassed.
             </p>
-            <CodeBlock language="text" code={`Step 1: Hash matching with PhotoDNA or a similar perceptual hash (< 10 ms)
-  Compare against the known illegal content list (CSAM, terrorist content), held as an in-memory replica on every ingest node
-  Match found -> block immediately, preserve evidence, report to NCMEC
-
-Step 2: ML classification (about 200 ms)
-  EfficientNet or ResNet-50 fine-tuned on moderation data
-  P(nudity), P(violence), P(hate_symbol), P(drugs), P(gore)
-  If P(minor) > 0.5 AND P(nudity) > 0.5 -> hide and escalate to the CSAM team
-
-Step 3: OCR, then the text pipeline for any text in the image
-
-Step 4: Object detection (YOLO or Faster R-CNN)
-  Weapons and symbols associated with extremism`} />
+            <FlowList items={[
+              { title: "Hash match with PhotoDNA or a similar perceptual hash (< 10 ms).", children: "Compare against the known illegal content list (CSAM, terrorist content), held as an in-memory replica on every ingest node. A match blocks immediately, preserves evidence and reports to NCMEC." },
+              { title: "Run ML classification (about 200 ms).", children: <>Use EfficientNet or ResNet-50 fine-tuned on moderation data for P(nudity), P(violence), P(hate_symbol), P(drugs) and P(gore). If <Formula inline>{String.raw`P(\mathrm{minor}) > 0.5`}</Formula> and <Formula inline>{String.raw`P(\mathrm{nudity}) > 0.5`}</Formula>, hide and escalate to the CSAM team.</> },
+              { title: "Run OCR.", children: "Send any text in the image through the text pipeline." },
+              { title: "Run object detection.", children: "YOLO or Faster R-CNN detects weapons and symbols associated with extremism." },
+            ]} />
           </section>
           <section>
             <h3>Video Moderation Pipeline</h3>
             <p>
               A 10-minute video at 30 fps has 18,000 frames, which is far too many at 120 videos per second. The pipeline samples one key frame every 2 seconds, which is 300 frames, and scores 10 evenly spaced frames first. Only a flagged video is scored in full, so the mean is 39 frames per video (see the capacity table). The ingestion and chunking steps are similar to those in the <Link prefetch={false} href="/system-design/problems/60-video-transcoding-pipeline" className="content-internal-link">Video Transcoding Pipeline</Link>.
             </p>
-            <CodeBlock language="text" code={`Step 1: Extract key frames (every 2 s, plus scene changes) and the audio track
-  10-min video -> 300 frames + audio
-
-Step 2: First pass on 10 evenly spaced frames, in parallel
-  Clean (assumed 90% of videos) -> done, with a low-priority full scan later
-  Flagged (10%) -> score all 300 frames immediately
-  Mean = 0.9 x 10 + 0.1 x 300 = 39 frames per video
-
-Step 3: Audio
-  Speech-to-text (for example Whisper) -> text pipeline
-  Gunshot and scream detection, copyright fingerprint match`} />
+            <FlowList items={[
+              { title: "Extract key frames and audio.", children: "Sample every 2 s, plus scene changes, and extract the audio track. A 10-min video produces 300 frames plus audio." },
+              { title: "Run a first pass on 10 evenly spaced frames, in parallel.", children: "Clean videos (assumed 90%) are done, with a low-priority full scan later. Flagged videos (10%) score all 300 frames immediately." },
+              { title: "Process the audio.", children: "Speech-to-text (for example Whisper) feeds the text pipeline. Also run gunshot and scream detection and a copyright fingerprint match." },
+            ]} />
+            <Formula>{String.raw`\mathrm{mean} = 0.9 \times 10 + 0.1 \times 300 = 39\ \mathrm{frames\ per\ video}`}</Formula>
           </section>
           <section>
             <h3>Policy Engine: Regional Compliance</h3>
             <p>
               ML scores are raw probabilities, and the policy engine turns them into actions using jurisdiction-specific thresholds. The same hate speech score might auto-remove in Germany and only flag for review in the US. Removal also has a scope, so a geo-restricted removal hides the content where local law requires it and leaves it visible elsewhere.
             </p>
-            <CodeBlock language="text" code={`Policy rows are keyed by (region, content_type, violation_category, effective_from).
-Each row sets auto_remove_threshold (default 0.90), review_threshold (default 0.30) and removal scope.
-
-On a decision:
-  1. Take the model scores and the viewer or author region
-  2. Read the newest row whose effective_from has passed (cached, reloaded every 60 s)
-  3. Apply the thresholds, and store policy_version and model_version on the decision`} />
+            <p>Policy rows are keyed by <code>(region, content_type, violation_category, effective_from)</code>. Each row sets <code>auto_remove_threshold</code> (default 0.90), <code>review_threshold</code> (default 0.30) and removal scope.</p>
+            <FlowList items={[
+              { title: "Establish the decision context.", children: "Take the model scores and the viewer or author region." },
+              { title: "Select the effective policy.", children: <>Read the newest row whose <code>effective_from</code> has passed, from a cache reloaded every 60 s.</> },
+              { title: "Apply and audit.", children: <>Apply the thresholds, and store <code>policy_version</code> and <code>model_version</code> on the decision.</> },
+            ]} />
           </section>
           <section>
             <h3>Human Review Queue: Prioritization</h3>
             <p>
               Five million flagged items per day cannot be worked FIFO, since a spreading violent clip and a borderline spam post would compete for the same 15K reviewers. Priority weights severity, reach and time sensitivity, so the queue surfaces the harm that spreads fastest rather than the content that arrived first. Each category has its own sorted set, so reviewers pull only what matches their language and clearance.
             </p>
-            <CodeBlock language="text" code={`priority = severity x reach x time_sensitivity
+            <Formula>{String.raw`\mathrm{priority} = \mathrm{severity} \times \mathrm{reach} \times \mathrm{time\_sensitivity}`}</Formula>
+            <ContentTable headers={["Factor", "Weights"]} rows={[
+              { Factor: "severity", Weights: "CSAM 1000, Violence 100, Hate 50, Nudity 30, Spam 10" },
+              { Factor: "reach", Weights: "viral 10x, regular 1x, private 0.5x" },
+              { Factor: "time", Weights: "going viral 10x, steady 1x, old 0.5x" },
+              { Factor: "aging", Weights: "a case older than 24 h in the queue gets a rising boost, so spam cannot starve" },
+            ]} />
+            <CodeBlock language="redis" code={`# Enqueue
+ZADD review_queue:{category} {priority} {content_id}
 
-  severity: CSAM 1000, Violence 100, Hate 50, Nudity 30, Spam 10
-  reach: viral 10x, regular 1x, private 0.5x
-  time: going viral 10x, steady 1x, old 0.5x
-  aging: a case older than 24 h in the queue gets a rising boost, so spam cannot starve
+# Dequeue: run both commands in one Lua script so a crash cannot pop a case without leasing it
+ZPOPMAX review_queue:{category}
+HSET in_review {content_id} {reviewer, lease_expiry = now + 15 min}
 
-Enqueue:  ZADD review_queue:{category} {priority} {content_id}
-Dequeue:  ZPOPMAX review_queue:{category}, then HSET in_review {content_id} {reviewer, lease_expiry = now + 15 min}
-          (run both in one Lua script so a crash cannot pop a case without leasing it)
-Reaper:   every minute, return expired leases to the queue
-Recovery: rebuild the queue from PostgreSQL rows where final_decision IS NULL`} />
+# Reaper: every minute, return expired leases to the queue
+# Recovery: rebuild the queue from PostgreSQL rows where final_decision IS NULL`} />
           </section>
           <section>
             <h3>Appeals and Strikes</h3>
@@ -591,7 +577,7 @@ mod_score:{content_hash} -> JSON (scores), TTL 3600 (identical content is scored
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -608,16 +594,16 @@ mod_score:{content_hash} -> JSON (scores), TTL 3600 (identical content is scored
             <p>
               Suppose a terrorist attack is live-streamed and copies spread within minutes. Exact file hashes fail because every re-encode changes the bytes, so the playbook leans on perceptual hashes, embeddings and rate limits. The embedding step uses the nearest neighbor search described in <Link prefetch={false} href="/system-design/core-concepts/35-vector-embeddings-and-ann-search" className="content-internal-link">Vector Embeddings and Approximate Nearest Neighbor Search</Link>.
             </p>
-            <CodeBlock language="text" code={`Response playbook:
-  1. Confirm the first copy, then hash it (perceptual hash of frames and audio)
-  2. Push the hashes to the local replica on every ingest node (target 10 seconds)
-  3. Block uploads that match, and send near matches to the war room queue
-  4. Embed key frames and search for visually similar content (catches crops and overlays)
-  5. Keyword filters on titles and descriptions that mention the event
-  6. Rate limit uploads from new accounts
-  7. Human review in war room mode, with news coverage restored through appeals
-
-Prevention: shared industry hash databases (GIFCT for terrorist content, NCMEC lists for CSAM)`} />
+            <FlowList items={[
+              { title: "Confirm and hash the first copy.", children: "Use a perceptual hash of frames and audio." },
+              { title: "Distribute the hashes.", children: "Push them to the local replica on every ingest node, targeting 10 seconds." },
+              { title: "Stop matching uploads.", children: "Block uploads that match, and send near matches to the war room queue." },
+              { title: "Find visual variants.", children: "Embed key frames and search for visually similar content to catch crops and overlays." },
+              { title: "Filter event references.", children: "Apply keyword filters to titles and descriptions that mention the event." },
+              { title: "Limit new-account uploads.", children: "Rate limit uploads from new accounts." },
+              { title: "Review in war room mode.", children: "Use human review, with news coverage restored through appeals." },
+            ]} />
+            <p><strong>Prevention:</strong> use shared industry hash databases, including GIFCT for terrorist content and NCMEC lists for CSAM.</p>
           </section>
         </div>
       ),
@@ -669,56 +655,45 @@ Prevention: shared industry hash databases (GIFCT for terrorist content, NCMEC l
           <section>
             <h3>Pre-Publish vs Post-Publish Moderation</h3>
             <p>Moderation trades user experience against safety, balancing pre-publish blocking against the time harmful content stays visible after publishing.</p>
-            <CodeBlock language="text" code={`Pre-publish: moderate BEFORE content is visible
-  + Harmful content is never seen
-  - Adds latency: 100 ms for text (up to about 2 s while the LLM decides), 5 s for an image, 30 s for a video
-  Use for: new and low-trust accounts
-
-Post-publish: publish immediately, moderate async
-  + Zero added latency
-  - Harmful content is visible for seconds to minutes
-  Use for: accounts with a trust score above 0.8
-
-Hybrid (recommended):
-  New and low-trust accounts: pre-publish (stricter)
-  Established, high-trust accounts: post-publish (faster)
-  Text always runs the 100 ms sync check for everyone`} />
+            <ContentTable headers={["Strategy", "Benefit", "Cost", "Use for"]} rows={[
+              { Strategy: "Pre-publish: moderate BEFORE content is visible", Benefit: "Harmful content is never seen", Cost: "Adds latency: 100 ms for text (up to about 2 s while the LLM decides), 5 s for an image, 30 s for a video", "Use for": "New and low-trust accounts" },
+              { Strategy: "Post-publish: publish immediately, moderate async", Benefit: "Zero added latency", Cost: "Harmful content is visible for seconds to minutes", "Use for": "Accounts with a trust score above 0.8" },
+            ]} />
+            <p><strong>Hybrid (recommended):</strong> use pre-publish for new and low-trust accounts (stricter) and post-publish for established, high-trust accounts (faster). Text always runs the 100 ms sync check for everyone.</p>
           </section>
           <section>
             <h3>Model Accuracy vs Coverage (Precision and Recall)</h3>
             <p>
               Raising a threshold trades recall for precision. The curve below is illustrative, and every category gets its own action threshold. For CSAM the action is to hide and escalate rather than to remove, which keeps the cost of a false positive small.
             </p>
-            <CodeBlock language="text" code={`Illustrative curve for one classifier:
-  Threshold 0.95: precision 99%, recall 70%
-  Threshold 0.70: precision 85%, recall 95%
-
-Action thresholds per category:
-  CSAM: 0.50 (hide and escalate, maximize recall at all costs)
-  Spam: 0.80 (false positives acceptable)
-  Nudity: 0.85
-  Hate speech: 0.90 (context matters)
-
-Principle: the higher the harm of a false negative, the lower the threshold.`} />
+            <ContentTable headers={["Illustrative threshold", "Precision", "Recall"]} rows={[
+              { "Illustrative threshold": "0.95", Precision: "99%", Recall: "70%" },
+              { "Illustrative threshold": "0.70", Precision: "85%", Recall: "95%" },
+            ]} />
+            <ContentTable headers={["Category", "Action threshold and rationale"]} rows={[
+              { Category: "CSAM", "Action threshold and rationale": "0.50: hide and escalate, maximize recall at all costs" },
+              { Category: "Spam", "Action threshold and rationale": "0.80: false positives acceptable" },
+              { Category: "Nudity", "Action threshold and rationale": "0.85" },
+              { Category: "Hate speech", "Action threshold and rationale": "0.90: context matters" },
+            ]} />
+            <p><strong>Principle:</strong> the higher the harm of a false negative, the lower the threshold.</p>
           </section>
           <section>
             <h3>Cost of Moderation at Scale</h3>
             <p>
               Unit prices here are illustrative planning numbers. The point is the shape, which is that human review dominates and the LLM band is the main model lever.
             </p>
-            <CodeBlock language="text" code={`ML inference per day:
-  Text:   500M x $0.0001 = $50K
-  Images: 100M x $0.001  = $100K
-  Videos: 10M  x $0.01   = $100K
-  LLM band: 50M x $0.01  = $500K
-  Total ML: $750K/day = about $274M/year
-
-Human review: 15K reviewers x $15/hr x 8 hr = $1.8M/day = about $657M/year
-Total: about $2.55M/day = about $931M/year
-
-Without the cascade: the LLM on all 500M texts = $5M/day (about $1.8B/year) for text alone
-Levers: narrow the review band, cluster near-duplicates, auto-action low-severity categories
-with sampled audits, and cache scores for identical content (mod_score by content hash)`} />
+            <FormulaList items={[
+              { label: "Text", formula: String.raw`500\mathrm{M} \times \$0.0001 = \$50\mathrm{K\ per\ day}` },
+              { label: "Images", formula: String.raw`100\mathrm{M} \times \$0.001 = \$100\mathrm{K\ per\ day}` },
+              { label: "Videos", formula: String.raw`10\mathrm{M} \times \$0.01 = \$100\mathrm{K\ per\ day}` },
+              { label: "LLM band", formula: String.raw`50\mathrm{M} \times \$0.01 = \$500\mathrm{K\ per\ day}` },
+              { label: "Total ML", formula: String.raw`\$750\mathrm{K/day} \approx \$274\mathrm{M/year}` },
+              { label: "Human review", formula: String.raw`15\mathrm{K\ reviewers} \times \$15\mathrm{/hr} \times 8\mathrm{hr} = \$1.8\mathrm{M/day} \approx \$657\mathrm{M/year}` },
+              { label: "Total", formula: String.raw`\$2.55\mathrm{M/day} \approx \$931\mathrm{M/year}` },
+              { label: "Without the cascade", formula: String.raw`\mathrm{LLM\ on\ all\ }500\mathrm{M\ texts} = \$5\mathrm{M/day}\;(\approx \$1.8\mathrm{B/year})\ \mathrm{for\ text\ alone}` },
+            ]} />
+            <p><strong>Levers:</strong> narrow the review band, cluster near-duplicates, auto-action low-severity categories with sampled audits, and cache scores for identical content (<code>mod_score</code> by content hash).</p>
           </section>
         </div>
       ),

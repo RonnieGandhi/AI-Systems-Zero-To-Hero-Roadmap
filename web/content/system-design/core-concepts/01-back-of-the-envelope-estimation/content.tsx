@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, FlowList, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -191,7 +191,17 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: the diagram left to right. <strong>Step 1 (gather inputs):</strong> state DAU, actions per user per day, and average payload size. <strong>Step 2 (average QPS):</strong> divide daily volume by 86,400 and round aggressively. <strong>Step 3 (peak QPS):</strong> multiply by your peak factor of 3 to 10x and say both the average and the peak. <strong>Step 4 (size the app tier):</strong> divide peak QPS by roughly 1,000 QPS per server. <strong>Step 5 (storage and bandwidth):</strong> multiply daily write volume by bytes per record (and by the replication factor) for storage, and multiply peak QPS by bytes per response for egress bandwidth, then convert Gbps to GB/s before comparing to disk or NIC limits. <strong>Step 6 (add headroom):</strong> layer 30 to 50% buffer on top and call out the first component that breaks.</p>
+          <p>Work through the diagram from left to right, carrying each estimate into the next sizing decision.</p>
+          <FlowList
+            items={[
+              { title: "Gather inputs.", children: "State DAU, actions per user per day, and average payload size." },
+              { title: "Calculate average QPS.", children: "Divide daily volume by 86,400 and round aggressively." },
+              { title: "Calculate peak QPS.", children: "Multiply by your peak factor of 3 to 10x and say both the average and the peak." },
+              { title: "Size the app tier.", children: "Divide peak QPS by roughly 1,000 QPS per server." },
+              { title: "Estimate storage and bandwidth.", children: "Multiply daily write volume by bytes per record (and by the replication factor) for storage, and multiply peak QPS by bytes per response for egress bandwidth, then convert Gbps to GB/s before comparing to disk or NIC limits." },
+              { title: "Add headroom.", children: "Layer 30 to 50% buffer on top and call out the first component that breaks." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
 
           <div className="concept-subsection">
@@ -278,9 +288,9 @@ export const content: ConceptContent = {
           <div >
             <span className="font-bold text-accent-2 block mb-2">🎯 Think Estimation When:</span>
             <ul className="list-disc pl-4 space-y-1">
-              <li>The evaluator starts the interview with a scale metric (e.g., 'Design YouTube at 100M active daily users').</li>
+              <li>The evaluator starts the interview with a scale metric (e.g., &ldquo;Design YouTube at 100M active daily users&rdquo;).</li>
               <li>You must justify routing static media files away from primary databases to edge CDNs.</li>
-              <li>You need to decide whether a database table can fit completely inside a single Redis cache node's RAM.</li>
+              <li>You need to decide whether a database table can fit completely inside a single Redis cache node&apos;s RAM.</li>
             </ul>
           </div>
         </div>
@@ -304,7 +314,14 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <h3>Worked Example: Twitter Timeline Bandwidth (30s Speed Run)</h3>
           <p >Assumptions: 300M DAU, each user loads timeline 30x/day, returning 20 tweets per query. Average tweet JSON size = 2 KB.</p>
-          <CodeBlock language="text" code={"Daily Reads = 300M * 30 = 9 Billion Reads/day\nAverage Read QPS = 9B / 86,400 = ~104,166 QPS\nPeak QPS (5x multiplier) = ~520,833 QPS\nEgress Bandwidth = 520,833 QPS * 20 tweets * 2 KB = 20.8 GB/s (or ~166 Gbps)"} />
+          <FormulaList
+            items={[
+              { label: "Daily Reads", formula: String.raw`300\mathrm{M} \times 30 = 9\ \text{Billion Reads/day}` },
+              { label: "Average Read QPS", formula: String.raw`9\mathrm{B} / 86{,}400 \approx 104{,}166\ \mathrm{QPS}` },
+              { label: "Peak QPS (5x multiplier)", formula: String.raw`\approx 520{,}833\ \mathrm{QPS}` },
+              { label: "Egress Bandwidth", formula: String.raw`520{,}833\ \mathrm{QPS} \times 20\ \text{tweets} \times 2\ \mathrm{KB} = 20.8\ \mathrm{GB/s}\ (\text{or } \approx 166\ \mathrm{Gbps})` },
+            ]}
+          />
           <p ><strong>Design conclusion:</strong> ~20 GB/s egress cannot be served from database nodes directly. You need a geographically distributed CDN edge and precomputed Redis timelines to shield internal services.</p>
         </div>
       )

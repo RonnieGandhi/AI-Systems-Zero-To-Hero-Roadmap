@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Concurrent workflows", calculation: "Given capacity target", value: "100K" },
@@ -17,38 +17,23 @@ const capacityRows = [
   { metric: "History retention at sustained peak (30 days)", calculation: "~86 TB/day x 30", value: "~2.5 PB" },
 ];
 
-const durableExecution = `HOW THIS WORKS:
-  1. Worker replays event history:
-     Event 1: WorkflowExecutionStarted
-     Event 2: ActivityTaskScheduled (ChargeCard)
-     Event 3: ActivityTaskCompleted (result: {payment_id: "pay_123"})
-     Workflow execution paused, with history recorded up to here
-  2. Worker re-executes deterministic code: 
-     - the recorded ChargeCard result is consumed from history
-     - createShipment emits the NEW command
-  3. Worker returns command: ScheduleActivityTask(CreateShipment)
+const replayHistory = `Event 1: WorkflowExecutionStarted
+Event 2: ActivityTaskScheduled (ChargeCard)
+Event 3: ActivityTaskCompleted (result: {payment_id: "pay_123"})`;
 
-CRITICAL RULE: Workflow code must be DETERMINISTIC
-  No random(), no direct wall-clock reads, and no direct I/O calls
-  Use Temporal workflow APIs for time and signals. All external side effects execute through registered activities`;
-
-const eventHistory = `Every workflow execution is an append-only event log:
-
-  Event 1:  WorkflowExecutionStarted     {input: {orderId: "42"}}
-  Event 2:  WorkflowTaskScheduled
-  Event 3:  WorkflowTaskCompleted        {commands: [ScheduleActivity(ChargeCard)]}
-  Event 4:  ActivityTaskScheduled        {activityType: "ChargeCard"}
-  Event 5:  ActivityTaskStarted          {attempt: 1}
-  Event 6:  ActivityTaskCompleted        {result: {paymentId: "pay_123"}}
-  Event 7:  WorkflowTaskScheduled
-  Event 8:  WorkflowTaskCompleted        {commands: [ScheduleActivity(CreateShipment)]}
-  Event 9:  TimerStarted                 {duration: 30 days}
-  ...
-  Event 42: TimerFired
-  Event 43: WorkflowTaskCompleted        {commands: [CompleteWorkflow]}
-  Event 44: WorkflowExecutionCompleted   {result: {status: "success"}}
-
-This history is the authoritative logical workflow state. Execution metadata may still live in separate tables for indexing, leases, and task management.`;
+const eventHistory = `Event 1:  WorkflowExecutionStarted     {input: {orderId: "42"}}
+Event 2:  WorkflowTaskScheduled
+Event 3:  WorkflowTaskCompleted        {commands: [ScheduleActivity(ChargeCard)]}
+Event 4:  ActivityTaskScheduled        {activityType: "ChargeCard"}
+Event 5:  ActivityTaskStarted          {attempt: 1}
+Event 6:  ActivityTaskCompleted        {result: {paymentId: "pay_123"}}
+Event 7:  WorkflowTaskScheduled
+Event 8:  WorkflowTaskCompleted        {commands: [ScheduleActivity(CreateShipment)]}
+Event 9:  TimerStarted                 {duration: 30 days}
+...
+Event 42: TimerFired
+Event 43: WorkflowTaskCompleted        {commands: [CompleteWorkflow]}
+Event 44: WorkflowExecutionCompleted   {result: {status: "success"}}`;
 
 const sagaPattern = `// Problem: Book a trip = Flight + Hotel + Car Rental (3 services)
 
@@ -101,59 +86,19 @@ CREATE TABLE timers (
     PRIMARY KEY ((namespace_id, bucket), fire_time, workflow_id, timer_id)
 ) WITH CLUSTERING ORDER BY (fire_time ASC);`;
 
-const versioning = `Problem: 10,000 workflows running processOrder v1.
-  Deploy v2 (added new step). How to handle in flight v1 workflows?
+const versioning = `function processOrder(order) {
+  payment = executeActivity(ChargeCard, order)
 
-Solution: Temporal's getVersion()
-  function processOrder(order) {
-    payment = executeActivity(ChargeCard, order)
-    
-    version = workflow.getVersion("add-fraud-check", 1, 2)
-    if (version >= 2) {
-      executeActivity(FraudCheck, order)  // NEW step in v2
-    }
-    
-    shipment = executeActivity(CreateShipment, order)
+  version = workflow.getVersion("add-fraud-check", 1, 2)
+  if (version >= 2) {
+    executeActivity(FraudCheck, order)  // NEW step in v2
   }
 
-  In flight v1 workflows: getVersion returns 1 → skip FraudCheck
-  New workflows: getVersion returns 2 → run FraudCheck
-  
-  Eventually all v1 workflows complete, so you can remove the version check in v3`;
+  shipment = executeActivity(CreateShipment, order)
+}`;
 
-const activityIdempotency = `Workflow start idempotency:
-  1. Choose a stable workflow_id for the business operation (for example order-42).
-  2. Start the workflow with an explicit workflow-ID reuse/conflict policy.
-  3. If the client retries the same start request, reuse the same workflow_id so the server does not create duplicate business workflows.
-
-Activity idempotency:
-  Problem: Temporal guarantees at least once activity execution. If a worker crashes after the downstream side effect commits but before activity completion is recorded, Temporal may retry the activity.
-
-Idempotency Key Pattern:
-  1. Generate a stable key before calling the activity. NEVER include attempt_number because every retry must reuse the same key:
-     key = sha256(workflow_id + run_id + activity_id)
-  2. Pass key to downstream: POST /charge { idempotency_key: "abc123" }
-  3. Downstream stores (key -> result) for TTL=24h or for the maximum retry/recovery window, whichever is longer
-  4. Duplicate request returns the prior result with no duplicate side effect
-
-Non-retryable errors:
-  HTTP 400: non_retryable (retrying will not resolve the client error)
-  HTTP 503: retryable with exponential backoff (transient failure)`;
-
-const temporalVsOthers = `| Dimension | Temporal | Airflow | Step Functions |
-|---|---|---|---|
-| Execution model | Durable functions | DAG scheduler | State machine (JSON) |
-| Replay | Full event sourced replay | Re-run whole task | Re-drive from failed state |
-| Long-running | Timers up to years | Task timeout limits | Standard: up to 1 year |
-| Saga/compensation | Built-in via code | Manual compensation | Catch + rollback |
-| Developer model | Code (Go/Java/TS) | Python DAGs | Amazon States Language (JSON) |
-
-Temporal shines when:
-  1. The flow has more than three distinct steps across services
-  2. Steps require granular retry and compensation logic
-  3. The execution spans minutes to months with durable timers or human approval
-  4. You require complete audit visibility into every state transition
-  5. You want workflow logic written in real code rather than YAML configurations`;
+const activityKey = `key = sha256(workflow_id + run_id + activity_id)
+POST /charge { idempotency_key: "abc123" }`;
 
 const temporalApi = `interface OrderInput {
   orderId: string;
@@ -205,24 +150,20 @@ const result = await handle.result();`;
 
 
 
-const kafkaEventDesign = `Topic: workflow-visibility-events
-  Partitions: 64 (partition by workflow_id)
-  Events: WorkflowExecutionStarted, Completed, Failed, TimedOut, Cancelled
-  Retention: 30 days (ops dashboards + billing meter)
-  Producers: Temporal server components after the corresponding history append
-  Consumers: observability stack, SLA alerting, cost attribution
+const kafkaEventDesign = `workflow-visibility-events:
+  partitions: 64
+  partition_key: workflow_id
+  events: [WorkflowExecutionStarted, Completed, Failed, TimedOut, Cancelled]
+  retention: 30 days (ops dashboards + billing meter)
+  producers: Temporal server components after the corresponding history append
+  consumers: [observability stack, SLA alerting, cost attribution]
 
-Topic: activity-task-events
-  Purpose: External operational telemetry only, because worker task dispatch still uses Temporal task queues
-  Partitions: 128 (partition by task_queue)
-  Events: ActivityTaskScheduled, Started, Completed, Failed, TimedOut
-  Consumers: worker autoscaling, retry alerting, retry policy tuning
-
-Note: Temporal's source of truth is append-only event history in Cassandra or PostgreSQL,
-  not Kafka. Kafka fans out visibility signals to external systems only.
-
-Start workflow: Client -> Frontend -> history write -> return run_id (< 100ms target)
-  Workers poll task queues. Activity side effects run outside workflow code and are isolated from deterministic workflow replay`;
+activity-task-events:
+  purpose: External operational telemetry only, because worker task dispatch still uses Temporal task queues
+  partitions: 128
+  partition_key: task_queue
+  events: [ActivityTaskScheduled, Started, Completed, Failed, TimedOut]
+  consumers: [worker autoscaling, retry alerting, retry policy tuning]`;
 
 export const content: ProblemContent = {
   slug: "103-workflow-orchestration-temporal",
@@ -516,13 +457,21 @@ export const content: ProblemContent = {
   }
   // On crash: Temporal replays history, returns the recorded ChargeCard result,
   // and resumes execution at step 2 without re-running the completed activity}`} />
-            <CodeBlock language="text" code={durableExecution} />
+            <FlowList items={[
+              { title: "Replay the recorded history", children: <>The worker replays the event history shown below. Workflow execution paused after the recorded <code>ChargeCard</code> result.</> },
+              { title: "Re-execute deterministic code", children: <>The recorded <code>ChargeCard</code> result is consumed from history, while <code>createShipment</code> emits the new command.</> },
+              { title: "Schedule the next activity", children: <>The worker returns <code>ScheduleActivityTask(CreateShipment)</code>.</> },
+            ]} />
+            <CodeBlock language="jsonl" code={replayHistory} />
+            <p><strong>Critical rule:</strong> Workflow code must be deterministic. Do not use <code>random()</code>, direct wall-clock reads, or direct I/O calls. Use Temporal workflow APIs for time and signals. All external side effects execute through registered activities.</p>
           </section>
 
           <section>
             <h3>Event History (Event-Sourced State)</h3>
             <p>The event history is the authoritative workflow state. Separate execution metadata can still support indexing, task management, and leases. Show a concrete event sequence so your interviewer sees replay mechanics rather than an abstract concept.</p>
-            <CodeBlock language="text" code={eventHistory} />
+            <p>Every workflow execution is an append-only event log:</p>
+            <CodeBlock language="jsonl" code={eventHistory} />
+            <p>This history is the authoritative logical workflow state. Execution metadata may still live in separate tables for indexing, leases, and task management.</p>
           </section>
 
           <section>
@@ -552,12 +501,34 @@ export const content: ProblemContent = {
           <section>
             <h3>Activity Idempotency (At-Least-Once Delivery)</h3>
             <p>Activities execute at least once by design. Idempotency keys must remain stable across retries rather than incorporating attempt numbers, which would otherwise cause duplicate operations.</p>
-            <CodeBlock language="text" code={activityIdempotency} />
+            <h4>Workflow Start Idempotency</h4>
+            <FlowList items={[
+              { title: "Choose stable identity", children: <>Choose a stable <code>workflow_id</code> for the business operation, for example <code>order-42</code>.</> },
+              { title: "Set reuse behavior", children: "Start the workflow with an explicit workflow-ID reuse/conflict policy." },
+              { title: "Retry safely", children: <>If the client retries the same start request, reuse the same <code>workflow_id</code> so the server does not create duplicate business workflows.</> },
+            ]} />
+            <p>Temporal guarantees at least once activity execution. If a worker crashes after the downstream side effect commits but before activity completion is recorded, Temporal may retry the activity.</p>
+            <FlowList items={[
+              { title: "Generate a stable key", children: <>Generate the key before calling the activity. Never include <code>attempt_number</code> because every retry must reuse the same key.</> },
+              { title: "Pass the key downstream", children: "Send the idempotency key with the charge request." },
+              { title: "Store the result", children: <>Downstream stores the key and result for TTL=24h or for the maximum retry/recovery window, whichever is longer.</> },
+              { title: "Deduplicate retries", children: "A duplicate request returns the prior result with no duplicate side effect." },
+            ]} />
+            <CodeBlock language="http" code={activityKey} />
+            <ContentTable
+              headers={["Response", "Retry Behavior"]}
+              rows={[
+                { response: "HTTP 400", retryBehavior: "non_retryable because retrying will not resolve the client error" },
+                { response: "HTTP 503", retryBehavior: "Retryable with exponential backoff because it is a transient failure" },
+              ]}
+            />
           </section>
           <section>
             <h3>Visibility Events (Kafka Fan-out)</h3>
             <p>Kafka is used for visibility fan-out rather than workflow durability. The append-only workflow history is the authoritative source of truth, so be careful not to conflate messaging queues with orchestration state. Learn more about queuing mechanics in <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queue Fundamentals</Link>.</p>
             <CodeBlock language="yaml" code={kafkaEventDesign} />
+            <p>Temporal&apos;s source of truth is append-only event history in Cassandra or PostgreSQL, not Kafka. Kafka fans out visibility signals to external systems only.</p>
+            <p>Starting a workflow goes from Client to Frontend to history write, then returns <code>run_id</code> with a &lt; 100ms target. Workers poll task queues. Activity side effects run outside workflow code and are isolated from deterministic workflow replay.</p>
           </section>
 
         </div>
@@ -577,15 +548,20 @@ export const content: ProblemContent = {
           <section>
             <h3>Temporal Server gRPC API</h3>
             <p>The server exposes workflow lifecycle and task polling operations over gRPC. Signals become durable workflow events, while Queries are read-only state reads that do not change workflow history. Application developers normally use the language SDK rather than calling these APIs directly.</p>
-            <CodeBlock language="text" code={`StartWorkflowExecution          Start new workflow
-SignalWorkflowExecution         Send signal
-QueryWorkflow                   Query state
-TerminateWorkflowExecution      Force-terminate
-RequestCancelWorkflowExecution  Request graceful cancellation
-ListWorkflowExecutions          Search via visibility
-GetWorkflowExecutionHistory     Full event history
-PollWorkflowTaskQueue           Worker long-poll for workflow
-PollActivityTaskQueue           Worker long-poll for activities`} />
+            <ContentTable
+              headers={["gRPC Method", "Purpose"]}
+              rows={[
+                { grpcMethod: "StartWorkflowExecution", purpose: "Start a new workflow" },
+                { grpcMethod: "SignalWorkflowExecution", purpose: "Send a signal" },
+                { grpcMethod: "QueryWorkflow", purpose: "Query state" },
+                { grpcMethod: "TerminateWorkflowExecution", purpose: "Force-terminate" },
+                { grpcMethod: "RequestCancelWorkflowExecution", purpose: "Request graceful cancellation" },
+                { grpcMethod: "ListWorkflowExecutions", purpose: "Search via visibility" },
+                { grpcMethod: "GetWorkflowExecutionHistory", purpose: "Retrieve the full event history" },
+                { grpcMethod: "PollWorkflowTaskQueue", purpose: "Worker long-poll for workflow tasks" },
+                { grpcMethod: "PollActivityTaskQueue", purpose: "Worker long-poll for activities" },
+              ]}
+            />
           </section>
 
         </div>
@@ -694,12 +670,31 @@ PollActivityTaskQueue           Worker long-poll for activities`} />
         <div className="stack-md">
           <section>
             <h3>Temporal vs Airflow vs AWS Step Functions</h3>
-            <CodeBlock language="text" code={temporalVsOthers} />
+            <ContentTable
+              headers={["Dimension", "Temporal", "Airflow", "Step Functions"]}
+              rows={[
+                { dimension: "Execution model", temporal: "Durable functions", airflow: "DAG scheduler", stepFunctions: "State machine (JSON)" },
+                { dimension: "Replay", temporal: "Full event sourced replay", airflow: "Re-run whole task", stepFunctions: "Re-drive from failed state" },
+                { dimension: "Long-running", temporal: "Timers up to years", airflow: "Task timeout limits", stepFunctions: "Standard: up to 1 year" },
+                { dimension: "Saga/compensation", temporal: "Built-in via code", airflow: "Manual compensation", stepFunctions: "Catch + rollback" },
+                { dimension: "Developer model", temporal: "Code (Go/Java/TS)", airflow: "Python DAGs", stepFunctions: "Amazon States Language (JSON)" },
+              ]}
+            />
+            <p>Temporal shines when:</p>
+            <ul>
+              <li>The flow has more than three distinct steps across services.</li>
+              <li>Steps require granular retry and compensation logic.</li>
+              <li>The execution spans minutes to months with durable timers or human approval.</li>
+              <li>You require complete audit visibility into every state transition.</li>
+              <li>You want workflow logic written in real code rather than YAML configurations.</li>
+            </ul>
           </section>
 
           <section>
             <h3>Workflow Versioning for Zero Downtime Deploys</h3>
-            <CodeBlock language="text" code={versioning} />
+            <p>Suppose 10,000 workflows are running <code>processOrder</code> v1 and v2 adds a new step. Temporal&apos;s <code>getVersion()</code> handles the in flight v1 workflows:</p>
+            <CodeBlock language="javascript" code={versioning} />
+            <p>In flight v1 workflows get version 1 and skip <code>FraudCheck</code>. New workflows get version 2 and run <code>FraudCheck</code>. Eventually all v1 workflows complete, so you can remove the version check in v3.</p>
           </section>
 
           <section>

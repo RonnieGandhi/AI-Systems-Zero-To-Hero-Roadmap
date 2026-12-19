@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula } from "@/content/components";
 
 const capacityRows = [
   { metric: "Baseline users", calculation: "Given in prompt", value: "100M" },
@@ -76,18 +76,6 @@ routing:
     topic: user-events-dlq
     alert_condition: feature_updater consumer lag exceeds 120 seconds
     policy: Retry bounded transient failures first, sending only malformed or persistently unprocessable events to the DLQ`;
-
-const threeStagePipelineText = `1. Candidate Generation (ANN Retrieval): ~3,000 candidates in ~30ms
-   Two-Tower Model: dot_product(user_embedding, item_embeddings) via HNSW in Faiss
-   Scale: Filters 100M catalog items down to top candidates
-   Latency note: The vector index lookup itself can complete in ~5-10ms, while ~30ms represents the end-to-end candidate-generation budget including feature preparation, filtering, and service overhead
-
-2. Ranking (Deep Neural Network): ~500 items ranked in ~40ms representative target via GPU batch inference
-   Serving capacity: The ranking tier can score batches of up to ~5,000 items in the stated benchmark, whereas this request path ranks the selected 500 candidates returned after retrieval and eligibility filtering
-   Scoring: Evaluates ~200 real time and batch features per (user, item) pair
-
-3. Re-ranking (Business Rules): Top 20 items selected in ~10ms
-   Enforcement: Deduplication, category diversity, exploration injection, and eligibility checks for inventory, region, policy, and other catalog constraints`;
 
 const twoTowerDesign = `tower_1_user_encoder:
   inputs:
@@ -829,7 +817,12 @@ export const content: ProblemContent = {
             <p>
               The recommendation workflow cascades through candidate generation, deep neural network scoring, and business rule filtering to balance low latency with precision:
             </p>
-            <CodeBlock language="text" code={threeStagePipelineText} />
+            <FlowList items={[
+              { title: "Candidate Generation (ANN Retrieval): ~3,000 candidates in ~30ms.", children: <>The Two-Tower Model filters 100M catalog items down to top candidates. The vector index lookup itself can complete in ~5-10ms, while ~30ms represents the end-to-end candidate-generation budget including feature preparation, filtering, and service overhead.</> },
+              { title: "Ranking (Deep Neural Network): ~500 items ranked in ~40ms representative target via GPU batch inference.", children: <>The ranking tier can score batches of up to ~5,000 items in the stated benchmark, whereas this request path ranks the selected 500 candidates returned after retrieval and eligibility filtering. Scoring evaluates ~200 real time and batch features per (user, item) pair.</> },
+              { title: "Re-ranking (Business Rules): Top 20 items selected in ~10ms.", children: <>Enforcement covers deduplication, category diversity, exploration injection, and eligibility checks for inventory, region, policy, and other catalog constraints.</> },
+            ]} />
+            <Formula>{String.raw`\mathrm{similarity} = \mathrm{dot\_product}(\mathrm{user\_embedding}, \mathrm{item\_embeddings})\quad \mathrm{via\ HNSW\ in\ Faiss}`}</Formula>
           </section>
         </div>
       ),
@@ -918,7 +911,7 @@ export const content: ProblemContent = {
             <p>
               Amazon S3 stores versioned retrieval and ranking model artifacts, frozen neural graph checkpoints, and precomputed collaborative filtering embeddings produced by offline training pipelines:
             </p>
-            <CodeBlock language="text" code={modelArtifactsTree} />
+            <CodeBlock language="yaml" code={modelArtifactsTree} />
           </section>
 
           <section>

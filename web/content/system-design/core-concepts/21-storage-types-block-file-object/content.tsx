@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -145,7 +145,15 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: data placement. <strong>Step 1 (hot structured):</strong> block storage (EBS) attached to DB servers for low-latency random I/O. <strong>Step 2 (shared files):</strong> NFS or EFS when multiple nodes need POSIX paths. <strong>Step 3 (blobs):</strong> an object store (S3) for images, video, and backups over HTTP GET and PUT, with 11-nines durability. <strong>Step 4 (lifecycle):</strong> tier cold data to Glacier, and state the retrieval-latency trade-off.</p>
+          <p>Place each data class on the storage tier that matches its access pattern.</p>
+          <FlowList
+            items={[
+              { title: "Hot structured data", children: "Attach block storage (EBS) to DB servers for low-latency random I/O." },
+              { title: "Shared files", children: "Use NFS or EFS when multiple nodes need POSIX paths." },
+              { title: "Blobs", children: "Use an object store (S3) for images, video, and backups over HTTP GET and PUT, with 11-nines durability." },
+              { title: "Lifecycle", children: "Tier cold data to Glacier, and state the retrieval-latency trade-off." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
         
           <div className="concept-subsection">

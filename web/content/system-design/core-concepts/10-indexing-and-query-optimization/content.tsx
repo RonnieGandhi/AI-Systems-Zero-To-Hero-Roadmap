@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -166,7 +166,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: the query path. <strong>Step 1 (parse):</strong> SQL arrives at the optimizer. <strong>Step 2 (plan):</strong> the optimizer chooses an index seek or a sequential scan based on selectivity and stats. <strong>Step 3 (index seek):</strong> a B-tree traversal to matching rows runs in O(log n) instead of O(n). <strong>Step 4 (covering index):</strong> if all SELECT columns live in the index, skip the heap fetch. <strong>Step 5 (write path):</strong> every INSERT and UPDATE maintains index pages, so name the write amplification.</p>
+          <p>Trace a query from parsing through index selection, while accounting for the write cost of maintaining indexes.</p>
+          <FlowList
+            items={[
+              { title: "Parse.", children: "SQL arrives at the optimizer." },
+              { title: "Plan.", children: "The optimizer chooses an index seek or a sequential scan based on selectivity and stats." },
+              { title: "Seek through the index.", children: <>A B-tree traversal to matching rows runs in <code>O(log n)</code> instead of <code>O(n)</code>.</> },
+              { title: "Use a covering index.", children: <>If all <code>SELECT</code> columns live in the index, skip the heap fetch.</> },
+              { title: "Account for the write path.", children: <>Every <code>INSERT</code> and <code>UPDATE</code> maintains index pages, so name the write amplification.</> },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
         </div>
       )

@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Total data cached", calculation: "Given working set assumption", value: "10 TB" },
@@ -395,10 +395,14 @@ export const content: ProblemContent = {
               <li><strong>Use Cases</strong>: Highest-frequency keys including dynamic configuration flags, active user sessions, and viral product catalog entries.</li>
               <li><strong>Architectural Trade-off</strong>: Each application server maintains an isolated L1 cache, meaning updates can leave different instances returning divergent values until the short TTL expires. This eventual consistency is acceptable for read-heavy catalog data, but unsuitable for linearizable data models.</li>
             </ul>
-            <CodeBlock language="text" code={`Request flow:
-  1. Check L1 in-process cache. On hit, return value immediately (< 0.1ms)
-  2. On L1 miss, check L2 distributed cache (Redis): on hit, return value and backfill L1 (< 1ms)
-  3. On L2 miss, read from primary database: return value, populate L2, and backfill L1 (5-50ms)`} />
+            <p>The request flow proceeds through the cache tiers:</p>
+            <FlowList
+              items={[
+                { title: "Check L1 in-process cache", children: "On hit, return the value immediately (< 0.1ms)." },
+                { title: "On L1 miss, check L2 distributed cache (Redis)", children: "On hit, return the value and backfill L1 (< 1ms)." },
+                { title: "On L2 miss, read from primary database", children: "Return the value, populate L2, and backfill L1 (5-50ms)." },
+              ]}
+            />
           </section>
 
           <section>
@@ -437,11 +441,19 @@ export const content: ProblemContent = {
             <p>
               To prevent hash skew where uneven node distribution creates hot shards, each physical node is assigned 100 to 200 virtual node positions distributed evenly across the ring. Virtual nodes smooth out key density across the cluster, ensuring that when a physical host fails, its workload disperses across multiple surviving servers rather than concentrating onto a single neighbor.
             </p>
-            <CodeBlock language="text" code={`Ring positions:
-  vnode_A1: 1000    vnode_B1: 2500    vnode_A2: 5000
-  vnode_C1: 6000    vnode_B2: 7500    vnode_C2: 9000
-  
-  Key "user:123" hashes to 3000 -> assigned to vnode_A2 (position 5000)`} />
+            <ContentTable
+              caption="Ring positions"
+              headers={["Virtual node", "Position"]}
+              rows={[
+                { vnode: "vnode_A1", position: "1000" },
+                { vnode: "vnode_B1", position: "2500" },
+                { vnode: "vnode_A2", position: "5000" },
+                { vnode: "vnode_C1", position: "6000" },
+                { vnode: "vnode_B2", position: "7500" },
+                { vnode: "vnode_C2", position: "9000" },
+              ]}
+            />
+            <p>Key <code>user:123</code> hashes to 3000 and is assigned to <code>vnode_A2</code> at position 5000.</p>
           </section>
 
           <section>
@@ -630,7 +642,7 @@ export interface CacheClient {
             <p>
               In-memory cache entries store raw values alongside eviction metadata, timestamp tracking, and doubly linked list pointers:
             </p>
-            <CodeBlock language="text" code={`struct CacheEntry {
+            <CodeBlock language="c" code={`struct CacheEntry {
     char *key;              // pointer to key string
     char *value;            // pointer to value (or embedded for small values)
     uint32_t key_length;    // 4 bytes
@@ -648,26 +660,33 @@ export interface CacheClient {
             <p>
               Memcached organizes memory into pre-allocated slab pages divided into uniform chunk sizes to eliminate external heap fragmentation:
             </p>
-            <CodeBlock language="text" code={`Slab Classes:
-  Class 1:  64-byte chunks   (allocated for values <= 64 bytes)
-  Class 2:  128-byte chunks  (allocated for values <= 128 bytes)
-  Class 3:  256-byte chunks  (allocated for values <= 256 bytes)
-  Class 4:  512-byte chunks  (allocated for values <= 512 bytes)
-  Class 5:  1 KB chunks      (allocated for values <= 1024 bytes)
-  ...
-  Class 20: 1 MB chunks      (maximum single-item cache payload)
-
-Each slab page = 1 MB, divided into uniform chunks of the corresponding class size`} />
+            <ContentTable
+              headers={["Slab class", "Chunk size", "Allocation"]}
+              rows={[
+                { class: "Class 1", size: "64-byte chunks", allocation: "Allocated for values <= 64 bytes" },
+                { class: "Class 2", size: "128-byte chunks", allocation: "Allocated for values <= 128 bytes" },
+                { class: "Class 3", size: "256-byte chunks", allocation: "Allocated for values <= 256 bytes" },
+                { class: "Class 4", size: "512-byte chunks", allocation: "Allocated for values <= 512 bytes" },
+                { class: "Class 5", size: "1 KB chunks", allocation: "Allocated for values <= 1024 bytes" },
+                { class: "...", size: "...", allocation: "..." },
+                { class: "Class 20", size: "1 MB chunks", allocation: "Maximum single-item cache payload" },
+              ]}
+            />
+            <p>Each slab page is 1 MB, divided into uniform chunks of the corresponding class size.</p>
           </section>
           <section>
             <h3>Cluster Slot Mapping</h3>
             <p>
               Redis Cluster assigns 16,384 slots across master instances with asynchronous replication to dedicated secondary nodes:
             </p>
-            <CodeBlock language="text" code={`Slot Range    Master Node    Replica Node
-0 - 5460      Node A         Node A'
-5461 - 10922  Node B         Node B'
-10923 - 16383 Node C         Node C'`} />
+            <ContentTable
+              headers={["Slot Range", "Master Node", "Replica Node"]}
+              rows={[
+                { range: "0 - 5460", master: "Node A", replica: "Node A'" },
+                { range: "5461 - 10922", master: "Node B", replica: "Node B'" },
+                { range: "10923 - 16383", master: "Node C", replica: "Node C'" },
+              ]}
+            />
           </section>
         </div>
       ),
@@ -752,10 +771,15 @@ Each slab page = 1 MB, divided into uniform chunks of the corresponding class si
             <p>
               Layered caching tiers balance latency and capacity across process memory, distributed nodes, and persistent storage:
             </p>
-            <CodeBlock language="text" code={`Tier 1 (In-Process Cache: Caffeine/Guava):   < 0.1 ms latency, ~100 MB heap allocation
-Tier 2 (Distributed Cache: Redis Cluster):    ~1-5 ms latency, ~10-100 GB RAM allocation
-Tier 3 (Edge Delivery: Regional CDN):         ~10-50 ms latency
-Tier 4 (Primary Persistent Store: Database):  ~10-100 ms latency`} />
+            <ContentTable
+              headers={["Tier", "Technology", "Latency", "Allocation"]}
+              rows={[
+                { tier: "Tier 1", technology: "In-Process Cache: Caffeine/Guava", latency: "< 0.1 ms", allocation: "~100 MB heap allocation" },
+                { tier: "Tier 2", technology: "Distributed Cache: Redis Cluster", latency: "~1-5 ms", allocation: "~10-100 GB RAM allocation" },
+                { tier: "Tier 3", technology: "Edge Delivery: Regional CDN", latency: "~10-50 ms", allocation: "n/a" },
+                { tier: "Tier 4", technology: "Primary Persistent Store: Database", latency: "~10-100 ms", allocation: "n/a" },
+              ]}
+            />
           </section>
 
           <section>
@@ -863,42 +887,49 @@ Tier 4 (Primary Persistent Store: Database):  ~10-100 ms latency`} />
             <p>
               Selecting how writes interact with cache and persistent storage represents the central architectural choice in cache system design:
             </p>
-            <CodeBlock language="text" code={`Cache-Aside (Lazy Loading) ⭐ (Most Common):
-  Read:  App checks cache, and on a miss reads DB, writes to cache, and returns value
-  Write: App writes to DB, then invalidates the cache entry or relies on TTL expiration
-  
-  ✓ Simple to implement and maintain
-  ✓ Only requested data is cached (no unused records consuming memory)
-  ✓ Cache failure doesn't prevent reads, although fallback reads are slower
-  ✗ First request is always a cache miss (cold-start penalty)
-  ✗ Data can become temporarily stale if DB updates occur without prompt invalidation
-  Best for: General purpose caching across the majority of web applications
+            <h4>Cache-Aside (Lazy Loading) ⭐ (Most Common)</h4>
+            <p>
+              <strong>Read:</strong> The app checks cache, and on a miss reads the DB, writes to cache, and returns the value. <strong>Write:</strong> The app writes to the DB, then invalidates the cache entry or relies on TTL expiration.
+            </p>
+            <ul>
+              <li>✓ Simple to implement and maintain.</li>
+              <li>✓ Only requested data is cached (no unused records consuming memory).</li>
+              <li>✓ Cache failure doesn&apos;t prevent reads, although fallback reads are slower.</li>
+              <li>✗ First request is always a cache miss (cold-start penalty).</li>
+              <li>✗ Data can become temporarily stale if DB updates occur without prompt invalidation.</li>
+            </ul>
+            <p><strong>Best for:</strong> General purpose caching across the majority of web applications.</p>
 
-Write-Through:
-  Write: App writes to cache, which synchronously writes to DB before returning
-  Read:  Served directly from cache when it reflects the latest committed state
-  
-  ✓ Cache reflects the committed write before the operation returns when the cache is the write path
-  ✓ Read operations are consistently fast
-  ✗ Every write incurs extra latency from cache and DB operations
-  ✗ Newly written data may never be read, wasting cache capacity
-  Best for: Read-heavy workloads that need a stronger consistency model and can tolerate higher write latency
+            <h4>Write-Through</h4>
+            <p>
+              <strong>Write:</strong> The app writes to cache, which synchronously writes to the DB before returning. <strong>Read:</strong> Requests are served directly from cache when it reflects the latest committed state.
+            </p>
+            <ul>
+              <li>✓ Cache reflects the committed write before the operation returns when the cache is the write path.</li>
+              <li>✓ Read operations are consistently fast.</li>
+              <li>✗ Every write incurs extra latency from cache and DB operations.</li>
+              <li>✗ Newly written data may never be read, wasting cache capacity.</li>
+            </ul>
+            <p><strong>Best for:</strong> Read-heavy workloads that need a stronger consistency model and can tolerate higher write latency.</p>
 
-Write-Behind (Write-Back):
-  Write: App writes to cache, returns immediately, and cache flushes asynchronously to DB
-  
-  ✓ Lowest write latency (acknowledges as soon as memory write succeeds)
-  ✓ Can batch DB writes (1000 cache writes aggregated into 1 bulk DB insert)
-  ✗ DATA LOSS risk: if cache crashes before async flush, uncommitted updates are lost
-  ✗ Complex failure recovery and dual-write reconciliation
-  Best for: Write-heavy workloads where minor data loss is acceptable (activity counters, view metrics)
+            <h4>Write-Behind (Write-Back)</h4>
+            <p><strong>Write:</strong> The app writes to cache, returns immediately, and the cache flushes asynchronously to the DB.</p>
+            <ul>
+              <li>✓ Lowest write latency (acknowledges as soon as memory write succeeds).</li>
+              <li>✓ Can batch DB writes (1000 cache writes aggregated into 1 bulk DB insert).</li>
+              <li>✗ DATA LOSS risk: if cache crashes before async flush, uncommitted updates are lost.</li>
+              <li>✗ Complex failure recovery and dual-write reconciliation.</li>
+            </ul>
+            <p><strong>Best for:</strong> Write-heavy workloads where minor data loss is acceptable (activity counters, view metrics).</p>
 
-Read-Through:
-  Read:  App reads from cache, which auto-fetches from DB on a miss and returns value
-  (Similar to cache-aside, but the cache layer encapsulates the DB fetch logic)
-  
-  ✓ Application client code is simplified
-  ✗ Cache layer must maintain DB connection drivers and query logic (tight coupling)`} />
+            <h4>Read-Through</h4>
+            <p>
+              <strong>Read:</strong> The app reads from cache, which auto-fetches from the DB on a miss and returns the value. This is similar to cache-aside, but the cache layer encapsulates the DB fetch logic.
+            </p>
+            <ul>
+              <li>✓ Application client code is simplified.</li>
+              <li>✗ Cache layer must maintain DB connection drivers and query logic (tight coupling).</li>
+            </ul>
           </section>
 
           <section>
@@ -906,31 +937,34 @@ Read-Through:
             <p>
               A common intuition is that multi-threaded systems are always faster. For in-memory key-value stores, a single-threaded command path eliminates lock synchronization and thread context switching, which can otherwise exceed the 100-nanosecond cost of DRAM lookups:
             </p>
-            <CodeBlock language="text" code={`Intuition: "More threads must always be faster!"
-Reality: For many in memory key value workloads, a mostly single threaded data path can be very effective.
-
-Why:
-  1. No lock contention: Multi-threaded hash maps require synchronization (mutexes, spinlocks, CAS).
-     Lock contention at 1M operations/sec creates massive CPU thrashing.
-     Redis avoids mutex contention in its core single threaded command path.
-  
-  2. In-memory access is ultra-fast: A GET/SET in DRAM takes ~100 nanoseconds.
-     Thread context switching costs ~1,000 nanoseconds.
-     At in memory speeds, thread scheduling overhead can exceed the actual data lookup cost.
-  
-  3. Network I/O is the bottleneck, not CPU core execution:
-     Parsing a network packet takes ~1 microsecond.
-     The in-memory dictionary lookup takes ~100 nanoseconds.
-     In this illustrative network bound workload, the CPU core can remain idle for over 85% of the time while waiting on socket buffers.
-     
-     Redis 6.0+ hybrid approach: Retains mostly single-threaded command execution,
-     but offloads network socket I/O to background I/O worker threads.
-     This unlocks multi-core network throughput without introducing locking overhead.
-
-When multi-threading helps (Memcached advantage):
-  - Very large values (> 1 KB): CPU time for serialization and payload copying becomes significant
-  - Very high concurrent connection counts (> 100K): Dedicated I/O worker pools handle socket scaling
-  - Pure string GET/SET operations: No complex data structures, keeping locking overhead minimal`} />
+            <p>
+              The intuition that <strong>&quot;more threads must always be faster&quot;</strong> is misleading. For many in memory key value workloads, a mostly single threaded data path can be very effective.
+            </p>
+            <FlowList
+              items={[
+                {
+                  title: "No lock contention",
+                  children: "Multi-threaded hash maps require synchronization (mutexes, spinlocks, CAS). Lock contention at 1M operations/sec creates massive CPU thrashing. Redis avoids mutex contention in its core single threaded command path.",
+                },
+                {
+                  title: "In-memory access is ultra-fast",
+                  children: "A GET/SET in DRAM takes ~100 nanoseconds. Thread context switching costs ~1,000 nanoseconds. At in memory speeds, thread scheduling overhead can exceed the actual data lookup cost.",
+                },
+                {
+                  title: "Network I/O is the bottleneck, not CPU core execution",
+                  children: "Parsing a network packet takes ~1 microsecond. The in-memory dictionary lookup takes ~100 nanoseconds. In this illustrative network bound workload, the CPU core can remain idle for over 85% of the time while waiting on socket buffers.",
+                },
+              ]}
+            />
+            <p>
+              The <strong>Redis 6.0+ hybrid approach</strong> retains mostly single-threaded command execution, but offloads network socket I/O to background I/O worker threads. This unlocks multi-core network throughput without introducing locking overhead.
+            </p>
+            <p>Multi-threading helps in these cases, giving Memcached an advantage:</p>
+            <ul>
+              <li><strong>Very large values (&gt; 1 KB)</strong>: CPU time for serialization and payload copying becomes significant.</li>
+              <li><strong>Very high concurrent connection counts (&gt; 100K)</strong>: Dedicated I/O worker pools handle socket scaling.</li>
+              <li><strong>Pure string GET/SET operations</strong>: No complex data structures, keeping locking overhead minimal.</li>
+            </ul>
           </section>
 
           <section>
@@ -938,24 +972,21 @@ When multi-threading helps (Memcached advantage):
             <p>
               Modulo hashing causes catastrophic key redistribution when cluster topology changes. Consistent hashing bounds key movement to roughly 1/N of the keyspace, preventing database collapse during cluster scaling:
             </p>
-            <CodeBlock language="text" code={`Without consistent hashing (simple modulo hashing):
-  node = hash(key) % N
-  
-  N = 3 servers: key "user:123" with hash 7 maps to 7 % 3 = 1 (Server 1)
-  
-  Add a 4th server (N = 4):
-  key "user:123" with hash 7 maps to 7 % 4 = 3 (Server 3, remapped)
-  
-  Result: ~75% of all keys are remapped, triggering a massive cache miss storm
-  All keys miss cache and hit the database simultaneously, risking total database collapse.
-  
-With consistent hashing:
-  Adding Server 4 only moves ~1/N = 25% of keys
-  The remaining 75% remain assigned to their existing servers without cache misses.
-  
-  Cost of getting this wrong:
-    1M keys x 75% remapped x $0.001 per DB query = $750 in emergency DB load
-    At 1B keys, uncoordinated remapping causes catastrophic cascade failure.`} />
+            <h4>Without consistent hashing: simple modulo hashing</h4>
+            <Formula>{String.raw`\text{node} = \operatorname{hash}(\text{key}) \bmod N`}</Formula>
+            <p>
+              With <code>N = 3</code> servers, key <code>user:123</code> with hash 7 maps to <code>7 % 3 = 1</code> (Server 1). After adding a 4th server (<code>N = 4</code>), the same key maps to <code>7 % 4 = 3</code> (Server 3, remapped).
+            </p>
+            <p>
+              The result is that ~75% of all keys are remapped, triggering a massive cache miss storm. All keys miss cache and hit the database simultaneously, risking total database collapse.
+            </p>
+            <h4>With consistent hashing</h4>
+            <p>
+              Adding Server 4 only moves <code>~1/N = 25%</code> of keys. The remaining 75% remain assigned to their existing servers without cache misses.
+            </p>
+            <p>The cost of getting this wrong is substantial:</p>
+            <Formula>{String.raw`1\text{M keys} \times 75\%\text{ remapped} \times \$0.001\text{ per DB query} = \$750\text{ in emergency DB load}`}</Formula>
+            <p>At 1B keys, uncoordinated remapping causes catastrophic cascade failure.</p>
           </section>
 
           <section>
@@ -963,32 +994,35 @@ With consistent hashing:
             <p>
               Selecting between LRU and LFU requires analyzing access distribution skew. LRU preserves temporal recency but is vulnerable to scan pollution, whereas LFU protects persistent working sets across power-law distributions:
             </p>
-            <CodeBlock language="text" code={`LRU (Least Recently Used):
-  Evicts the key that has gone unaccessed for the longest duration.
-  Core Assumption: "Recently accessed keys will be accessed again soon."
-  
-  ✓ Excellent for temporal locality (user sessions, recent feed timelines)
-  ✗ Vulnerable to cache pollution: a one-time scan of 1M keys flushes hot items
-  ✗ Ignores frequency: a key accessed 1000 times/hour can be evicted by a one-off request
-  
-LFU (Least Frequently Used):
-  Evicts the key with the lowest cumulative access frequency.
-  Core Assumption: "Frequently accessed keys represent core working set value."
-  
-  ✓ Superior for power-law skewed workloads (80/20 rule: top 20% of keys serve 80% traffic)
-  ✓ One-time bulk scans do not displace established hot keys
-  ✗ Frequency aging problem: an item viral last week remains cached indefinitely
-  ✗ Cold start penalty: newly written keys start with low frequency and risk instant eviction
-  
-  Redis LFU implementation:
-    - 8-bit logarithmic counter with configurable decay so older access history gradually loses influence
-    - Newly admitted keys start with an initial count = 5 to survive initial admission trials
-    - Balances frequency protection with active recency decay
-
-Recommendation:
-  - General purpose workloads: LRU (simple, reliable, minimal CPU overhead)
-  - Highly skewed access patterns: LFU (some workloads see 5% to 10% higher hit ratios)
-  - Redis default maxmemory policy: noeviction. allkeys-lru is a common configuration for cache workloads`} />
+            <ContentTable
+              headers={["Policy", "Behavior and assumption", "Advantages", "Disadvantages"]}
+              rows={[
+                {
+                  policy: "LRU (Least Recently Used)",
+                  behavior: "Evicts the key that has gone unaccessed for the longest duration. Core Assumption: \"Recently accessed keys will be accessed again soon.\"",
+                  advantages: "✓ Excellent for temporal locality (user sessions, recent feed timelines)",
+                  disadvantages: "✗ Vulnerable to cache pollution: a one-time scan of 1M keys flushes hot items. ✗ Ignores frequency: a key accessed 1000 times/hour can be evicted by a one-off request",
+                },
+                {
+                  policy: "LFU (Least Frequently Used)",
+                  behavior: "Evicts the key with the lowest cumulative access frequency. Core Assumption: \"Frequently accessed keys represent core working set value.\"",
+                  advantages: "✓ Superior for power-law skewed workloads (80/20 rule: top 20% of keys serve 80% traffic). ✓ One-time bulk scans do not displace established hot keys",
+                  disadvantages: "✗ Frequency aging problem: an item viral last week remains cached indefinitely. ✗ Cold start penalty: newly written keys start with low frequency and risk instant eviction",
+                },
+              ]}
+            />
+            <p>The Redis LFU implementation has three important characteristics:</p>
+            <ul>
+              <li>An 8-bit logarithmic counter with configurable decay so older access history gradually loses influence.</li>
+              <li>Newly admitted keys start with an initial <code>count = 5</code> to survive initial admission trials.</li>
+              <li>It balances frequency protection with active recency decay.</li>
+            </ul>
+            <p><strong>Recommendation:</strong></p>
+            <ul>
+              <li>General purpose workloads: LRU (simple, reliable, minimal CPU overhead).</li>
+              <li>Highly skewed access patterns: LFU (some workloads see 5% to 10% higher hit ratios).</li>
+              <li>Redis default maxmemory policy: <code>noeviction</code>. <code>allkeys-lru</code> is a common configuration for cache workloads.</li>
+            </ul>
           </section>
 
           <section>
@@ -996,29 +1030,38 @@ Recommendation:
             <p>
               Deploying a cold cache cluster with empty memory exposes the underlying database to an instantaneous 100% miss rate. Structured pre-warming routines protect backend datastores by pre-fetching high-frequency keys before cutover:
             </p>
-            <CodeBlock language="text" code={`Scenario: Deploying a cold cache cluster with empty memory results in a 100% initial miss rate, flooding the database and risking cascading collapse.
-
-Solution 1: Lazy warming (passive fallback)
-  Let natural application misses populate cache over time
-  ✗ 5-30 minutes of severe database load and elevated query latency
-  ✗ User-visible latency degradation during cold-start window
-  
-Solution 2: Pre-warming ⭐ (Recommended)
-  Before routing production traffic to the new cache cluster:
-  1. Extract top 10,000 most-accessed keys from database query access logs
-  2. Batch-fetch those records from the primary database and populate the cache
-  3. Route live traffic to the warmed cache (achieves 70%+ hit rate immediately)
-  
-Solution 3: Cache replication
-  Instead of cold provisioning, attach new cluster as replicas of active cluster
-  Redis: issue REPLICAOF, perform initial synchronization, and promote to independent master
-  ✓ Zero cold start latency penalty
-  ✗ Requires active source cache cluster to be reachable and sized for sync bandwidth
-
-Solution 4: Gradual traffic shift
-  Route 10% traffic to new cache, verify stability, then increase traffic to 25%, 50%, and 100%
-  ✓ Controlled database load during cache population
-  ✗ Requires canary routing infrastructure and prolonged deployment duration`} />
+            <p>
+              Deploying a cold cache cluster with empty memory results in a 100% initial miss rate, flooding the database and risking cascading collapse.
+            </p>
+            <h4>Solution 1: Lazy warming (passive fallback)</h4>
+            <p>Let natural application misses populate the cache over time:</p>
+            <ul>
+              <li>✗ 5-30 minutes of severe database load and elevated query latency.</li>
+              <li>✗ User-visible latency degradation during the cold-start window.</li>
+            </ul>
+            <h4>Solution 2: Pre-warming ⭐ (Recommended)</h4>
+            <p>Before routing production traffic to the new cache cluster:</p>
+            <FlowList
+              items={[
+                { title: "Extract", children: "Extract the top 10,000 most-accessed keys from database query access logs." },
+                { title: "Populate", children: "Batch-fetch those records from the primary database and populate the cache." },
+                { title: "Route", children: "Route live traffic to the warmed cache (achieves 70%+ hit rate immediately)." },
+              ]}
+            />
+            <h4>Solution 3: Cache replication</h4>
+            <p>
+              Instead of cold provisioning, attach the new cluster as replicas of the active cluster. In Redis, issue <code>REPLICAOF</code>, perform initial synchronization, and promote to an independent master.
+            </p>
+            <ul>
+              <li>✓ Zero cold start latency penalty.</li>
+              <li>✗ Requires the active source cache cluster to be reachable and sized for sync bandwidth.</li>
+            </ul>
+            <h4>Solution 4: Gradual traffic shift</h4>
+            <p>Route 10% traffic to the new cache, verify stability, then increase traffic to 25%, 50%, and 100%.</p>
+            <ul>
+              <li>✓ Controlled database load during cache population.</li>
+              <li>✗ Requires canary routing infrastructure and prolonged deployment duration.</li>
+            </ul>
           </section>
 
           <section>
@@ -1026,51 +1069,56 @@ Solution 4: Gradual traffic shift
             <p>
               When a popular hot key expires, thousands of concurrent requests miss the cache simultaneously and overwhelm the database. Request coalescing and probabilistic early expiration collapse redundant queries into a single database fetch:
             </p>
-            <CodeBlock language="text" code={`Timeline:
-  T=0:       Hot key "product:123" cached (TTL = 60s)
-  T=0-59s:   1,000 requests/sec served directly from cache ✓
-  T=60s:     Key expires
-  T=60.001s: 1,000 requests arrive simultaneously, all miss cache, and all hit DB concurrently
-  T=60.050s: Database CPU spikes to 100%, response time jumps to 5 seconds
-  T=60.100s: Database connection pool exhausts, throwing connection errors to users
-  T=65s:     First DB query completes, cache repopulates, and normal operation resumes
-  
-  The damage: 5 seconds of total service outage caused by a single key expiring.
+            <ContentTable
+              caption="Thundering herd timeline"
+              headers={["Time", "Event"]}
+              rows={[
+                { time: "T=0", event: "Hot key \"product:123\" cached (TTL = 60s)" },
+                { time: "T=0-59s", event: "1,000 requests/sec served directly from cache ✓" },
+                { time: "T=60s", event: "Key expires" },
+                { time: "T=60.001s", event: "1,000 requests arrive simultaneously, all miss cache, and all hit DB concurrently" },
+                { time: "T=60.050s", event: "Database CPU spikes to 100%, response time jumps to 5 seconds" },
+                { time: "T=60.100s", event: "Database connection pool exhausts, throwing connection errors to users" },
+                { time: "T=65s", event: "First DB query completes, cache repopulates, and normal operation resumes" },
+              ]}
+            />
+            <p><strong>The damage:</strong> 5 seconds of total service outage caused by a single key expiring.</p>
 
-Mitigations:
+            <h4>1. Request Coalescing / Singleflight ⭐</h4>
+            <p>
+              The first request becomes the leader for that key, fetches from the DB, and populates the cache. Remaining requests in the same application process wait on that in-flight work. Only 1 database query is executed instead of 1000 within that process.
+            </p>
+            <p>For coordination across application instances, add a distributed mutex:</p>
+            <CodeBlock language="python" code={`mutex = redis.SET("lock:product:123", "1", NX, EX, 5)
+if mutex acquired:
+    data = db.fetch("product:123")
+    redis.SET("product:123", data, EX, 60)
+    return data
+else:
+    deadline = now() + seconds(2)
+    while now() < deadline:
+        data = redis.GET("product:123")
+        if data exists:
+            return data
+        sleep(milliseconds(50))
+    return fallback_or_error()  # leader may have failed before repopulating cache`} />
 
-1. Request Coalescing / Singleflight ⭐
-   The first request becomes the leader for that key, fetches from DB, and populates cache
-   Remaining requests in the same application process wait on that in-flight work
-   Only 1 database query is executed instead of 1000 within that process.
-   
-   For coordination across application instances, add a distributed mutex:
-     mutex = redis.SET("lock:product:123", "1", NX, EX, 5)
-     if mutex acquired:
-       data = db.fetch("product:123")
-       redis.SET("product:123", data, EX, 60)
-       return data
-     else:
-       deadline = now() + 2s
-       while now() < deadline:
-         data = redis.GET("product:123")
-         if data exists:
-           return data
-         sleep(50ms)
-       return fallback_or_error()  // leader may have failed before repopulating cache
+            <h4>2. Stale-While-Revalidate</h4>
+            <p>
+              The cache serves slightly stale data immediately while triggering an asynchronous background fetch. Users receive sub millisecond responses while the cache refreshes out of band.
+            </p>
 
-2. Stale-While-Revalidate
-   Cache serves slightly stale data immediately while triggering an asynchronous background fetch
-   Users receive sub millisecond responses while cache refreshes out of band
+            <h4>3. Randomized TTL Jitter</h4>
+            <p>
+              Instead of a uniform <code>TTL = 60s</code>, apply <code>TTL = 60s ± random(0, 10)s</code>. Keys expire asynchronously across time, preventing synchronized herd spikes.
+            </p>
 
-3. Randomized TTL Jitter
-   Instead of uniform TTL = 60s, apply TTL = 60s ± random(0, 10)s
-   Keys expire asynchronously across time, preventing synchronized herd spikes
-
-4. Never-Expiring Hot Keys with Periodic Background Refresh
-   Hot keys are provisioned without TTL, while asynchronous cron workers refresh values every 30 seconds
-   ✓ Zero cache misses on hot keys
-   ✗ Consumes constant background polling bandwidth`} />
+            <h4>4. Never-Expiring Hot Keys with Periodic Background Refresh</h4>
+            <p>Hot keys are provisioned without TTL, while asynchronous cron workers refresh values every 30 seconds.</p>
+            <ul>
+              <li>✓ Zero cache misses on hot keys.</li>
+              <li>✗ Consumes constant background polling bandwidth.</li>
+            </ul>
           </section>
         </div>
       ),

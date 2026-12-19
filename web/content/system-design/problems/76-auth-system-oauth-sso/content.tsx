@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FormulaList, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -361,135 +361,104 @@ export const content: ProblemContent = {
           <section>
             <h3>SAML 2.0 vs OIDC: When to Use Each</h3>
             <p>Choosing between SAML and OIDC is the primary architectural fork in a single sign-on system. OIDC is the modern default for SaaS and mobile, while SAML persists for enterprise IdP integrations, so state which you would pick for this use case and why the other still exists.</p>
-            <CodeBlock language="text" code={`OIDC (OpenID Connect), the recommended modern default:
-  - JSON/JWT tokens, REST-friendly, mobile-native
-  - Built on OAuth 2.0 authorization code + PKCE
-  - Use for: SaaS apps, mobile, SPAs, microservices
-  - Flow: /authorize (scope includes openid, plus state and nonce) -> code
-          -> /token -> id_token + access_token
-  - The client validates the id_token: signature, iss, aud, exp and nonce
-  - The access token is for APIs and the id_token is for the client, so the
-    gateway rejects an id_token presented as an access token
-
-SAML 2.0, the enterprise legacy option:
-  - XML assertions, browser POST binding, heavier
-  - Use for: enterprise SSO (Okta/ADFS to legacy apps)
-  - Flow: SP-initiated -> IdP login -> SAML assertion POST to /acs
-
-Hybrid architecture:
-  - OIDC for customer-facing apps and API access
-  - SAML bridge for enterprise customers requiring federation
-  - Same user store, with the SAML NameID mapped to the internal user_id
-  - Clock skew: accept the assertion only inside NotBefore/NotOnOrAfter
-    with 5-min tolerance, and keep NTP in sync on the IdP and the SP`} />
+            <ContentTable
+              headers={["Protocol", "Characteristics and use", "Flow"]}
+              rows={[
+                { Protocol: "OIDC (OpenID Connect), the recommended modern default", "Characteristics and use": "JSON/JWT tokens, REST-friendly and mobile-native. Built on OAuth 2.0 authorization code + PKCE for SaaS apps, mobile, SPAs and microservices", Flow: "/authorize (scope includes openid, plus state and nonce) -> code -> /token -> id_token + access_token" },
+                { Protocol: "SAML 2.0, the enterprise legacy option", "Characteristics and use": "XML assertions, browser POST binding and greater weight. Use for enterprise SSO (Okta/ADFS to legacy apps)", Flow: "SP-initiated -> IdP login -> SAML assertion POST to /acs" },
+              ]}
+            />
+            <p>The client validates the <code>id_token</code>: signature, <code>iss</code>, <code>aud</code>, <code>exp</code> and <code>nonce</code>. The access token is for APIs and the <code>id_token</code> is for the client, so the gateway rejects an <code>id_token</code> presented as an access token.</p>
+            <p>The hybrid architecture uses OIDC for customer-facing apps and API access, and a SAML bridge for enterprise customers requiring federation. Both share one user store, with the SAML <code>NameID</code> mapped to the internal <code>user_id</code>. For clock skew, accept the assertion only inside <code>NotBefore/NotOnOrAfter</code> with 5-min tolerance, and keep NTP in sync on the IdP and the SP.</p>
           </section>
 
           <section>
             <h3>JWKS Rotation and Key Compromise</h3>
             <p>Routine rotation and key compromise are two different procedures, and mixing them up is the classic mistake. In routine rotation the old key is still trustworthy, so it stays in the JWKS for verification only until its tokens have expired. After a compromise the old key is no longer trustworthy, so it must leave the JWKS immediately and must never remain verify-only.</p>
-            <CodeBlock language="text" code={`Routine rotation (monthly), publish first as OpenID Connect Core section 10.1.1 describes:
-  - Public keys live at /.well-known/jwks.json (the jwks_uri of the discovery document),
-    and every token header carries the kid of its signing key
-  1. Publish the new public key in the JWKS while the old key still signs
-  2. Wait longer than the 1 hour gateway cache, so every gateway already holds the new key
-  3. Switch signing to the new kid, and the old private key stops signing at this moment
-  4. The old public key stays in the JWKS for verification only (30-day overlap)
-  5. After the overlap, remove the old kid
-
-Overlap arithmetic:
-  minimum = 15 min token life + 60 min gateway cache + about 5 min clock skew = 80 min
-  chosen  = 30 days = 43,200 min, which is 540x the minimum
-  It covers slow third-party caches and a rollback, and it costs one extra public key
-  because the old private key no longer signs.
-
-Standby signing key (active-passive regions):
-  - The standby region has its own HSM-backed key and kid, published in the JWKS from the
-    moment it is created and rotated on the same monthly schedule
-  - On failover the promoted standby signs immediately. An unpublished kid would force every
-    gateway to fetch the JWKS from the auth service that may be the thing that failed
-  - Cost: a second private key to protect, and the same remove-at-once procedure on compromise
-  - In steady state the JWKS holds the active kid, the standby kid and, during the overlap,
-    the previous kid
-
-Gateway caches the JWKS for 1 hour. On an unknown kid:
-  1. Force refresh the JWKS (don't wait for the TTL)
-  2. Retry validation once
-  3. If the kid is still unknown, return 401 (possible key compromise or misconfig)
-
-Key compromise incident (the compromised kid is never kept as verify-only):
-  1. Remove the compromised kid from the JWKS immediately, and publish a kid-revoked
-     event on the revocation bus so every gateway drops it from its cache
-  2. Start signing with a new kid
-  3. Bump token_version for all users (invalidates all legitimately issued access tokens)
-  4. Force re-login and rotate refresh tokens
-  5. Audit log: which tokens were signed with the compromised kid`} />
+            <h4>Routine rotation (monthly)</h4>
+            <p>Publish first as OpenID Connect Core section 10.1.1 describes. Public keys live at <code>/.well-known/jwks.json</code> (the <code>jwks_uri</code> of the discovery document), and every token header carries the <code>kid</code> of its signing key.</p>
+            <FlowList items={[
+              { title: "Publish first.", children: "Publish the new public key in the JWKS while the old key still signs." },
+              { title: "Wait for caches.", children: "Wait longer than the 1 hour gateway cache, so every gateway already holds the new key." },
+              { title: "Switch signing.", children: <>Switch signing to the new <code>kid</code>, and the old private key stops signing at this moment.</> },
+              { title: "Retain for verification.", children: "The old public key stays in the JWKS for verification only (30-day overlap)." },
+              { title: "Remove after overlap.", children: <>After the overlap, remove the old <code>kid</code>.</> },
+            ]} />
+            <FormulaList items={[
+              { label: "Minimum overlap", formula: String.raw`15\ \mathrm{min\ token\ life} + 60\ \mathrm{min\ gateway\ cache} + \sim 5\ \mathrm{min\ clock\ skew} = 80\ \mathrm{min}` },
+              { label: "Chosen overlap", formula: String.raw`30\ \mathrm{days} = 43{,}200\ \mathrm{min} = 540 \times \mathrm{minimum}` },
+            ]} />
+            <p>It covers slow third-party caches and a rollback, and it costs one extra public key because the old private key no longer signs.</p>
+            <h4>Standby signing key (active-passive regions)</h4>
+            <p>The standby region has its own HSM-backed key and <code>kid</code>, published in the JWKS from the moment it is created and rotated on the same monthly schedule. On failover the promoted standby signs immediately. An unpublished <code>kid</code> would force every gateway to fetch the JWKS from the auth service that may be the thing that failed.</p>
+            <p>The cost is a second private key to protect, and the same remove-at-once procedure on compromise. In steady state the JWKS holds the active <code>kid</code>, the standby <code>kid</code> and, during the overlap, the previous <code>kid</code>.</p>
+            <h4>Unknown key handling</h4>
+            <p>The gateway caches the JWKS for 1 hour. On an unknown <code>kid</code>:</p>
+            <FlowList items={[
+              { title: "Force refresh.", children: "Refresh the JWKS rather than waiting for the TTL." },
+              { title: "Retry once.", children: "Retry validation once." },
+              { title: "Reject if still unknown.", children: <>If the <code>kid</code> is still unknown, return 401 (possible key compromise or misconfig).</> },
+            ]} />
+            <h4>Key compromise incident</h4>
+            <p>The compromised <code>kid</code> is never kept as verify-only:</p>
+            <FlowList items={[
+              { title: "Revoke the key everywhere.", children: <>Remove the compromised <code>kid</code> from the JWKS immediately, and publish a <code>kid-revoked</code> event on the revocation bus so every gateway drops it from its cache.</> },
+              { title: "Start signing with a new key.", children: <>Start signing with a new <code>kid</code>.</> },
+              { title: "Invalidate legitimate access tokens.", children: <>Bump <code>token_version</code> for all users.</> },
+              { title: "Recover sessions.", children: "Force re-login and rotate refresh tokens." },
+              { title: "Audit.", children: <>Record which tokens were signed with the compromised <code>kid</code>.</> },
+            ]} />
             <p>The removal has to be pushed because a gateway that cached the JWKS up to an hour ago would otherwise keep trusting the compromised key for the rest of that hour. The JWKS removal is what stops forged tokens, since an attacker holding the private key controls every claim and can forge any token_version, so the version bump only covers tokens the service really issued. Bumping the version for every user is a bulk update, so it follows the removal rather than gating it. The forced refresh on an unknown kid is itself an abuse vector, because an attacker can send tokens with random kids, so gateways rate limit the forced refresh and remember recently unknown kids. Refresh tokens are opaque and hashed in PostgreSQL, so they do not depend on the signing key, and rotating them is a precaution because the host that held the key may have held other secrets.</p>
           </section>
 
           <section>
             <h3>OAuth 2.0 Authorization Code Flow with PKCE</h3>
             <p>PKCE is mandatory for public clients because a mobile binary or a SPA cannot keep a client secret. The code_verifier stays on the client, so an attacker who intercepts the authorization code cannot exchange it. The flow has six steps.</p>
-            <CodeBlock language="text" code={`1. Client creates a random code_verifier (43 to 128 characters from A-Z a-z 0-9 - . _ ~)
-   and code_challenge = BASE64URL(SHA256(ASCII(code_verifier)))
-2. Client redirects to auth server:
-   GET /authorize?response_type=code&client_id=...&redirect_uri=...&scope=openid profile
-       &state=...&nonce=...&code_challenge=...&code_challenge_method=S256
-3. User authenticates (login + MFA if enabled)
-4. Auth server redirects back to the registered redirect_uri with ?code=...&state=...
-5. Client checks that state matches, then exchanges the code at POST /token:
-   grant_type=authorization_code&code=...&redirect_uri=...&client_id=...&code_verifier=...
-6. Auth server checks the code (unused, unexpired, same client and redirect_uri), recomputes
-   BASE64URL(SHA256(code_verifier)), compares it with the stored code_challenge, and
-   returns access_token, refresh_token and id_token (or invalid_grant on a mismatch)
-
-Why PKCE? Prevents authorization code interception attack.
-Without PKCE: intercepted code can be exchanged for tokens.
-With PKCE: code exchange requires code_verifier that only original client has.
-Always send code_challenge_method=S256, because RFC 7636 defaults to plain when it is omitted.
-
-Code handling: the code lives 60s in Redis (auth_code:{code}) and is single use. A code that
-is presented twice is denied and the tokens issued from it are revoked (RFC 6749 section 4.1.2).
-The state parameter on the redirect prevents CSRF. Redirect URIs are compared as exact strings.`} />
+            <FlowList items={[
+              { title: "Create the verifier and challenge.", children: <>The client creates a random <code>code_verifier</code> (43 to 128 characters from <code>A-Z a-z 0-9 - . _ ~</code>) and <Formula inline>{String.raw`\mathrm{code\_challenge} = \mathrm{BASE64URL}(\mathrm{SHA256}(\mathrm{ASCII}(\mathrm{code\_verifier})))`}</Formula>.</> },
+              { title: "Redirect to the auth server.", children: <>The client sends <code>GET /authorize?response_type=code&amp;client_id=...&amp;redirect_uri=...&amp;scope=openid profile&amp;state=...&amp;nonce=...&amp;code_challenge=...&amp;code_challenge_method=S256</code>.</> },
+              { title: "Authenticate.", children: "The user logs in, plus MFA if enabled." },
+              { title: "Return the authorization code.", children: <>The auth server redirects back to the registered <code>redirect_uri</code> with <code>?code=...&amp;state=...</code>.</> },
+              { title: "Exchange the code.", children: <>The client checks that <code>state</code> matches, then sends <code>POST /token</code> with <code>grant_type=authorization_code&amp;code=...&amp;redirect_uri=...&amp;client_id=...&amp;code_verifier=...</code>.</> },
+              { title: "Verify and issue.", children: <>The auth server checks the code (unused, unexpired, same client and <code>redirect_uri</code>), recomputes <code>BASE64URL(SHA256(code_verifier))</code>, compares it with the stored <code>code_challenge</code>, and returns <code>access_token</code>, <code>refresh_token</code> and <code>id_token</code> (or <code>invalid_grant</code> on a mismatch).</> },
+            ]} />
+            <p>PKCE prevents an authorization code interception attack. Without PKCE, an intercepted code can be exchanged for tokens. With PKCE, code exchange requires the <code>code_verifier</code> that only the original client has. Always send <code>code_challenge_method=S256</code>, because RFC 7636 defaults to plain when it is omitted.</p>
+            <p>The code lives 60s in Redis (<code>auth_code:{"{code}"}</code>) and is single use. A code that is presented twice is denied and the tokens issued from it are revoked (RFC 6749 section 4.1.2). The <code>state</code> parameter on the redirect prevents CSRF. Redirect URIs are compared as exact strings.</p>
           </section>
 
           <section>
             <h3>JWT Token Structure and Validation</h3>
             <p>The gateway validates the access token with nothing but the cached public key, which is what makes 500K validations per second possible. The payload is only base64 encoded, so it carries identifiers and roles but no PII.</p>
-            <CodeBlock language="text" code={`Access token (JWT):
-  Header: { "alg": "RS256", "typ": "at+jwt", "kid": "key-2026-03" }
-  Payload: {
-    "sub": "user-uuid", "iss": "https://auth.example.com",
-    "aud": "api.example.com", "exp": 1773475200, "jti": "token-uuid",
-    "scope": "read write", "roles": ["admin"],
-    "tenant_id": "tenant-uuid", "token_version": 0
-  }
+            <CodeBlock language="json" code={`// Access token (JWT): header
+{ "alg": "RS256", "typ": "at+jwt", "kid": "key-2026-03" }
 
-Validation at API Gateway (stateless signature check, < 1ms):
-  1. Decode the header and require alg = RS256 and typ = at+jwt (RFC 8725 and RFC 9068,
-     never let the header pick the algorithm, and reject none), then look up the kid in the JWKS
-  2. Verify signature, check exp, iss, aud
-  3. Optionally look up revoked_token:{jti} in Redis (skipped if Redis is down)
-  4. Extract roles/permissions
-
-Token revocation:
-  a. Short expiry (15 min) + refresh tokens
-  b. Token blocklist in Redis, keyed by jti
-  c. Version counter in JWT + DB`} />
+// Payload
+{
+  "sub": "user-uuid", "iss": "https://auth.example.com",
+  "aud": "api.example.com", "exp": 1773475200, "jti": "token-uuid",
+  "scope": "read write", "roles": ["admin"],
+  "tenant_id": "tenant-uuid", "token_version": 0
+}`} />
+            <p>Validation at the API Gateway uses a stateless signature check, &lt; 1ms:</p>
+            <FlowList items={[
+              { title: "Check the header and key.", children: <>Decode the header and require <code>alg = RS256</code> and <code>typ = at+jwt</code> (RFC 8725 and RFC 9068), never let the header pick the algorithm, reject <code>none</code>, then look up the <code>kid</code> in the JWKS.</> },
+              { title: "Verify the token.", children: <>Verify the signature, then check <code>exp</code>, <code>iss</code> and <code>aud</code>.</> },
+              { title: "Check revocation optionally.", children: <>Look up <code>revoked_token:{"{jti}"}</code> in Redis (skipped if Redis is down).</> },
+              { title: "Authorize.", children: "Extract roles/permissions." },
+            ]} />
+            <p>Token revocation combines short expiry (15 min) + refresh tokens, a token blocklist in Redis keyed by <code>jti</code>, and a version counter in the JWT + DB.</p>
           </section>
 
           <section>
             <h3>RBAC: Role-Based Access Control</h3>
             <p>Users have roles and roles have permissions, so the gateway can make coarse authorization decisions from the JWT claims alone. The cost is staleness, because a role change reaches JWT-based checks only when the 15 minute access token is reissued, while the Redis permissions cache is invalidated at once on a role change.</p>
-            <CodeBlock language="text" code={`Hierarchy: User -> has -> Roles -> have -> Permissions
-
-Example:
-  User "Alice" -> roles: ["editor", "viewer"]
-  Role "editor" -> permissions: ["article:create", "article:edit"]
-  Role "viewer" -> permissions: ["article:read"]
-
-Permission format: resource:action
-  Storage: user_roles + role_permissions in PostgreSQL
-  Cache: in JWT + Redis`} />
+            <p>The hierarchy is <strong>Users have roles, and roles have permissions</strong>.</p>
+            <CodeBlock language="json" code={`{
+  "User \"Alice\"": { "roles": ["editor", "viewer"] },
+  "Role \"editor\"": { "permissions": ["article:create", "article:edit"] },
+  "Role \"viewer\"": { "permissions": ["article:read"] }
+}`} />
+            <p>The permission format is <code>resource:action</code>. Storage uses <code>user_roles</code> + <code>role_permissions</code> in PostgreSQL, with the cache in JWT + Redis.</p>
           </section>
         </div>
       ),
@@ -602,7 +571,7 @@ SET auth_code:{code} {client_id, user_id, code_challenge, redirect_uri} EX 60`} 
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Auth events flow through Kafka so that auditing and threat detection never block a login response. The same bus carries revocation events to every region, and it also carries the kid-revoked event that makes gateways drop a compromised signing key.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -662,25 +631,23 @@ SET auth_code:{code} {client_id, user_id, code_challenge, redirect_uri} EX 60`} 
           <section>
             <h3>Password Storage: Why Argon2id</h3>
             <p>Argon2id is the password hash because it is memory-hard as well as CPU-hard, which makes GPU cracking expensive, and the price is that password verification becomes the heaviest CPU work on the login path.</p>
-            <CodeBlock language="text" code={`bcrypt: good, but vulnerable to GPU attacks (fixed memory usage).
-scrypt: better (memory-hard), but complex to tune.
-Argon2id: winner of Password Hashing Competition.
-  Memory-hard + CPU-hard. Configurable: time, memory, parallelism.
-  Recommended: Argon2id with 64MB memory, 3 iterations, 4 threads
-  (the memory-constrained option in RFC 9106, the low-memory alternative to its 2 GiB setting).
-  Tuned so each hash takes ~200ms and 64MB RAM -> GPU cracking becomes far more expensive.`} />
+            <ContentTable headers={["Algorithm", "Assessment"]} rows={[
+              { Algorithm: "bcrypt", Assessment: "Good, but vulnerable to GPU attacks (fixed memory usage)." },
+              { Algorithm: "scrypt", Assessment: "Better (memory-hard), but complex to tune." },
+              { Algorithm: "Argon2id", Assessment: "Winner of Password Hashing Competition. Memory-hard + CPU-hard. Configurable: time, memory, parallelism." },
+            ]} />
+            <p>Recommended: Argon2id with 64MB memory, 3 iterations, 4 threads (the memory-constrained option in RFC 9106, the low-memory alternative to its 2 GiB setting). Tuned so each hash takes ~200ms and 64MB RAM, GPU cracking becomes far more expensive.</p>
           </section>
           <section>
             <h3>Refresh Token Rotation</h3>
             <p>Rotation turns a stolen refresh token into a detectable event, because the legitimate client and the thief cannot both present a token that was already replaced.</p>
-            <CodeBlock language="text" code={`On every token refresh:
-  1. Validate current refresh_token
-  2. Issue new access_token + NEW refresh_token
-  3. Invalidate old refresh_token
-
-If stolen old refresh_token is used:
-  It's already invalidated -> request fails
-  Detection: invalidated token reuse -> compromise detected -> revoke ALL of the user's refresh tokens`} />
+            <p>On every token refresh:</p>
+            <FlowList items={[
+              { title: "Validate.", children: <>Validate the current <code>refresh_token</code>.</> },
+              { title: "Rotate.", children: <>Issue a new <code>access_token</code> + <strong>new</strong> <code>refresh_token</code>.</> },
+              { title: "Invalidate.", children: <>Invalidate the old <code>refresh_token</code>.</> },
+            ]} />
+            <p>If a stolen old <code>refresh_token</code> is used, it is already invalidated, so the request fails. Invalidated token reuse signals compromise and revokes <strong>all</strong> of the user&apos;s refresh tokens.</p>
           </section>
           <section>
             <h3>Refresh Token TTL, Reuse Detection and What Revocation Costs</h3>
@@ -691,29 +658,30 @@ If stolen old refresh_token is used:
           <section>
             <h3>Credential Stuffing Defense</h3>
             <p>No single control stops credential stuffing, so the defense is layered from cheap rate limits up to anomaly detection.</p>
-            <CodeBlock language="text" code={`Defense layers:
-  1. Rate limiting: max 5 failed attempts per email per 15 min
-  2. IP rate limiting: max 50 attempts per IP per hour
-  3. CAPTCHA after 3 failed attempts
-  4. Device fingerprinting: new device + correct password -> email verification
-  5. Breached password check against HaveIBeenPwned API
-  6. Anomaly detection: new country, new device, unusual hour`} />
+            <FlowList items={[
+              { title: "Rate limiting.", children: "Max 5 failed attempts per email per 15 min." },
+              { title: "IP rate limiting.", children: "Max 50 attempts per IP per hour." },
+              { title: "CAPTCHA.", children: "Require it after 3 failed attempts." },
+              { title: "Device fingerprinting.", children: "New device + correct password requires email verification." },
+              { title: "Breached password check.", children: "Check against the HaveIBeenPwned API." },
+              { title: "Anomaly detection.", children: "Detect a new country, new device or unusual hour." },
+            ]} />
           </section>
           <section>
             <h3>Account Takeover (ATO) Detection</h3>
             <p>Account takeover is caught by combinations of signals rather than any single event, and the response escalates from notification to locking the account.</p>
-            <CodeBlock language="text" code={`Signals of compromise:
-  - Password changed + email changed within 5 minutes
-  - Login from new country + immediate sensitive action
-  - Session from unrecognized device + bulk data export
-
-Action:
-  1. Send notification to all active sessions
-  2. Require re-authentication for sensitive actions
-  3. If password AND email changed: lock account + send recovery to ORIGINAL email
-
-Step-up authentication:
-  Sensitive actions require re-entering password even if session is valid.`} />
+            <p>Signals of compromise include:</p>
+            <ul>
+              <li>Password changed + email changed within 5 minutes</li>
+              <li>Login from new country + immediate sensitive action</li>
+              <li>Session from unrecognized device + bulk data export</li>
+            </ul>
+            <FlowList items={[
+              { title: "Notify.", children: "Send notification to all active sessions." },
+              { title: "Step up.", children: "Require re-authentication for sensitive actions." },
+              { title: "Lock on combined changes.", children: "If password AND email changed, lock the account + send recovery to the ORIGINAL email." },
+            ]} />
+            <p>Step-up authentication requires re-entering the password for sensitive actions even if the session is valid.</p>
           </section>
         </div>
       ),

@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
@@ -450,128 +450,6 @@ HINCRBY view_count:{type}:{id} views 1
 # Materialized question counters such as answer_count and follow_count should use batched or sharded
 # counter paths for very hot questions instead of an independent primary-row write for every event.`;
 
-const wilsonScoreExplainer = `Simple upvote - downvote subtraction:
-  Answer A: 100 up, 2 down -> score = 98
-  Answer B: 5 up, 0 down -> score = 5
-  Result: A ranks higher, which appears reasonable.
-
-Failure modes of naive subtraction:
-  Answer C: 1 up, 0 down -> score = 1
-  Answer D: 500 up, 400 down -> score = 100
-  Result: D ranks higher, but it is heavily controversial (44% downvote rate).
-  Answer C shows 100% approval but has only 1 vote, yielding low statistical confidence.
-
-Wilson Score Interval (statistical lower bound):
-  Considers both the ratio of positive votes and the total sample size.
-  Low confidence (few votes): lower bound of the score remains low, preventing premature promotion.
-  High confidence (many votes, high positive ratio): lower bound ranks near the observed mean.
-  
-  Formula (lower bound of 95% confidence interval):
-  score = (p + z^2 / (2n) - z * sqrt((p * (1 - p) + z^2 / (4n)) / n)) / (1 + z^2 / n)
-  where:
-    p = upvotes / total_votes
-    n = total_votes (upvotes + downvotes)
-    z = 1.96 (for a 95% two-sided confidence interval)`;
-
-const feedGenerationDesign = `Feed generation candidate sources:
-  1. New answers posted to followed questions
-  2. Newly asked questions tagged with followed topics
-  3. Activity updates and answers authored by followed users
-  4. Trending and system-recommended questions across related spaces
-
-Hybrid feed model:
-  1. Read recent candidate IDs from derived topic and author activity indexes rather than scattering across every question shard
-  2. For creators and topics under about 5,000 followers (the write budget), push content IDs into follower feed caches through bounded Kafka consumer batches. Partition very large follower sets into bounded buckets so one hot key does not overwhelm a single worker.
-  3. For high follower creators or topics, suppress synchronous fan out and merge recent activity during feed reads
-  4. Merge candidates, apply ranking and visibility filters, deduplicate content, and return the top 50 items
-  5. Store precomputed content IDs and rank scores in Redis feed:{user_id} with a 5-minute TTL
-
-Push mitigation for prolific authors:
-  A high follower creator is an account above the 5,000 follower threshold, where one event would cost more than 5,000 feed writes.
-  When such a creator writes an answer, append the answer reference to the author activity index and relevant topic indexes. Followers merge that activity dynamically during read time feed aggregation.`
-
-const questionDedupPipeline = `Sample input:
-  User types: "What is the best programming language for beginners?"
-  Existing candidate matches:
-    "What programming language should beginners learn?"
-    "Best first programming language to learn?"
-
-Real time deduplication pipeline:
-  1. On question submission: generate a dense vector embedding with a sentence-transformers model (about 100 to 200 ms)
-  2. Perform Approximate Nearest Neighbor (ANN) search against indexed question embeddings in Faiss or Milvus
-  3. If cosine similarity exceeds the tuned 0.85 threshold: prompt the user with "Similar question already exists"
-  4. User selection: merge into the existing question or confirm their submission is distinct
-  
-Consolidation benefit:
-  Redirecting duplicate questions into an authoritative thread concentrates answers and discussions,
-  avoiding knowledge fragmentation across 50 near identical threads.
-
-Vector index sizing:
-  Storage: question_embeddings collection in Milvus (768-dimensional vectors across 500M entries)
-  Raw vector payload: 500M x 768 x 4 bytes ≈ 1.536 TB before ANN index structures, metadata, and replicas
-  Latency: ~10ms retrieval for top-5 candidate matches as an illustrative benchmark target (not measured)
-  Query volume is small (about 6 questions per second), so the cost driver is index size and replicas, not QPS`;
-
-const voteConcurrencyExplainer = `Concurrent vote collision trace:
-  T=0: upvotes=100, downvotes=4
-  Thread A: reads (100, 4) -> votes up -> writes upvotes=101
-  Thread B: reads (100, 4) -> votes up -> writes upvotes=101 (Lost update anomaly)
-
-Mitigation strategy: Atomic transaction
-  INSERT or update the user's vote row and adjust the target counters in one transaction.
-  For a new upvote:
-    UPDATE answers SET upvotes = upvotes + 1 WHERE answer_id = ?;
-  If an existing downvote changes to an upvote:
-    UPDATE answers SET downvotes = downvotes - 1, upvotes = upvotes + 1 WHERE answer_id = ?;
-
-Score reconciliation pipeline:
-  1. Relational database records the user's vote and updates the target counters atomically without a read modify write race.
-  2. The same transaction handles vote direction changes by decrementing the old counter and incrementing the new counter.
-  3. Only votes with counts_for_rank = true (accounts older than 7 days) change rank_upvotes and rank_downvotes.
-  4. An asynchronous worker recomputes wilson_score from (rank_upvotes, rank_downvotes) in 30-second batches for hot questions, not per vote.
-  5. Redis vote counters and answer_order sorted sets are refreshed from authoritative database state after commit.`;
-
-const ssrTradeoffs = `Client Side Rendering (Single Page Application):
-  Execution flow: Web crawler requests HTML, receives an empty shell div, and must execute JavaScript to render content.
-  Disadvantages: Crawlers may defer or inconsistently execute JavaScript, which can delay indexing and make public content less reliably discoverable.
-
-Server-Side Rendering with Edge Caching (Production standard):
-  Execution flow: Node.js or Next.js servers render full semantic HTML with complete question and answer text before transmitting the payload.
-  Advantages: Crawlers instantly index complete semantic text without rendering delays or JavaScript execution risks.
-  Edge caching: Full HTML documents are cached across CloudFront edge locations with a 5-minute TTL.
-  Dynamic personalization: Client side hydration overlays live vote counters, bookmark states, and personalized recommendations after initial paint.
-  Impact: Assuming search engines generate a major share of platform traffic, server side rendering is the preferred production approach for public Q&A pages.`;
-
-const databaseTradeoffs = `Relational Model (MySQL via Vitess):
-  Advantages:
-    - Structured relationships across questions, answers, and votes map cleanly to relational foreign keys.
-    - Transactional row updates provide strong consistency for atomic vote tallies.
-    - MySQL FULLTEXT can provide an early fallback search path. Production retrieval uses Elasticsearch with BM25 and additional ranking signals.
-    - Vitess enables transparent horizontal sharding based on question_id keys.
-  Trade-offs:
-    - Schema evolution across billions of records requires managed online schema migration tooling.
-
-Document Model (MongoDB or DocumentDB):
-  Advantages:
-    - Flexible document schema accommodates varying answer metadata and rich media attachments.
-    - Embedding answers inside question documents allows single read document retrieval.
-  Trade-offs:
-    - Unbounded document growth risks violating the 16 MB BSON document size ceiling on popular questions.
-    - Lack of relational joins pushes vote tally aggregation and cross entity consistency into application level code.`;
-
-const searchRankingPipeline = `Search execution flow for query: "best database for analytics"
-
-Pipeline stages:
-  1. Lexical retrieval: Query the Elasticsearch cluster across denormalized question title, question body, answer text, and topic tag fields using BM25 relevance scoring. Return question documents and deduplicate answer or topic matches by question_id.
-  2. Eligibility filtering: Exclude closed, merged, removed, or spam flagged content from the candidate set.
-  3. Engagement reranking: Score the remaining bounded candidate set using a weighted feature combination:
-     search_score = w1 * text_relevance (BM25)
-                  + w2 * answer_quality (precomputed quality aggregate from top ranked eligible answers)
-                  + w3 * view_count (historical question engagement)
-                  + w4 * recency (temporal decay factor favoring fresh updates)
-                  + w5 * follow_count (community subscriber volume)
-  4. Presentation: Return the top 20 ranked questions enriched with the highest-scoring eligible answer snippet.`;
-
 const ftRows = [
   {
     concern: "Vote manipulation",
@@ -937,7 +815,26 @@ export const content: ProblemContent = {
               Naive upvote subtraction creates severe ranking distortions by favoring controversial high traffic answers over high confidence consensus answers. The Wilson score confidence interval solves this problem by modeling ratings as a Bernoulli trial and calculating the statistical lower bound of positive feedback.
             </p>
             <p>The following comparison shows why Wilson score intervals outperform naive upvote subtraction.</p>
-            <CodeBlock language="text" code={wilsonScoreExplainer} />
+            <p>Simple upvote minus downvote subtraction produces these scores:</p>
+            <ContentTable
+              headers={["Answer", "Votes", "Naive score", "Interpretation"]}
+              rows={[
+                { answer: "Answer A", votes: "100 up, 2 down", naiveScore: "98", interpretation: "Ranks above Answer B, which appears reasonable" },
+                { answer: "Answer B", votes: "5 up, 0 down", naiveScore: "5", interpretation: "Ranks below Answer A" },
+                { answer: "Answer C", votes: "1 up, 0 down", naiveScore: "1", interpretation: "100% approval, but only 1 vote yields low statistical confidence" },
+                { answer: "Answer D", votes: "500 up, 400 down", naiveScore: "100", interpretation: "Ranks highest, but is heavily controversial with a 44% downvote rate" },
+              ]}
+            />
+            <p>
+              The Wilson Score Interval is a statistical lower bound that considers both the ratio of positive votes and the total sample size. With few votes, low confidence keeps the lower bound low and prevents premature promotion. With many votes and a high positive ratio, high confidence puts the lower bound near the observed mean.
+            </p>
+            <p>The lower bound of the 95% confidence interval is:</p>
+            <Formula>{String.raw`\mathrm{score} = \frac{p + \frac{z^2}{2n} - z\sqrt{\frac{p(1-p) + \frac{z^2}{4n}}{n}}}{1 + \frac{z^2}{n}}`}</Formula>
+            <FormulaList items={[
+              { label: "Positive vote ratio", formula: String.raw`p = \frac{\mathrm{upvotes}}{\mathrm{total\_votes}}` },
+              { label: "Total votes", formula: String.raw`n = \mathrm{total\_votes} = \mathrm{upvotes} + \mathrm{downvotes}` },
+              { label: "95% two-sided confidence interval", formula: String.raw`z = 1.96` },
+            ]} />
           </section>
         </div>
       ),
@@ -953,7 +850,23 @@ export const content: ProblemContent = {
             <p>
               The design balances feed freshness and database write amplification across standard users and high follower creators.
             </p>
-            <CodeBlock language="text" code={feedGenerationDesign} />
+            <p>Feed generation draws candidates from four sources:</p>
+            <ul>
+              <li>New answers posted to followed questions.</li>
+              <li>Newly asked questions tagged with followed topics.</li>
+              <li>Activity updates and answers authored by followed users.</li>
+              <li>Trending and system-recommended questions across related spaces.</li>
+            </ul>
+            <FlowList items={[
+              { title: "Read candidate IDs", children: "Read recent candidate IDs from derived topic and author activity indexes rather than scattering across every question shard." },
+              { title: "Push within the write budget", children: "For creators and topics under about 5,000 followers, push content IDs into follower feed caches through bounded Kafka consumer batches. Partition very large follower sets into bounded buckets so one hot key does not overwhelm a single worker." },
+              { title: "Pull high-follower activity", children: "For high follower creators or topics, suppress synchronous fan out and merge recent activity during feed reads." },
+              { title: "Rank the merged feed", children: "Merge candidates, apply ranking and visibility filters, deduplicate content, and return the top 50 items." },
+              { title: "Cache the result", children: <>Store precomputed content IDs and rank scores in Redis <code>feed:{'{user_id}'}</code> with a 5-minute TTL.</> },
+            ]} />
+            <p>
+              <strong>Push mitigation for prolific authors:</strong> A high follower creator is an account above the 5,000 follower threshold, where one event would cost more than 5,000 feed writes. When such a creator writes an answer, append the answer reference to the author activity index and relevant topic indexes. Followers merge that activity dynamically during read time feed aggregation.
+            </p>
           </section>
         </div>
       ),
@@ -969,7 +882,27 @@ export const content: ProblemContent = {
             <p>
               The deduplication pipeline detects duplicate and semantically overlapping questions at submission time to concentrate discussion into authoritative knowledge hubs.
             </p>
-            <CodeBlock language="text" code={questionDedupPipeline} />
+            <p>
+              For example, a user types <q>What is the best programming language for beginners?</q> Existing candidate matches include <q>What programming language should beginners learn?</q> and <q>Best first programming language to learn?</q>
+            </p>
+            <FlowList items={[
+              { title: "Generate an embedding", children: "On question submission, generate a dense vector embedding with a sentence-transformers model in about 100 to 200 ms." },
+              { title: "Find nearest questions", children: "Perform Approximate Nearest Neighbor (ANN) search against indexed question embeddings in Faiss or Milvus." },
+              { title: "Prompt on a likely duplicate", children: <>If cosine similarity exceeds the tuned 0.85 threshold, prompt the user with <q>Similar question already exists</q>.</> },
+              { title: "Let the user decide", children: "The user merges into the existing question or confirms their submission is distinct." },
+            ]} />
+            <p>
+              Redirecting duplicate questions into an authoritative thread concentrates answers and discussions, avoiding knowledge fragmentation across 50 near identical threads.
+            </p>
+            <ContentTable
+              headers={["Vector Index Consideration", "Sizing"]}
+              rows={[
+                { vectorIndexConsideration: "Storage", sizing: "question_embeddings collection in Milvus with 768-dimensional vectors across 500M entries" },
+                { vectorIndexConsideration: "Raw vector payload", sizing: "500M x 768 x 4 bytes ≈ 1.536 TB before ANN index structures, metadata, and replicas" },
+                { vectorIndexConsideration: "Latency", sizing: "~10ms retrieval for top-5 candidate matches as an illustrative benchmark target, not measured" },
+                { vectorIndexConsideration: "Query volume", sizing: "About 6 questions per second, so the cost driver is index size and replicas, not QPS" },
+              ]}
+            />
           </section>
         </div>
       ),
@@ -1064,7 +997,24 @@ export const content: ProblemContent = {
             <p>
               Handling race conditions in concurrent voting using atomic database increments paired with asynchronous Wilson score reconciliation:
             </p>
-            <CodeBlock language="text" code={voteConcurrencyExplainer} />
+            <p>
+              At T=0, the counters are <code>upvotes=100</code> and <code>downvotes=4</code>. Thread A reads (100, 4), votes up, and writes <code>upvotes=101</code>. Thread B also reads (100, 4), votes up, and writes <code>upvotes=101</code>, causing a lost update anomaly.
+            </p>
+            <p>
+              The mitigation is an atomic transaction that inserts or updates the user&apos;s vote row and adjusts the target counters together:
+            </p>
+            <CodeBlock language="sql" code={`-- For a new upvote
+UPDATE answers SET upvotes = upvotes + 1 WHERE answer_id = ?;
+
+-- If an existing downvote changes to an upvote
+UPDATE answers SET downvotes = downvotes - 1, upvotes = upvotes + 1 WHERE answer_id = ?;`} />
+            <FlowList items={[
+              { title: "Commit the vote and counters", children: "The relational database records the user's vote and updates the target counters atomically without a read modify write race." },
+              { title: "Handle direction changes", children: "The same transaction decrements the old counter and increments the new counter." },
+              { title: "Filter ranking inputs", children: <>Only votes with <code>counts_for_rank = true</code>, from accounts older than 7 days, change <code>rank_upvotes</code> and <code>rank_downvotes</code>.</> },
+              { title: "Recompute the score", children: <>An asynchronous worker recomputes <code>wilson_score</code> from <code>(rank_upvotes, rank_downvotes)</code> in 30-second batches for hot questions, not per vote.</> },
+              { title: "Refresh derived state", children: <>Redis vote counters and <code>answer_order</code> sorted sets are refreshed from authoritative database state after commit.</> },
+            ]} />
           </section>
         </div>
       ),
@@ -1155,7 +1105,24 @@ export const content: ProblemContent = {
             <p>
               Crawlability and indexing efficiency directly influence organic discovery for question and answer platforms.
             </p>
-            <CodeBlock language="text" code={ssrTradeoffs} />
+            <ContentTable
+              headers={["Approach", "Execution Flow", "Trade-offs"]}
+              rows={[
+                {
+                  approach: "Client Side Rendering (Single Page Application)",
+                  executionFlow: "A web crawler requests HTML, receives an empty shell div, and must execute JavaScript to render content.",
+                  tradeOffs: "Crawlers may defer or inconsistently execute JavaScript, which can delay indexing and make public content less reliably discoverable.",
+                },
+                {
+                  approach: "Server-Side Rendering with Edge Caching (production standard)",
+                  executionFlow: "Node.js or Next.js servers render full semantic HTML with complete question and answer text before transmitting the payload.",
+                  tradeOffs: "Crawlers instantly index complete semantic text without rendering delays or JavaScript execution risks. CloudFront caches full HTML documents for a 5-minute TTL. Client side hydration overlays live vote counters, bookmark states, and personalized recommendations after initial paint.",
+                },
+              ]}
+            />
+            <p>
+              Assuming search engines generate a major share of platform traffic, server side rendering is the preferred production approach for public Q&amp;A pages.
+            </p>
           </section>
 
           <section>
@@ -1163,7 +1130,21 @@ export const content: ProblemContent = {
             <p>
               This comparison evaluates ACID transaction guarantees, join relationships, and unbounded document scaling.
             </p>
-            <CodeBlock language="text" code={databaseTradeoffs} />
+            <ContentTable
+              headers={["Model", "Advantages", "Trade-offs"]}
+              rows={[
+                {
+                  model: "Relational Model (MySQL via Vitess)",
+                  advantages: "Structured relationships across questions, answers, and votes map cleanly to relational foreign keys. Transactional row updates provide strong consistency for atomic vote tallies. MySQL FULLTEXT can provide an early fallback search path, while production retrieval uses Elasticsearch with BM25 and additional ranking signals. Vitess enables transparent horizontal sharding based on question_id keys.",
+                  tradeOffs: "Schema evolution across billions of records requires managed online schema migration tooling.",
+                },
+                {
+                  model: "Document Model (MongoDB or DocumentDB)",
+                  advantages: "Flexible document schema accommodates varying answer metadata and rich media attachments. Embedding answers inside question documents allows single read document retrieval.",
+                  tradeOffs: "Unbounded document growth risks violating the 16 MB BSON document size ceiling on popular questions. Lack of relational joins pushes vote tally aggregation and cross entity consistency into application level code.",
+                },
+              ]}
+            />
           </section>
 
           <section>
@@ -1171,7 +1152,17 @@ export const content: ProblemContent = {
             <p>
               This pipeline executes full text lexical matching followed by engagement weighted reranking.
             </p>
-            <CodeBlock language="text" code={searchRankingPipeline} />
+            <p>Search execution for the query <q>best database for analytics</q> proceeds through these stages:</p>
+            <FlowList items={[
+              { title: "Lexical retrieval", children: <>Query the Elasticsearch cluster across denormalized question title, question body, answer text, and topic tag fields using BM25 relevance scoring. Return question documents and deduplicate answer or topic matches by <code>question_id</code>.</> },
+              { title: "Eligibility filtering", children: "Exclude closed, merged, removed, or spam flagged content from the candidate set." },
+              { title: "Engagement reranking", children: "Score the remaining bounded candidate set using a weighted feature combination." },
+              { title: "Presentation", children: "Return the top 20 ranked questions enriched with the highest-scoring eligible answer snippet." },
+            ]} />
+            <Formula>{String.raw`\begin{aligned}\mathrm{search\_score} = {} & w_1 \times \mathrm{text\_relevance\ (BM25)} \\ &+ w_2 \times \mathrm{answer\_quality} \\ &+ w_3 \times \mathrm{view\_count} \\ &+ w_4 \times \mathrm{recency} \\ &+ w_5 \times \mathrm{follow\_count}\end{aligned}`}</Formula>
+            <p>
+              <code>answer_quality</code> is the precomputed quality aggregate from top ranked eligible answers, <code>view_count</code> is historical question engagement, <code>recency</code> is the temporal decay factor favoring fresh updates, and <code>follow_count</code> is community subscriber volume.
+            </p>
           </section>
         </div>
       ),

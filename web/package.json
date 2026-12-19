@@ -27,7 +27,8 @@
     "validate:pattern-tabs": "tsx scripts/validate-pattern-tabs.ts",
     "validate:metadata-sync": "tsx scripts/validate-metadata-sync.ts",
     "check:article": "tsx scripts/check-article.ts",
-    "validate:lld-depth": "tsx scripts/validate-lld-depth.ts"
+    "validate:lld-depth": "tsx scripts/validate-lld-depth.ts",
+    "report:content-formatting": "tsx scripts/report-content-formatting.ts"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
@@ -35,6 +36,7 @@
     "@types/prismjs": "^1.26.6",
     "@vercel/speed-insights": "^2.0.0",
     "google-auth-library": "^10.6.2",
+    "katex": "0.16.45",
     "lucide-react": "^1.16.0",
     "mermaid": "^11.14.0",
     "next": "16.2.5",

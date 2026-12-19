@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -352,22 +352,6 @@ dashboard_subscribers:
   ttl_seconds: 60
   purpose: "Refresh membership on heartbeat. view_scope_hash groups viewers with the same authorized variable and query context"`;
 
-const queryProxyWorkflow = `Query Proxy Execution Pipeline:
-  1. Authenticate Request: Validate client identity, organization context, and access permissions.
-  2. Template Variable Substitution: Replace dashboard template variables such as $service with 'user-service', after validating variable values against an allowlist and query safety policy.
-  3. Query Policy Guard: Enforce read only datasource operations, maximum time ranges, query complexity, cardinality limits, and result-size limits before cache access or execution.
-  4. Cache Key Derivation: Generate SHA-256 hash from (org_id, authz_scope_hash, datasource, normalized_query, aligned_time_range, step, max_data_points).
-  5. Cache Inspection: Check Redis for an existing validated upstream result, returning immediately on a cache hit.
-  6. Request Coalescing: Use in-process singleflight first, then a short-lived Redis inflight lock to coalesce identical cold-cache misses across proxy instances.
-  7. Execute Upstream Query: Dispatch to Prometheus, ClickHouse, Elasticsearch, PostgreSQL, or an approved custom API with dynamic step resolution.
-  8. Store Normalized Result: Save the compressed validated upstream series to Redis with TTL equal to the effective panel refresh interval. Panel-specific transformations remain outside the shared cache so equivalent queries with different visual transformations can still share the upstream result.
-  9. Post-Processing Transformations: Apply mathematical formulas, unit conversions, renaming, and LTTB downsampling to the cached or freshly fetched normalized result.
- 10. Deliver Response: Transmit the JSON payload to the client or broadcast an update delta only to subscribers sharing the same authorized query context.
-
-Performance Multiplier:
-  Without caching: 100 engineers opening the same incident dashboard can trigger 100 duplicate database queries.
-  With cache hits and cross-instance coalescing: Normally 1 upstream query serves the identical cold-cache request group, while concurrent requests share that in-flight result and later requests resolve from the shared Redis result.`;
-
 const dashboardDefinitionJson = `{
   "dashboard_id": "dash_7a3e8f1b",
   "title": "Production Overview",
@@ -396,39 +380,6 @@ const dashboardDefinitionJson = `{
     }
   ]
 }`;
-
-const dashboardStampedeText = `Incident Stampede Scenario:
-  During a major operational outage, 500 engineers open the identical production dashboard simultaneously, triggering up to 5,000 panel queries at the exact same moment.
-
-Defensive Architecture:
-  1. Query Result Caching: The first request triggers an upstream database query, while subsequent requests within the effective cache TTL resolve directly from Redis.
-  2. Singleflight Request Coalescing: Concurrent cache misses for the same query key share a single in-flight backend execution, preventing duplicate queries.
-  3. Auto-Refresh Jitter: The client adds a plus-or-minus 10% randomized timing offset to auto-refresh timers, smoothing request spikes across time.
-  4. Pre-Computed Materialized Views: Critical P0 dashboards are precalculated by background workers every 30 seconds so queries read static tables instead of scanning raw time series.`;
-
-const dataSourceTimeoutText = `Independent Panel Loading Architecture:
-  Flawed Synchronous Approach:
-    The user interface waits for the slowest panel to finish querying before rendering the dashboard, delaying page visibility by up to 30 seconds.
-
-  Resilient Asynchronous Pattern:
-    1. Independent Panel Queries: Every panel initiates an asynchronous query request in parallel without blocking sibling widgets.
-    2. Progressive Rendering: Panels querying fast caches or local metric stores render immediately in under 100 milliseconds.
-    3. Isolated Timeout Handling: Slow or unresponsive panels display localized loading indicators and fail gracefully after a 30-second timeout while the remainder of the dashboard functions normally. The proxy cancels the upstream query when the backend supports cancellation so timed-out work does not continue consuming resources.`;
-
-const alertEvaluationText = `Alert Evaluation State Machine:
-  Evaluation Rule: Trigger an alert if service error rate exceeds 5% continuously for 5 minutes.
-  The evaluator reads the persisted alert rule definition, including evaluation interval and notification targets, executes its normalized read only query through the shared query path, and maintains evaluation state independently from dashboard rendering. Alert evaluation can use cached results only when they satisfy the rule's freshness requirement, while the sustained PENDING interval is tracked durably enough to survive evaluator restarts without losing the rule's evaluation window. Notification delivery uses a stable alert event identity so evaluator retries do not create duplicate notifications.
-
-  State Transition Lifecycle:
-    1. OK: Metric remains below the configured threshold.
-    2. PENDING: Metric breaches the 5% threshold and a timer initializes for the 5-minute sustained duration window.
-    3. FIRING: Metric has remained continuously breached for 5 minutes, prompting webhook notifications to PagerDuty or Slack.
-    4. RESOLVED: Metric recovers below the recovery threshold, returning state to OK.
-
-  Hysteresis Configuration:
-    Trigger threshold: Fire when error rate exceeds 5.0%.
-    Recovery threshold: Resolve only when error rate drops below 3.0%.
-    A 2.0% hysteresis margin eliminates alert flapping on noisy boundary metrics.`;
 
 const ftTableRows = [
   {
@@ -745,7 +696,19 @@ export const content: ProblemContent = {
             <p>
               The Query Proxy mediates dashboard client requests before they reach backend telemetry stores. It validates tenant and authorization context, validates template variables against an allowlist, sanitizes query syntax, checks the distributed Redis cache, coalesces duplicate requests with in-process singleflight plus a short-lived distributed miss lock, enforces query cost limits, and formats downsampled payloads for frontend consumption. Custom API connectors are allowlisted by destination and protected by restricted outbound egress so user supplied queries cannot turn the proxy into an arbitrary network access path.
             </p>
-            <CodeBlock language="text" code={queryProxyWorkflow} />
+            <FlowList items={[
+              { title: "Authenticate Request.", children: <>Validate client identity, organization context, and access permissions.</> },
+              { title: "Template Variable Substitution.", children: <>Replace dashboard template variables such as <code>$service</code> with <code>user-service</code> after validating variable values against an allowlist and query safety policy.</> },
+              { title: "Query Policy Guard.", children: <>Enforce read only datasource operations, maximum time ranges, query complexity, cardinality limits, and result-size limits before cache access or execution.</> },
+              { title: "Cache Key Derivation.", children: <>Generate a SHA-256 hash from <code>(org_id, authz_scope_hash, datasource, normalized_query, aligned_time_range, step, max_data_points)</code>.</> },
+              { title: "Cache Inspection.", children: <>Check Redis for an existing validated upstream result, returning immediately on a cache hit.</> },
+              { title: "Request Coalescing.", children: <>Use in-process singleflight first, then a short-lived Redis inflight lock to coalesce identical cold-cache misses across proxy instances.</> },
+              { title: "Execute Upstream Query.", children: <>Dispatch to Prometheus, ClickHouse, Elasticsearch, PostgreSQL, or an approved custom API with dynamic step resolution.</> },
+              { title: "Store Normalized Result.", children: <>Save the compressed validated upstream series to Redis with TTL equal to the effective panel refresh interval. Panel-specific transformations remain outside the shared cache so equivalent queries with different visual transformations can still share the upstream result.</> },
+              { title: "Post-Processing Transformations.", children: <>Apply mathematical formulas, unit conversions, renaming, and LTTB downsampling to the cached or freshly fetched normalized result.</> },
+              { title: "Deliver Response.", children: <>Transmit the JSON payload to the client or broadcast an update delta only to subscribers sharing the same authorized query context.</> },
+            ]} />
+            <p>Without caching, 100 engineers opening the same incident dashboard can trigger 100 duplicate database queries. With cache hits and cross-instance coalescing, normally 1 upstream query serves the identical cold-cache request group, while concurrent requests share that in-flight result and later requests resolve from the shared Redis result.</p>
           </section>
           <section>
             <h3>Dashboard Layout and Variable Definition Schema</h3>
@@ -837,21 +800,39 @@ export const content: ProblemContent = {
             <p>
               When a critical outage occurs, hundreds of engineers open identical dashboards within seconds. Without coordinated defenses, this sudden wave of concurrent panel executions can overwhelm upstream metric databases.
             </p>
-            <CodeBlock language="text" code={dashboardStampedeText} />
+            <p>During a major operational outage, 500 engineers open the identical production dashboard simultaneously, triggering up to 5,000 panel queries at the exact same moment.</p>
+            <FlowList ordered={false} items={[
+              { title: "Query Result Caching.", children: <>The first request triggers an upstream database query, while subsequent requests within the effective cache TTL resolve directly from Redis.</> },
+              { title: "Singleflight Request Coalescing.", children: <>Concurrent cache misses for the same query key share a single in-flight backend execution, preventing duplicate queries.</> },
+              { title: "Auto-Refresh Jitter.", children: <>The client adds a plus-or-minus 10% randomized timing offset to auto-refresh timers, smoothing request spikes across time.</> },
+              { title: "Pre-Computed Materialized Views.", children: <>Critical P0 dashboards are precalculated by background workers every 30 seconds so queries read static tables instead of scanning raw time series.</> },
+            ]} />
           </section>
           <section>
             <h3>Data Source Timeout: Independent Asynchronous Panel Loading</h3>
             <p>
               A single slow telemetry backend must never prevent responsive panels from rendering. Querying data sources independently in parallel guarantees localized failure isolation.
             </p>
-            <CodeBlock language="text" code={dataSourceTimeoutText} />
+            <p>The flawed synchronous approach makes the user interface wait for the slowest panel before rendering the dashboard, delaying page visibility by up to 30 seconds.</p>
+            <FlowList items={[
+              { title: "Independent Panel Queries.", children: <>Every panel initiates an asynchronous query request in parallel without blocking sibling widgets.</> },
+              { title: "Progressive Rendering.", children: <>Panels querying fast caches or local metric stores render immediately in under 100 milliseconds.</> },
+              { title: "Isolated Timeout Handling.", children: <>Slow or unresponsive panels display localized loading indicators and fail gracefully after a 30-second timeout while the remainder of the dashboard functions normally. The proxy cancels the upstream query when the backend supports cancellation so timed-out work does not continue consuming resources.</> },
+            ]} />
           </section>
           <section>
             <h3>Alert Evaluation: State Transitions and Flapping Prevention</h3>
             <p>
               Alert rules evaluate time series conditions across sliding evaluation windows using the same validated query execution path as dashboards. Persisted rule definitions provide the trigger threshold, recovery threshold, evaluation interval, notification targets, and sustained duration, while the evaluator maintains the OK, PENDING, FIRING, and RESOLVED states independently from dashboard rendering. Notification events use stable deduplication identities so evaluator retries remain idempotent. Incorporating pending states and hysteresis thresholds prevents rapid alert flapping caused by transient metric spikes.
             </p>
-            <CodeBlock language="text" code={alertEvaluationText} />
+            <p>The evaluation rule triggers an alert if service error rate exceeds 5% continuously for 5 minutes. The evaluator reads the persisted alert rule definition, including evaluation interval and notification targets, executes its normalized read only query through the shared query path, and maintains evaluation state independently from dashboard rendering. Alert evaluation can use cached results only when they satisfy the rule&apos;s freshness requirement, while the sustained PENDING interval is tracked durably enough to survive evaluator restarts without losing the rule&apos;s evaluation window. Notification delivery uses a stable alert event identity so evaluator retries do not create duplicate notifications.</p>
+            <FlowList items={[
+              { title: "OK.", children: <>The metric remains below the configured threshold.</> },
+              { title: "PENDING.", children: <>The metric breaches the 5% threshold and a timer initializes for the 5-minute sustained duration window.</> },
+              { title: "FIRING.", children: <>The metric has remained continuously breached for 5 minutes, prompting webhook notifications to PagerDuty or Slack.</> },
+              { title: "RESOLVED.", children: <>The metric recovers below the recovery threshold, returning state to OK.</> },
+            ]} />
+            <p>For hysteresis, the trigger threshold fires when error rate exceeds 5.0%, while the recovery threshold resolves only when error rate drops below 3.0%. A 2.0% hysteresis margin eliminates alert flapping on noisy boundary metrics.</p>
           </section>
           <section>
             <h3>Multi-Region Federated Queries</h3>

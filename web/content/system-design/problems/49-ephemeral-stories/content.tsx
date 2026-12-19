@@ -805,7 +805,7 @@ export const content: ProblemContent = {
             <p>
               In-memory data structures accelerate tray assembly, unviewed indicator lookups, and low latency story view metrics. Redis is derived state. Cassandra and MySQL remain the durable sources of truth for story records and close friends membership respectively.
             </p>
-            <CodeBlock language="text" code={redisKeyDesign} />
+            <CodeBlock language="yaml" code={redisKeyDesign} />
           </section>
 
           <section>

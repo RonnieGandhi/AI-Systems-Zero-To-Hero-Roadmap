@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -102,7 +102,7 @@ export const content: ConceptContent = {
           </div>
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">In interviews, "API gateway" and "reverse proxy" often overlap. Clarify what the gateway owns: routing, auth, rate limits, request transformation. Don't put business logic in the proxy unless you explain why.</p>
+            <p className="concept-subsection">In interviews, &ldquo;API gateway&rdquo; and &ldquo;reverse proxy&rdquo; often overlap. Clarify what the gateway owns: routing, auth, rate limits, request transformation. Don&apos;t put business logic in the proxy unless you explain why.</p>
           </div>
         </div>
       )
@@ -137,7 +137,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: reverse-proxy flow. <strong>Step 1 (client TLS):</strong> HTTPS terminates at the proxy (nginx, Envoy, API gateway). <strong>Step 2 (auth and rate limit):</strong> validate the JWT, apply WAF rules, and throttle abusive clients. <strong>Step 3 (route):</strong> path-based routing to internal service pools. <strong>Step 4 (protocol translate):</strong> public REST to internal gRPC if needed. <strong>Step 5 (observability):</strong> inject trace headers before the upstream hop.</p>
+          <p>A reverse proxy applies edge policies before forwarding each request upstream.</p>
+          <FlowList
+            items={[
+              { title: "Client TLS.", children: "HTTPS terminates at the proxy (nginx, Envoy, API gateway)." },
+              { title: "Auth and rate limit.", children: "Validate the JWT, apply WAF rules, and throttle abusive clients." },
+              { title: "Route.", children: "Path-based routing to internal service pools." },
+              { title: "Protocol translate.", children: "Public REST to internal gRPC if needed." },
+              { title: "Observability.", children: "Inject trace headers before the upstream hop." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
         
           <div className="concept-subsection">
@@ -242,12 +251,12 @@ export const content: ConceptContent = {
           <p >When deploying a reverse proxy API Gateway, systems select between two security patterns:</p>
           
           <h4>1. TLS Termination (Offloading)</h4>
-          <p className="mb-2">The client establishes a TLS connection to the reverse proxy. The proxy decrypts the packets, inspects the HTTP headers, and forwards *unencrypted* plain HTTP traffic to private backend servers inside the secure VPC.</p>
-          <p className="font-semibold mb-2">**Advantage**: Minimal CPU load on internal application servers, simple header lookups.</p>
+          <p className="mb-2">The client establishes a TLS connection to the reverse proxy. The proxy decrypts the packets, inspects the HTTP headers, and forwards <em>unencrypted</em> plain HTTP traffic to private backend servers inside the secure VPC.</p>
+          <p className="font-semibold mb-2"><strong>Advantage</strong>: Minimal CPU load on internal application servers, simple header lookups.</p>
 
           <h4>2. TLS Bridging (End-to-End Encryption)</h4>
-          <p className="mb-2">The reverse proxy decrypts client packets, inspects them, and immediately *re-encrypts* them to establish a secondary TLS connection to the backend server nodes (using internal CA certificates).</p>
-          <p className="font-semibold">**Advantage**: Zero plaintext leakage, strict corporate compliance (e.g. PCI-DSS), preventing packet interception on internal service networks.</p>
+          <p className="mb-2">The reverse proxy decrypts client packets, inspects them, and immediately <em>re-encrypts</em> them to establish a secondary TLS connection to the backend server nodes (using internal CA certificates).</p>
+          <p className="font-semibold"><strong>Advantage</strong>: Zero plaintext leakage, strict corporate compliance (e.g. PCI-DSS), preventing packet interception on internal service networks.</p>
 
           <h3>API Gateway Responsibilities (Beyond TLS)</h3>
           <p >In microservice interviews, &quot;reverse proxy&quot; often means a full <strong>API gateway</strong> such as Kong, Envoy, AWS API Gateway, or NGINX with plugins. Core duties beyond TLS termination:</p>

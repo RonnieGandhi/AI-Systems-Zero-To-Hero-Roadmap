@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -163,10 +163,19 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: schema evolution. <strong>Step 1 (choose format):</strong> JSON for public APIs and Protobuf or Avro for internal high-throughput. <strong>Step 2 (define schema):</strong> required fields, optional fields, and defaults. <strong>Step 3 (backward compat):</strong> new consumers can read old data, which holds when new fields are optional or have defaults. <strong>Step 4 (forward compat):</strong> old consumers can read new data, which holds when they skip unknown fields and the new schema never removes or retypes a field they rely on. <strong>Step 5 (registry):</strong> the schema registry validates compatibility on publish (the Confluent model).</p>
+          <p>Evaluate schema evolution from format selection through registry enforcement.</p>
+          <FlowList
+            items={[
+              { title: "Choose format.", children: "JSON for public APIs and Protobuf or Avro for internal high-throughput." },
+              { title: "Define schema.", children: "Required fields, optional fields, and defaults." },
+              { title: "Check backward compatibility.", children: "New consumers can read old data, which holds when new fields are optional or have defaults." },
+              { title: "Check forward compatibility.", children: "Old consumers can read new data, which holds when they skip unknown fields and the new schema never removes or retypes a field they rely on." },
+              { title: "Validate at the registry.", children: "The schema registry validates compatibility on publish (the Confluent model)." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
           <h3>Protobuf safe evolution example</h3>
-          <CodeBlock language="text" code={`// v1 original
+          <CodeBlock language="protobuf" code={`// v1 original
 message OrderEvent {
   int32 order_id = 1;
   string status = 2;
@@ -183,7 +192,7 @@ message OrderEvent {
 
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Say "add optional fields with defaults, never rename in place." An Avro or Protobuf schema registry is the production answer, with JSON schema for public APIs and explicit versioning.</p>
+            <p className="concept-subsection">Say &ldquo;add optional fields with defaults, never rename in place.&rdquo; An Avro or Protobuf schema registry is the production answer, with JSON schema for public APIs and explicit versioning.</p>
           </div>
         </div>
       ),
@@ -317,13 +326,22 @@ message OrderEvent {
           />
 
           <h3>Protobuf vs JSON Size Example</h3>
-          <CodeBlock language="text" code={`// Same logical message:
-JSON:   {"order_id":12345,"status":"SHIPPED","items":[{"sku":"ABC","qty":2}]}  69 bytes
-Proto:  [field tags + varint encoding]                                         21 bytes
-
-// At 100K events/sec:
-JSON:   ~6.9 MB/s wire plus parse CPU
-Proto:  ~2.1 MB/s wire plus typically cheaper decode (about 3x smaller here, and the gap narrows once JSON is gzipped)`} />
+          <p>The same logical message has different wire sizes:</p>
+          <ContentTable
+            headers={["Encoding", "Representation", "Size"]}
+            rows={[
+              { encoding: "JSON", representation: '{"order_id":12345,"status":"SHIPPED","items":[{"sku":"ABC","qty":2}]}', size: "69 bytes" },
+              { encoding: "Proto", representation: "[field tags + varint encoding]", size: "21 bytes" },
+            ]}
+          />
+          <p>At 100K events/sec:</p>
+          <ContentTable
+            headers={["Encoding", "Wire throughput", "Decode cost"]}
+            rows={[
+              { encoding: "JSON", throughput: "~6.9 MB/s", decode: "plus parse CPU" },
+              { encoding: "Proto", throughput: "~2.1 MB/s", decode: "typically cheaper decode (about 3x smaller here, and the gap narrows once JSON is gzipped)" },
+            ]}
+          />
 
           <h3>JSON Schema Evolution (Weaker Guarantees)</h3>
           <p >Without a registry, JSON evolution relies on convention: only add optional keys, never remove keys consumers depend on, and handle the difference between an absent key and an explicit <code>null</code> carefully. OpenAPI <code>additionalProperties: false</code> catches unexpected fields in strict mode but breaks forward compatibility. For public APIs (see <Link prefetch={false} href="/system-design/core-concepts/32-api-contract-and-integration-design" className="content-internal-link">API Contract &amp; Integration Design</Link>), version via a <code>/v1/</code> URL prefix when breaking changes are unavoidable.</p>

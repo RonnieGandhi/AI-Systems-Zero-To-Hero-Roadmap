@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -21,24 +21,27 @@ const ftRows = [
   { concern: "Celebrity hot partition", solution: "Shard followers of flagged high-degree accounts across compound keys using (followee_id, bucket) where bucket is hash(follower_id) % 100." },
 ];
 
-const kafkaEventDesign = `Topic: graph-events
-  Partitions: 64
-  Partition key: source_id (routes edge-change events consistently, so one user's follow and unfollow events stay in order)
-  Retention: 7 days
-  Replication factor: 3, min.insync.replicas: 2
-
-Producer: Social Graph Service after primary store write + cache invalidation
-  Event: { event_id, action: "follow" | "unfollow" | "friend", source_id, target_id, timestamp }
-
-Consumer groups:
-  1. notification: asynchronous push and email notifications on new edges
-  2. count-reconciler: periodic counter validation against raw edge tables
-  3. suggestion-batch: incremental mutual-friend index updates
-  4. analytics: graph growth metrics streamed to ClickHouse
-
-Sync path: write edge, invalidate TAO cache, publish graph-events, and return 200 OK.
-Async path: notification delivery and count reconciliation proceed without blocking graph writes.
-DLQ: graph-events-dlq, alerting when consumer lag exceeds 60 seconds.`;
+const kafkaEventDesign = `topic: graph-events
+partitions: 64
+partition_key: source_id
+retention: 7 days
+replication_factor: 3
+min_insync_replicas: 2
+producer: Social Graph Service after primary store write and cache invalidation
+event:
+  event_id: string
+  action: follow | unfollow | friend
+  source_id: string
+  target_id: string
+  timestamp: epoch_seconds
+consumer_groups:
+  notification: asynchronous push and email notifications on new edges
+  count-reconciler: periodic counter validation against raw edge tables
+  suggestion-batch: incremental mutual-friend index updates
+  analytics: graph growth metrics streamed to ClickHouse
+sync_path: write edge, invalidate TAO cache, publish graph-events, and return 200 OK
+async_path: notification delivery and count reconciliation proceed without blocking graph writes
+dlq: graph-events-dlq, alerting when consumer lag exceeds 60 seconds`;
 
 export const content: ProblemContent = {
   slug: "51-social-graph-store",
@@ -383,19 +386,26 @@ export const content: ProblemContent = {
           <section>
             <h3>Storage: Adjacency List vs Edge Table</h3>
             <p>Storage model choices dictate throughput and query boundaries in a social graph. The trade-offs below examine an edge table, Cassandra dual adjacency tables, and native graph databases.</p>
-            <CodeBlock language="text" code={`Approach 1: Edge Table (MySQL)
-  CREATE TABLE follows (follower_id BIGINT, followee_id BIGINT, PRIMARY KEY (follower_id, followee_id));
-  ✓ Simple, strong consistency
-  ✗ 2-hop traversals require JOIN -> expensive at scale
-
-Approach 2: Adjacency List in Cassandra (Facebook TAO-inspired)
-  Two tables: following(follower_id, followee_id) + followers((followee_id, bucket), follower_id)
-  ✓ Scales horizontally, fast single-hop queries
-  ✗ Dual writes needed
-
-Approach 3: Graph DB (Neo4j, Neptune)
-  ✓ Native pointer-based traversals, fast for multi-hop on a graph that fits in memory
-  ✗ Hard to shard, and cross-shard traversals lose the pointer-chasing advantage`} />
+            <ContentTable
+              headers={["Approach", "Advantages", "Limitations"]}
+              rows={[
+                {
+                  approach: "Edge Table (MySQL): follows(follower_id, followee_id), primary key (follower_id, followee_id)",
+                  advantages: "Simple, strong consistency",
+                  limitations: "2-hop traversals require JOIN, which is expensive at scale",
+                },
+                {
+                  approach: "Adjacency List in Cassandra (Facebook TAO-inspired): following(follower_id, followee_id) and followers((followee_id, bucket), follower_id)",
+                  advantages: "Scales horizontally, fast single-hop queries",
+                  limitations: "Dual writes needed",
+                },
+                {
+                  approach: "Graph DB (Neo4j, Neptune)",
+                  advantages: "Native pointer-based traversals, fast for multi-hop on a graph that fits in memory",
+                  limitations: "Hard to shard, and cross-shard traversals lose the pointer-chasing advantage",
+                },
+              ]}
+            />
             <p>
               This design adopts Approach 2. Approach 1 is the Phase 1 starting point, and its secondary index gives way to a second table once reverse lookups and two-hop JOINs outgrow a single relational store (see <Link prefetch={false} href="/system-design/core-concepts/06-sql-vs-nosql" className="content-internal-link">SQL vs NoSQL</Link> and <Link prefetch={false} href="/system-design/core-concepts/10-indexing-and-query-optimization" className="content-internal-link">Indexing and Query Optimization</Link>). Approach 3 stays out because a 500B-edge graph with about 6K writes per second has to be sharded across many machines, and once traversals cross shards a graph database loses the pointer-chasing advantage that makes it fast. Any single edge-count cutoff for graph databases is only a rule of thumb, so frame the argument around sharding and write throughput.
             </p>
@@ -403,23 +413,19 @@ Approach 3: Graph DB (Neo4j, Neptune)
           <section>
             <h3>Facebook TAO: The Industry Standard</h3>
             <p>Meta designed TAO to scale association reads and writes across billions of edges by layering a read-through distributed cache over MySQL. This design borrows the same shape and puts the Cassandra dual tables in the source-of-truth role.</p>
-            <CodeBlock language="text" code={`TAO (The Associations and Objects): Facebook's graph store (Bronson et al., USENIX ATC 2013)
-
-Core abstraction:
-  Objects: users, pages, groups, posts (nodes)
-  Associations: follows, likes, friendships (edges)
-
-Stored in sharded MySQL, with a distributed cache tier in front:
-  Sharded by object id, so every association starting at one id1 sits on one shard
-  Reads are 99.8% of requests, and the paper reports a 96.4% overall cache hit rate
-  (this design sets a higher target of > 99.8% and sizes the cache to the hot set)
-
-Write path in TAO, simplified:
-  1. The write goes follower cache -> leader cache -> MySQL (source of truth)
-  2. The leader then sends invalidation and refill messages to the other cache tiers, asynchronously
-
-Key insight: reads dominate and nearly all are single-hop (get followers/get following).
-  Only friend suggestions need multi-hop -> done offline in Spark.`} />
+            <p>
+              TAO (The Associations and Objects) is Facebook&apos;s graph store, described by Bronson et al. at USENIX ATC 2013. Its core abstraction represents users, pages, groups, and posts as objects (nodes), and follows, likes, and friendships as associations (edges).
+            </p>
+            <p>
+              TAO stores associations in sharded MySQL with a distributed cache tier in front. Sharding by object id places every association starting at one <code>id1</code> on one shard. Reads are 99.8% of requests, and the paper reports a 96.4% overall cache hit rate. This design sets a higher target of &gt; 99.8% and sizes the cache to the hot set.
+            </p>
+            <FlowList items={[
+              { title: "Write through the cache hierarchy", children: <>The write goes follower cache to leader cache to MySQL, the source of truth.</> },
+              { title: "Propagate cache changes", children: "The leader then sends invalidation and refill messages to the other cache tiers asynchronously." },
+            ]} />
+            <p>
+              The key insight is that reads dominate and nearly all are single-hop, such as get followers and get following. Only friend suggestions need multi-hop traversal, which is done offline in Spark.
+            </p>
             <p>
               This design keeps the same shape with Cassandra as the source of truth and a single cache tier. The service writes both tables in one BATCH, invalidates the cached sorted sets for both user IDs, and then updates the <code>follow_count</code> hashes asynchronously. The invalidate-on-write rule and the read-through behavior follow the standard approach in <Link prefetch={false} href="/system-design/core-concepts/12-caching-patterns-and-invalidation" className="content-internal-link">Caching Patterns and Invalidation</Link>.
             </p>
@@ -429,7 +435,7 @@ Key insight: reads dominate and nearly all are single-hop (get followers/get fol
             <p>
               Graph mutations invalidate the TAO-style cache synchronously and publish events to <code>graph-events</code> so that notifications, downstream analytics, and offline suggestion pipelines never block the critical follow path. Keying events by <code>source_id</code> keeps every event for one user on one partition, so consumers see that user&apos;s follow and unfollow events in order. For partitioning and delivery guarantees, review <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
           <section>
             <h3>Mutual Friends: The Interview Favorite</h3>
@@ -564,17 +570,14 @@ CREATE INDEX idx_followee ON follows (followee_id, follower_id);`} />
           <section>
             <h3>Race Conditions: Follow and Unfollow in Quick Succession</h3>
             <p>When users rapidly toggle follow state, network reordering can cause stale overwrites if timestamps are omitted.</p>
-            <CodeBlock language="text" code={`T=0: Follow Bob -> INSERT follows (alice, bob)
-T=50ms: Unfollow Bob -> DELETE follows (alice, bob)
-
-If out of order at DB:
-  DELETE arrives first (no-op, row doesn't exist)
-  INSERT arrives second -> alice follows bob (WRONG!)
-
-Solution: Include timestamp, use LWW (Last-Writer-Wins).
-  Cassandra applies LWW per cell using the write timestamp. The service must assign that
-  timestamp when it accepts the request (USING TIMESTAMP), because otherwise the coordinator
-  stamps each write on arrival and a reordered request would get the wrong order.`} />
+            <ol>
+              <li>At T=0, Follow Bob issues <code>INSERT follows (alice, bob)</code>.</li>
+              <li>At T=50ms, Unfollow Bob issues <code>DELETE follows (alice, bob)</code>.</li>
+              <li>If the writes arrive out of order at the database, the DELETE arrives first and is a no-op because the row does not exist. The INSERT arrives second, leaving Alice following Bob, which is wrong.</li>
+            </ol>
+            <p>
+              The solution is to include a timestamp and use LWW (Last-Writer-Wins). Cassandra applies LWW per cell using the write timestamp. The service must assign that timestamp when it accepts the request with <code>USING TIMESTAMP</code>. Otherwise, the coordinator stamps each write on arrival and a reordered request would get the wrong order.
+            </p>
             <p>
               Because the Social Graph Service stamps each write when it accepts the request, the tombstone from the early DELETE carries a later timestamp than the INSERT that arrives second, so Cassandra discards the stale INSERT. The remaining risk is clock skew between service instances, which must stay smaller than the gap between two rapid actions.
             </p>
@@ -635,44 +638,63 @@ Solution: Include timestamp, use LWW (Last-Writer-Wins).
           <section>
             <h3>Graph DB vs Relational + Cache</h3>
             <p>For a social network at this scale, a cached adjacency store beats a native graph database, while graph databases remain the right tool for knowledge graphs and smaller graphs.</p>
-            <CodeBlock language="text" code={`For social networks at scale: adjacency tables + cache (TAO pattern).
-For knowledge graphs / small-scale: Graph DB.
-
-At Facebook scale: 2B users x 250 avg connections = 500B edges.
-  A single graph DB cluster is a poor fit here: the graph must be sharded, cross-shard
-  traversals lose the native advantage, and writes funnel through one leader per database.
-  TAO: sharded MySQL + massive cache layer -> custom-built for their scale.
-  This design: Cassandra dual tables + the same cache layer.`} />
+            <p>
+              For social networks at scale, use adjacency tables plus a cache following the TAO pattern. For knowledge graphs and small-scale graphs, use a graph database.
+            </p>
+            <p>
+              At Facebook scale, <strong>2B users x 250 average connections = 500B edges</strong>. A single graph database cluster is a poor fit here because the graph must be sharded, cross-shard traversals lose the native advantage, and writes funnel through one leader per database. TAO combines sharded MySQL with a massive cache layer custom-built for that scale. This design combines Cassandra dual tables with the same cache layer.
+            </p>
           </section>
           <section>
             <h3>Degree of Separation: Bidirectional BFS</h3>
             <p>Degree-of-separation queries explode with depth, so searching from both ends and meeting in the middle cuts the work dramatically. Unidirectional BFS costs about O(b^d) for branching factor b and depth d, while bidirectional BFS costs about O(b^(d/2)) per side. The figures below use the 250 average connections from the capacity table as an illustrative branching factor, and real friend graphs branch more widely because your friends tend to have more friends than you do.</p>
-            <CodeBlock language="text" code={`Why bidirectional?
-  Unidirectional BFS to depth 3: visits up to 250^3 = ~15.6M nodes
-  Bidirectional BFS for a 3-hop path: expand 2 hops from one end and 1 hop from the other
-    = 250^2 + 250 = ~63K nodes
-  -> about 250x fewer nodes explored
-
-  At depth 4 the gap is far larger:
-    unidirectional 250^4 = ~3.9B nodes, bidirectional 2 x 250^2 = ~125K nodes (about 31,000x)
-
-Common precompute approach for suggestions:
-  Compute 1st and 2nd degree connections offline (Spark)
-  Store in graph index: 2nd_degree:{uid} = [user_ids]`} />
+            <FormulaList items={[
+              {
+                label: "Unidirectional BFS to depth 3",
+                formula: String.raw`250^3 \approx 15.6\mathrm{M\ nodes}`,
+              },
+              {
+                label: "Bidirectional BFS for a 3-hop path: 2 hops from one end and 1 hop from the other",
+                formula: String.raw`250^2 + 250 \approx 63\mathrm{K\ nodes}`,
+                note: "About 250x fewer nodes explored.",
+              },
+              {
+                label: "Unidirectional BFS at depth 4",
+                formula: String.raw`250^4 \approx 3.9\mathrm{B\ nodes}`,
+              },
+              {
+                label: "Bidirectional BFS at depth 4",
+                formula: String.raw`2 \times 250^2 \approx 125\mathrm{K\ nodes}`,
+                note: "About 31,000x fewer nodes explored.",
+              },
+            ]} />
+            <p>
+              A common precompute approach for suggestions computes 1st and 2nd degree connections offline in Spark, then stores them in the graph index as <code>2nd_degree:{'{uid}'} = [user_ids]</code>.
+            </p>
           </section>
           <section>
             <h3>Graph Partitioning: Sharding Edges</h3>
             <p>Three partitioning options trade even distribution, traversal locality, and operational complexity. This design uses the third option, with the celebrity buckets described earlier.</p>
-            <CodeBlock language="text" code={`Option 1: Hash partition by user_id
-  ✓ Even distribution
-  ✗ Cross-shard queries for friend-of-friend
-
-Option 2: Social-aware partitioning (METIS)
-  ✓ Most traversals stay within one shard
-  ✗ Complex to compute, must re-partition periodically
-
-Option 3: Hash + replicated edge list + aggressive caching
-  Facebook TAO: hash partition by object id (the user id for users), fronted by a large cache tier`} />
+            <ContentTable
+              headers={["Option", "Advantages", "Limitations"]}
+              rows={[
+                {
+                  option: "Hash partition by user_id",
+                  advantages: "Even distribution",
+                  limitations: "Cross-shard queries for friend-of-friend",
+                },
+                {
+                  option: "Social-aware partitioning (METIS)",
+                  advantages: "Most traversals stay within one shard",
+                  limitations: "Complex to compute, must re-partition periodically",
+                },
+                {
+                  option: "Hash + replicated edge list + aggressive caching",
+                  advantages: "Facebook TAO hash partitions by object id (the user id for users), fronted by a large cache tier",
+                  limitations: "The selected design adds celebrity buckets to handle hot partitions",
+                },
+              ]}
+            />
           </section>
         </div>
       ),

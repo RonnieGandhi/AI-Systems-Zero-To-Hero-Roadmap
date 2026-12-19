@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Active geofences", calculation: "Given (assumption documented in value)", value: "100M" },
@@ -81,23 +81,26 @@ const clickhouseSchema = `CREATE TABLE geofence_events (
 PARTITION BY toYYYYMM(timestamp)
 ORDER BY (app_id, fence_id, timestamp);`;
 
-const kafkaEventDesign = `Topics:
-  location-updates: partition key: device_id (high-volume GPS stream)
-  geofence-triggers: partition key: geofence_id (exit and enter events)
-  Partitions: 256 / 32; Retention: 48h / 7 days; RF=3
-
-Producer events:
-  location-updates: { device_id, lat, lng, accuracy_m, speed, timestamp }
-  geofence-triggers: { device_id, geofence_id, event: enter|exit, timestamp }
-
-Consumer groups:
-  1. geofence-evaluator: Flink spatial join against R-tree index to emit triggers
-  2. trigger-delivery: webhooks, push notifications, and SMS via Trigger Delivery Service
-  3. event-store: append to ClickHouse for audit and analytics
-
-Sync path: POST /location → Kafka location-updates → 202 (never block on evaluation)
-Point-in-polygon query path: Geofence Query Service uses in-memory spatial index
-DLQ: location-updates-dlq; alert when evaluator lag > 30s`;
+const kafkaEventDesign = `topics:
+  location-updates:
+    partition_key: device_id # High-volume GPS stream
+    producer_event: "{ device_id, lat, lng, accuracy_m, speed, timestamp }"
+    partitions: 256
+    retention: 48h
+    replication_factor: 3
+  geofence-triggers:
+    partition_key: geofence_id # Exit and enter events
+    producer_event: "{ device_id, geofence_id, event: enter|exit, timestamp }"
+    partitions: 32
+    retention: 7 days
+    replication_factor: 3
+consumer_groups:
+  geofence-evaluator: Flink spatial join against R-tree index to emit triggers
+  trigger-delivery: webhooks, push notifications, and SMS via Trigger Delivery Service
+  event-store: append to ClickHouse for audit and analytics
+sync_path: POST /location → Kafka location-updates → 202 (never block on evaluation)
+point_in_polygon_query_path: Geofence Query Service uses in-memory spatial index
+dlq: location-updates-dlq; alert when evaluator lag > 30s`;
 
 export const content: ProblemContent = {
   slug: "55-geofencing-service",
@@ -388,52 +391,49 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Spatial Index: Two-Phase Filtering</h3>
-            <CodeBlock language="text" code={`Phase 1: Coarse filtering with spatial index (R-tree or Geohash)
-  Each geofence has a bounding box → R-tree indexes these
-  Query: "Which bounding boxes contain (lat, lng)?"
-  Result: ~10-50 candidate geofences (from 100M → 50)
-  Time: O(log N)
-
-Phase 2: Precise point-in-polygon test (ray casting)
-  For each candidate, ray from point to infinity
-  Count intersections with polygon edges
-  Odd → inside; Even → outside
-  Time: O(V) per polygon (~300 operations → microseconds)
-
-Total: < 1 ms per location update`} />
+            <FlowList items={[
+              {
+                title: "Phase 1: Coarse filtering with spatial index (R-tree or Geohash)",
+                children: <>Each geofence has a bounding box, which the R-tree indexes. Ask which bounding boxes contain (lat, lng), producing about 10-50 candidate geofences from the original 100M. Time: <code>O(log N)</code>.</>,
+              },
+              {
+                title: "Phase 2: Precise point-in-polygon test (ray casting)",
+                children: <>For each candidate, cast a ray from the point to infinity and count intersections with polygon edges. An odd count means inside, and an even count means outside. Time: <code>O(V)</code> per polygon, with roughly 300 operations completing in microseconds.</>,
+              },
+            ]} />
+            <p><strong>Total:</strong> &lt; 1 ms per location update.</p>
           </section>
           <section>
             <h3>Geofence Evaluation Engine: Processing 5M Updates/Sec</h3>
-            <CodeBlock language="text" code={`Architecture: Flink streaming application
-
-Kafka Topic: location-updates (256 partitions by device_id)
-
-Flink Job:
-  1. Consume location updates
-  2. Query spatial index (R-tree via sidecar)
-  3. Get candidate geofences (10-50)
-  4. Point-in-polygon check for each
-  5. Compare with previous state (Redis lookup)
-  6. If state changed → emit trigger event to Kafka
-
-Scaling: Partition by geohash region, each worker loads only its region's fences`} />
+            <p><strong>Architecture:</strong> Flink streaming application. Kafka topic <code>location-updates</code> has 256 partitions by <code>device_id</code>.</p>
+            <FlowList items={[
+              { title: "Consume", children: "Read location updates." },
+              { title: "Query", children: "Query spatial index (R-tree via sidecar)." },
+              { title: "Filter", children: "Get candidate geofences (10-50)." },
+              { title: "Evaluate", children: "Point-in-polygon check for each." },
+              { title: "Compare", children: "Compare with previous state (Redis lookup)." },
+              { title: "Emit", children: "If the state changed, emit a trigger event to Kafka." },
+            ]} />
+            <p><strong>Scaling:</strong> Partition by geohash region, each worker loads only its region&apos;s fences.</p>
           </section>
           <section>
             <h3>Dwell Detection: Preventing False Triggers</h3>
-            <CodeBlock language="text" code={`On ENTER: Start a dwell timer (e.g., 60 seconds)
-  SET dwell_timer:{device}:{fence} 1 EX 60
-
-On each update inside: check if timer expired → trigger DWELL event
-On EXIT before expiry: delete timer → pass-through ignored
-
-GPS Jitter handling: Hysteresis buffer
-  Enter threshold: > 10m inside boundary
-  Exit threshold: > 10m outside boundary
-  Dead zone: within 10m → maintain current state`} />
+            <p>On ENTER: start a dwell timer (e.g., 60 seconds):</p>
+            <CodeBlock language="bash" code={`SET dwell_timer:{device}:{fence} 1 EX 60`} />
+            <ul>
+              <li>On each update inside, check whether the timer has expired and trigger a DWELL event when it has.</li>
+              <li>On EXIT before expiry, delete the timer and ignore the pass-through.</li>
+            </ul>
+            <p>GPS jitter is handled by a hysteresis buffer:</p>
+            <ul>
+              <li>Enter threshold: &gt; 10m inside boundary</li>
+              <li>Exit threshold: &gt; 10m outside boundary</li>
+              <li>Dead zone: within 10m, maintain the current state</li>
+            </ul>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
 
         </div>
@@ -466,10 +466,15 @@ GPS Jitter handling: Hysteresis buffer
           <section><h3>PostgreSQL and PostGIS: Geofence Definitions</h3><CodeBlock language="sql" code={pgSchema} /></section>
           <section>
             <h3>Redis: Device State and Dwell Timers</h3>
-            <CodeBlock language="text" code={`device_fence:{device_id}:{fence_id} → Hash { state, entered_at }
-dwell_timer:{device_id}:{fence_id} → "1" (TTL: dwell_seconds)
-device_loc:{device_id} → Hash { lat, lng, accuracy, timestamp }
-fence_device_count:{fence_id} → INT`} />
+            <ContentTable
+              headers={["Key", "Data structure and value"]}
+              rows={[
+                { Key: "device_fence:{device_id}:{fence_id}", "Data structure and value": "Hash { state, entered_at }" },
+                { Key: "dwell_timer:{device_id}:{fence_id}", "Data structure and value": '"1" (TTL: dwell_seconds)' },
+                { Key: "device_loc:{device_id}", "Data structure and value": "Hash { lat, lng, accuracy, timestamp }" },
+                { Key: "fence_device_count:{fence_id}", "Data structure and value": "INT" },
+              ]}
+            />
           </section>
           <section><h3>ClickHouse: Event Analytics</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
         </div>
@@ -501,19 +506,26 @@ fence_device_count:{fence_id} → INT`} />
         <div className="stack-md">
           <section>
             <h3>Battery Optimization: Adaptive Location Frequency</h3>
-            <CodeBlock language="text" code={`Far from geofence (>5km): update every 5 min (cell tower) → negligible battery
-Approaching (1-5km): update every 60 sec (WiFi-assisted) → ~1%/hr
-Near boundary (<1km): update every 10 sec (GPS) → ~3%/hr
-Inside fence (dwell): update every 30 sec → ~2%/hr`} />
+            <ContentTable
+              headers={["Device location", "Update frequency and source", "Battery impact"]}
+              rows={[
+                { "Device location": "Far from geofence (>5km)", "Update frequency and source": "Every 5 min (cell tower)", "Battery impact": "Negligible" },
+                { "Device location": "Approaching (1-5km)", "Update frequency and source": "Every 60 sec (WiFi-assisted)", "Battery impact": "~1%/hr" },
+                { "Device location": "Near boundary (<1km)", "Update frequency and source": "Every 10 sec (GPS)", "Battery impact": "~3%/hr" },
+                { "Device location": "Inside fence (dwell)", "Update frequency and source": "Every 30 sec", "Battery impact": "~2%/hr" },
+              ]}
+            />
           </section>
           <section>
             <h3>Client-Side vs Server-Side vs Hybrid</h3>
-            <CodeBlock language="text" code={`Hybrid Approach ⭐:
-  1. Server manages all 100M geofences
-  2. For each device, server identifies 20 nearest fences
-  3. Push these 20 to client's native geofencing API
-  4. Client triggers instantly (offline-capable)
-  5. Client also sends location updates for fences beyond the 20`} />
+            <p><strong>Hybrid Approach ⭐</strong></p>
+            <FlowList items={[
+              { title: "Manage", children: "Server manages all 100M geofences." },
+              { title: "Select", children: "For each device, server identifies 20 nearest fences." },
+              { title: "Push", children: "Push these 20 to client's native geofencing API." },
+              { title: "Trigger", children: "Client triggers instantly (offline-capable)." },
+              { title: "Report", children: "Client also sends location updates for fences beyond the 20." },
+            ]} />
           </section>
 
           <section>
@@ -572,9 +584,8 @@ Inside fence (dwell): update every 30 sec → ~2%/hr`} />
           </section>
           <section>
             <h3>In-Line vs Async Evaluation</h3>
-            <CodeBlock language="text" code={`In-Line: Synchronous check in request path → lowest latency but can't handle 5M/sec
-Async (Kafka + Flink) ⭐: Decouple ingestion from evaluation → handles 5M/sec easily
-  For safety-critical: use in-line path for high-priority fences`} />
+            <p><strong>In-Line</strong>: A synchronous check in the request path gives the lowest latency but cannot handle 5M/sec.</p>
+            <p><strong>Async (Kafka + Flink) ⭐</strong>: Decoupling ingestion from evaluation handles 5M/sec easily. For safety-critical use cases, use the in-line path for high-priority fences.</p>
           </section>
         </div>
       ),

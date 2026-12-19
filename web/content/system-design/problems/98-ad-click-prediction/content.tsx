@@ -1,6 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
 import Link from "@/components/link";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FormulaList, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -358,51 +358,47 @@ export const content: ProblemContent = {
           <section>
             <h3>Model Choice: Fast Trees vs Deep Architectures</h3>
             <p>Model selection sets the hard latency ceiling. Comparing LightGBM and Deep &amp; Cross Networks shows why a two-stage funnel is standard practice at auction scale.</p>
-            <CodeBlock language="text" code={`LightGBM (gradient boosted trees):
-  + Fast inference (~1ms for 200 candidates on one CPU core), handles sparse features
-  - Cannot learn complex interactions automatically
-
-Deep & Cross Network (DCN):
-  + Learns feature interactions automatically (crossing layers)
-  - Slower (~4ms for 50 candidates, batched), needs a GPU for serving
-
-Practice: two stages inside the 5ms inference budget
-  Stage 1: LightGBM scores all 200 candidates (~1ms, high recall)
-  Stage 2: DCN re-ranks only the top 50 (~4ms, higher accuracy)
-  If stage 2 would start after more than 3ms are spent (10ms minus 3ms other minus 4ms DCN), skip it and return stage 1`} />
+            <ContentTable
+              headers={["Model", "Advantages", "Limitations"]}
+              rows={[
+                { Model: "LightGBM (gradient boosted trees)", Advantages: "Fast inference (~1ms for 200 candidates on one CPU core), handles sparse features", Limitations: "Cannot learn complex interactions automatically" },
+                { Model: "Deep & Cross Network (DCN)", Advantages: "Learns feature interactions automatically (crossing layers)", Limitations: "Slower (~4ms for 50 candidates, batched), needs a GPU for serving" },
+              ]}
+            />
+            <p>In practice, use two stages inside the 5ms inference budget:</p>
+            <FlowList items={[
+              { title: "Stage 1: LightGBM.", children: "Scores all 200 candidates (~1ms, high recall)." },
+              { title: "Stage 2: DCN.", children: "Re-ranks only the top 50 (~4ms, higher accuracy)." },
+            ]} />
+            <p>If stage 2 would start after more than 3ms are spent (10ms minus 3ms other minus 4ms DCN), skip it and return stage 1.</p>
           </section>
           <section>
             <h3>Probability Calibration for Bidding</h3>
             <p>Calibration matters because the bid is proportional to predicted CTR. A model that ranks candidates well offline but overestimates CTR by 67% will systematically overbid and burn advertiser budgets.</p>
-            <CodeBlock language="text" code={`Why: model says P(click) = 0.05 but the actual CTR is 0.03, so the bid is 67% too high
-  bid per 1000 impressions = 1000 x pCTR x value_per_click (divide by target ROAS if used)
-  At $0.10 per click: true value = 1000 x 0.03 x 0.10 = $3.00, bid = $5.00
-  Under first-price auctions we pay our bid, so every win loses about $2.00 per 1000
-
-How: isotonic regression (or Platt scaling) maps raw scores to calibrated probabilities.
-  Fit it on a recent held-out slice that was NOT negatively downsampled.
-
-Monitoring: expected calibration error (ECE) < 0.0005, about 5% of a 1% base CTR
-  Bucket predictions into deciles, then compare predicted and actual CTR per bucket
-  (an ECE target of 0.01 would be larger than the base rate itself)`} />
+            <p>The model says <Formula inline>{String.raw`P(\mathrm{click}) = 0.05`}</Formula> but the actual CTR is 0.03, so the bid is 67% too high.</p>
+            <FormulaList items={[
+              { label: "Bid per 1000 impressions", formula: String.raw`1000 \times \mathrm{pCTR} \times \mathrm{value\_per\_click}`, note: "Divide by target ROAS if used." },
+              { label: "At $0.10 per click", formula: String.raw`\mathrm{true\ value} = 1000 \times 0.03 \times 0.10 = \$3.00,\qquad \mathrm{bid} = \$5.00` },
+            ]} />
+            <p>Under first-price auctions we pay our bid, so every win loses about $2.00 per 1000.</p>
+            <p>Isotonic regression (or Platt scaling) maps raw scores to calibrated probabilities. Fit it on a recent held-out slice that was <strong>not</strong> negatively downsampled.</p>
+            <p>Monitor expected calibration error (ECE) below 0.0005, about 5% of a 1% base CTR. Bucket predictions into deciles, then compare predicted and actual CTR per bucket. An ECE target of 0.01 would be larger than the base rate itself.</p>
           </section>
           <section>
             <h3>Position Bias Correction</h3>
             <p>Position bias is a confounder in click logs. Ads shown in slot 1 get clicks regardless of relevance, so the model must learn the slot effect without carrying it into serving.</p>
-            <CodeBlock language="text" code={`Problem: ads in position 1 get clicked more regardless of relevance
-
-Solution: train with position as a feature, then serve with it fixed
-  Training: include position as a feature, so the model learns the position effect
-  Serving: set position = 1 for all candidates, so scores mean "click if shown in slot 1"
-  Check: validate on a small slice with randomized positions
-
-Alternative: IPW (inverse propensity weighting)
-  Weight each sample by 1/P(position), which needs reliable propensities and has high variance`} />
+            <p>Ads in position 1 get clicked more regardless of relevance. Train with position as a feature, then serve with it fixed:</p>
+            <FlowList items={[
+              { title: "Training.", children: "Include position as a feature, so the model learns the position effect." },
+              { title: "Serving.", children: <>Set position = 1 for all candidates, so scores mean &quot;click if shown in slot 1&quot;.</> },
+              { title: "Check.", children: "Validate on a small slice with randomized positions." },
+            ]} />
+            <p>The alternative is IPW (inverse propensity weighting): weight each sample by <Formula inline>{String.raw`1/P(\mathrm{position})`}</Formula>, which needs reliable propensities and has high variance.</p>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Kafka closes the loop between serving and learning. Impression events record the model&apos;s prediction and a sample of the exact features, while click events provide the labels. The partitioning and replication model is explained in <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>, and the Flink jobs follow <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link>.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -494,16 +490,18 @@ HSET ad:features:{ad_001}
           <section>
             <h3>Model Redundancy</h3>
             <p>Two models stay warm in memory on every serving host, so a rollback never waits for a model to load.</p>
-            <CodeBlock language="text" code={`Champion: current production model (v47)
-Challenger: candidate model (v48), or last-known-good (v46) after a rollback
-
-Routing: a config flag selects the active model
-  Normal: champion serves 100%
-  Shadow: challenger scores 1% of requests, logged but never used
-  Canary: champion 95%, challenger 5%
-  Rollback: config flip makes the other model active, under 60 seconds
-
-Scoring every request with both models would double the CPU cost, so only the shadow sample is dual scored.`} />
+            <ul>
+              <li><strong>Champion</strong>: current production model (v47)</li>
+              <li><strong>Challenger</strong>: candidate model (v48), or last-known-good (v46) after a rollback</li>
+            </ul>
+            <p>A config flag selects the active model for routing:</p>
+            <ContentTable headers={["Mode", "Routing"]} rows={[
+              { Mode: "Normal", Routing: "Champion serves 100%" },
+              { Mode: "Shadow", Routing: "Challenger scores 1% of requests, logged but never used" },
+              { Mode: "Canary", Routing: "Champion 95%, challenger 5%" },
+              { Mode: "Rollback", Routing: "Config flip makes the other model active, under 60 seconds" },
+            ]} />
+            <p>Scoring every request with both models would double the CPU cost, so only the shadow sample is dual scored.</p>
           </section>
         </div>
       ),
@@ -517,31 +515,28 @@ Scoring every request with both models would double the CPU cost, so only the sh
           <section>
             <h3>Redis Cluster Architecture</h3>
             <p>The store holds 2 TB, but reads decide the size. At an assumed 100K reads per second per primary, 50M reads per second need about 500 primaries, so the shard count is driven by throughput, not memory. The key is hashed with a hash tag so only the user id decides the slot.</p>
-            <CodeBlock language="text" code={`Scale: 1B users x 2 KB = 2 TB online feature store
-Redis Cluster: ~500 primaries (~4 GB each) + 1 replica each = ~1,000 nodes
-Sharding: CRC16("u_abc123") % 16384 -> slot -> shard (hash tag in braces)
-
-Read path (per call):
-  1. HGETALL user:features:{user_id}, one Redis read      (~0.5ms)
-  2. Ad features from the in-process cache                (~0.1ms)
-  3. Context features computed in process                 (~0.1ms)
-  4. Assemble the 100 to 200 feature vector               (~0.2ms)
-  Total: < 2ms budget, with headroom for Redis p99
-
-Hot users (bots or shared devices with huge traffic):
-  The 60s local cache absorbs repeat reads
-  Rate-limit feature updates per user: if user_id is seen > 100 times in a minute, skip the update`} />
+            <FormulaList items={[
+              { label: "Scale", formula: String.raw`1\mathrm{B\ users} \times 2\ \mathrm{KB} = 2\ \mathrm{TB\ online\ feature\ store}` },
+              { label: "Redis Cluster", formula: String.raw`\sim 500\ \mathrm{primaries}\ (\sim 4\ \mathrm{GB\ each}) + 1\ \mathrm{replica\ each} = \sim 1{,}000\ \mathrm{nodes}` },
+              { label: "Sharding", formula: String.raw`\mathrm{CRC16}(\texttt{u\_abc123})\ \bmod\ 16384 \rightarrow \mathrm{slot} \rightarrow \mathrm{shard}`, note: "Hash tag in braces." },
+            ]} />
+            <p>The read path for each call is:</p>
+            <FlowList items={[
+              { title: "Read user features (~0.5ms).", children: <><code>HGETALL user:features:{"{user_id}"}</code>, one Redis read.</> },
+              { title: "Read ad features (~0.1ms).", children: "Use the in-process cache." },
+              { title: "Compute context features (~0.1ms).", children: "Compute them in process." },
+              { title: "Assemble the vector (~0.2ms).", children: "Assemble the 100 to 200 feature vector." },
+            ]} />
+            <p>The total fits the &lt; 2ms budget, with headroom for Redis p99.</p>
+            <p>For hot users (bots or shared devices with huge traffic), the 60s local cache absorbs repeat reads. Rate-limit feature updates per user: if <code>user_id</code> is seen &gt; 100 times in a minute, skip the update.</p>
           </section>
           <section>
             <h3>Race Conditions in Online Feature Updates</h3>
             <p>Two races matter, a read racing a write and two writers racing each other.</p>
-            <CodeBlock language="text" code={`Race 1: Flink writes while a prediction reads
-  Redis runs commands one at a time, so HSET and HGETALL never interleave
-  For several fields that must change together, use MULTI/EXEC
-
-Race 2: two Flink workers update the same user
-  Solution: partition Kafka by user_id
-  All events for one user go to one partition, one Flink subtask, a single writer`} />
+            <h4>Race 1: Flink writes while a prediction reads</h4>
+            <p>Redis runs commands one at a time, so <code>HSET</code> and <code>HGETALL</code> never interleave. For several fields that must change together, use <code>MULTI/EXEC</code>.</p>
+            <h4>Race 2: Two Flink workers update the same user</h4>
+            <p>Partition Kafka by <code>user_id</code>. All events for one user go to one partition, one Flink subtask, a single writer.</p>
           </section>
           <section>
             <h3>Interview Walkthrough</h3>
@@ -578,48 +573,34 @@ Race 2: two Flink workers update the same user
           <section>
             <h3>LightGBM vs Deep Neural Network</h3>
             <p>The gain from a deep model is small per request but large in revenue, and it costs far more compute. All figures below are illustrative and should be measured on your own data.</p>
-            <CodeBlock language="text" code={`LightGBM:
-  Inference: ~1ms for 200 candidates (single CPU core)
-  Training: ~2 hours per 1B rows, so ~5 hours for a day of ~2.4B rows
-  AUC: ~0.785 (illustrative)
-  Best for: candidate scoring (fast, high recall)
-
-Deep & Cross Network (DCN-v2):
-  Inference: ~4ms for 50 candidates (GPU, batched)
-  Training: ~12 hours per 1B rows on 8 GPUs from scratch
-            so fine-tune daily from yesterday's checkpoint and rebuild weekly
-  AUC: ~0.795 (illustrative, +0.01 AUC is worth millions in revenue)
-  Best for: final ranking (accurate, only the top 50)
-
-Two stages: LightGBM scores 200 candidates (~1ms) and DCN re-ranks the top 50 (~4ms) = ~5ms inference`} />
+            <ContentTable
+              headers={["Consideration", "LightGBM", "Deep & Cross Network (DCN-v2)"]}
+              rows={[
+                { Consideration: "Inference", LightGBM: "~1ms for 200 candidates (single CPU core)", "Deep & Cross Network (DCN-v2)": "~4ms for 50 candidates (GPU, batched)" },
+                { Consideration: "Training", LightGBM: "~2 hours per 1B rows, so ~5 hours for a day of ~2.4B rows", "Deep & Cross Network (DCN-v2)": "~12 hours per 1B rows on 8 GPUs from scratch, so fine-tune daily from yesterday's checkpoint and rebuild weekly" },
+                { Consideration: "AUC", LightGBM: "~0.785 (illustrative)", "Deep & Cross Network (DCN-v2)": "~0.795 (illustrative, +0.01 AUC is worth millions in revenue)" },
+                { Consideration: "Best for", LightGBM: "Candidate scoring (fast, high recall)", "Deep & Cross Network (DCN-v2)": "Final ranking (accurate, only the top 50)" },
+              ]}
+            />
+            <p>Two stages: LightGBM scores 200 candidates (~1ms) and DCN re-ranks the top 50 (~4ms) = ~5ms inference.</p>
           </section>
           <section>
             <h3>Negative Downsampling</h3>
             <p>With a CTR near 1%, most rows are negatives, which wastes compute and slows learning. Downsampling fixes this but shifts the predicted probabilities, so the correction below is required.</p>
-            <CodeBlock language="text" code={`Problem: CTR ~1% means ~99% negative rows (~99 negatives per positive)
-
-Solution: keep ALL positives and 1 in 10 negatives (w = 0.1)
-  Rows per day: 216M positives + 21.4B negatives x 0.1 = ~2.4B rows
-  Correction: p_calibrated = w x p_model / (w x p_model + 1 - p_model)
-  Example: a raw p_model of 0.1 becomes 0.01 / (0.01 + 0.9) = ~0.011
-
-Then fit isotonic regression on a held-out, non-downsampled slice.
-Typical ratios range from 1:10 to 1:20 for negatives kept.`} />
+            <p>CTR ~1% means ~99% negative rows (~99 negatives per positive). Keep <strong>all</strong> positives and 1 in 10 negatives (<Formula inline>{String.raw`w = 0.1`}</Formula>).</p>
+            <FormulaList items={[
+              { label: "Rows per day", formula: String.raw`216\mathrm{M\ positives} + 21.4\mathrm{B\ negatives} \times 0.1 \approx 2.4\mathrm{B\ rows}` },
+              { label: "Correction", formula: String.raw`p_{\mathrm{calibrated}} = \frac{w \times p_{\mathrm{model}}}{w \times p_{\mathrm{model}} + 1 - p_{\mathrm{model}}}` },
+              { label: "Example", formula: String.raw`p_{\mathrm{model}} = 0.1 \Rightarrow \frac{0.01}{0.01 + 0.9} \approx 0.011` },
+            ]} />
+            <p>Then fit isotonic regression on a held-out, non-downsampled slice. Typical ratios range from 1:10 to 1:20 for negatives kept.</p>
           </section>
           <section>
             <h3>Online Learning vs Daily Batch Retraining</h3>
-            <p>Daily batch retraining is stable but behind, while online learning is fresh but risky, so we combine them.</p>
-            <CodeBlock language="text" code={`Daily batch: stable but up to a day behind
-Online learning: adapts within hours but risks catastrophic forgetting
-
-Hybrid (recommended):
-  Base model: daily batch retrain (stable foundation)
-  Delta model: hourly online updates (captures recent trends)
-  Final score = 0.7 x base_score + 0.3 x delta_score, then calibrate
-  Weekly: merge the delta into the base and start a fresh delta
-
-If the delta's log loss on the last hour is worse than the base,
-shrink its weight toward 0, which falls back to the base model.`} />
+            <p>Daily batch retraining is stable but up to a day behind, while online learning adapts within hours but risks catastrophic forgetting, so we combine them.</p>
+            <p>The recommended hybrid uses a <strong>base model</strong> with a daily batch retrain (stable foundation) and a <strong>delta model</strong> with hourly online updates (captures recent trends).</p>
+            <Formula>{String.raw`\mathrm{final\ score} = 0.7 \times \mathrm{base\_score} + 0.3 \times \mathrm{delta\_score}`}</Formula>
+            <p>Then calibrate. Weekly, merge the delta into the base and start a fresh delta. If the delta&apos;s log loss on the last hour is worse than the base, shrink its weight toward 0, which falls back to the base model.</p>
           </section>
         </div>
       ),

@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, FormulaList } from "@/content/components";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -61,13 +61,6 @@ CREATE TABLE coupon_redemptions (
 );
 CREATE INDEX idx_user_coupon ON coupon_redemptions (user_id, coupon_id);`;
 
-const redisCoupons = `coupon:{code}                       --> JSON (coupon definition), TTL 3600, deleted on any coupon update
-coupon_usage:{coupon_id}            --> INT reserved plus redeemed count (atomic, only for coupons with max_uses_total)
-user_coupon:{coupon_id}:{user_id}   --> INT uses by this user, kept until valid_to plus a margin (no 24 hour TTL)
-hold:{coupon_id}:{order_id}         --> "1", TTL 900 (15 minutes), marks one reservation so a retry does not count twice
-
-The braces are a Redis Cluster hash tag. Keys that share the same {coupon_id} land in one slot,
-which lets one Lua script touch the counter, the per-user key and the hold atomically.`;
 
 const ftRows = [
   { concern: "Over-redemption", solution: "The Redis Lua script reserves atomically, and a conditional PostgreSQL UPDATE (current_uses < max_uses_total) plus a CHECK constraint is the final guard" },
@@ -79,24 +72,25 @@ const ftRows = [
   { concern: "Redis unavailable", solution: "Validate shows no discount rather than blocking checkout, and apply falls back to the PostgreSQL conditional update alone" },
 ];
 
-const kafkaEventDesign = `Topic: coupon-events
-  Partitions: 32
-  Partition key: coupon_id (a viral coupon makes one partition hotter, which is acceptable at ~580 events/s peak)
-  Retention: 30 days
-
-Producer: Coupon Service after the PostgreSQL commit of apply, redeem and reverse, plus rejected codes
-  Event: { event_id, coupon_id, user_id, action: "applied"|"redeemed"|"reversed"|"rejected", discount_amount, cart_value }
-  Successful validations are counted in Redis and not published, because ~5K/s of cart edits would add little to analytics.
-
-Consumer groups:
-  1. analytics: ClickHouse redemption rates, revenue impact, and A/B test metrics
-  2. fraud-detection: multi-account detection from identical IPs, velocity checks, and aggregator patterns
-
-Bulk code generation runs from a separate job queue, not from this topic.
-
-Sync path: validate and apply use Redis and PostgreSQL, p99 under 50 ms, usually under 10 ms on a cache hit. Publishing is fire-and-forget after commit.
-Analytics can be rebuilt from coupon_redemptions if events are lost.
-DLQ: coupon-events-dlq`;
+const kafkaEventDesign = `coupon-events:
+  partitions: 32
+  partition_key: coupon_id  # a viral coupon makes one partition hotter, acceptable at ~580 events/s peak
+  retention: 30 days
+  producer: Coupon Service after the PostgreSQL commit of apply, redeem and reverse, plus rejected codes
+  event:
+    event_id: UUID
+    coupon_id: UUID
+    user_id: UUID
+    action: applied | redeemed | reversed | rejected
+    discount_amount: decimal
+    cart_value: decimal
+  successful_validations: counted in Redis and not published because ~5K/s of cart edits would add little to analytics
+  consumer_groups:
+    analytics: ClickHouse redemption rates, revenue impact, and A/B test metrics
+    fraud-detection: multi-account detection from identical IPs, velocity checks, and aggregator patterns
+  bulk_code_generation: separate job queue, not this topic
+  dlq: coupon-events-dlq
+`;
 
 export const content: ProblemContent = {
   slug: "72-coupon-discount-engine",
@@ -404,8 +398,8 @@ export const content: ProblemContent = {
             <p>
               Coupons need flexible eligibility rules evaluated against the live cart. Because validation runs on every cart update, the engine reads cached rule JSON, checks the validity window, reads the usage counters without changing them, and then evaluates line-item constraints.
             </p>
-            <CodeBlock language="text" code={`Coupon definition:
-{
+            <p>Example coupon definition:</p>
+            <CodeBlock language="json" code={`{
   "coupon_id": "SUMMER25",
   "type": "percentage",
   "value": 25,
@@ -422,23 +416,23 @@ export const content: ProblemContent = {
   "valid_from": "2026-03-01",
   "valid_to": "2026-03-31",
   "stackable": false
-}
-
-Validation flow (read-only, nothing is reserved):
-  1. Lookup coupon: local cache, then Redis, then PostgreSQL
-  2. Check validity period: valid_from <= NOW <= valid_to
-  3. Read total usage: Redis GET coupon_usage:{coupon_id}, reject if already at max_uses_total
-  4. Read per-user usage: Redis GET user_coupon:{coupon_id}:{user_id}
-  5. Evaluate conditions against cart
-  6. If all pass, calculate the discount and return it
-  The reservation happens only in apply, with the Lua script below.
-
-Discount calculation:
-  percentage: discount = min(cart_subtotal * value/100, discount_cap)
-  fixed: discount = min(value, cart_subtotal)
-  bogo: discount = price of cheapest qualifying item
-  tiered: spend $100 get $10 off, spend $200 get $30 off (the highest tier reached applies)
-  free_shipping: discount = shipping_cost`} />
+}`} />
+            <p>Validation is read-only, so nothing is reserved.</p>
+            <FlowList items={[
+              { title: "Look up the coupon.", children: "Read the local cache, then Redis, then PostgreSQL." },
+              { title: "Check the validity period.", children: <>Require <code>valid_from &lt;= NOW &lt;= valid_to</code>.</> },
+              { title: "Read total usage.", children: <>Run Redis <code>GET coupon_usage:{"{coupon_id}"}</code> and reject if already at <code>max_uses_total</code>.</> },
+              { title: "Read per-user usage.", children: <>Run Redis <code>GET user_coupon:{"{coupon_id}"}:{"{user_id}"}</code>.</> },
+              { title: "Evaluate conditions against the cart.", children: "Apply the definition's cart and user conditions." },
+              { title: "Calculate and return the discount if all checks pass.", children: "The reservation happens only in apply, with the Lua script below." },
+            ]} />
+            <FormulaList items={[
+              { label: "Percentage", formula: String.raw`\mathrm{discount} = \min(\mathrm{cart\_subtotal} \times \mathrm{value}/100,\ \mathrm{discount\_cap})` },
+              { label: "Fixed", formula: String.raw`\mathrm{discount} = \min(\mathrm{value},\ \mathrm{cart\_subtotal})` },
+              { label: "BOGO", formula: String.raw`\mathrm{discount} = \mathrm{price\ of\ cheapest\ qualifying\ item}` },
+              { label: "Tiered", formula: String.raw`\$100 \rightarrow \$10\ \mathrm{off};\quad \$200 \rightarrow \$30\ \mathrm{off}`, note: "The highest tier reached applies" },
+              { label: "Free shipping", formula: String.raw`\mathrm{discount} = \mathrm{shipping\_cost}` },
+            ]} />
           </section>
         </div>
       ),
@@ -454,25 +448,19 @@ Discount calculation:
             <p>
               Stacking policies balance promotional appeal against margin protection. The engine uses stack groups and an exclusivity flag to decide whether several discounts may combine on one order.
             </p>
-            <CodeBlock language="text" code={`User applies two coupons: "SUMMER25" (25% off) + "FREESHIP" (free shipping)
-
-Stacking policies:
-  1. No stacking: only one coupon per order (simplest to reason about)
-  2. Category stacking: one coupon per category (percentage + shipping OK)
-  3. Full stacking: any coupons can combine (rare, complex)
-
-Implementation:
-  Each coupon has: stackable = true/false, stack_group = "percentage" | "shipping" | "fixed"
-  
-  Rule: max one coupon per stack_group.
-  "SUMMER25" (stack_group: "percentage") + "FREESHIP" (stack_group: "shipping") -> OK
-  "SUMMER25" (percentage) + "FALL20" (percentage) -> REJECTED (same group)
-  
-  Application order matters:
-    Option A: Apply percentage THEN fixed: $100 - 25% = $75 - $10 = $65
-    Option B: Apply fixed THEN percentage: $100 - $10 = $90 - 25% = $67.50
-    Standard: percentage first, then fixed, which is also the better order for the customer.
-    Each coupon's discount_cap applies to its own step, and total discount never exceeds the subtotal.`} />
+            <p>Consider a user applying two coupons: <code>&quot;SUMMER25&quot;</code> (25% off) + <code>&quot;FREESHIP&quot;</code> (free shipping).</p>
+            <FlowList ordered={false} items={[
+              { title: "No stacking.", children: "Only one coupon per order (simplest to reason about)." },
+              { title: "Category stacking.", children: "One coupon per category (percentage + shipping OK)." },
+              { title: "Full stacking.", children: "Any coupons can combine (rare, complex)." },
+            ]} />
+            <p>Each coupon has <code>stackable = true/false</code> and <code>stack_group = &quot;percentage&quot; | &quot;shipping&quot; | &quot;fixed&quot;</code>. The rule is at most one coupon per <code>stack_group</code>. Thus <code>&quot;SUMMER25&quot;</code> (percentage) + <code>&quot;FREESHIP&quot;</code> (shipping) is OK, while <code>&quot;SUMMER25&quot;</code> + <code>&quot;FALL20&quot;</code> (both percentage) is REJECTED.</p>
+            <p>Application order matters:</p>
+            <FormulaList items={[
+              { label: "Option A: percentage THEN fixed", formula: String.raw`\$100 - 25\% = \$75;\quad \$75 - \$10 = \$65` },
+              { label: "Option B: fixed THEN percentage", formula: String.raw`\$100 - \$10 = \$90;\quad \$90 - 25\% = \$67.50` },
+            ]} />
+            <p>The standard is percentage first, then fixed, which is also the better order for the customer. Each coupon&apos;s <code>discount_cap</code> applies to its own step, and total discount never exceeds the subtotal.</p>
           </section>
         </div>
       ),
@@ -529,36 +517,14 @@ return 1                                                  -- reserved
             <p>
               Auto-apply promotions run when the cart page loads, so shoppers do not need to enter a code. The engine picks the best combination of site-wide, category and order-tier offers without slowing the page.
             </p>
-            <CodeBlock language="text" code={`Site-wide: "10% off everything this weekend"
-Category: "Free shipping on electronics"
-Cart-value: "$15 off orders over $100"
-
-These promotions apply automatically without user code entry.
-
-Implementation:
-  1. On cart page load / checkout initiation:
-     Fetch all active auto-apply promotions from Redis cache:
-       auto_promos:{current_date} --> List of auto-apply coupon definitions
-       TTL: 300 (refreshed from PostgreSQL)
-  
-  2. Evaluate each promotion against current cart:
-     For each promo in auto_promos:
-       if evaluate_conditions(promo.conditions, cart, user):
-         applicable_promos.append(promo)
-  
-  3. Apply the BEST applicable promotion (or stack if policy allows):
-     Sort by discount_amount DESC and pick the highest
-     Or: apply all stackable auto-promos
-
-  4. Show on cart page: "Promotion applied: $15 off orders over $100"
-
-Edge case: auto-promo + manual coupon
-  Policy options:
-  a. Manual coupon replaces auto-promo
-  b. Both stack (more customer-friendly)
-  c. Apply whichever gives the bigger discount (best of both)
-  Standard: option (c), which picks the larger discount for the shopper.
-  Auto-promos with usage limits go through the same reserve and release path as coupon codes.`} />
+            <p>Examples include a site-wide <strong>&quot;10% off everything this weekend&quot;</strong>, category-level <strong>&quot;Free shipping on electronics&quot;</strong>, and cart-value <strong>&quot;$15 off orders over $100&quot;</strong>. These promotions apply automatically without user code entry.</p>
+            <FlowList items={[
+              { title: "Load active promotions on cart page load / checkout initiation.", children: <>Fetch the list of auto-apply coupon definitions from Redis at <code>auto_promos:{"{current_date}"}</code>, with TTL 300 (refreshed from PostgreSQL).</> },
+              { title: "Evaluate each promotion against the current cart.", children: <>For each promo in <code>auto_promos</code>, if <code>evaluate_conditions(promo.conditions, cart, user)</code> succeeds, append it to <code>applicable_promos</code>.</> },
+              { title: "Apply the BEST applicable promotion, or stack if policy allows.", children: <>Sort by <code>discount_amount DESC</code> and pick the highest, or apply all stackable auto-promos.</> },
+              { title: "Show the result on the cart page.", children: <>&quot;Promotion applied: $15 off orders over $100&quot;</> },
+            ]} />
+            <p>For an auto-promo plus a manual coupon, the policy options are: (a) the manual coupon replaces the auto-promo, (b) both stack (more customer-friendly), or (c) apply whichever gives the bigger discount (best of both). The standard is option (c), which picks the larger discount for the shopper. Auto-promos with usage limits go through the same reserve and release path as coupon codes.</p>
           </section>
         </div>
       ),
@@ -597,11 +563,21 @@ Edge case: auto-promo + manual coupon
             <p>
               Redis caches coupon definitions so validate skips the database, and it holds the atomic usage counters, per-user counters and per-order holds.
             </p>
-            <CodeBlock language="text" code={redisCoupons} />
+            <ContentTable
+              headers={["Key", "Value and retention"]}
+              rows={[
+                { key: "coupon:{code}", value: "JSON (coupon definition), TTL 3600, deleted on any coupon update" },
+                { key: "coupon_usage:{coupon_id}", value: "INT reserved plus redeemed count (atomic, only for coupons with max_uses_total)" },
+                { key: "user_coupon:{coupon_id}:{user_id}", value: "INT uses by this user, kept until valid_to plus a margin (no 24 hour TTL)" },
+                { key: "hold:{coupon_id}:{order_id}", value: '"1", TTL 900 (15 minutes), marks one reservation so a retry does not count twice' },
+              ]}
+            />
+            <p>The braces are a Redis Cluster hash tag. Keys that share the same <code>{"{coupon_id}"}</code> land in one slot, which lets one Lua script touch the counter, the per-user key and the hold atomically.</p>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
+            <p>The synchronous validate and apply path uses Redis and PostgreSQL, with p99 under 50 ms and usually under 10 ms on a cache hit. Publishing is fire-and-forget after commit. Analytics can be rebuilt from <code>coupon_redemptions</code> if events are lost.</p>
           </section>
         </div>
       ),
@@ -655,52 +631,42 @@ Edge case: auto-promo + manual coupon
             <p>
               A shared code spreads quickly but leaks easily, while a unique code is safe but needs a delivery channel and 1M rows per campaign.
             </p>
-            <CodeBlock language="text" code={`Universal: "SAVE20" is usable by any shopper, which spreads fast but is hard to control.
-Unique per-user: "USR-A3F7K2" is generated for one recipient, so a leak exposes only that one code.
-  Generation: prefix + cryptographically random characters from an alphabet without look-alike characters.
-  Storage: coupon_codes row with assigned_user_id. Validation: the request must come from the assigned user.
-
-Campaign deployment: generate unique single-use codes (for example 100K for an email list, up to 1M per campaign)
-and send them by email or SMS, which defeats aggregator sites and browser extensions.`} />
+            <p><strong>Universal</strong>: <code>&quot;SAVE20&quot;</code> is usable by any shopper, which spreads fast but is hard to control.</p>
+            <p><strong>Unique per-user</strong>: <code>&quot;USR-A3F7K2&quot;</code> is generated for one recipient, so a leak exposes only that one code.</p>
+            <ul>
+              <li><strong>Generation</strong>: prefix + cryptographically random characters from an alphabet without look-alike characters.</li>
+              <li><strong>Storage</strong>: <code>coupon_codes</code> row with <code>assigned_user_id</code>. <strong>Validation</strong>: the request must come from the assigned user.</li>
+            </ul>
+            <p><strong>Campaign deployment</strong>: generate unique single-use codes (for example 100K for an email list, up to 1M per campaign) and send them by email or SMS, which defeats aggregator sites and browser extensions.</p>
           </section>
           <section>
             <h3>Coupon Abuse Detection</h3>
             <p>
               Watching for multi-account creation, unusual redemption velocity and heavy returns protects the promotional budget from automated abuse.
             </p>
-            <CodeBlock language="text" code={`Common abuse patterns:
-
-1. Code sharing on social media and coupon aggregation sites:
-   Detection: for a non-public code, more than 1000 unique users redeem it within 1 hour
-   Action: automatically disable the coupon, honor committed orders, and alert the marketing operations team
-
-2. Multi-account abuse:
-   Same person registers multiple accounts to redeem a first-purchase coupon repeatedly
-   Detection: correlate device fingerprints, IP subnets, and payment tokens across accounts
-   Action: flag coordinated accounts and revoke applied discount benefits
-
-3. Automated redemption bots:
-   Scripts guess variations of promotional codes
-   Detection: more than 5 invalid attempts per minute in one session, or more than 10 per minute from one IP
-   Action: CAPTCHA after 5 invalid attempts per session, and block the IP for 15 minutes above 10 per minute
-
-4. Post-coupon returns:
-   Purchasing items with large discounts followed by returning items for full-value store credit
-   Detection: track return rates per coupon; flag campaigns with return rates exceeding 30%`} />
+            <ContentTable
+              headers={["Abuse pattern", "Detection", "Action"]}
+              rows={[
+                { pattern: "Code sharing on social media and coupon aggregation sites", detection: "For a non-public code, more than 1000 unique users redeem it within 1 hour", action: "Automatically disable the coupon, honor committed orders, and alert the marketing operations team" },
+                { pattern: "Multi-account abuse: the same person registers multiple accounts to redeem a first-purchase coupon repeatedly", detection: "Correlate device fingerprints, IP subnets, and payment tokens across accounts", action: "Flag coordinated accounts and revoke applied discount benefits" },
+                { pattern: "Automated redemption bots: scripts guess variations of promotional codes", detection: "More than 5 invalid attempts per minute in one session, or more than 10 per minute from one IP", action: "CAPTCHA after 5 invalid attempts per session, and block the IP for 15 minutes above 10 per minute" },
+                { pattern: "Post-coupon returns: purchasing items with large discounts followed by returning items for full-value store credit", detection: "Track return rates per coupon and flag campaigns with return rates exceeding 30%", action: "—" },
+              ]}
+            />
           </section>
           <section>
             <h3>Coupon Analytics</h3>
             <p>
               Redemption events in ClickHouse measure incremental revenue, customer acquisition cost and the lift in average order value.
             </p>
-            <CodeBlock language="text" code={`Key metrics per coupon (ClickHouse queries):
-
-1. Redemption rate = redemptions / unique_views_of_coupon_field
-2. Revenue impact = total_order_value_with_coupon - total_discount_given
-3. Incremental revenue = orders_with_coupon - estimated_orders_without_coupon
-4. Average order value with coupon vs without
-5. Customer acquisition cost (for first-purchase coupons):
-   CAC = total_discount / new_customers_acquired`} />
+            <p>Key metrics per coupon (ClickHouse queries):</p>
+            <FormulaList items={[
+              { label: "Redemption rate", formula: String.raw`\mathrm{redemption\ rate} = \mathrm{redemptions} / \mathrm{unique\_views\_of\_coupon\_field}` },
+              { label: "Revenue impact", formula: String.raw`\mathrm{revenue\ impact} = \mathrm{total\_order\_value\_with\_coupon} - \mathrm{total\_discount\_given}` },
+              { label: "Incremental revenue", formula: String.raw`\mathrm{incremental\ revenue} = \mathrm{orders\_with\_coupon} - \mathrm{estimated\_orders\_without\_coupon}` },
+              { label: "Average order value", formula: String.raw`\mathrm{AOV\ with\ coupon}\ \mathrm{versus}\ \mathrm{AOV\ without\ coupon}` },
+              { label: "Customer acquisition cost (for first-purchase coupons)", formula: String.raw`\mathrm{CAC} = \mathrm{total\_discount} / \mathrm{new\_customers\_acquired}` },
+            ]} />
           </section>
         </div>
       ),

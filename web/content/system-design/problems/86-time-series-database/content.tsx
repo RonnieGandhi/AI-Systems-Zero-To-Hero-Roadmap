@@ -1,6 +1,6 @@
 import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -45,8 +45,7 @@ const kafkaEventDesign = `topics:
     description: low volume audit stream for points that arrive outside the allowed window
     consumers: [cardinality guard alerts, client SDK telemetry]`;
 
-const kafkaWritePath = `HTTP ingest -> local WAL -> batch to metrics-raw -> ingester assigns shard
-The hot path returns 204 once the WAL fsync completes, and Kafka decouples bursts from storage nodes`;
+
 
 export const content: ProblemContent = {
   slug: "86-time-series-database",
@@ -411,7 +410,13 @@ export const content: ProblemContent = {
             <p>Kafka sits between the Write Gateway and the ingesters as the burst absorber and replay log. Partitioning <code>metrics-raw</code> by the hash of the metric name plus the sorted tags spreads even one very hot metric across partitions (see <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Sharding and Partitioning</Link>), and its 24h retention lets a crashed ingester replay whatever its WAL has not yet caught up on. The replication factor of 3 and <code>min.insync.replicas</code> of 2 follow the guarantees in <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>.</p>
             <CodeBlock language="yaml" code={kafkaEventDesign} />
             <p>The write path through these topics looks like this.</p>
-            <CodeBlock language="text" code={kafkaWritePath} />
+            <FlowList items={[
+              { title: "Ingest", children: "Receive the batch through HTTP ingest." },
+              { title: "Persist", children: "Append the batch to the local WAL." },
+              { title: "Publish", children: "Batch to metrics-raw." },
+              { title: "Assign", children: "The ingester assigns the shard." },
+            ]} />
+            <p>The hot path returns 204 once the WAL fsync completes, and Kafka decouples bursts from storage nodes.</p>
           </section>
 
         </div>
@@ -456,7 +461,7 @@ http_requests_total{method="GET", path="/api", status="200"} 15234 1710410700
           <section>
             <h3>Admin APIs</h3>
             <p>Operators use these endpoints to manage retention, downsampling and compaction.</p>
-            <CodeBlock language="text" code={`POST /api/v1/admin/retention   # configure retention policies
+            <CodeBlock language="http" code={`POST /api/v1/admin/retention   # configure retention policies
 POST /api/v1/admin/downsample  # configure downsampling rules
 GET  /api/v1/admin/status      # storage node health, disk usage
 POST /api/v1/admin/compact     # trigger manual compaction`} />
@@ -496,13 +501,12 @@ type InvertedIndex = Map<string, BitSet>;
           <section>
             <h3>WAL (Write-Ahead Log)</h3>
             <p>Durability guarantees follow the append-only log pattern discussed in <Link prefetch={false} href="/system-design/core-concepts/23-wal-and-data-durability" className="content-internal-link">Write-Ahead Log (WAL) and Data Durability</Link>. On restart the WAL is replayed to rebuild the HEAD block, and WAL segments are truncated once the HEAD has been flushed to a persistent block.</p>
-            <CodeBlock language="text" code={`WAL segments (sequential, append-only):
-  segment-00001:
-    [record_type=SERIES, series_id=1, labels={...}]
-    [record_type=SAMPLES, series_id=1, t=1710410700, v=72.5]
-    [record_type=SAMPLES, series_id=1, t=1710410715, v=73.1]
-On restart: replay the WAL to rebuild the HEAD block
-WAL truncated: after the HEAD block is flushed to a persistent block`} />
+            <CodeBlock language="yaml" code={`# Sequential, append-only WAL segments
+segment-00001:
+  - { record_type: SERIES, series_id: 1, labels: "{...}" }
+  - { record_type: SAMPLES, series_id: 1, t: 1710410700, v: 72.5 }
+  - { record_type: SAMPLES, series_id: 1, t: 1710410715, v: 73.1 }`} />
+            <p>On restart: replay the WAL to rebuild the HEAD block. WAL truncated: after the HEAD block is flushed to a persistent block.</p>
           </section>
         </div>
       ),

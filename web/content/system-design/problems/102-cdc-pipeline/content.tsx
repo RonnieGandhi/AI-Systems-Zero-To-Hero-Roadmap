@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Source databases", calculation: "Given", value: "100" },
@@ -23,60 +23,6 @@ const capacityRows = [
   { metric: "Kafka Connect", calculation: "100 connectors with 1 task each, at about 10 tasks per worker", value: "~10 workers" },
 ];
 
-const logBasedCdc = `PostgreSQL Write-Ahead Log (WAL):
-  Every transaction writes WAL before data pages are modified
-  WAL is the source log from which logical replication decodes committed changes
-
-Logical Replication (PostgreSQL 10+):
-  1. Create PUBLICATION: CREATE PUBLICATION my_pub FOR TABLE orders, users;
-  2. Debezium creates a REPLICATION SLOT
-  3. Debezium reads decoded WAL changes through the replication protocol
-  4. Each row change is decoded into: {table, op, before, after, source_metadata}
-
-Failover:
-  A logical slot lives on the primary only. PostgreSQL 17 can synchronize slots created with the failover option to a standby,
-  and older versions lose the slot on promotion
-
-Replication slot behavior:
-  PostgreSQL retains WAL required by the slot while the slot remains valid and the required WAL has not been removed
-  This protects the connector from missing retained WAL during an outage, but it is not an unconditional data-loss guarantee if the slot is invalidated or required WAL is removed
-  Caution: A stalled connector can cause WAL growth and exhaust source disk space
-  Monitor: pg_replication_slots restart_lsn and confirmed_flush_lsn lag
-
-Source impact:
-  Ongoing CDC reads the transaction log instead of repeatedly querying source tables
-  Initial snapshots do query source tables, so snapshot concurrency and timing must be controlled
-  Source CPU and I/O impact depend on transaction rate, row width, schema, decoding, and snapshot workload
-
-Delete example:
-  UPDATE: before={...}, after={...}, op="u"
-  DELETE: before={...}, after=null, op="d"
-  A PostgreSQL table's REPLICA IDENTITY controls which old column values are available for UPDATE and DELETE events
-  DEFAULT normally provides the previous primary key values, whereas FULL provides the previous row image
-  A delete can be followed by a Kafka tombstone when the connector is configured to emit tombstones`
-
-const snapshotBootstrap = `Problem: When a CDC connector starts, the source table already has 100M rows.
-
-Debezium initial snapshot flow:
-  1. Start a transaction using the configured snapshot isolation level
-  2. Record the current database log position
-  3. Scan the captured tables and emit READ events
-  4. Finish the snapshot and record successful snapshot completion
-  5. Continue streaming changes from the recorded log position so updates committed during the snapshot are not omitted
-
-Important:
-  Snapshot locking and isolation depend on connector settings
-  The snapshot itself performs source table reads, so it adds bounded read load
-  A connector that fails before snapshot completion can restart the snapshot
-
-For very large tables (billions of rows):
-  Incremental snapshot:
-  - Triggered by a signal table or signal topic
-  - Reads tables in primary key chunks (1,024 rows by default)
-  - Interleaves snapshot chunk processing with live streaming
-  - Brackets each chunk with watermarks and drops a snapshot row when a live change for the same key arrived in the window
-  - Must be throttled, for example 20K rows/sec would take about 3 days for 5 billion rows
-  - Runs without requiring one long table wide blocking operation`
 
 const cdcEvent = `{
   "schema": {...},
@@ -99,87 +45,6 @@ const cdcEvent = `{
   }
 }`;
 
-const schemaEvolution = `Scenario: ALTER TABLE orders ADD COLUMN discount DECIMAL(10,2);
-
-What happens:
-  1. The source database applies the DDL
-  2. Debezium refreshes the captured table schema as needed and updates the emitted record schema
-  3. If a Schema Registry backed converter is configured, the new serialized schema is checked for compatibility
-  4. New events carry the evolved schema while older events remain readable under the configured compatibility policy
-  5. No connector restart is required for a compatible additive change
-
-Important limitation:
-  PostgreSQL logical decoding does not emit generic DDL change events to consumers
-  Schema metadata refresh and Schema Registry compatibility are separate concerns
-  A breaking DDL change must be coordinated with downstream consumers
-
-Safer schema changes:
-  Add a nullable or optional field: Usually compatible when the reader can handle its absence
-  Remove a field: Compatibility depends on the configured schema evolution policy and consumer behavior
-  Rename a field: Treat as a coordinated migration unless the downstream schema layer explicitly supports aliases
-  Change a field type: Usually breaking unless the schema format and compatibility policy explicitly permit the widening
-  Destructive changes should be deployed in phases so old and new consumers can coexist
-  A compatibility check validates serialized schema evolution. It does not replace application level rollout testing`
-
-const exactlyOnce = `Baseline source to Kafka semantics:
-  Debezium provides at least once delivery by default
-  Keying a record by primary key does NOT deduplicate updates because multiple valid updates can share the same key
-
-Kafka to sink:
-  Elasticsearch: upsert by stable source key, guarded by source version or LSN when an older replay could otherwise overwrite newer state
-  PostgreSQL: INSERT ... ON CONFLICT is idempotent when the sink applies the full current state or uses a source version guard for ordered updates
-  S3 / Parquet: exactly once file output depends on the processing engine and sink implementation. Replay can create duplicate logical records unless the sink uses commit semantics or deterministic file generation
-  Redis: SET of the same versioned value is idempotent, but counters and compare-and-set updates require explicit deduplication or version checks
-  ClickHouse: use a schema and table engine that support replay-safe replacement or deduplication, and retain the source version or event identity needed to reconcile late or repeated changes
-
-Net effect:
-  Use the term effectively once per sink when the sink is idempotent and replay safe
-  Do not claim one global exactly once guarantee across Kafka, databases, object storage, Redis, and external systems without coordinated transactional integration`
-
-const outboxPattern = `Problem: The application needs to emit a DOMAIN EVENT rather than only a raw row change
-  CDC captures: "order.status changed from 'pending' to 'shipped'"
-  Downstream consumers instead need: "OrderShipped event with tracking_number and carrier"
-
-Solution: Outbox Pattern
-  1. In the SAME database transaction:
-     UPDATE orders SET status='shipped' WHERE id=42;
-     INSERT INTO outbox (aggregate_type, aggregate_id, event_type, payload)
-       VALUES ('order', '42', 'OrderShipped', '{"tracking":"1Z999"}');
-  2. Debezium CDC on the outbox table emits rich domain events to Kafka
-  3. Cleanup removes outbox rows only after CDC has safely advanced past them and the configured safety window has elapsed
-
-Transactional guarantee:
-  The outbox row exists if and only if the business transaction commits
-  Emission to Kafka is asynchronous and normally at least once, so consumers must remain idempotent`
-
-const cdcVsOthers = `| Approach | How | Pros | Cons |
-|---|---|---|---|
-| CDC (log based) | Read database WAL or binlog | Low ongoing source query load, captures committed DML changes, ordered per key | Operational complexity |
-| Dual writes | App writes to DB + Kafka | Simple | Race condition: DB succeeds, Kafka fails |
-| Outbox pattern | App writes to outbox, CDC reads outbox | Transactional consistency | Extra table, cleanup needed |
-| Polling (query) | SELECT WHERE updated_at > last_poll | Simple | Misses deletes, adds DB load, and introduces polling latency |
-
-CDC is usually a strong fit for real time synchronization, search index updates, cache invalidation, analytics pipelines,
-event driven microservices, and CQRS read model updates`;
-
-const slotWalAccumulation = `Problem: Debezium is down for 6 hours, so PostgreSQL retains all WAL the slot still needs until the disk fills up.
-  Critical: Production database runs out of disk space.
-
-Rough size (assumes about 2 KB of WAL per row change including overhead):
-  Average source: 5K changes/sec x 2 KB = ~10 MB/sec = 36 GB/hour, so a 6 hour outage retains ~216 GB
-  Hot source at ~50K changes/sec: ~100 MB/sec = ~360 GB/hour
-
-Mitigations:
-  1. Monitor: pg_replication_slots restart_lsn and confirmed_flush_lsn lag
-     Alert on lag that threatens the source disk budget or the recovery window
-  2. max_slot_wal_keep_size = 100GB (PostgreSQL 13+)
-     This limits how far a slot can fall behind before required WAL may be removed, which can invalidate the slot
-     At ~10 MB/sec, 100 GB covers only about 2.8 hours on an average source, so size the cap and the disk
-     for the outage you want to survive (6 hours needs ~216 GB), or accept a re-snapshot after longer outages
-     If required WAL is removed and the slot becomes invalid, recover with a new consistent snapshot rather than blindly advancing to the current LSN
-  3. heartbeat.interval.ms: emit periodic heartbeat records so the connector can advance its acknowledged WAL position when captured tables are quiet
-     Optional heartbeat.action.query can update a heartbeat table when the source configuration requires it
-  4. PagerDuty alert if connector status != RUNNING for more than 5 minutes`
 
 const kafkaApi = `POST /connectors
 {
@@ -486,6 +351,12 @@ export const content: ProblemContent = {
       content: (
         <>
           <p>The baseline is 500K changes/sec across 100 source databases at about 500 bytes each, which is 250 MB/sec. Retention drives the Kafka fleet, since 7 days is about 150 TB logical and about 450 TB at RF=3, or roughly 60 brokers. The source side matters just as much. An average source writes about 10 MB/sec of WAL, which is what makes a stalled replication slot dangerous.</p>
+          <FormulaList items={[
+            { label: "Ingress throughput", formula: String.raw`500{,}000\ \mathrm{changes/sec} \times 500\ \mathrm{bytes} = 250\ \mathrm{MB/sec}` },
+            { label: "Seven-day logical retention", formula: String.raw`250\ \mathrm{MB/sec} \times 604{,}800\ \mathrm{sec} = 151\ \mathrm{TB} \approx 150\ \mathrm{TB}` },
+            { label: "Replica storage at RF=3", formula: String.raw`150\ \mathrm{TB} \times 3 = 450\ \mathrm{TB}` },
+            { label: "Average source WAL", formula: String.raw`5{,}000\ \mathrm{changes/sec} \times 2\ \mathrm{KB} \approx 10\ \mathrm{MB/sec} = 36\ \mathrm{GB/hour}` },
+          ]} />
           <CapacityTable rows={capacityRows} />
           <p className="text-sm text-muted">The ~150 TB figure is retained payload for the stated 250 MB/sec stream if every topic keeps 7 days, so it is an upper bound. Retention tiers for low-priority topics and producer compression bring it down, while segment overhead and recovery headroom push it up. The 2 KB of WAL per change is an assumption that depends on row width and full page writes.</p>
         </>
@@ -518,7 +389,31 @@ export const content: ProblemContent = {
             <h3>How Log Based CDC Works</h3>
             <p>I start with log based CDC mechanics because the core design depends on reading the database transaction log without polling source rows. From there, the design moves through source connector differences, snapshot handoff, schema evolution, filtering, transaction boundaries, and the outbox pattern for domain events.</p>
             <p>Log based CDC captures INSERT, UPDATE, and DELETE changes from the database transaction log without recurring source table polling. Compare it with polling and dual writes once the mechanics are clear.</p>
-            <CodeBlock language="text" code={logBasedCdc} />
+            <h4>PostgreSQL Write-Ahead Log and logical replication</h4>
+            <p>Every transaction writes WAL before data pages are modified. WAL is the source log from which logical replication decodes committed changes. Logical replication is available in PostgreSQL 10 and later:</p>
+            <CodeBlock language="sql" code="CREATE PUBLICATION my_pub FOR TABLE orders, users;" />
+            <FlowList items={[
+              { title: "Create a publication.", children: <>Declare the captured tables, such as <code>orders</code> and <code>users</code>, in a publication.</> },
+              { title: "Create a replication slot.", children: "Debezium creates the slot used to track its position in the WAL." },
+              { title: "Decode the log.", children: "Debezium reads decoded WAL changes through the replication protocol." },
+              { title: "Emit row changes.", children: <>Each change is decoded into <code>{"{table, op, before, after, source_metadata}"}</code>.</> },
+            ]} />
+            <h4>Failover and replication slot behavior</h4>
+            <p>A logical slot lives on the primary only. PostgreSQL 17 can synchronize slots created with the failover option to a standby, whereas older versions lose the slot on promotion.</p>
+            <ul>
+              <li>PostgreSQL retains WAL required by the slot while the slot remains valid and the required WAL has not been removed.</li>
+              <li>This protects the connector from missing retained WAL during an outage, but it is not an unconditional data-loss guarantee if the slot is invalidated or required WAL is removed.</li>
+              <li>A stalled connector can cause WAL growth and exhaust source disk space.</li>
+              <li>Monitor <code>pg_replication_slots</code>, <code>restart_lsn</code>, and <code>confirmed_flush_lsn</code> lag.</li>
+            </ul>
+            <h4>Source impact</h4>
+            <p>Ongoing CDC reads the transaction log instead of repeatedly querying source tables. Initial snapshots do query source tables, so snapshot concurrency and timing must be controlled. Source CPU and I/O impact depend on transaction rate, row width, schema, decoding, and snapshot workload.</p>
+            <h4>Update and delete representation</h4>
+            <ContentTable headers={["Operation", "Before", "After", "Op"]} rows={[
+              { Operation: "UPDATE", Before: <code>{"{...}"}</code>, After: <code>{"{...}"}</code>, Op: <code>{'"u"'}</code> },
+              { Operation: "DELETE", Before: <code>{"{...}"}</code>, After: <code>null</code>, Op: <code>{'"d"'}</code> },
+            ]} />
+            <p>A PostgreSQL table&apos;s <code>REPLICA IDENTITY</code> controls which old column values are available for UPDATE and DELETE events. <code>DEFAULT</code> normally provides the previous primary key values, whereas <code>FULL</code> provides the previous row image. A delete can be followed by a Kafka tombstone when the connector is configured to emit tombstones.</p>
           </section>
 
           <section>
@@ -549,70 +444,67 @@ Connector:
       ↓
   Debezium task(s)
       ↓
-  Kafka topics
-
-Internal state:
-  connect-configs  → connector configuration
-  connect-offsets  → source offsets / LSN positions
-  connect-status   → connector and task status
-
-Scaling rule:
-  Add workers for more connectors and task capacity
-  Increase source parallelism only when the connector preserves the required ordering semantics` } />
+  Kafka topics`} />
+            <ContentTable headers={["Internal topic", "State stored"]} rows={[
+              { "Internal topic": <code>connect-configs</code>, "State stored": "Connector configuration" },
+              { "Internal topic": <code>connect-offsets</code>, "State stored": "Source offsets / LSN positions" },
+              { "Internal topic": <code>connect-status</code>, "State stored": "Connector and task status" },
+            ]} />
+            <p>Add workers for more connectors and task capacity. Increase source parallelism only when the connector preserves the required ordering semantics.</p>
           </section>
 
           <section>
             <h3>Filtering, Masking, and Topic Routing</h3>
             <p>CDC platforms often need to remove sensitive fields, route tables into governed topic names, and apply lightweight record transformations before broad distribution. Keep transformations deterministic and make the source of truth remain the database log rather than the transformed stream.</p>
-            <CodeBlock language="text" code={`Source change
-  ↓
-Debezium capture
-  ↓
-Column filtering / masking where policy allows
-  ↓
-Topic routing: cdc.<db>.<schema>.<table>
-  ↓
-Schema validation
-  ↓
-Kafka consumers / sinks
-
-Rule:
-  Do not treat a transformed topic as the canonical source of database history
-  Preserve source identity and ordering metadata for replay and reconciliation` } />
+            <ol>
+              <li>Debezium captures the source change.</li>
+              <li>Column filtering or masking runs where policy allows.</li>
+              <li>Topic routing maps the event to <code>cdc.&lt;db&gt;.&lt;schema&gt;.&lt;table&gt;</code>.</li>
+              <li>Schema validation checks the event before Kafka consumers and sinks read it.</li>
+            </ol>
+            <p>A transformed topic is not the canonical source of database history. Preserve source identity and ordering metadata for replay and reconciliation.</p>
           </section>
 
           <section>
             <h3>Retries, Quarantine, and Dead Letter Queues</h3>
             <p>CDC pipelines need a clear boundary between transient failures and permanently invalid records. Retry network and downstream availability failures with bounded backoff. Send non retriable serialization or contract violations to a quarantine topic with the original source identity, partition, offset, and failure reason so operators can repair the consumer and replay the record later.</p>
 
-            <CodeBlock language="text" code={`
-Processing:
-  Kafka record
-      ↓
-  Validate / deserialize
-      ↓
-  Retry transient failure with bounded backoff
-      ↓
-  Success ───────────────> sink
-      │
-      └─ non retriable ──> quarantine / DLQ
-
-DLQ record should retain:
-  source topic + partition + offset
-  table + primary key
-  source LSN / transaction metadata
-  schema version
-  failure reason
-
-Rule:
-  Never silently drop a CDC record
-  Keep the original event replayable after the defect is fixed` } />
+            <p>Each Kafka record is validated and deserialized. Transient failures are retried with bounded backoff and successful records reach the sink. Non-retriable records go to quarantine with enough context to replay them later:</p>
+            <ul>
+              <li>Source topic, partition, and offset</li>
+              <li>Table and primary key</li>
+              <li>Source LSN or transaction metadata</li>
+              <li>Schema version</li>
+              <li>Failure reason</li>
+            </ul>
+            <p>Never silently drop a CDC record. Keep the original event replayable after the defect is fixed.</p>
           </section>
 
           <section>
             <h3>Initial Snapshot + Streaming</h3>
             <p>Every new connector must bootstrap existing rows before streaming. Explain the snapshot to streaming handoff and why incremental snapshots reduce the need for one long blocking operation on billion row tables.</p>
-            <CodeBlock language="text" code={snapshotBootstrap} />
+            <p>When a CDC connector starts, the source table may already have 100M rows. The initial snapshot flow is:</p>
+            <FlowList items={[
+              { title: "Start a transaction.", children: "Use the configured snapshot isolation level." },
+              { title: "Record the log position.", children: "Capture the current database log position before scanning." },
+              { title: "Scan captured tables.", children: <>Emit <code>READ</code> events for the existing rows.</> },
+              { title: "Finish the snapshot.", children: "Record successful snapshot completion." },
+              { title: "Continue streaming.", children: "Stream from the recorded log position so updates committed during the snapshot are not omitted." },
+            ]} />
+            <p>Snapshot locking and isolation depend on connector settings. The snapshot itself performs source table reads, so it adds bounded read load. A connector that fails before snapshot completion can restart the snapshot.</p>
+            <h4>Incremental snapshots for very large tables</h4>
+            <p>For tables with billions of rows, an incremental snapshot avoids requiring one long table-wide blocking operation:</p>
+            <ul>
+              <li>Triggered by a signal table or signal topic.</li>
+              <li>Reads tables in primary key chunks (1,024 rows by default).</li>
+              <li>Interleaves snapshot chunk processing with live streaming.</li>
+              <li>Brackets each chunk with watermarks and drops a snapshot row when a live change for the same key arrived in the window.</li>
+              <li>Runs without requiring one long table-wide blocking operation.</li>
+            </ul>
+            <p>Throttle the snapshot to protect the source. For example:</p>
+            <FormulaList items={[
+              { label: "Incremental snapshot duration", formula: String.raw`\frac{5\ \mathrm{billion\ rows}}{20{,}000\ \mathrm{rows/sec}} \approx 250{,}000\ \mathrm{sec} \approx 3\ \mathrm{days}` },
+            ]} />
           </section>
 
           <section>
@@ -624,25 +516,50 @@ Rule:
           <section>
             <h3>Schema Evolution Without Downtime</h3>
             <p>Schema evolution is a staff level follow up that breaks naive pipelines, so explain Avro registry compatibility before describing what happens on ALTER TABLE ADD COLUMN vs DROP COLUMN.</p>
-            <CodeBlock language="text" code={schemaEvolution} />
+            <p>For this change:</p>
+            <CodeBlock language="sql" code="ALTER TABLE orders ADD COLUMN discount DECIMAL(10,2);" />
+            <FlowList items={[
+              { title: "Apply the DDL.", children: "The source database applies the change." },
+              { title: "Refresh metadata.", children: "Debezium refreshes the captured table schema as needed and updates the emitted record schema." },
+              { title: "Check compatibility.", children: "If a Schema Registry backed converter is configured, the new serialized schema is checked for compatibility." },
+              { title: "Emit evolved events.", children: "New events carry the evolved schema while older events remain readable under the configured compatibility policy." },
+              { title: "Keep the connector running.", children: "No connector restart is required for a compatible additive change." },
+            ]} />
+            <p>PostgreSQL logical decoding does not emit generic DDL change events to consumers. Schema metadata refresh and Schema Registry compatibility are separate concerns. A breaking DDL change must be coordinated with downstream consumers.</p>
+            <ContentTable headers={["Change", "Safe rollout"]} rows={[
+              { Change: "Add a nullable or optional field", "Safe rollout": "Usually compatible when the reader can handle its absence" },
+              { Change: "Remove a field", "Safe rollout": "Compatibility depends on the configured schema evolution policy and consumer behavior" },
+              { Change: "Rename a field", "Safe rollout": "Treat as a coordinated migration unless the downstream schema layer explicitly supports aliases" },
+              { Change: "Change a field type", "Safe rollout": "Usually breaking unless the schema format and compatibility policy explicitly permit the widening" },
+            ]} />
+            <p>Deploy destructive changes in phases so old and new consumers can coexist. A compatibility check validates serialized schema evolution, but it does not replace application-level rollout testing.</p>
           </section>
 
           <section>
             <h3>Backfill and Replay Strategy</h3>
             <p>Backfills are common when adding a new sink or repairing a projection. Use a historical Kafka offset or Debezium snapshot to rebuild the sink, isolate backfill consumers from live consumer groups, and make the sink replay safe before allowing the rebuilt projection to become authoritative.</p>
-            <CodeBlock language="text" code={`Backfill:
-  1. Choose a source LSN, Kafka offset, or fresh snapshot boundary
-  2. Start an isolated consumer group
-  3. Rebuild the sink using idempotent upserts
-  4. Compare counts / checksums against the source
-  5. Replay the live delta after the chosen boundary
-  6. Cut over only after reconciliation passes` } />
+            <ol>
+              <li>Choose a source LSN, Kafka offset, or fresh snapshot boundary.</li>
+              <li>Start an isolated consumer group.</li>
+              <li>Rebuild the sink using idempotent upserts.</li>
+              <li>Compare counts and checksums against the source.</li>
+              <li>Replay the live delta after the chosen boundary.</li>
+              <li>Cut over only after reconciliation passes.</li>
+            </ol>
           </section>
 
           <section>
             <h3>Exactly Once: Scope and Patterns</h3>
             <p>Effectively once sink behavior can be achieved without two phase commit by combining at least once delivery with replay safe, idempotent sinks. Use Kafka transactions when the processing topology benefits from Kafka atomicity, but do not extend a Kafka transaction claim to unrelated external systems.</p>
-            <CodeBlock language="text" code={exactlyOnce} />
+            <p>Debezium provides at-least-once delivery from the source to Kafka by default. Keying a record by primary key does <strong>not</strong> deduplicate updates, because multiple valid updates can share the same key.</p>
+            <ContentTable headers={["Sink", "Replay-safe write strategy"]} rows={[
+              { Sink: "Elasticsearch", "Replay-safe write strategy": "Upsert by stable source key, guarded by source version or LSN when an older replay could otherwise overwrite newer state" },
+              { Sink: "PostgreSQL", "Replay-safe write strategy": "INSERT ... ON CONFLICT is idempotent when the sink applies the full current state or uses a source version guard for ordered updates" },
+              { Sink: "S3 / Parquet", "Replay-safe write strategy": "Exactly-once file output depends on the processing engine and sink implementation. Replay can create duplicate logical records unless the sink uses commit semantics or deterministic file generation" },
+              { Sink: "Redis", "Replay-safe write strategy": "SET of the same versioned value is idempotent, but counters and compare-and-set updates require explicit deduplication or version checks" },
+              { Sink: "ClickHouse", "Replay-safe write strategy": "Use a schema and table engine that support replay-safe replacement or deduplication, and retain the source version or event identity needed to reconcile late or repeated changes" },
+            ]} />
+            <p>Use the term <strong>effectively once per sink</strong> when that sink is idempotent and replay-safe. Do not claim one global exactly-once guarantee across Kafka, databases, object storage, Redis, and external systems without coordinated transactional integration.</p>
           </section>
 
           <section>
@@ -652,28 +569,31 @@ Rule:
   BEGIN
   order row change      → topic orders
   item row change       → topic order_items
-  END
-
-Transaction metadata:
-  Enable the connector's transaction metadata option when needed
-  transaction.id
-  total_order
-  data_collection_order
-
-Primary key change:
-  old key → DELETE + tombstone
-  new key → CREATE
-  Debezium also carries headers that identify the new or old key for this transition
-
-Design rule:
-  Per key ordering is preserved only while the key and partition mapping remain stable
-  Cross table atomicity requires transaction aware consumer logic or an outbox/domain event` } />
+  END`} />
+            <p>Enable the connector&apos;s transaction metadata option when downstream consumers need transaction boundaries. Preserve these fields:</p>
+            <ul>
+              <li><code>transaction.id</code></li>
+              <li><code>total_order</code></li>
+              <li><code>data_collection_order</code></li>
+            </ul>
+            <p>For a primary key change, the old key produces a <code>DELETE</code> plus a tombstone and the new key produces a <code>CREATE</code>. Debezium also carries headers that identify the new or old key for this transition.</p>
+            <p>Per-key ordering is preserved only while the key and partition mapping remain stable. Cross-table atomicity requires transaction-aware consumer logic or an outbox/domain event.</p>
           </section>
 
           <section>
             <h3>Outbox Pattern</h3>
             <p>CDC alone captures row changes rather than domain events. That makes the <Link prefetch={false} href="/system-design/core-concepts/30-microservices-patterns-strangler-saga-outbox" className="content-internal-link">Transactional Outbox Pattern</Link> essential for emitting rich business events atomically with the database write. Learn more about event streams in <Link prefetch={false} href="/system-design/core-concepts/19-event-sourcing-and-cqrs" className="content-internal-link">Event Sourcing and CQRS</Link>.</p>
-            <CodeBlock language="text" code={outboxPattern} />
+            <p>The application needs to emit a <strong>domain event</strong> rather than only a raw row change. CDC captures “order.status changed from &apos;pending&apos; to &apos;shipped&apos;”, while downstream consumers instead need an <code>OrderShipped</code> event with <code>tracking_number</code> and <code>carrier</code>.</p>
+            <p>The business update and the outbox insert happen in the same database transaction:</p>
+            <CodeBlock language="sql" code={`UPDATE orders SET status='shipped' WHERE id=42;
+INSERT INTO outbox (aggregate_type, aggregate_id, event_type, payload)
+  VALUES ('order', '42', 'OrderShipped', '{"tracking":"1Z999"}');`} />
+            <FlowList items={[
+              { title: "Commit both writes.", children: "The business row and the outbox row commit atomically in the same database transaction." },
+              { title: "Capture the outbox.", children: "Debezium CDC on the outbox table emits rich domain events to Kafka." },
+              { title: "Clean up safely.", children: "Remove outbox rows only after CDC has safely advanced past them and the configured safety window has elapsed." },
+            ]} />
+            <p>The outbox row exists if and only if the business transaction commits. Emission to Kafka is asynchronous and normally at least once, so consumers must remain idempotent.</p>
           </section>
           <section>
             <h3>Governance at 5,000 Topics</h3>
@@ -710,30 +630,30 @@ Design rule:
         <div className="stack-md">
           <section>
             <h3>Kafka Topic Layout</h3>
-            <CodeBlock language="text" code={`Baseline: one topic per captured table:
-  cdc.ecommerce.public.orders     -> partitioned by PK hash
-  cdc.ecommerce.public.users      -> partitioned by PK hash
-  (topic.prefix = cdc.ecommerce, so names follow cdc.<db>.<schema>.<table>)
-
-Key: serialized primary key, so the same row routes to the same partition while the key remains stable
-Value: Debezium change event envelope containing before, after, source, op, and optional transaction metadata
-
-Important edge case:
-  Primary key update can change the message key
-  Consumers must handle the old-key DELETE and new-key CREATE transition`} />
+            <p>The baseline is one topic per captured table, partitioned by primary-key hash:</p>
+            <CodeBlock language="text" code={`cdc.ecommerce.public.orders
+cdc.ecommerce.public.users`} />
+            <p>With <code>topic.prefix = cdc.ecommerce</code>, names follow <code>cdc.&lt;db&gt;.&lt;schema&gt;.&lt;table&gt;</code>.</p>
+            <ul>
+              <li><strong>Key</strong>: serialized primary key, so the same row routes to the same partition while the key remains stable.</li>
+              <li><strong>Value</strong>: Debezium change event envelope containing <code>before</code>, <code>after</code>, <code>source</code>, <code>op</code>, and optional transaction metadata.</li>
+            </ul>
+            <p>A primary-key update can change the message key. Consumers must handle the old-key <code>DELETE</code> and new-key <code>CREATE</code> transition.</p>
           </section>
           <section>
             <h3>Connect Offset Storage</h3>
-            <CodeBlock language="text" code={`Distributed Kafka Connect stores connector state in internal Kafka topics:
-  connect-offsets: compacted, replicated topic holding source connector offsets
-  connect-configs: compacted, highly replicated topic holding connector configuration
-  connect-status: compacted, replicated topic holding connector and task status
-
-Example offset value:
-  Key: ["pg-ecommerce-connector", {"server": "cdc.ecommerce"}]
-  Value: {"lsn": 987654321, "txId": 12345678}
-
-On restart: reads the saved connector offset and resumes from the corresponding WAL position when that WAL remains available`} />
+            <p>Distributed Kafka Connect stores connector state in internal Kafka topics:</p>
+            <ContentTable headers={["Topic", "Contents", "Storage policy"]} rows={[
+              { Topic: <code>connect-offsets</code>, Contents: "Source connector offsets", "Storage policy": "Compacted, replicated" },
+              { Topic: <code>connect-configs</code>, Contents: "Connector configuration", "Storage policy": "Compacted, highly replicated" },
+              { Topic: <code>connect-status</code>, Contents: "Connector and task status", "Storage policy": "Compacted, replicated" },
+            ]} />
+            <p>An offset key identifies the connector and server, and its value records the source position:</p>
+            <CodeBlock language="json" code={`{
+  "key": ["pg-ecommerce-connector", {"server": "cdc.ecommerce"}],
+  "value": {"lsn": 987654321, "txId": 12345678}
+}`} />
+            <p>On restart, the connector reads the saved offset and resumes from the corresponding WAL position when that WAL remains available.</p>
           </section>
         </div>
       ),
@@ -751,7 +671,21 @@ On restart: reads the saved connector offset and resumes from the corresponding 
 
           <section>
             <h3>Slot WAL Accumulation: The Primary Operational Risk</h3>
-            <CodeBlock language="text" code={slotWalAccumulation} />
+            <p>If Debezium is down for 6 hours, PostgreSQL retains all WAL the slot still needs until the disk fills up. The critical failure is the production database running out of disk space.</p>
+            <p>Assuming about 2 KB of WAL per row change including overhead:</p>
+            <FormulaList items={[
+              { label: "Average source write rate", formula: String.raw`5{,}000\ \mathrm{changes/sec} \times 2\ \mathrm{KB} \approx 10\ \mathrm{MB/sec} = 36\ \mathrm{GB/hour}` },
+              { label: "Average source, 6-hour outage", formula: String.raw`36\ \mathrm{GB/hour} \times 6\ \mathrm{hours} \approx 216\ \mathrm{GB}` },
+              { label: "Hot source at ~50K changes/sec", formula: String.raw`50{,}000\ \mathrm{changes/sec} \times 2\ \mathrm{KB} \approx 100\ \mathrm{MB/sec} \approx 360\ \mathrm{GB/hour}` },
+              { label: "Coverage of a 100 GB cap", formula: String.raw`\frac{100\ \mathrm{GB}}{10\ \mathrm{MB/sec}} \approx 2.8\ \mathrm{hours}` },
+            ]} />
+            <FlowList items={[
+              { title: "Monitor slot lag.", children: <>Track <code>pg_replication_slots</code>, <code>restart_lsn</code>, and <code>confirmed_flush_lsn</code> lag. Alert on lag that threatens the source disk budget or the recovery window.</> },
+              { title: "Cap retained WAL.", children: <>Set <code>max_slot_wal_keep_size = 100GB</code> on PostgreSQL 13 or later. This limits how far a slot can fall behind before required WAL may be removed, which can invalidate the slot. Size the cap and the disk for the outage you want to survive: 100 GB covers only about 2.8 hours on an average source, while 6 hours needs about 216 GB. Otherwise, accept a re-snapshot after longer outages.</> },
+              { title: "Recover an invalidated slot.", children: "If required WAL is removed and the slot becomes invalid, recover with a new consistent snapshot rather than blindly advancing to the current LSN." },
+              { title: "Advance quiet sources.", children: <>Use <code>heartbeat.interval.ms</code> to emit periodic heartbeat records so the connector can advance its acknowledged WAL position when captured tables are quiet. Optional <code>heartbeat.action.query</code> can update a heartbeat table when the source configuration requires it.</> },
+              { title: "Page on connector failure.", children: <>Send a PagerDuty alert if connector status is not <code>RUNNING</code> for more than 5 minutes.</> },
+            ]} />
           </section>
 
           <ContentTable headers={["Concern", "Solution"]} rows={[
@@ -773,7 +707,13 @@ On restart: reads the saved connector offset and resumes from the corresponding 
         <div className="stack-md">
           <section>
             <h3>CDC vs Dual Writes vs Polling</h3>
-            <CodeBlock language="text" code={cdcVsOthers} />
+            <ContentTable headers={["Approach", "How", "Pros", "Cons"]} rows={[
+              { Approach: "CDC (log based)", How: "Read database WAL or binlog", Pros: "Low ongoing source query load, captures committed DML changes, ordered per key", Cons: "Operational complexity" },
+              { Approach: "Dual writes", How: "App writes to DB + Kafka", Pros: "Simple", Cons: "Race condition: DB succeeds, Kafka fails" },
+              { Approach: "Outbox pattern", How: "App writes to outbox, CDC reads outbox", Pros: "Transactional consistency", Cons: "Extra table, cleanup needed" },
+              { Approach: "Polling (query)", How: "SELECT WHERE updated_at > last_poll", Pros: "Simple", Cons: "Misses deletes, adds DB load, and introduces polling latency" },
+            ]} />
+            <p>CDC is usually a strong fit for real-time synchronization, search index updates, cache invalidation, analytics pipelines, event-driven microservices, and CQRS read-model updates.</p>
           </section>
 
           <section>
@@ -790,10 +730,9 @@ On restart: reads the saved connector offset and resumes from the corresponding 
 
           <section>
             <h3>Multi Region CDC</h3>
-            <CodeBlock language="text" code={`Primary DB (us-east) -> Debezium -> Kafka -> MirrorMaker 2 -> Kafka (eu-west)
-Cross-region lag is typically seconds, depending on the link and MirrorMaker 2 batching, so size regional consumers for that
-Consumer offsets are translated with MirrorMaker 2 checkpoints before consumers resume in the recovery region
-Failover: promote the recovery region and redirect connectors/consumers only after source log and offset continuity is verified`} />
+            <CodeBlock language="bash" code="Primary DB (us-east) -> Debezium -> Kafka -> MirrorMaker 2 -> Kafka (eu-west)" />
+            <p>Cross-region lag is typically seconds, depending on the link and MirrorMaker 2 batching, so size regional consumers for that delay.</p>
+            <p>Consumer offsets are translated with MirrorMaker 2 checkpoints before consumers resume in the recovery region. For failover, promote the recovery region and redirect connectors and consumers only after source log and offset continuity are verified.</p>
           </section>
 
           <section>
@@ -828,19 +767,11 @@ Failover: promote the recovery region and redirect connectors/consumers only aft
         <div className="stack-md">
           <section>
             <h3>Log Mining vs Query Polling vs Dual Write</h3>
-            <CodeBlock language="text" code={`Approach           Latency         DB Impact              Completeness
--------------------------------------------------------------------------
-Log Mining         Low latency     Minimal (read only)     Captures committed DML changes,
-(Debezium/WAL)                     Replication slot lag    for captured tables, ordered
-                                   risk if consumer stalls per partition key
-
-Query Polling      Seconds to min  Adds SELECT load        Misses DELETEs,
-(WHERE updated_at  (poll interval) on hot tables           misses rows updated
- > last_seen)                                              twice within gap
-
-Dual Write         Milliseconds    App-side complexity     Inconsistent if app
-(App -> DB + Kafka)                Two network calls       crashes after DB
-                                                           write but before Kafka`} />
+            <ContentTable headers={["Approach", "Latency", "DB impact", "Completeness"]} rows={[
+              { Approach: "Log Mining (Debezium/WAL)", Latency: "Low latency", "DB impact": "Minimal ongoing query load (read only), with replication slot lag risk if the consumer stalls", Completeness: "Captures committed DML changes for captured tables, ordered per partition key" },
+              { Approach: "Query Polling (WHERE updated_at > last_seen)", Latency: "Seconds to minutes (poll interval)", "DB impact": "Adds SELECT load on hot tables", Completeness: "Misses DELETEs and rows updated twice within the polling gap" },
+              { Approach: "Dual Write (App -> DB + Kafka)", Latency: "Milliseconds", "DB impact": "App-side complexity and two network calls", Completeness: "Inconsistent if the app crashes after the DB write but before Kafka" },
+            ]} />
           </section>
 
           <section>

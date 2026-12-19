@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -143,7 +143,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: ingestion and query. <strong>Step 1 (ingest):</strong> agents push metrics with a timestamp and tags. <strong>Step 2 (buffer):</strong> batch writes to LSM or columnar chunks. <strong>Step 3 (index tags):</strong> an inverted index on labels enables filtering. <strong>Step 4 (query):</strong> a time-range scan with aggregation (sum, rate, histogram). <strong>Step 5 (retention):</strong> downsample old data, and state the roll-up policy.</p>
+          <p>The metrics pipeline carries samples from ingestion through indexed queries and retention.</p>
+          <FlowList
+            items={[
+              { title: "Ingest.", children: "Agents push metrics with a timestamp and tags." },
+              { title: "Buffer.", children: "Batch writes to LSM or columnar chunks." },
+              { title: "Index tags.", children: "An inverted index on labels enables filtering." },
+              { title: "Query.", children: "A time-range scan with aggregation (sum, rate, histogram)." },
+              { title: "Retention.", children: "Downsample old data, and state the roll-up policy." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
 
           <div className="concept-subsection">
@@ -267,10 +276,15 @@ export const content: ConceptContent = {
 
           <h3>Rollup Tier Design</h3>
           <p >Production systems rarely keep raw 1-second resolution forever. A typical tier ladder:</p>
-          <CodeBlock language="text" code={`Raw (1s resolution)       retain 7 days      SSD hot tier
-Rollup 1 (1min avg/max)   retain 90 days     SSD warm tier
-Rollup 2 (1h avg/max)     retain 2 years     object storage / columnar
-Rollup 3 (1d avg/max)     retain 5+ years    cold archive (Parquet)`} />
+          <ContentTable
+            headers={["Resolution", "Retention", "Storage tier"]}
+            rows={[
+              { resolution: "Raw (1s resolution)", retention: "retain 7 days", storage: "SSD hot tier" },
+              { resolution: "Rollup 1 (1min avg/max)", retention: "retain 90 days", storage: "SSD warm tier" },
+              { resolution: "Rollup 2 (1h avg/max)", retention: "retain 2 years", storage: "object storage / columnar" },
+              { resolution: "Rollup 3 (1d avg/max)", retention: "retain 5+ years", storage: "cold archive (Parquet)" },
+            ]}
+          />
           <p >Background compaction jobs merge raw blocks into coarser buckets. Queries auto-select the finest tier that satisfies the requested time range, so dashboards for &quot;last 6 months&quot; hit hourly rollups rather than raw samples.</p>
 
           <h3>Prometheus Pull Model vs Push Gateway</h3>

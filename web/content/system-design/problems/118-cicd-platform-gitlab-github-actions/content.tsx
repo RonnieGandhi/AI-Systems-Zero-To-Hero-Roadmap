@@ -1,6 +1,6 @@
 import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, pipelineDagAscii, runnerLifecycleAscii } from "./ascii";
 
@@ -61,86 +61,35 @@ const ftRows = [
   },
 ];
 
-const kafkaEventDesign = `Topic: pipeline-events
-  Partitions: 256 (partition by repo_id for ordering per repository)
-  Retention: 30 days
-  Events: pipeline.created, pipeline.started, job.queued, job.started, job.completed,
-          job.failed, job.cancelled, artifact.uploaded
-  Payload: { event_id, tenant_id, repo_id, pipeline_id, job_id, attempt_id?, status, trace_id }
-  Producer: transactional outbox publisher from PostgreSQL state changes
-  Idempotency: event_id is unique for publication and consumers tolerate redelivery
-  Consumer groups: lifecycle, webhook fanout, metrics indexer, and audit consumers use independent groups
+const kafkaEventDesign = `pipeline-events:
+  partitions: 256
+  partition_key: repo_id # ordering per repository
+  retention: 30 days
+  events:
+    - pipeline.created
+    - pipeline.started
+    - job.queued
+    - job.started
+    - job.completed
+    - job.failed
+    - job.cancelled
+    - artifact.uploaded
+  payload: { event_id, tenant_id, repo_id, pipeline_id, job_id, attempt_id?, status, trace_id }
+  producer: transactional outbox publisher from PostgreSQL state changes
+  idempotency: event_id is unique for publication and consumers tolerate redelivery
+  consumer_groups: lifecycle, webhook fanout, metrics indexer, and audit consumers use independent groups
 
-Topic: jobs.dispatch (priority lanes)
-  jobs.dispatch.p0: merge queue, protected branch (32 partitions, key=repo_id)
-  jobs.dispatch.p1: default push/PR (128 partitions, key=tenant_id)
-  jobs.dispatch.p2: scheduled/nightly (64 partitions, key=tenant_id)
-
-Dispatch envelope: { event_id, job_id, attempt_id?, tenant_id, repo_id, priority, trace_id }
-Consumer: Runner Fleet Manager: partition consumers share work, while scheduler quotas provide tenant isolation
-Consumer: Webhook fanout: notify code hosting integrations, Slack, and deployment APIs
-Consumer: Metrics indexer: track queue wait time and success rate per repo in metrics storage
-
-DLQ: jobs.dispatch.dlq: alert on any message and enable manual replay via console`;
-
-const webhookTriggerFlow = `Git push triggers pipeline (boundary between VCS and CI/CD):
-
-  1. Developer: git push origin feature-branch
-  2. Code hosting Git service (Gitaly for GitLab): receive-pack updates the ref and triggers the repository hook
-  3. Code hosting event bus (Kafka in this design): publish git.push_event { repo_id, ref, sha, actor, event_type }
-  4. CI/CD Webhook Ingestor consumes push_event:
-     a. Validate provider signature, issuer metadata, timestamp, and delivery ID before parsing the payload
-     b. Reject duplicate delivery IDs using the durable webhook deduplication record, or return the existing pipeline ID for an already processed delivery
-     c. Match branch filter (e.g. refs/heads/main, refs/heads/feature/*)
-     d. Load pipeline config from repo (.gitlab-ci.yml / .github/workflows/ci.yaml)
-     e. Compile YAML into a DAG of jobs (stages, needs, matrix, if: conditions)
-     f. In one PostgreSQL transaction, insert pipeline_run, job rows, dependency rows, the webhook delivery dedup record, and outbox events
-     g. Outbox publisher emits each root job as a durable dispatch event to the priority lane selected by trigger and job priority
-  5. Scheduler dispatches when a runner is available and dependencies are satisfied
-  6. Outbox publisher emits durable pipeline and job events to Kafka, while status callbacks PATCH pipeline status back to the VCS commit checks API
-
-PR events: pull_request.opened/synchronize trigger the same flow with the merge commit SHA
-Manual: POST /repos/{id}/pipelines { ref, variables }: bypasses webhook ingestion but enters the same compiler, persistence, and scheduling path`;
-
-const secretsInjectionFlow = `Runtime secrets injection (Secrets Manager and KMS integration):
-
-  Runner startup (before any user script):
-  1. Runner presents OIDC JWT: { sub: "repo:org/app:ref:refs/heads/main", aud: "cicd" }
-  2. Control plane validates JWT signature, issuer, audience, subject, and expiry, then maps it to secret scope: repo/org/app/env:production
-  3. Batch fetch from Secrets Manager: GET /v1/secrets/runtime?scope=...&ttl=1800
-     - Database password (dynamic lease 30 min)
-     - NPM_TOKEN (rotated, masked)
-     - AWS_ROLE_ARN: exchange OIDC for STS credentials with no stored AWS keys
-     - Refresh short lived cloud credentials before expiry while the job remains authorized
-  4. Inject secrets into the runner process namespace without writing them to persistent disk
-  5. Log scrubber registers secret values for runtime redaction
-  6. On job termination (success/fail/cancel): revoke dynamic leases and perform best effort process cleanup
-
-Security note: environment variables can be inherited by child processes, so masking and sandboxing are defense in depth. Secret scope is based on the trusted repository, ref, environment, and approval policy rather than repository membership alone. Trusted job code must still be treated as able to exfiltrate any secret it is authorized to receive.
-
-Fork PRs from untrusted contributors: secrets scope is empty, caches are isolated from trusted branches, and only read only repository tokens are available`;
-
-const fairShareScheduling = `Multi-tenant fair scheduling:
-
-Per-tenant limits (PostgreSQL policy + Redis counters):
-  max_concurrent_jobs: 500 (enterprise: 5000)
-  max_queue_depth: 2000
-  weight: 1 (free) | 10 (paid) | 100 (enterprise)
-
-Dispatch ordering:
-  separate priority lanes select P0, P1, or P2 first
-  within each tenant lane, encode virtual service time, enqueue_time, and job_id into a deterministic Redis ZSET score
-  aging reduces effective virtual service time as wait time increases
-
-Global coordinator (every 1s, driven by the active tenant set rather than a scan of all 100K tenants):
-  1. Compute fair share credits from active tenant weights
-  2. fair_share_slot = total_available_runners / sum(active_tenant_weights)
-  3. Carry fractional credits across rounds, convert them into integer admissions, and redistribute unused slots among eligible tenants
-  4. Admit jobs up to each tenant's concurrency and queue limits
-  5. P0 jobs use a reserved 20% runner capacity budget, though idle reserved capacity may be loaned to P1/P2
-  6. Reconcile Redis running counters against authoritative PostgreSQL job states after failover
-
-Starvation: if job.wait_time > 2h and priority=P2: promote to P1`;
+jobs.dispatch:
+  priority_lanes:
+    jobs.dispatch.p0: merge queue, protected branch (32 partitions, key=repo_id)
+    jobs.dispatch.p1: default push/PR (128 partitions, key=tenant_id)
+    jobs.dispatch.p2: scheduled/nightly (64 partitions, key=tenant_id)
+  dispatch_envelope: { event_id, job_id, attempt_id?, tenant_id, repo_id, priority, trace_id }
+  consumers:
+    Runner Fleet Manager: partition consumers share work, while scheduler quotas provide tenant isolation
+    Webhook fanout: notify code hosting integrations, Slack, and deployment APIs
+    Metrics indexer: track queue wait time and success rate per repo in metrics storage
+  dlq: jobs.dispatch.dlq, alert on any message and enable manual replay via console`;
 
 export const content: ProblemContent = {
   slug: "118-cicd-platform-gitlab-github-actions",
@@ -546,7 +495,18 @@ export const content: ProblemContent = {
             <p>
               Push events from <Link prefetch={false} href="/system-design/problems/107-code-hosting-platform-github" className="content-internal-link">Code Hosting Platform (GitHub)</Link> are processed idempotently, ensuring duplicate webhook deliveries never create duplicate pipeline runs.
             </p>
-            <CodeBlock language="text" code={webhookTriggerFlow} />
+            <FlowList items={[
+              { title: "Push", children: <><code>git push origin feature-branch</code>.</> },
+              { title: "Update the ref", children: "The code hosting Git service, Gitaly for GitLab, uses receive-pack to update the ref and trigger the repository hook." },
+              { title: "Publish the event", children: <>The code hosting event bus, Kafka in this design, publishes <code>git.push_event {'{ repo_id, ref, sha, actor, event_type }'}</code>.</> },
+              { title: "Validate and deduplicate", children: "The CI/CD Webhook Ingestor validates the provider signature, issuer metadata, timestamp, and delivery ID before parsing. It rejects duplicate delivery IDs using the durable webhook deduplication record, or returns the existing pipeline ID for an already processed delivery." },
+              { title: "Match and load configuration", children: <>Match branch filters such as <code>refs/heads/main</code> and <code>refs/heads/feature/*</code>, then load <code>.gitlab-ci.yml</code> or <code>.github/workflows/ci.yaml</code> from the repository.</> },
+              { title: "Compile and persist", children: <>Compile YAML into a DAG of jobs using stages, <code>needs</code>, matrix, and <code>if:</code> conditions. In one PostgreSQL transaction, insert <code>pipeline_run</code>, job rows, dependency rows, the webhook delivery dedup record, and outbox events.</> },
+              { title: "Dispatch root jobs", children: "The outbox publisher emits each root job as a durable dispatch event to the priority lane selected by trigger and job priority." },
+              { title: "Schedule", children: "The scheduler dispatches when a runner is available and dependencies are satisfied." },
+              { title: "Report status", children: "The outbox publisher emits durable pipeline and job events to Kafka, while status callbacks PATCH pipeline status back to the VCS commit checks API." },
+            ]} />
+            <p><code>pull_request.opened</code> and <code>pull_request.synchronize</code> trigger the same flow with the merge commit SHA. A manual <code>POST /repos/{'{id}'}/pipelines {'{ ref, variables }'}</code> bypasses webhook ingestion but enters the same compiler, persistence, and scheduling path.</p>
             <p>
               Idempotent ingestion uses the provider delivery ID as the webhook deduplication key and persists that record in the same PostgreSQL transaction that creates the pipeline. This prevents retries from creating a second pipeline. The transactional outbox then publishes the resulting events to Kafka without requiring the database write and Kafka publish to be one distributed transaction.
             </p>
@@ -605,7 +565,7 @@ export const content: ProblemContent = {
             <p>
               Priority lanes and lease based execution limit duplicate work by using durable dispatch records, a Redis duplicate publication guard, and atomic leases on worker claims, leveraging principles from <Link prefetch={false} href="/system-design/core-concepts/17-message-queues-fundamentals" className="content-internal-link">Message Queues Fundamentals</Link>. The design still assumes at least once delivery, so externally visible side effects require idempotency.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
             <ul>
               <li>
                 <strong>Dispatch guard</strong>: Uses <code>SET job:dispatch:{"{id}"} NX EX 60</code> only as a duplicate publication guard. The PostgreSQL outbox record remains authoritative and is retried until Kafka acknowledges publication, so a scheduler crash after acquiring the Redis guard but before Kafka publication does not lose the dispatch.
@@ -624,7 +584,24 @@ export const content: ProblemContent = {
             <p>
               Weighted fair share scheduling prevents high volume tenants from monopolizing the runner pool, while dedicated merge queue lanes reserve capacity for time sensitive integration checks.
             </p>
-            <CodeBlock language="text" code={fairShareScheduling} />
+            <CodeBlock
+              language="yaml"
+              code={`# PostgreSQL policy + Redis counters
+max_concurrent_jobs: 500 # enterprise: 5000
+max_queue_depth: 2000
+weight: 1 # free; paid: 10; enterprise: 100`}
+            />
+            <p>Separate priority lanes select P0, P1, or P2 first. Within each tenant lane, virtual service time, <code>enqueue_time</code>, and <code>job_id</code> form a deterministic Redis ZSET score. Aging reduces effective virtual service time as wait time increases.</p>
+            <p>The global coordinator runs every 1s over the active tenant set rather than scanning all 100K tenants:</p>
+            <FlowList items={[
+              { title: "Compute credits", children: "Compute fair share credits from active tenant weights." },
+              { title: "Calculate the slot share", children: <>Use <Formula inline>{String.raw`\mathrm{fair\_share\_slot} = \frac{\mathrm{total\_available\_runners}}{\sum \mathrm{active\_tenant\_weights}}`}</Formula>.</> },
+              { title: "Allocate runners", children: "Carry fractional credits across rounds, convert them into integer admissions, and redistribute unused slots among eligible tenants." },
+              { title: "Enforce tenant limits", children: "Admit jobs up to each tenant's concurrency and queue limits." },
+              { title: "Protect P0", children: "P0 jobs use a reserved 20% runner capacity budget, though idle reserved capacity may be loaned to P1/P2." },
+              { title: "Reconcile", children: "Reconcile Redis running counters against authoritative PostgreSQL job states after failover." },
+            ]} />
+            <p>If <code>job.wait_time &gt; 2h</code> and <code>priority=P2</code>, promote the job to P1 to prevent starvation.</p>
           </section>
 
           <section>
@@ -656,7 +633,17 @@ export const content: ProblemContent = {
             <p>
               Secrets are never baked into runner images or stored in repository YAML. Runners obtain short lived credentials from <Link prefetch={false} href="/system-design/problems/116-secrets-manager-kms" className="content-internal-link">Secrets Manager & KMS</Link> via OIDC federation. The runner agent performs best effort process cleanup on job completion, while withholding secret access on fork pull requests.
             </p>
-            <CodeBlock language="text" code={secretsInjectionFlow} />
+            <p>Before any user script runs, the runner starts the Secrets Manager and KMS integration:</p>
+            <FlowList items={[
+              { title: "Present identity", children: <>The runner presents an OIDC JWT: <code>{'{ sub: "repo:org/app:ref:refs/heads/main", aud: "cicd" }'}</code>.</> },
+              { title: "Validate and scope", children: <>The control plane validates the JWT signature, issuer, audience, subject, and expiry, then maps it to secret scope <code>repo/org/app/env:production</code>.</> },
+              { title: "Fetch credentials", children: <>Batch fetch from Secrets Manager with <code>GET /v1/secrets/runtime?scope=...&ttl=1800</code>. This includes a database password with a dynamic 30 min lease, a rotated and masked <code>NPM_TOKEN</code>, and <code>AWS_ROLE_ARN</code> to exchange OIDC for STS credentials with no stored AWS keys. Refresh short lived cloud credentials before expiry while the job remains authorized.</> },
+              { title: "Inject in memory", children: "Inject secrets into the runner process namespace without writing them to persistent disk." },
+              { title: "Register redaction", children: "The log scrubber registers secret values for runtime redaction." },
+              { title: "Tear down", children: "On job termination through success, failure, or cancellation, revoke dynamic leases and perform best effort process cleanup." },
+            ]} />
+            <p>Environment variables can be inherited by child processes, so masking and sandboxing are defense in depth. Secret scope is based on the trusted repository, ref, environment, and approval policy rather than repository membership alone. Trusted job code must still be treated as able to exfiltrate any secret it is authorized to receive.</p>
+            <p>Fork PRs from untrusted contributors receive an empty secrets scope, caches isolated from trusted branches, and only read only repository tokens.</p>
           </section>
 
           <section>
@@ -1017,7 +1004,7 @@ Durable dispatch source of truth: PostgreSQL outbox_events`}
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),

@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1, diagram2, diagram3 } from "./ascii";
@@ -154,7 +154,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: the WAL path. <strong>Step 1 (commit):</strong> the transaction appends a record to the WAL on disk. <strong>Step 2 (fsync):</strong> force the WAL to persistent storage before the ACK. <strong>Step 3 (apply):</strong> a background process updates in-memory and on-disk pages. <strong>Step 4 (checkpoint):</strong> flush dirty pages and truncate old WAL segments. <strong>Step 5 (replica):</strong> stream the WAL to followers for replication.</p>
+          <p>A durable commit follows the WAL from append and flush through page application, checkpointing, and replication.</p>
+          <FlowList
+            items={[
+              { title: "Commit.", children: "The transaction appends a record to the WAL on disk." },
+              { title: "Fsync.", children: "Force the WAL to persistent storage before the ACK." },
+              { title: "Apply.", children: "A background process updates in-memory and on-disk pages." },
+              { title: "Checkpoint.", children: "Flush dirty pages and truncate old WAL segments." },
+              { title: "Replicate.", children: "Stream the WAL to followers for replication." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
           
           <h3>The Crash Recovery Pipeline</h3>

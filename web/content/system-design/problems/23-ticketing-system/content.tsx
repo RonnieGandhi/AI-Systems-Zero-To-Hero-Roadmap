@@ -307,8 +307,7 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <p>Run this math before you pick a locking strategy. Seats per event and concurrent buyers during on-sale tell you whether Redis atomic holds plus a virtual queue are mandatory.</p>
           <CapacityTable rows={capacityRows} />
-          <CodeBlock language="text" code={`Scale challenge: 1M users hitting 'Buy' at 10:00:00 AM.
-Needs Virtual Queue to protect the transactional database.`} />
+          <p>One million users may hit Buy at 10:00:00 AM. A virtual queue protects the transactional database from that burst.</p>
         </div>
       ),
     },

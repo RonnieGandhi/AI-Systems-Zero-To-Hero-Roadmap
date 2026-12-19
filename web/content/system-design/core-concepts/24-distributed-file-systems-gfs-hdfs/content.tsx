@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -137,12 +137,21 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: GFS architecture. <strong>Step 1 (client):</strong> the library splits the file into 64 MB chunks. <strong>Step 2 (master):</strong> the metadata server maps each chunk to its chunkserver locations. <strong>Step 3 (write):</strong> pipeline chain replication writes to chunkservers. <strong>Step 4 (read):</strong> the client contacts the master for locations and reads from the nearest replica. <strong>Step 5 (fault):</strong> the master re-replicates under-replicated chunks.</p>
+          <p>GFS separates metadata lookups from the data path and repairs lost replicas in the background.</p>
+          <FlowList
+            items={[
+              { title: "Client.", children: "The library splits the file into 64 MB chunks." },
+              { title: "Master.", children: "The metadata server maps each chunk to its chunkserver locations." },
+              { title: "Write.", children: "Pipeline chain replication writes to chunkservers." },
+              { title: "Read.", children: "The client contacts the master for locations and reads from the nearest replica." },
+              { title: "Fault.", children: "The master re-replicates under-replicated chunks." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
         
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Note the single master metadata bottleneck, since interviewers often ask how you'd scale metadata (HDFS Federation with several independent namespaces, a sharded metadata service, or migration to an object store).</p>
+            <p className="concept-subsection">Note the single master metadata bottleneck, since interviewers often ask how you&apos;d scale metadata (HDFS Federation with several independent namespaces, a sharded metadata service, or migration to an object store).</p>
           </div>
         </div>
       )

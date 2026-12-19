@@ -785,34 +785,37 @@ X-RateLimit-Reset: 1710320460`}
           <section>
             <h3>Redis: Token Bucket Hash State</h3>
             <CodeBlock
-              language="text"
-              code={`Key Format: ratelimit:{client_id}:{endpoint}:token
-Value:      Hash { "tokens": float, "last_refill": epoch_seconds }
-TTL:        max(ceil((capacity / refill_rate) * 2), 60)`}
+              language="yaml"
+              code={`key_format: ratelimit:{client_id}:{endpoint}:token
+value:
+  type: Hash
+  fields:
+    tokens: float
+    last_refill: epoch_seconds
+ttl: max(ceil((capacity / refill_rate) * 2), 60)`}
             />
           </section>
 
           <section>
             <h3>Redis: Sliding Window Counter Keys</h3>
             <CodeBlock
-              language="text"
-              code={`Key Format: ratelimit:{client_id}:{endpoint}:{window_start_epoch}
-Value:      Integer counter (incremented via INCRBY)
-TTL:        2 * window_seconds (retains previous window for weighted calculation)
-
-Example Keys:
-  ratelimit:user_123:/api/v1/search:1710320400 -> 45
-  ratelimit:user_123:/api/v1/search:1710320460 -> 12`}
+              language="yaml"
+              code={`key_format: ratelimit:{client_id}:{endpoint}:{window_start_epoch}
+value: Integer counter (incremented via INCRBY)
+ttl: 2 * window_seconds # retains previous window for weighted calculation
+example_keys:
+  ratelimit:user_123:/api/v1/search:1710320400: 45
+  ratelimit:user_123:/api/v1/search:1710320460: 12`}
             />
           </section>
 
           <section>
             <h3>Redis: Sliding Window Log (ZSET)</h3>
             <CodeBlock
-              language="text"
-              code={`Key Format: ratelimit:{client_id}:{endpoint}:log
-Value:      Sorted Set (Score = timestamp_ms, Member = timestamp_ms:request_id)
-TTL:        2 * window_seconds`}
+              language="yaml"
+              code={`key_format: ratelimit:{client_id}:{endpoint}:log
+value: Sorted Set (Score = timestamp_ms, Member = timestamp_ms:request_id)
+ttl: 2 * window_seconds`}
             />
           </section>
 
@@ -918,12 +921,14 @@ TTL:        2 * window_seconds`}
             <p>
               A defense-in-depth approach enforces rate limiting across four distinct infrastructure layers to protect backend resources at different granularities.
             </p>
-            <CodeBlock
-              language="text"
-              code={`Level 1: Network and IP Layer   -> Nginx connection limits, iptables, and WAF rules
-Level 2: API Gateway Layer      -> Per-API-key and per-endpoint throttling (this design)
-Level 3: Application Layer      -> Per-user business quotas (such as max 10 posts per day)
-Level 4: Infrastructure Layer   -> Circuit breakers, thread pool bulkheads, and backpressure`}
+            <ContentTable
+              headers={["Level", "Layer", "Enforcement"]}
+              rows={[
+                { level: "1", layer: "Network and IP Layer", enforcement: "Nginx connection limits, iptables, and WAF rules" },
+                { level: "2", layer: "API Gateway Layer", enforcement: "Per-API-key and per-endpoint throttling in this design" },
+                { level: "3", layer: "Application Layer", enforcement: "Per-user business quotas, such as max 10 posts per day" },
+                { level: "4", layer: "Infrastructure Layer", enforcement: "Circuit breakers, thread pool bulkheads, and backpressure" },
+              ]}
             />
           </section>
 
@@ -1025,72 +1030,72 @@ Level 4: Infrastructure Layer   -> Circuit breakers, thread pool bulkheads, and 
 
           <section>
             <h3>Fail-Open vs Fail-Closed: The Critical Availability Decision</h3>
-            <CodeBlock
-              language="text"
-              code={`Fail-Open (allow requests when rate limiter is unavailable):
-  + Legitimate users are never blocked by rate limiter infrastructure failures
-  + Preserves high availability for the overall platform
-  - During an outage, lack of rate enforcement leaves downstream services exposed
-  - Downstream microservices may become overwhelmed by sudden spikes
-
-  When to use: General API gateways where user experience takes priority over strict throttling
-
-Fail-Closed (reject requests when rate limiter is unavailable):
-  + Guarantees absolute rate enforcement even during backend failures
-  - Infrastructure failure blocks all legitimate users, causing a complete API outage
-  - Violates the principle that rate limiters should not degrade service availability
-
-  When to use: Financial transaction APIs and security-critical authentication endpoints`}
+            <ContentTable
+              headers={["Policy", "Advantages", "Risks", "When to Use"]}
+              rows={[
+                {
+                  policy: "Fail-Open: allow requests when the rate limiter is unavailable",
+                  advantages: "Legitimate users are never blocked by rate limiter infrastructure failures, preserving high availability for the overall platform",
+                  risks: "During an outage, lack of rate enforcement leaves downstream services exposed, and downstream microservices may become overwhelmed by sudden spikes",
+                  whenToUse: "General API gateways where user experience takes priority over strict throttling",
+                },
+                {
+                  policy: "Fail-Closed: reject requests when the rate limiter is unavailable",
+                  advantages: "Guarantees absolute rate enforcement even during backend failures",
+                  risks: "Infrastructure failure blocks all legitimate users, causing a complete API outage and violating the principle that rate limiters should not degrade service availability",
+                  whenToUse: "Financial transaction APIs and security-critical authentication endpoints",
+                },
+              ]}
             />
             <p><strong>Recommendation</strong>: Adopt endpoint-tier degradation. Default to fail-open with bounded local in-memory limits for general API routes, and configure fail-closed enforcement for authentication and billing endpoints.</p>
           </section>
 
           <section>
             <h3>Algorithm Selection Framework</h3>
-            <CodeBlock
-              language="text"
-              code={`Q: Do you require exact rolling-window enforcement against the authoritative store?
-  YES -> Sliding Window Log (stores every timestamp in a Redis ZSET with O(N) memory)
-  NO  -> Proceed to next question
-
-Q: Do you need to allow short traffic bursts up to a defined burst capacity?
-  YES -> Token Bucket (burst capacity = bucket size B, with smooth average refill rate R)
-  NO  -> Proceed to next question
-
-Q: Do you need a smooth rolling window with low O(1) memory per key?
-  YES -> Sliding Window Counter (time-weighted linear interpolation of 2 fixed windows)
-  NO  -> Proceed to next question
-
-Q: Do you need to strictly smooth egress traffic draining to backend services?
-  YES -> Leaky Bucket (FIFO queue draining at constant rate)
-  NO  -> Fixed Window Counter (simplest counter that accepts 2x bursts at boundaries)`}
+            <ContentTable
+              headers={["Decision", "If Yes", "If No"]}
+              rows={[
+                {
+                  decision: "Do you require exact rolling-window enforcement against the authoritative store?",
+                  ifYes: "Sliding Window Log: stores every timestamp in a Redis ZSET with O(N) memory",
+                  ifNo: "Proceed to the next question",
+                },
+                {
+                  decision: "Do you need to allow short traffic bursts up to a defined burst capacity?",
+                  ifYes: "Token Bucket: burst capacity = bucket size B, with smooth average refill rate R",
+                  ifNo: "Proceed to the next question",
+                },
+                {
+                  decision: "Do you need a smooth rolling window with low O(1) memory per key?",
+                  ifYes: "Sliding Window Counter: time-weighted linear interpolation of 2 fixed windows",
+                  ifNo: "Proceed to the next question",
+                },
+                {
+                  decision: "Do you need to strictly smooth egress traffic draining to backend services?",
+                  ifYes: "Leaky Bucket: FIFO queue draining at constant rate",
+                  ifNo: "Fixed Window Counter: simplest counter that accepts 2x bursts at boundaries",
+                },
+              ]}
             />
             <p><strong>Algorithm Trade-Off Summary</strong>: Token bucket is the most common industry standard for developer APIs due to burst tolerance. Sliding window counter offers the best balance of memory efficiency and boundary smoothing. Sliding window log is reserved for strict compliance requirements where approximation cannot be tolerated.</p>
           </section>
 
           <section>
             <h3>Distributed Rate Limiting: Exactness vs Latency Spectrum</h3>
-            <CodeBlock
-              language="text"
-              code={`Scenario: 100 requests per minute limit across 10 API servers
-
-Ideal Model:
-  All 10 servers check a centralized Redis counter on every request, ensuring single-authority accuracy.
-
-Production Bottlenecks:
-  - Network latency: 0.5ms to 1ms per synchronous check
-  - High aggregate load: Redis Cluster experiences hot-shard CPU pressure under viral keys
-  - Mitigation: Centrally reserved token leases (prefetch batches of 20 tokens) to reduce Redis throughput by 20x
-
-Trade-off Spectrum:
-  Accurate (every request checks Redis) <--------------------> Fast (centrally reserved token leases)
-
-Centrally Reserved Token Leasing Trade-Off:
-  Each gateway instance atomically reserves a batch of 20 tokens from the global Redis bucket and consumes
-  them locally in memory. Because tokens are reserved centrally before local consumption, serving requests from
-  a valid lease does not itself over-admit the globally reserved quota. The primary trade-off is that if a gateway
-  node crashes, its unconsumed reserved tokens remain temporarily stranded until lease expiry.`}
-            />
+            <p>
+              Consider a 100 requests per minute limit across 10 API servers. In the ideal model, all 10 servers check a centralized Redis counter on every request, ensuring single-authority accuracy.
+            </p>
+            <ul>
+              <li><strong>Network latency</strong>: 0.5ms to 1ms per synchronous check.</li>
+              <li><strong>High aggregate load</strong>: Redis Cluster experiences hot-shard CPU pressure under viral keys.</li>
+              <li><strong>Mitigation</strong>: Centrally reserved token leases prefetch batches of 20 tokens to reduce Redis throughput by 20x.</li>
+            </ul>
+            <p>
+              The trade-off spectrum runs from accurate admission, where every request checks Redis, to fast admission through centrally reserved token leases.
+            </p>
+            <p>
+              Each gateway instance atomically reserves a batch of 20 tokens from the global Redis bucket and consumes them locally in memory. Because tokens are reserved centrally before local consumption, serving requests from a valid lease does not itself over-admit the globally reserved quota. The primary trade-off is that if a gateway node crashes, its unconsumed reserved tokens remain temporarily stranded until lease expiry.
+            </p>
           </section>
 
           <section>

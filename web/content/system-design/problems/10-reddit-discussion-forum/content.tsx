@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -952,7 +952,7 @@ export const content: ProblemContent = {
               <li><strong>Logarithmic scale</strong>: Moving from 10 to 100 net votes contributes the exact same score increment as moving from 100 to 1,000 net votes, preventing popular threads from permanently dominating the front page.</li>
             </ul>
 
-            <h4>Wilson Score ("Best" Comment Ranking)</h4>
+            <h4>Wilson Score (&quot;Best&quot; Comment Ranking)</h4>
             <CodeBlock language="python" code={wilsonScoreFn} />
             <ul>
               <li><strong>Confidence interval lower bound</strong>: Solves the imbalance where a comment with a single upvote (100% positive) would otherwise rank above a proven comment with 100 upvotes and 1 downvote (99% positive).</li>
@@ -1489,132 +1489,58 @@ l4_database:
           <section>
             <h3>Vote Counting: Redis INCR vs Database Counters vs Log-Based Aggregation</h3>
             <p>Managing over 500M daily votes across viral content requires balancing write concurrency, persistence durability, and query latency:</p>
-            <CodeBlock
-              language="text"
-              code={`Scale context: 500M votes/day (~6,000/sec average, 30,000/sec peak)
-555M total writes/day, with 55.5B reads/day at a 100:1 read/write ratio
-
-Option 1: Direct Synchronous Database Updates
-  Query: UPDATE posts SET score = score + 1 WHERE post_id = ?
-  Write bottleneck: Viral posts receiving thousands of concurrent votes lock rows
-  Contention penalty: Severe database row-level locking degrades p99 latency
-  Conclusion: Unviable for high-concurrency viral threads
-
-Option 2: Atomic Redis Lua CAS with Asynchronous Kafka Pipeline (Recommended)
-  Counter command: HINCRBY score:post:{post_id} score {delta}
-  User state: Atomic Lua CAS on user_votes:{user_id}:post:{post_id} with 30-day sliding TTL
-  Net delta rules:
-    - 0 -> +1 (new upvote): delta = +1
-    - 0 -> -1 (new downvote): delta = -1
-    - +1 -> -1 (flip to downvote): delta = -2
-    - -1 -> +1 (flip to upvote): delta = +2
-    - +1 -> 0 (cancel upvote): delta = -1
-    - -1 -> 0 (cancel downvote): delta = +1
-  Advantages:
-    - Atomic Lua script prevents race conditions between concurrent requests from the same user
-    - O(1) in-memory operations handle tens of thousands of updates per second with zero row locks
-    - Immediate 200/202 response returning accepted state, while PostgreSQL persistence runs asynchronously
-  Failure semantics & durability:
-    - Definite pre-publish failures trigger Redis rollback, whereas publish timeouts are treated as ambiguous and resolved via event_id consumer deduplication and stream reconciliation rather than blind rollback
-    - Downstream consumers deduplicate event_id before applying score deltas: vote-db-writer writes to PostgreSQL processed_events table, and vote-counter checks Redis with a 7-day TTL (604,800s matching Kafka retention) backed by the database ledger, eliminating duplicate counter increments during Kafka partition rebalances or 7-day replays
-    - Redis counter cache is explicitly non-authoritative, with periodic reconciliation jobs synchronizing Redis score hashes against PostgreSQL posts.score and comments.score durable truth
-    - PostgreSQL user_votes unique constraint on (user_id, entity_type, entity_id) is the durable source of truth
-    - Cache misses or expired keys fall back to PostgreSQL before accepting new state
-  Trade-off: In-memory counters are volatile until Kafka consumers persist them
-
-Option 3: Kafka Event Log with Streaming Aggregation (Apache Flink)
-  Pipeline: Vote event -> Kafka topic -> Flink tumbling window -> Redis and DB update
-  Advantages:
-    - Strict durability with full replayability from the Kafka event log
-    - Enables accurate historical score recalculation
-  Trade-off: Introduces 5 to 30 seconds of processing latency and operational complexity
-
-Production Decision: Atomic Redis Lua CAS paired with Kafka event publishing (acks=all) and asynchronous PostgreSQL batch writes. PostgreSQL user_votes is the authoritative backstop, and Redis counters are reconciled against durable state.`}
+            <p>Scale context: 500M votes/day, ~6,000/sec average and 30,000/sec peak. There are 555M total writes/day and 55.5B reads/day at a 100:1 read/write ratio.</p>
+            <h4>Option 1: Direct Synchronous Database Updates</h4>
+            <CodeBlock language="sql" code={`UPDATE posts SET score = score + 1 WHERE post_id = ?;`} />
+            <p>Viral posts receiving thousands of concurrent votes lock rows. Severe database row-level locking degrades p99 latency, making this unviable for high-concurrency viral threads.</p>
+            <h4>Option 2: Atomic Redis Lua CAS with Asynchronous Kafka Pipeline (Recommended)</h4>
+            <p>The counter command is <code>HINCRBY score:post:{"{post_id}"} score {"{delta}"}</code>. User state uses an atomic Lua CAS on <code>user_votes:{"{user_id}"}:post:{"{post_id}"}</code> with a 30-day sliding TTL.</p>
+            <ContentTable
+              headers={["Vote transition", "Net delta"]}
+              rows={[
+                { transition: "0 to +1 (new upvote)", delta: "+1" },
+                { transition: "0 to -1 (new downvote)", delta: "-1" },
+                { transition: "+1 to -1 (flip to downvote)", delta: "-2" },
+                { transition: "-1 to +1 (flip to upvote)", delta: "+2" },
+                { transition: "+1 to 0 (cancel upvote)", delta: "-1" },
+                { transition: "-1 to 0 (cancel downvote)", delta: "+1" },
+              ]}
             />
+            <p>The atomic Lua script prevents race conditions between concurrent requests from the same user. O(1) in-memory operations handle tens of thousands of updates per second with zero row locks, and an immediate 200/202 response returns accepted state while PostgreSQL persistence runs asynchronously.</p>
+            <p>Definite pre-publish failures trigger Redis rollback, whereas publish timeouts are treated as ambiguous and resolved via <code>event_id</code> consumer deduplication and stream reconciliation rather than blind rollback.</p>
+            <p>Downstream consumers deduplicate <code>event_id</code> before applying score deltas. <code>vote-db-writer</code> writes to the PostgreSQL <code>processed_events</code> table, and <code>vote-counter</code> checks Redis with a 7-day TTL, 604,800s matching Kafka retention, backed by the database ledger. This eliminates duplicate counter increments during Kafka partition rebalances or 7-day replays.</p>
+            <p>The Redis counter cache is explicitly non-authoritative. Periodic reconciliation jobs synchronize Redis score hashes against PostgreSQL <code>posts.score</code> and <code>comments.score</code> durable truth. The PostgreSQL <code>user_votes</code> unique constraint on <code>(user_id, entity_type, entity_id)</code> is the durable source of truth, and cache misses or expired keys fall back to PostgreSQL before accepting new state. The trade-off is that in-memory counters are volatile until Kafka consumers persist them.</p>
+            <h4>Option 3: Kafka Event Log with Streaming Aggregation (Apache Flink)</h4>
+            <p>The pipeline sends each vote event to a Kafka topic, then a Flink tumbling window, and finally Redis and DB updates. It provides strict durability with full replayability from the Kafka event log and enables accurate historical score recalculation. The trade-off is 5 to 30 seconds of processing latency and operational complexity.</p>
+            <p><strong>Production Decision</strong>: Atomic Redis Lua CAS paired with Kafka event publishing (<code>acks=all</code>) and asynchronous PostgreSQL batch writes. PostgreSQL <code>user_votes</code> is the authoritative backstop, and Redis counters are reconciled against durable state.</p>
           </section>
 
           <section>
             <h3>Comment Tree Storage: Materialized Path vs Adjacency List vs Nested Sets</h3>
             <p>Discussion threads frequently exceed 10,000 comments spanning more than 20 nesting levels:</p>
-            <CodeBlock
-              language="text"
-              code={`Option 1: Adjacency List (parent_id references)
-  Schema: comments(comment_id, post_id, parent_id, content, score)
-  Full thread query: Recursive common table expression (WITH RECURSIVE)
-  Trade-offs:
-    - Simple relational schema and fast O(1) comment inserts
-    - Recursive CTE queries become computationally prohibitive on deep 10,000-comment trees
-    - Application-level iterative hydration causes severe N+1 query storms
-
-Option 2: Materialized Path (Recommended)
-  Schema: comments(comment_id, post_id, path, depth, child_seq, wilson_score, controversial_score, content, score)
-  Example path: "000001.000003.000007.00000F" representing ancestor lineage from root (6-character base-36 segments, about 2.18B siblings/parent)
-  Subtree query: WHERE post_id = ? AND path LIKE '000001.000003.%'
-  Advantages:
-    - Single query retrieves entire subtrees without recursive joins
-    - Lexicographical sorting on path yields natural pre-order display traversal for UI rendering
-    - Encodes depth directly, simplifying UI indentation
-    - Composite B-tree indexing on (post_id, path) isolates subtree queries to efficient single-index scans
-    - Atomic per-parent sequence allocation (child_seq) prevents path collision during concurrent replies
-    - Ranking consistency: Top-level comments use idx_post_wilson (depth=0, wilson_score DESC), while child branches expand by path prefix
-  Trade-off: Moving comment branches requires updating descendant paths, which is exceptionally rare in discussion forums
-
-Option 3: Nested Sets (Left and Right Boundary Values)
-  Schema: comments(comment_id, post_id, lft, rgt, content)
-  Trade-offs:
-    - Fast read queries using boundary checks (WHERE lft > parent.lft AND rgt < parent.rgt)
-    - Inserting a reply requires renumbering boundary values across the entire table
-    - Catastrophic write amplification renders this model unusable for active discussions
-
-Production Decision: Materialized Path architecture. Initial requests load the top 200 comments ranked by wilson_score, while user expansion triggers lazy subtree fetches using path prefix queries.`}
+            <ContentTable
+              headers={["Model", "Schema and query", "Trade-offs"]}
+              rows={[
+                { model: "Option 1: Adjacency List (parent_id references)", query: "comments(comment_id, post_id, parent_id, content, score). Full thread query uses a recursive common table expression (WITH RECURSIVE).", tradeoffs: "Simple relational schema and fast O(1) comment inserts. Recursive CTE queries become computationally prohibitive on deep 10,000-comment trees, and application-level iterative hydration causes severe N+1 query storms." },
+                { model: "Option 2: Materialized Path (Recommended)", query: "comments(comment_id, post_id, path, depth, child_seq, wilson_score, controversial_score, content, score). Subtree query: WHERE post_id = ? AND path LIKE '000001.000003.%'", tradeoffs: "Single query retrieves entire subtrees without recursive joins. Lexicographical sorting on path yields natural pre-order display traversal for UI rendering. Encodes depth directly, simplifying UI indentation. Composite B-tree indexing on (post_id, path) isolates subtree queries to efficient single-index scans. Atomic per-parent sequence allocation (child_seq) prevents path collision during concurrent replies. Top-level comments use idx_post_wilson (depth=0, wilson_score DESC), while child branches expand by path prefix. Moving comment branches requires updating descendant paths, which is exceptionally rare in discussion forums." },
+                { model: "Option 3: Nested Sets (Left and Right Boundary Values)", query: "comments(comment_id, post_id, lft, rgt, content). Fast read queries use boundary checks: WHERE lft > parent.lft AND rgt < parent.rgt", tradeoffs: "Inserting a reply requires renumbering boundary values across the entire table. Catastrophic write amplification renders this model unusable for active discussions." },
+              ]}
             />
+            <p>The materialized path example is <code>000001.000003.000007.00000F</code>, representing ancestor lineage from root with 6-character base-36 segments, about 2.18B siblings/parent.</p>
+            <p><strong>Production Decision</strong>: Materialized Path architecture. Initial requests load the top 200 comments ranked by <code>wilson_score</code>, while user expansion triggers lazy subtree fetches using path prefix queries.</p>
           </section>
 
           <section>
             <h3>Ranking Algorithms: Wilson Score vs Hacker News vs Reddit Logarithmic Decay</h3>
             <p>Comparing content ranking algorithms across engagement velocity and fairness:</p>
-            <CodeBlock
-              language="text"
-              code={`Option 1: Net Vote Difference (Upvotes - Downvotes)
-  Calculation: net_score = upvotes - downvotes
-  Weakness:
-    - Heavily favors older content because accumulation increases over time
-    - A post from 5 years ago with 100,000 upvotes permanently crowds out fresh discussions
-
-Option 2: Hacker News Time-Decay Gravity Model
-  Calculation: score = (points - 1) / (age_in_hours + 2)^1.8
-  Weakness:
-    - Simple and effective for post submission ranking
-    - Lacks downvote weighting and cannot assess confidence across small sample sizes
-
-Option 3: Wilson Score Confidence Interval (Recommended for Comments)
-  Calculation: Lower bound of 95% confidence interval for a Bernoulli parameter
-  Advantages:
-    - Accurately balances positive vote ratio against total volume confidence
-    - Prevents a comment with 1 upvote (100% positive) from outranking a comment with 100 upvotes and 2 downvotes (98% positive)
-    - Naturally deprioritizes heavily controversial 50/50 vote distributions due to wider uncertainty intervals
-    - Stored in the materialized wilson_score column and indexed for instant top-level retrieval
-
-Option 4: Reddit Hot Ranking Model (Recommended for Posts)
-  Calculation: sign(ups - downs) * log10(max(|ups - downs|, 1)) + (seconds_since_2005-12-08 / 45000)
-  Key properties:
-    - Logarithmic vote scaling: Each 10x increase in net upvotes yields 1 additional score unit, preventing hyper-viral posts from dominating forever
-    - Temporal decay: Adds 1 score unit every 12.5 hours (45,000 seconds), ensuring fresh high-velocity posts naturally overtake older discussions
-
-Option 5: Chronological New Sorting (Strict Timestamp Ordering)
-  Calculation: score = created_at timestamp (Unix milliseconds or Snowflake ID timestamp)
-  Key properties:
-    - Evaluated once upon post or comment submission into feed:sub:{id}:new
-    - Zero background worker recomputation required, strictly distinguishing New from engagement-based Hot/Top/Controversial rankings
-
-Option 6: Rising Ranking (Short-Term Engagement Velocity)
-  Calculation: score = (delta_ups_1h * 2 + delta_comments_1h * 3) / (age_in_hours + 0.5)^1.5
-  Target window: Posts created within the last 6 to 12 hours
-  Key properties:
-    - Measures short-term engagement burst rather than cumulative vote mass
-    - Enables breakout discussions to surface quickly before accumulating enough votes to reach the Hot feed
-    - Maintained in Redis feed:sub:{id}:rising sorted sets by high-frequency Ranking Worker evaluation`}
-            />
+            <FormulaList items={[
+              { label: "Option 1: Net Vote Difference", formula: String.raw`\mathrm{net\_score} = \mathrm{upvotes} - \mathrm{downvotes}`, note: "Heavily favors older content because accumulation increases over time. A post from 5 years ago with 100,000 upvotes permanently crowds out fresh discussions." },
+              { label: "Option 2: Hacker News Time-Decay Gravity Model", formula: String.raw`\mathrm{score} = (\mathrm{points} - 1) / (\mathrm{age\_in\_hours} + 2)^{1.8}`, note: "Simple and effective for post submission ranking, but lacks downvote weighting and cannot assess confidence across small sample sizes." },
+              { label: "Option 3: Wilson Score Confidence Interval (Recommended for Comments)", formula: String.raw`\mathrm{score} = \mathrm{lower\ bound\ of\ 95\%\ confidence\ interval\ for\ a\ Bernoulli\ parameter}`, note: "Accurately balances positive vote ratio against total volume confidence. Prevents a comment with 1 upvote (100% positive) from outranking a comment with 100 upvotes and 2 downvotes (98% positive). Naturally deprioritizes heavily controversial 50/50 vote distributions due to wider uncertainty intervals. Stored in the materialized wilson_score column and indexed for instant top-level retrieval." },
+              { label: "Option 4: Reddit Hot Ranking Model (Recommended for Posts)", formula: String.raw`\mathrm{score} = \operatorname{sign}(\mathrm{ups} - \mathrm{downs}) \times \log_{10}(\max(|\mathrm{ups} - \mathrm{downs}|, 1)) + (\mathrm{seconds\_since\_2005\text{-}12\text{-}08} / 45000)`, note: "Each 10x increase in net upvotes yields 1 additional score unit, preventing hyper-viral posts from dominating forever. Temporal decay adds 1 score unit every 12.5 hours (45,000 seconds), ensuring fresh high-velocity posts naturally overtake older discussions." },
+              { label: "Option 5: Chronological New Sorting", formula: String.raw`\mathrm{score} = \mathrm{created\_at\ timestamp}`, note: "Unix milliseconds or Snowflake ID timestamp. Evaluated once upon post or comment submission into feed:sub:{id}:new. Zero background worker recomputation required, strictly distinguishing New from engagement-based Hot/Top/Controversial rankings." },
+              { label: "Option 6: Rising Ranking (Short-Term Engagement Velocity)", formula: String.raw`\mathrm{score} = (\Delta\mathrm{ups}_{1h} \times 2 + \Delta\mathrm{comments}_{1h} \times 3) / (\mathrm{age\_in\_hours} + 0.5)^{1.5}`, note: "Targets posts created within the last 6 to 12 hours. Measures short-term engagement burst rather than cumulative vote mass, enabling breakout discussions to surface quickly before accumulating enough votes to reach the Hot feed. Maintained in Redis feed:sub:{id}:rising sorted sets by high-frequency Ranking Worker evaluation." },
+            ]} />
           </section>
         </div>
       ),

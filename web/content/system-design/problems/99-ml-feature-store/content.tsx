@@ -2,7 +2,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula } from "@/content/components";
 
 const capacityRows = [
   { metric: "Feature definitions", calculation: "Given", value: "10,000" },
@@ -24,75 +24,7 @@ const capacityRows = [
   { metric: "Online feature TTL, streaming window", calculation: "3 × the 5 minute window of a feature such as user_clicks_last_5min", value: "15 min" },
 ];
 
-const trainingServingSkew = `What it is: Features computed differently in training vs serving leads to degraded model performance.
 
-Example:
-  Training: avg_purchase computed with pandas (Python float64)
-  Serving: avg_purchase computed in Java (Java double, different rounding)
-  Result: 0.1% difference → model accuracy degrades
-
-Prevention:
-  1. Single transformation definition: same code for batch AND streaming
-  2. Validation job: compute features both ways, compare → alert on divergence
-  3. Feature logging: log online features at serving time → use THESE for training`;
-
-const pointInTimeCorrectness = `Wrong approach:
-  Join training data (March 1 prediction) with current features (March 14)
-  → Model sees "future" information → fails in production
-
-Correct approach:
-  For training example at time T:
-    feature_value = latest(feature WHERE timestamp <= T AND timestamp > T - ttl)
-    no such row → the registry default, the same value serving returns after expiry
-
-Implementation:
-  1. Store features as (entity_id, timestamp, value, created_at) rows
-  2. Training join: as-of join on timestamp, bounded by the feature's ttl
-     (native ASOF JOIN in Snowflake, ClickHouse and DuckDB, a range join in Spark)
-  3. Delete history by whole date partition, never by keeping only the latest row per entity
-  4. Delta Lake / Apache Iceberg time travel reads older table versions, but only while
-     their files are retained, so it helps reproducibility and does not replace the timestamp column`;
-
-const freshness = `Batch (Spark, daily/hourly):
-  user_age_bucket, user_avg_purchase_value_30d: recomputed daily
-  ✓ Cheap
-  ✗ Stale: feature value may be 24 hours old
-
-Streaming (Flink, near real-time):
-  user_clicks_last_5min, user_cart_total: updated every event
-  ✓ Fresh (seconds latency)
-  ✗ More infrastructure, higher cost
-
-On-demand (at inference time):
-  "Does this user follow the seller of this product?"
-  ✓ Always fresh
-  ✗ Adds latency to inference pipeline
-
-Prioritization:
-  Historical purchase categories: weekly batch
-  Average order value last 30 days: daily batch
-  Recent search queries: 5-minute streaming
-  Current cart contents: on-demand (< 100ms, outside the 5ms budget for stored features)`;
-
-const onlineStore = `Redis (most common choice):
-  ✓ Sub-millisecond latency (memory-only, < 0.5ms p99)
-  ✓ Flexible data types (Hash, String, List)
-  ✓ TTL natively (features expire automatically)
-  ✗ Memory-only: 10M users x 50 features x 50B = 25 GB RAM
-  Sizing at the ceiling: 100M active entities x 200 features x 50B = 1 TB raw, 2 TB provisioned
-  Best for: < 100M active users (the active set, not the full 1B entity universe)
-
-DynamoDB (AWS managed):
-  ✓ Auto-scaling, zero ops overhead
-  ✗ Latency: single-digit milliseconds without DAX, so the p99 can already pass the 5ms budget
-  Best for: AWS ecosystem, medium scale
-
-Aerospike (used by ad platforms such as Criteo):
-  ✓ NVMe SSD-optimized, the index in RAM and the data on flash, about 1ms latency
-  ✓ Much cheaper per GB than RAM-only Redis because the values sit on NVMe
-  ✗ More complex to operate
-  Sizing: 1B entities x 50 features x 50B = 2.5 TB raw (10 TB at 200 features)
-  Best for: 1B+ entities where RAM is too expensive`;
 
 const registerFeatureApi = `POST /api/features HTTP/1.1
 Content-Type: application/json
@@ -170,57 +102,6 @@ const pgSchema = `CREATE TABLE features (
     deprecated    BOOLEAN DEFAULT FALSE
 );`;
 
-const onlineFailure = `Failure chain: Redis cluster failure → feature retrieval fails → inference fails
-
-Mitigations:
-1. Redis Cluster with a replica for every master
-   (smallest shape is 6 nodes: 3 masters + 3 replicas, and the 2 TB store is sharded across more masters than that)
-2. Local feature cache on inference servers (LRU) with two TTLs:
-   Normal operation: 30s TTL, which stays inside the < 1 minute streaming freshness SLA
-   Redis unreachable: the top 10 features are served stale for up to 5 minutes (stale-if-error)
-3. Default values: if Redis unavailable, use population median for each feature
-   (degrades accuracy, preserves availability)
-4. Feature importance: assume the top 10 features carry about 80% of model accuracy (measure it per model)
-   → keep only these critical features in the 5-minute stale-if-error window`;
-
-const materializationFailure = `Daily materialization job fails, batch features stop refreshing
-
-Handling:
-1. Freshness alert: the age (now minus _updated_at) exceeds the feature's freshness_sla (24h for daily batch features)
-2. Notify the feature owners and trigger the job manually
-3. Keep serving the stale values with an age indicator (_updated_at)
-4. The batch feature TTL and the key TTL are 36 hours (129,600 seconds), which leaves a 12 hour
-   repair window after the 24 hour SLA breach. If the repair will take longer, extend the TTL
-   (EXPIRE and HEXPIRE) on the affected keys, otherwise they expire and retrieval falls back
-   to default values
-5. Streaming features are unaffected: replay feature-ingestion-stream (24h retention)
-   if the materializer itself was the failing part`;
-
-const skewDeepDive = `Common causes of training-serving skew:
-
-1. Different code paths:
-   Training: SQL in Spark
-   Serving: Python application code with different time window
-   Fix: Feature Store shares ONE feature definition
-
-2. Timestamp handling:
-   Training: uses order creation time
-   Serving: uses current time
-   Fix: point-in-time joins (as-of join on timestamp)
-
-3. Missing value handling:
-   Training: NaN → fill with 0
-   Serving: missing key → return None (not 0)
-   Fix: feature store enforces consistent default values
-
-4. Type mismatches:
-   Training: integer feature [1, 2, 3]
-   Serving: string feature ["1", "2", "3"]
-   Fix: feature store enforces schema with type validation
-
-Monitoring: Log feature values at serving time → compare distribution to training
-KS test between training and serving distributions → alert on significant shift`;
-
 
 
 const kafkaEventDesign = `topics:
@@ -246,15 +127,6 @@ const kafkaEventDesign = `topics:
     consumers:
       - Offline store (Parquet)
       - Point-in-time join for training`;
-
-const versioningRollout = `Rolling out user_avg_purchase_30d_v2 next to v1:
-1. Register _v2 in the registry and publish schema_version_bumped on feature-definition-changes
-2. Dual-materialize v1 and v2 into the online store (extra memory for this one feature during the overlap) and the offline store
-3. Backfill v2 history into the offline store so training can build as-of joins for it
-4. Training jobs pin the version they trained on, and each model migrates to v2 on its own schedule
-5. Deprecate v1 (deprecated = TRUE in the registry) once no consumer remains
-
-Rollback: point the model back to the v1 feature name. Nothing was deleted, so no data restore is needed.`;
 
 export const content: ProblemContent = {
   slug: "99-ml-feature-store",
@@ -550,7 +422,7 @@ export const content: ProblemContent = {
       content: (
         <div className="stack-md">
           <p>Draw the dual-write path: batch materialization from Spark into S3/Parquet for training, and stream materialization from Flink into Redis for online inference. Both paths read from the same feature definitions in the registry, because that shared contract is the core purpose of a feature store.</p>
-          <p>The online store serves 1M retrievals/sec at &lt;5ms by reading each entity's Redis hash with a single HMGET, pipelined when a request names several entities. A local SDK cache with a 30 second TTL sits in front of Redis on each inference server, which is shorter than the 1 minute streaming freshness SLA. The offline store holds 100 TB of historical snapshots for point-in-time joins, because training must fetch feature values as they existed at label time rather than the latest value.</p>
+          <p>The online store serves 1M retrievals/sec at &lt;5ms by reading each entity&apos;s Redis hash with a single HMGET, pipelined when a request names several entities. A local SDK cache with a 30 second TTL sits in front of Redis on each inference server, which is shorter than the 1 minute streaming freshness SLA. The offline store holds 100 TB of historical snapshots for point-in-time joins, because training must fetch feature values as they existed at label time rather than the latest value.</p>
           <p>Materialization pipelines sync offline to online on a schedule, and streaming features reach Redis within the 1 minute freshness SLA through Kafka and Flink (see <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link> and <Link prefetch={false} href="/system-design/core-concepts/20-stream-processing-basics" className="content-internal-link">Stream Processing Basics</Link>). Feature monitoring (PSI, drift, freshness alerts) catches skew before it silently degrades model accuracy.</p>
           <AsciiDiagram diagram={architectureAscii} />
           <div className="p-4 rounded-xl border border-line bg-panel border-l-4 border-l-amber-400 mt-2">
@@ -570,13 +442,26 @@ export const content: ProblemContent = {
           <section>
             <h3>Training-Serving Skew</h3>
             <p>Training-serving skew is the most common production ML bug. Highlight it early because interviewers expect you to know why identical feature logic matters more than store choice.</p>
-            <CodeBlock language="text" code={trainingServingSkew} />
+            <p>Features computed differently in training and serving degrade model performance. For example, training might compute <code>avg_purchase</code> with pandas (Python float64) while serving computes it in Java (Java double, different rounding). The resulting 0.1% difference can degrade model accuracy.</p>
+            <FlowList items={[
+              { title: "Single transformation definition.", children: "Use the same code for batch AND streaming." },
+              { title: "Validation job.", children: "Compute features both ways, compare them and alert on divergence." },
+              { title: "Feature logging.", children: "Log online features at serving time and use THESE for training." },
+            ]} />
           </section>
 
           <section>
             <h3>Point-in-Time Correctness</h3>
             <p>Point-in-time correctness prevents data leakage, ensuring training labels at time T only join features computed at or before T rather than the latest value.</p>
-            <CodeBlock language="text" code={pointInTimeCorrectness} />
+            <p><strong>The wrong approach</strong> joins training data from a March 1 prediction with current features from March 14. The model sees &quot;future&quot; information and fails in production.</p>
+            <p><strong>The correct approach</strong> resolves each training example at its own time <Formula inline>T</Formula>, returning the registry default when no such row exists, which is the same value serving returns after expiry.</p>
+            <Formula>{String.raw`\mathrm{feature\_value} = \mathrm{latest}(\mathrm{feature}\ \mathrm{WHERE}\ \mathrm{timestamp} \leq T\ \mathrm{AND}\ \mathrm{timestamp} > T - \mathrm{ttl})`}</Formula>
+            <FlowList items={[
+              { title: "Store timestamped history.", children: <>Store features as <code>(entity_id, timestamp, value, created_at)</code> rows.</> },
+              { title: "Run the bounded as-of join.", children: <>Join on <code>timestamp</code>, bounded by the feature&apos;s <code>ttl</code>: use a native <code>ASOF JOIN</code> in Snowflake, ClickHouse and DuckDB, or a range join in Spark.</> },
+              { title: "Retain complete history.", children: "Delete history by whole date partition, never by keeping only the latest row per entity." },
+              { title: "Keep time travel in its proper role.", children: "Delta Lake / Apache Iceberg time travel reads older table versions only while their files are retained, so it helps reproducibility and does not replace the timestamp column." },
+            ]} />
           </section>
 
           <section>
@@ -608,7 +493,24 @@ export const content: ProblemContent = {
           <section>
             <h3>Feature Freshness: Batch vs Streaming vs On-Demand</h3>
             <p>Not every feature needs real-time freshness. Walk through batch, streaming, and on-demand compute, explaining how to assign SLAs per feature based on business impact.</p>
-            <CodeBlock language="text" code={freshness} />
+            <ContentTable
+              headers={["Tier", "Examples and update cadence", "Benefit", "Cost"]}
+              rows={[
+                { tier: "Batch (Spark, daily/hourly)", examples: "user_age_bucket, user_avg_purchase_value_30d: recomputed daily", benefit: "Cheap", cost: "Stale: feature value may be 24 hours old" },
+                { tier: "Streaming (Flink, near real-time)", examples: "user_clicks_last_5min, user_cart_total: updated every event", benefit: "Fresh (seconds latency)", cost: "More infrastructure, higher cost" },
+                { tier: "On-demand (at inference time)", examples: "Does this user follow the seller of this product?", benefit: "Always fresh", cost: "Adds latency to inference pipeline" },
+              ]}
+            />
+            <ContentTable
+              caption="Freshness prioritization"
+              headers={["Feature", "Assigned tier"]}
+              rows={[
+                { feature: "Historical purchase categories", tier: "Weekly batch" },
+                { feature: "Average order value last 30 days", tier: "Daily batch" },
+                { feature: "Recent search queries", tier: "5-minute streaming" },
+                { feature: "Current cart contents", tier: "On-demand (< 100ms, outside the 5ms budget for stored features)" },
+              ]}
+            />
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
@@ -619,7 +521,15 @@ export const content: ProblemContent = {
           <section>
             <h3>Feature Versioning and Rollout</h3>
             <p>A changed definition ships as a new feature version beside the old one, because models trained on the old definition must keep reading the old values until each one migrates.</p>
-            <CodeBlock language="text" code={versioningRollout} />
+            <p>Rolling out <code>user_avg_purchase_30d_v2</code> next to v1:</p>
+            <FlowList items={[
+              { title: "Register _v2.", children: <>Publish <code>schema_version_bumped</code> on <code>feature-definition-changes</code>.</> },
+              { title: "Dual-materialize v1 and v2.", children: "Write both versions into the online store (extra memory for this one feature during the overlap) and the offline store." },
+              { title: "Backfill v2 history.", children: "Populate the offline store so training can build as-of joins for v2." },
+              { title: "Migrate models independently.", children: "Training jobs pin the version they trained on, and each model migrates to v2 on its own schedule." },
+              { title: "Deprecate v1 once no consumer remains.", children: <>Set <code>deprecated = TRUE</code> in the registry.</> },
+            ]} />
+            <p><strong>Rollback</strong>: point the model back to the v1 feature name. Nothing was deleted, so no data restore is needed.</p>
           </section>
 
         </div>
@@ -696,12 +606,25 @@ retention: 45 days, delete oldest date partition first`} />
           <section>
             <h3>Online Store Failure</h3>
             <p>A Redis failure takes feature retrieval down and, without a fallback, inference with it. The local cache has two TTLs that serve two different scenarios. In normal operation entries live for 30 seconds, which keeps cached values inside the 1 minute streaming freshness SLA. When Redis is unreachable, only the top 10 features are served stale for up to 5 minutes, because the design assumes they carry about 80% of model accuracy and a 5 minute old value is better than none.</p>
-            <CodeBlock language="text" code={onlineFailure} />
+            <p><strong>Failure chain</strong>: a Redis cluster failure prevents feature retrieval, which then prevents inference.</p>
+            <FlowList items={[
+              { title: "Replicate every master.", children: "Redis Cluster uses a replica for every master. The smallest shape is 6 nodes: 3 masters + 3 replicas, and the 2 TB store is sharded across more masters than that." },
+              { title: "Cache locally on inference servers (LRU) with two TTLs.", children: "Normal operation uses a 30s TTL, which stays inside the < 1 minute streaming freshness SLA. When Redis is unreachable, the top 10 features are served stale for up to 5 minutes (stale-if-error)." },
+              { title: "Return defaults when Redis is unavailable.", children: "Use the population median for each feature. This degrades accuracy but preserves availability." },
+              { title: "Prioritize critical features.", children: "Assume the top 10 features carry about 80% of model accuracy (measure it per model), and keep only these critical features in the 5-minute stale-if-error window." },
+            ]} />
           </section>
           <section>
             <h3>Materialization Job Failure</h3>
             <p>If the daily job fails, batch features go stale rather than missing, as long as their keys do not expire first. The key TTL is 36 hours, which leaves 12 hours between the 24 hour SLA breach and expiry, so the response is to alert, keep serving with an age indicator and extend the TTL only if the repair will outlast that window.</p>
-            <CodeBlock language="text" code={materializationFailure} />
+            <p>When the daily materialization job fails, batch features stop refreshing.</p>
+            <FlowList items={[
+              { title: "Raise a freshness alert.", children: <>The age (now minus <code>_updated_at</code>) exceeds the feature&apos;s <code>freshness_sla</code> (24h for daily batch features).</> },
+              { title: "Engage the owners.", children: "Notify the feature owners and trigger the job manually." },
+              { title: "Keep serving stale values with an age indicator.", children: <>Expose <code>_updated_at</code> to consumers.</> },
+              { title: "Protect the repair window.", children: <>The batch feature TTL and the key TTL are 36 hours (129,600 seconds), leaving a 12 hour repair window after the 24 hour SLA breach. If the repair will take longer, extend the TTL (<code>EXPIRE</code> and <code>HEXPIRE</code>) on the affected keys; otherwise they expire and retrieval falls back to default values.</> },
+              { title: "Leave streaming features unaffected.", children: <>Replay <code>feature-ingestion-stream</code> (24h retention) if the materializer itself was the failing part.</> },
+            ]} />
           </section>
         </div>
       ),
@@ -725,7 +648,7 @@ retention: 45 days, delete oldest date partition first`} />
           </section>
           <section>
             <h3>When You Need a Feature Store</h3>
-            <p><strong>DON'T need:</strong> When managing fewer than 10 features for a single model and team, inline feature computation is sufficient. For batch-only machine learning, standard SQL views are typically enough.</p>
+            <p><strong>DON&apos;T need:</strong> When managing fewer than 10 features for a single model and team, inline feature computation is sufficient. For batch-only machine learning, standard SQL views are typically enough.</p>
             <p><strong>DO need:</strong> Real-time serving under 10ms latency, multiple teams sharing features across models, ongoing training-serving skew issues, strict point-in-time correctness, or continuous streaming features.</p>
           </section>
 
@@ -799,13 +722,29 @@ online_features = store.get_online_features(
           <section>
             <h3>Online Store: Redis vs DynamoDB vs Aerospike</h3>
             <p>Redis suits the active set of up to about 100M entities, which is how a 1B entity universe fits in a 2 TB Redis tier. Holding all 1B entities in RAM would take 2.5 TB to 10 TB of raw values, and that is the point where Aerospike on NVMe becomes the cheaper home for the long tail. DynamoDB without DAX answers in single-digit milliseconds, so its p99 can already exceed the 5ms retrieval budget.</p>
-            <CodeBlock language="text" code={onlineStore} />
+            <ContentTable
+              headers={["Store", "Strengths", "Limitations and sizing", "Best for"]}
+              rows={[
+                { store: "Redis (most common choice)", strengths: "Sub-millisecond latency (memory-only, < 0.5ms p99), flexible data types (Hash, String, List), and native TTL (features expire automatically)", limitations: "Memory-only: 10M users x 50 features x 50B = 25 GB RAM. Sizing at the ceiling: 100M active entities x 200 features x 50B = 1 TB raw, 2 TB provisioned", best: "< 100M active users (the active set, not the full 1B entity universe)" },
+                { store: "DynamoDB (AWS managed)", strengths: "Auto-scaling, zero ops overhead", limitations: "Latency: single-digit milliseconds without DAX, so the p99 can already pass the 5ms budget", best: "AWS ecosystem, medium scale" },
+                { store: "Aerospike (used by ad platforms such as Criteo)", strengths: "NVMe SSD-optimized, the index in RAM and the data on flash, about 1ms latency, and much cheaper per GB than RAM-only Redis because the values sit on NVMe", limitations: "More complex to operate. Sizing: 1B entities x 50 features x 50B = 2.5 TB raw (10 TB at 200 features)", best: "1B+ entities where RAM is too expensive" },
+              ]}
+            />
           </section>
 
           <section>
             <h3>Training-Serving Skew: The Silent Killer</h3>
             <p>The deep dive above covered the prevention design. This list covers where skew comes from in practice and how to monitor for it.</p>
-            <CodeBlock language="text" code={skewDeepDive} />
+            <ContentTable
+              headers={["Cause", "Training", "Serving", "Fix"]}
+              rows={[
+                { cause: "Different code paths", training: "SQL in Spark", serving: "Python application code with different time window", fix: "Feature Store shares ONE feature definition" },
+                { cause: "Timestamp handling", training: "Uses order creation time", serving: "Uses current time", fix: "Point-in-time joins (as-of join on timestamp)" },
+                { cause: "Missing value handling", training: "NaN → fill with 0", serving: "Missing key → return None (not 0)", fix: "Feature store enforces consistent default values" },
+                { cause: "Type mismatches", training: "Integer feature [1, 2, 3]", serving: 'String feature ["1", "2", "3"]', fix: "Feature store enforces schema with type validation" },
+              ]}
+            />
+            <p><strong>Monitoring</strong>: log feature values at serving time and compare their distribution to training. Run a KS test between training and serving distributions and alert on significant shift.</p>
           </section>
         </div>
       ),

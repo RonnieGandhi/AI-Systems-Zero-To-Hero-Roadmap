@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -111,66 +111,24 @@ redis.call('DEL', KEYS[3])
 
 return 1`;
 
-const virtualQueue = `T-5 min: Users "Enter Queue" early
-  Position assigned: INCR queue_position:{sale_id} --> position 347,231
-  User shown: "Your position: 347,231. Estimated wait: ~5 minutes"
-  (the ~5 minutes is the countdown to T=0, plus about 35 seconds of drain
-   at 10,000 per second for position 347,231)
-
-T=0: Sale starts. Queue processes users FIFO.
-  Gate rate: 10,000 users admitted per second (tunable)
-
-  Admitted users:
-  1. Receive short-lived JWT token (valid 60 seconds)
-  2. Token authorizes call to purchase API
-  3. Purchase API validates token --> runs Lua script on Redis
-
-  Users not yet admitted:
-  - See "Please wait..." with live position via WebSocket/SSE
-  - Position updates every 5 seconds
-
-  Stock gone:
-  - Broadcast SOLD_OUT to ALL remaining queue members immediately
-  - Don't make users wait if nothing left to buy
-
-Queue implementation:
-  Position: INCR queue_position:{sale_id} gives each entrant a unique, monotonic position
-  Redis sorted set: ZADD queue:{sale_id} {position} {user_id}  (score = position)
-  Processing: ZPOPMIN queue:{sale_id} 10000  (pop 10K per second)`;
-
-const antiBotLayers = `Layer 1: CDN/WAF (Cloudflare, AWS WAF)
-  - Rate limit per IP: max 10 req/sec
-  - Known bot signatures blocked
-  - JavaScript challenge (bots can't execute JS)
-  - TLS fingerprinting (JA3 hash) flag non-browser clients
-
-Layer 2: Queue Entry Validation
-  - CAPTCHA at queue entry (invisible reCAPTCHA)
-  - Device fingerprint (canvas hash, WebGL, screen resolution)
-  - Account age check: accounts < 24 hours old are blocked
-
-Layer 3: Purchase Validation
-  - Maximum of 2 units per user_id (Redis user_limit, inside the Lua script)
-  - One buying account per device_fingerprint (Redis device key, inside the Lua script)
-  - One purchase per payment method (checked at payment authorization, after the reservation)
-
-Layer 4: Post-Purchase Fraud Detection
-  - Multiple orders to same shipping address from different accounts are cancelled
-  - Reseller pattern detection flags suspicious activity`;
+const queueCommands = `INCR queue_position:{sale_id}
+ZADD queue:{sale_id} {position} {user_id}
+ZPOPMIN queue:{sale_id} 10000`;
 
 const redisKeys = `# Every key starts with a purpose prefix and carries {sale_id} as the first brace pair,
 # which Redis Cluster uses as the hash tag. All keys of one sale share a hash slot.
 # The braces stay in the real key: reservation:{sale-456}:{res-uuid} hashes the text "sale-456".
 
-flash_stock:{sale_id}:{sku_id}                  --> INT (atomic DECRBY, undone with INCRBY on sold out)
-user_limit:{sale_id}:{user_id}                  --> INT (max 2), TTL 86400, given back on a payment failure or expiry
-reservation:{sale_id}:{token}                   --> JSON { user_id, sku_id, qty }, TTL 600
-released:{sale_id}:{token}                      --> "1", TTL 86400 (marker that makes the release script idempotent)
-queue_position:{sale_id}                        --> INT (INCR for each entrant)
-queue:{sale_id}                                 --> Sorted Set { user_id: monotonic position }
-admission:{sale_id}:{user_id}                   --> "admitted", TTL 60
-device:{sale_id}:{fingerprint}                  --> user_id, TTL 86400
-idempotency:{sale_id}:{key}                     --> JSON reservation result, TTL 86400`;
+keys:
+  flash_stock:{sale_id}:{sku_id}: "INT (atomic DECRBY, undone with INCRBY on sold out)"
+  user_limit:{sale_id}:{user_id}: "INT (max 2), TTL 86400, given back on a payment failure or expiry"
+  reservation:{sale_id}:{token}: "JSON { user_id, sku_id, qty }, TTL 600"
+  released:{sale_id}:{token}: "\"1\", TTL 86400 (marker that makes the release script idempotent)"
+  queue_position:{sale_id}: "INT (INCR for each entrant)"
+  queue:{sale_id}: "Sorted Set { user_id: monotonic position }"
+  admission:{sale_id}:{user_id}: "\"admitted\", TTL 60"
+  device:{sale_id}:{fingerprint}: "user_id, TTL 86400"
+  idempotency:{sale_id}:{key}: "JSON reservation result, TTL 86400"`;
 
 const pgSchema = `CREATE TABLE flash_sales (
     sale_id         UUID PRIMARY KEY,
@@ -225,24 +183,6 @@ const ftTableRows = [
   { concern: "Queue fairness", solution: "Redis Sorted Set uses the monotonic queue position as its score to enforce deterministic FIFO ordering." },
   { concern: "One hot sale on one Kafka partition", solution: "The partition key is the sale id plus a shard suffix, so one sale spreads over up to 16 of the 64 partitions while each reservation keeps its events in order." },
 ];
-
-const queueVsNoQueue = `No Queue:
-  500K req/sec all hit API + Redis directly.
-  One sale lives in one hash slot, so Redis would serialize 500K Lua calls/sec
-  on a single node, about 5x its 100K+ per sec ceiling.
-  API servers, load balancers, network with 500K concurrent connections
-  --> likely crash first.
-  Result: errors, unfair (network latency determines winners).
-
-Virtual Queue:
-  All users enqueued. Admitted at a controlled rate, up to 10K/sec.
-  The effective rate is tuned to stock availability and downstream capacity.
-  API servers handle the admitted rate rather than the full 500K req/sec burst,
-  and Redis sees about 10% of one node's Lua ceiling.
-  Result: stable FIFO admission and controlled downstream load.
-  Trade-off: users wait in the queue, and the sale can sell out before
-  every queued user is admitted (10K/sec x 5 to 30 sec admits 50K to 300K
-  of 1M queued users).`;
 
 const enterQueueApi = `POST /api/v1/flash-sale/{sale_id}/enter-queue
 Content-Type: application/json
@@ -653,14 +593,31 @@ export const content: ProblemContent = {
           <section>
             <h3>Virtual Queue: Handling 1M Concurrent Users</h3>
             <p>Even if Redis sustains high decrement throughput, the upstream API gateway and load balancer tier can collapse under a 500K request per second burst. A virtual waiting room regulates inbound pressure by admitting customers at a stable, controlled drain rate that can be tuned to inventory and downstream capacity.</p>
-            <CodeBlock language="text" code={virtualQueue} />
+            <p>At T-5 min, users enter the queue early. <code>INCR queue_position:{"{sale_id}"}</code> assigns position 347,231, and the user sees &quot;Your position: 347,231. Estimated wait: ~5 minutes&quot;. The ~5 minutes is the countdown to T=0 plus about 35 seconds of drain at 10,000 per second for position 347,231.</p>
+            <p>At T=0 the sale starts and the queue processes users FIFO at a tunable gate rate of 10,000 users admitted per second.</p>
+            <FlowList items={[
+              { title: "Issue admission.", children: <>Admitted users receive a short-lived JWT token valid for 60 seconds.</> },
+              { title: "Authorize purchase.", children: <>The token authorizes a call to the purchase API.</> },
+              { title: "Reserve atomically.", children: <>The purchase API validates the token and runs the Lua script on Redis.</> },
+            ]} />
+            <p>Users not yet admitted see &quot;Please wait...&quot; with live position via WebSocket/SSE and position updates every 5 seconds. Once stock is gone, broadcast <code>SOLD_OUT</code> to ALL remaining queue members immediately rather than making users wait when nothing is left to buy.</p>
+            <p>The position counter gives each entrant a unique, monotonic position. The sorted set uses that position as its score, and processing pops 10K per second:</p>
+            <CodeBlock language="redis" code={queueCommands} />
             <p>The gate rate follows the stock rather than the crowd. At 10,000 users per second a queue of 1M users takes 100 seconds to drain, but a sale that sells out in 5 to 30 seconds admits only 50K to 300K of them. Everyone behind that point receives the <code>SOLD_OUT</code> broadcast. Position updates every 5 seconds to 1M queued users cost 200K pushes per second, so the status channel is sized separately from the purchase path.</p>
           </section>
 
           <section>
             <h3>Anti-Bot Measures</h3>
             <p>Scalpers and automated purchase bots represent a primary operational hazard. Defend against unauthorized syndicates by deploying layered inspection filters from the network edge to the checkout service. The per-IP limit in Layer 1 follows the same idea as the <Link prefetch={false} href="/system-design/problems/02-api-rate-limiter" className="content-internal-link">API Rate Limiter</Link> design.</p>
-            <CodeBlock language="text" code={antiBotLayers} />
+            <ContentTable
+              headers={["Layer", "Controls"]}
+              rows={[
+                { layer: "Layer 1: CDN/WAF (Cloudflare, AWS WAF)", controls: "Rate limit per IP: max 10 req/sec. Known bot signatures blocked. JavaScript challenge (bots can't execute JS). TLS fingerprinting (JA3 hash) flags non-browser clients." },
+                { layer: "Layer 2: Queue Entry Validation", controls: "CAPTCHA at queue entry (invisible reCAPTCHA). Device fingerprint (canvas hash, WebGL, screen resolution). Account age check: accounts < 24 hours old are blocked." },
+                { layer: "Layer 3: Purchase Validation", controls: "Maximum of 2 units per user_id (Redis user_limit, inside the Lua script). One buying account per device_fingerprint (Redis device key, inside the Lua script). One purchase per payment method (checked at payment authorization, after the reservation)." },
+                { layer: "Layer 4: Post-Purchase Fraud Detection", controls: "Multiple orders to same shipping address from different accounts are cancelled. Reseller pattern detection flags suspicious activity." },
+              ]}
+            />
           </section>
         </div>
       ),
@@ -700,7 +657,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Redis: Flash Sale State</h3>
             <p>In memory keys maintain stock counters, user purchase limits, reservation holds, admission state, device ownership, and idempotency records for high speed evaluation. Because the Lua script touches several of them at once, they all share the sale id as their hash tag.</p>
-            <CodeBlock language="text" code={redisKeys} />
+            <CodeBlock language="yaml" code={redisKeys} />
           </section>
           <section>
             <h3>PostgreSQL: Durable Records</h3>
@@ -818,7 +775,13 @@ export const content: ProblemContent = {
           <section>
             <h3>Virtual Queue vs Direct Connection</h3>
             <p>The comparison below shows why the queue wins even though Redis itself is fast. Direct traffic overloads one hash slot and the connection tier, while the queue keeps both within capacity at the cost of waiting.</p>
-            <CodeBlock language="text" code={queueVsNoQueue} />
+            <ContentTable
+              headers={["Approach", "Load and behavior", "Result"]}
+              rows={[
+                { approach: "No Queue", behavior: "500K req/sec all hit API + Redis directly. One sale lives in one hash slot, so Redis would serialize 500K Lua calls/sec on a single node, about 5x its 100K+ per sec ceiling. API servers, load balancers, and network with 500K concurrent connections would likely crash first.", result: "Errors and unfair admission, with network latency determining winners." },
+                { approach: "Virtual Queue", behavior: "All users are enqueued and admitted at a controlled rate, up to 10K/sec. The effective rate is tuned to stock availability and downstream capacity. API servers handle the admitted rate rather than the full 500K req/sec burst, and Redis sees about 10% of one node's Lua ceiling.", result: "Stable FIFO admission and controlled downstream load. Users wait in the queue, and the sale can sell out before every queued user is admitted: 10K/sec x 5 to 30 sec admits 50K to 300K of 1M queued users." },
+              ]}
+            />
           </section>
 
           <section>

@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -75,7 +75,7 @@ export const content: ConceptContent = {
       icon: "◎",
       content: (
         <div className="stack-md">
-          <p className="mb-3">You reach for sharding when a single primary can't keep up with write QPS or disk growth, but it's expensive to undo, so we only shard after caches and read replicas are exhausted.</p>
+          <p className="mb-3">You reach for sharding when a single primary can&apos;t keep up with write QPS or disk growth, but it&apos;s expensive to undo, so we only shard after caches and read replicas are exhausted.</p>
           <div className="-col gap-3">
             <div>
               <p className="font-bold concept-subsection">What:</p>
@@ -99,7 +99,7 @@ export const content: ConceptContent = {
       icon: "🧠",
       content: (
         <div className="stack-md">
-          <p className="mb-2">The shard key is the most important decision you'll make, because it determines which queries hit one node and which fan out to every shard:</p>
+          <p className="mb-2">The shard key is the most important decision you&apos;ll make, because it determines which queries hit one node and which fan out to every shard:</p>
           <div >
             <div >
               <p className="font-bold concept-subsection">🔑 The Sharding Key Rule</p>
@@ -151,7 +151,7 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: partition strategies. <strong>Step 1 (range):</strong> contiguous key ranges per shard, which is great for time-series but risky for hot ranges. <strong>Step 2 (hash):</strong> hash(key) mod N or a consistent hash ring gives an even spread, but cross-range queries get expensive. <strong>Step 3 (directory):</strong> a lookup service maps keys to shards, allowing flexible moves at the cost of an extra hop. <strong>Step 4 (geo):</strong> pin data to regions for GDPR or latency. <strong>Step 5 (name the hot query):</strong> pick the strategy that keeps most hot queries single-shard.</p>
+          <p>Compare the partition strategies against the queries the design must serve. <strong>Range partitioning</strong> assigns contiguous key ranges per shard, which is great for time-series but risky for hot ranges. <strong>Hash partitioning</strong> uses <code>hash(key) mod N</code> or a consistent hash ring to give an even spread, but cross-range queries get expensive. A <strong>directory</strong> lookup service maps keys to shards, allowing flexible moves at the cost of an extra hop. <strong>Geo partitioning</strong> pins data to regions for GDPR or latency. Name the hot query, then pick the strategy that keeps most hot queries single-shard.</p>
           <AsciiDiagram diagram={diagram1} />
         
           <div className="concept-subsection">
@@ -196,7 +196,7 @@ export const content: ConceptContent = {
           <div >
             <span className="font-bold text-accent">🔥 Celebrity Hot Shard</span>
             <p className="concept-subsection mb-2"><strong>Problem:</strong> Sharding by <code>user_id</code> works uniformly until a celebrity account (e.g. 100M followers) executes massive read/write activities. The destination shard node hosting that celebrity collapses under the QPS load, while other shards remain idle.</p>
-            <p ><strong>Mitigation:</strong> Implement a hybrid key model: append random salt suffixes to hot user keys (e.g. <code>celebrity_123:salt_0</code> to <code>celebrity_123:salt_9</code>) to spread their writes across multiple shards. The cost is that reading that user's data now fans out to every salted key, so use this for write-heavy hot keys.</p>
+            <p ><strong>Mitigation:</strong> Implement a hybrid key model: append random salt suffixes to hot user keys (e.g. <code>celebrity_123:salt_0</code> to <code>celebrity_123:salt_9</code>) to spread their writes across multiple shards. The cost is that reading that user&apos;s data now fans out to every salted key, so use this for write-heavy hot keys.</p>
           </div>
 
           <div >
@@ -270,7 +270,7 @@ export const content: ConceptContent = {
           <ul className="list-disc pl-4 space-y-1">
             <li><strong>Scatter-gather</strong>: Fan out to all shards and merge results in the app layer, which is acceptable for rare admin reports but deadly for user-facing search at high QPS.</li>
             <li><strong>Global secondary indexes</strong>: Maintain a separate index shard keyed differently, for example an email to user_id lookup, with async replication, which adds write amplification.</li>
-            <li><strong>Co-locate related data</strong>: Choose the shard key so hot queries hit one partition, where sharding by user_id keeps a user's posts, orders, and settings together.</li>
+            <li><strong>Co-locate related data</strong>: Choose the shard key so hot queries hit one partition, where sharding by user_id keeps a user&apos;s posts, orders, and settings together.</li>
           </ul>
           <p >Design the shard key around your <strong>hottest access path</strong>, rather than around entity nouns in isolation.</p>
         </div>

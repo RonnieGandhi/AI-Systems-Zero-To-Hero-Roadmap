@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, Formula, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1, diagram2, diagram3 } from "./ascii";
@@ -202,17 +202,15 @@ export const content: ConceptContent = {
           <AsciiDiagram diagram={diagram1} />
           <h3>How a geohash is built</h3>
           <p >A geohash halves the longitude range and the latitude range in turn and records one bit per halving, 1 for the upper half and 0 for the lower half. The bits are interleaved with longitude first, then every 5 bits become one base 32 character from the alphabet 0123456789bcdefghjkmnpqrstuvwxyz (digits and lowercase letters without a, i, l and o). Each extra character adds 5 bits and divides the cell area by 2^5 = 32.</p>
-          <CodeBlock language="text" code={`Encode latitude 42.6, longitude -5.6 at length 5 (25 bits)
-
-longitude -5.6 in [-180, 180]:  0 1 1 1 1 1 0 0 0 0 0 0 0   (13 bits)
-  step 1: -5.6 >= 0 ? no,  bit 0, keep [-180, 0]
-  step 2: -5.6 >= -90 ? yes, bit 1, keep [-90, 0]   and so on
-latitude 42.6 in [-90, 90]:     1 0 1 1 1 1 0 0 1 0 0 1     (12 bits)
-
-interleave, longitude first:    0110111111110000010000010
-5-bit groups:                   01101 11111 11000 00100 00010
-values:                         13    31    24    4     2
-base 32 digits:                 e     z     s     4     2     gives "ezs42"`} />
+            <p>For latitude 42.6 and longitude -5.6 at length 5, the encoding uses 25 bits. Longitude contributes 13 bits and latitude contributes 12. Interleave longitude first, group the bits into 5-bit values, and map those values to base 32:</p>
+            <ContentTable headers={["Stage", "Value"]} rows={[
+              { Stage: "Longitude bits", Value: "0 1 1 1 1 1 0 0 0 0 0 0 0" },
+              { Stage: "Latitude bits", Value: "1 0 1 1 1 1 0 0 1 0 0 1" },
+              { Stage: "Interleaved bits", Value: "0110111111110000010000010" },
+              { Stage: "5-bit groups", Value: "01101 11111 11000 00100 00010" },
+              { Stage: "Values", Value: "13 31 24 4 2" },
+              { Stage: "Base 32 result", Value: "e z s 4 2 = ezs42" },
+            ]} />
           <p >Two properties drive every geohash design. <strong>Prefix means containment</strong>, since every point hashed to 9q8yy lies inside the cell 9q8yy, which lies inside 9q8y, so a prefix match is a range scan that an ordinary B-tree serves. The converse is false, which is the <strong>boundary problem</strong>. Two points a few metres apart on opposite sides of a cell edge can share no prefix at all. For example, at latitude 37.7749 the points at longitude -0.0001 and +0.0001 are about 18 m apart (0.0002 x 111.32 km x cos 37.77 degrees = 0.0176 km) yet hash to eyxyzu and sn8nbh at length 6, because crossing the prime meridian flips the very first bit. That is why a query reads the home cell and its 8 neighbours, never one prefix alone.</p>
           <h3>The nearest neighbour recipe</h3>
           <AsciiDiagram diagram={diagram2} />
@@ -373,30 +371,29 @@ function findNearby(center: LatLng, radiusKm: number, limit: number): Place[] {
         <div className="stack-md">
           <h3>Choosing a cell size from the query radius</h3>
           <p >The rule is to take the coarsest level whose <em>shorter</em> cell edge, measured at your latitude, is at least the radius. A circle of radius r around any point in the home cell then reaches at most r past the home cell boundary, which is inside the ring of 8 neighbours, so 9 cells always cover it. The tradeoff is candidates vs lookups, shown with a 3 km radius at San Francisco.</p>
-          <CodeBlock language="text" code={`Length 5: cell 3.87 km wide by 4.88 km tall, shorter edge 3.87 km >= 3 km, so 9 cells cover it
-  block = (3 x 3.87) by (3 x 4.88) = 11.6 km by 14.6 km = about 170 km2
-  circle = pi x 3^2 = 28.3 km2, so 28.3 / 170 = 17% of the fetched points survive
-
-Length 6: cell 0.97 km wide by 0.61 km tall
-  rings needed: ceil(3 / 0.97) = 4 east and west, ceil(3 / 0.61) = 5 north and south
-  cells = (2 x 4 + 1) x (2 x 5 + 1) = 9 x 11 = 99, area = 99 x 0.59 = 58.4 km2
-  28.3 / 58.4 = 48% survive, but that is 99 lookups instead of 9
-
-H3 resolution 9: cell width (flat to flat) about sqrt(2 x 0.105 / 1.732) = 0.35 km
-  1 km radius: ceil(1 / 0.35) = 3 rings, plus 1 for the point's offset in its cell = k 4
-  cells = 3 x 4^2 + 3 x 4 + 1 = 61`} />
+            <p>For latitude 42.6 and longitude -5.6 at length 5, the encoding uses 25 bits. Longitude contributes 13 bits and latitude contributes 12. Interleave longitude first, group the bits into 5-bit values, and map those values to base 32:</p>
+            <ContentTable headers={["Stage", "Value"]} rows={[
+              { Stage: "Longitude bits", Value: "0 1 1 1 1 1 0 0 0 0 0 0 0" },
+              { Stage: "Latitude bits", Value: "1 0 1 1 1 1 0 0 1 0 0 1" },
+              { Stage: "Interleaved bits", Value: "0110111111110000010000010" },
+              { Stage: "5-bit groups", Value: "01101 11111 11000 00100 00010" },
+              { Stage: "Values", Value: "13 31 24 4 2" },
+              { Stage: "Base 32 result", Value: "e z s 4 2 = ezs42" },
+            ]} />
           <p >A 5 km radius is the borderline case at length 5, because the cell is only 4.9 km tall at best and 3.9 km wide at San Francisco, so read the larger 5 by 5 block or the full covering set rather than 9 cells. At length 6 the same 5 km search is a 10 km by 10 km box over 1.2 km by 0.6 km cells, which is about 140 cells as in <Link prefetch={false} href="/system-design/problems/20-proximity-server" className="content-internal-link">Proximity Server</Link>, so the finer length trades 9 or 25 lookups for about 140 and far less over-fetch. For k nearest instead of within r, expand ring by ring and stop once the k-th best distance is no larger than j x (shorter cell edge) after ring j, because every point outside that block is at least that far from the query. Redis <code>GEOSEARCH BYRADIUS</code> chooses the cell size and does the neighbour reads for you by checking the home area plus its 8 neighbours and discarding anything outside the circle. With <code>COUNT</code> but without <code>ANY</code> it still collects and sorts every member inside the radius, so a tiny COUNT over a huge radius is slow.</p>
           <h3>Haversine, with arithmetic</h3>
-          <CodeBlock language="text" code={`a = sin^2(dLat / 2) + cos(lat1) x cos(lat2) x sin^2(dLng / 2)
-d = 2 x R x asin(sqrt(a))          R = 6,371 km, the mean Earth radius
-
-San Francisco (37.7749, -122.4194) to Oakland (37.8044, -122.2712)
-dLat = 0.0295 degrees = 0.000515 rad, dLng = 0.1482 degrees = 0.002587 rad
-sin^2(dLat / 2) = 0.0000000663
-cos(lat1) x cos(lat2) = 0.7904 x 0.7901 = 0.6245
-sin^2(dLng / 2) = 0.000001673, times 0.6245 = 0.000001045
-a = 0.0000000663 + 0.000001045 = 0.000001111, sqrt(a) = 0.001054
-d = 2 x 6371 x 0.001054 = 13.4 km`} />
+          <FormulaList items={[
+            { label: "Haversine terms", formula: String.raw`a = \sin^2\left(\frac{\Delta\mathrm{lat}}{2}\right) + \cos(\mathrm{lat}_1)\cos(\mathrm{lat}_2)\sin^2\left(\frac{\Delta\mathrm{lng}}{2}\right)` },
+            { label: "Distance", formula: String.raw`d = 2R\arcsin\left(\sqrt{a}\right), \qquad R = 6{,}371\ \mathrm{km}` },
+          ]} />
+          <p>For San Francisco (37.7749, -122.4194) to Oakland (37.8044, -122.2712):</p>
+          <FormulaList items={[
+            { label: "Coordinate deltas", formula: String.raw`\Delta\mathrm{lat} = 0.0295^\circ = 0.000515\ \mathrm{rad}, \qquad \Delta\mathrm{lng} = 0.1482^\circ = 0.002587\ \mathrm{rad}` },
+            { label: "Latitude term", formula: String.raw`\sin^2(\Delta\mathrm{lat}/2) = 0.0000000663` },
+            { label: "Longitude term", formula: String.raw`\cos(\mathrm{lat}_1)\cos(\mathrm{lat}_2) = 0.7904 \times 0.7901 = 0.6245` },
+            { label: "Combined value", formula: String.raw`a = 0.0000000663 + (0.000001673 \times 0.6245) = 0.000001111` },
+            { label: "Distance", formula: String.raw`d = 2 \times 6371 \times \sqrt{0.000001111} \approx 13.4\ \mathrm{km}` },
+          ]} />
           <p >Haversine treats Earth as a sphere, so it can be off by a fraction of a percent vs the true ellipsoid, which is irrelevant for ranking nearby places. At city scale a flat approximation (scale longitude by cos of latitude, then Pythagoras) is also fine, but haversine stays correct near the antimeridian and for long distances, and it is cheap enough to run on a few hundred candidates.</p>
           <h3>Indexing fast moving objects</h3>
           <p >A driver pings every 4 seconds, so 2M active drivers produce 2M / 4 = 500K updates per second, or 500K x 86,400 = 43.2 billion pings a day, about 4.3 TB at 100 bytes each. Every ping overwrites a position that is stale within seconds, so pushing each one through a disk B-tree or PostGIS index buys random page writes, WAL traffic and index maintenance for data nobody reads again. Keep only the latest position in memory, as an in-process grid (cell ID to a set of driver IDs), Redis sets per cell as in <Link prefetch={false} href="/system-design/problems/19-ride-hailing-uber" className="content-internal-link">Ride-Hailing Service (Uber)</Link>, or a Redis GEO key per city. The live index is small, since 2M drivers x 64 bytes = 128 MB, and a ping that stays inside its cell only refreshes a timestamp. History goes to a Kafka topic and a batched append to Cassandra or a time-series store, off the matching path.</p>

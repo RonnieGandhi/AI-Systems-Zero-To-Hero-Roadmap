@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -17,26 +17,25 @@ const capacityRows = [
   { metric: "Quality reports", calculation: "50M clients / 5 s = 10M raw reports/sec, batched by the SFU into one record per meeting every 10 s", value: "1M Kafka records/sec, about 200 MB/sec at 200 B each" },
 ];
 
-const kafkaEventDesign = `Topic: call-quality-events
-  Partitions: 256
-  Partition key: meeting_id
-  Retention: 3 days (long-term history lives in ClickHouse)
-  Volume: 1M records/sec x 200 B = 200 MB/sec, about 17 TB/day before replication
+const kafkaEventDesign = `topics:
+  call-quality-events:
+    partitions: 256
+    partition_key: meeting_id
+    retention: 3 days  # long-term history lives in ClickHouse
+    volume: 1M records/sec x 200 B = 200 MB/sec, about 17 TB/day before replication
+  chat-events:
+    partition_key: meeting_id
 
-Topic: chat-events
-  Partition key: meeting_id
+producer: SFU (async, non-blocking). Clients report to their SFU every 5 s, and the SFU sends one aggregated record per meeting every 10 s
+  event: "{ meeting_id, metric: packet_loss|jitter|bitrate, per-participant p50/p95, timestamp }"
 
-Producer: SFU (async, non-blocking). Clients report to their SFU every 5 s, and the SFU
-  sends one aggregated record per meeting every 10 s
-  Event: { meeting_id, metric: "packet_loss"|"jitter"|"bitrate", per-participant p50/p95, timestamp }
+consumer_groups:
+  analytics: ClickHouse call quality per region, network diagnostics
+  alerting: packet_loss > 5% sustained triggers notification to host
+  chat-archive: persist chat history to PostgreSQL
 
-Consumer groups:
-  1. analytics: ClickHouse call quality per region, network diagnostics
-  2. alerting: packet_loss > 5% sustained triggers notification to host
-  3. chat-archive: persist chat history to PostgreSQL
-
-Media path is WebRTC/SRTP: Kafka is analytics only, never on media hot path
-DLQ: call-quality-events-dlq`;
+media_path: WebRTC/SRTP. Kafka is analytics only, never on media hot path
+dlq: call-quality-events-dlq`;
 export const content: ProblemContent = {
   slug: "83-video-conferencing-zoom",
   quickCard: {
@@ -328,17 +327,14 @@ export const content: ProblemContent = {
               Recording and chat are scoped to the active room. Returning to the main session is another
               signaling-driven SFU reassignment, not a full page reload.
             </p>
-            <CodeBlock language="text" code={`Host: POST /api/meetings/{id}/breakout
-  { "rooms": 4, "assignment": "manual" | "random", "duration_minutes": 15 }
-
-Signaling broadcasts to each participant:
-  { "type": "breakout_assign", "room_id": "br-2", "sfu_endpoint": "sfu-us-east-7...", "token": "..." }
-
-On recall:
-  { "type": "breakout_close", "return_sfu": "sfu-us-east-3...", "main_meeting_id": "m_123" }
-
-State in Redis:
-  breakout:{parent_meeting_id} → Hash { room_id → [user_ids], timer_expires_at }`} />
+            <p>Host request:</p>
+            <CodeBlock language="http" code={`POST /api/meetings/{id}/breakout
+{ "rooms": 4, "assignment": "manual" | "random", "duration_minutes": 15 }`} />
+            <p>Signaling broadcasts to each participant:</p>
+            <CodeBlock language="json" code={`{ "type": "breakout_assign", "room_id": "br-2", "sfu_endpoint": "sfu-us-east-7...", "token": "..." }`} />
+            <p>On recall:</p>
+            <CodeBlock language="json" code={`{ "type": "breakout_close", "return_sfu": "sfu-us-east-3...", "main_meeting_id": "m_123" }`} />
+            <p>State in Redis: <code>breakout:{"{parent_meeting_id}"}</code> is a Hash containing <code>room_id</code> mapped to <code>[user_ids]</code>, plus <code>timer_expires_at</code>.</p>
           </section>
 
           <section>
@@ -350,14 +346,14 @@ State in Redis:
               and DTMF tones authenticate the caller. This is the one place where MCU-style processing appears in an SFU-first
               architecture, because only the phone leg needs transcoding rather than the entire meeting.
             </p>
-            <CodeBlock language="text" code={`PSTN join flow:
-  1. User dials +1-800-xxx-xxxx, enters meeting PIN via DTMF
-  2. SIP gateway validates PIN → looks up meeting_id in PostgreSQL
-  3. Gateway registers as synthetic participant "Phone User" on SFU
-  4. Audio: PSTN (G.711 64 Kbps) ↔ gateway ↔ Opus ↔ SFU ↔ other participants
-
-Capacity: assume about 5K concurrent PSTN legs per gateway cluster. Scale horizontally by region.
-Latency budget: the PSTN leg and transcoding add roughly 100 ms or more one-way compared with native WebRTC`} />
+            <FlowList items={[
+              { title: "Dial and authenticate", children: "User dials +1-800-xxx-xxxx, enters meeting PIN via DTMF." },
+              { title: "Resolve the meeting", children: <>SIP gateway validates PIN and looks up <code>meeting_id</code> in PostgreSQL.</> },
+              { title: "Join the SFU", children: "Gateway registers as synthetic participant \"Phone User\" on SFU." },
+              { title: "Bridge the audio", children: "Audio: PSTN (G.711 64 Kbps) ↔ gateway ↔ Opus ↔ SFU ↔ other participants." },
+            ]} />
+            <p><strong>Capacity</strong>: assume about 5K concurrent PSTN legs per gateway cluster. Scale horizontally by region.</p>
+            <p><strong>Latency budget</strong>: the PSTN leg and transcoding add roughly 100 ms or more one-way compared with native WebRTC.</p>
           </section>
 
           <section>
@@ -575,7 +571,7 @@ SET turn:alloc:{user_id}:{meeting_id} "turn-server-17:3478" EX 3600`} />
               SFU nodes and client SDKs emit quality metrics without blocking RTP forwarding, which lets operations teams
               alert on regional packet-loss spikes without adding media latency.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),

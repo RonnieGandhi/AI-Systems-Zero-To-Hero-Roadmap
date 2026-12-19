@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FormulaList, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Total players", calculation: "Given", value: "100M" },
@@ -32,14 +32,6 @@ ZREVRANGE {key} 0 99 WITHSCORES           # O(log N + K) top K (deprecated since
 ZINCRBY {key} {delta} {user_id}           # O(log N) atomic increment, for boards without the tie-break composite
 ZREVRANGE {key} {max(0, rank - 5)} {rank + 5}  # O(log N + K) neighbors, clamp at 0 because negative indexes count from the end`;
 
-const skipListNotes = `Internal: skip list plus a hash table (member -> score)
-  Search cost: about 2 x log₂(N) pointer hops with Redis's promotion probability of 1/4
-  10M members: log₂(10M) ≈ 23, so about 47 hops. 100M members: log₂(100M) ≈ 27, so about 53 hops
-  Each hop is a pointer dereference, so a lookup takes microseconds of server time and the
-  network round trip dominates what a client sees
-  The "27" quoted elsewhere on this page is log₂(100M), a proxy for that O(log N) cost, not a literal step count
-  Memory: ~1.5 GB for 10M entries (key + score + overhead)`;
-
 const compositeUpdate = `-- KEYS[1] = board key, ARGV[1] = user_id, ARGV[2] = delta, ARGV[3] = now in whole seconds
 local MAX_TS = 9999999999
 local cur = redis.call('ZSCORE', KEYS[1], ARGV[1])
@@ -52,67 +44,6 @@ raw = raw + tonumber(ARGV[2])
 local composite = raw * 1e10 + (MAX_TS - tonumber(ARGV[3]))
 redis.call('ZADD', KEYS[1], composite, ARGV[1])
 return { raw, composite }`;
-
-const tieBreaking = `Problem: Two users have score=1000 → who ranks higher?
-Rule: Earlier achievement = higher rank
-
-Implementation: Encode timestamp into the score
-  score_key = score x 10^10 + (MAX_TIMESTAMP - actual_timestamp)
-
-Example (MAX_TIMESTAMP = 9999999999, must be < 10^10 so it never
-         disturbs the score ordering. Timestamps are toy values here, real epoch
-         seconds are about 1.8 x 10^9 today):
-  User A: score=1000 at t=100 → key = 1000_0000000000 + 9999999899 = 10009999999899
-  User B: score=1000 at t=200 → key = 1000_0000000000 + 9999999799 = 10009999999799
-  User A's key > User B's key → User A ranks higher ✓`;
-
-const tieBreakPrecision = `Redis stores sorted-set scores as float64 (IEEE 754 doubles)
-  Integers are exact only up to 2^53 = 9007199254740992
-  score_key = score x 10^10 + low part (up to 9999999999), and 2^53 / 10^10 ≈ 900719.9
-  score = 900718 → at most 9007189999999999, below 2^53, so the safe cap is a raw score of 900718 (about 900K)
-  score = 900719 → can reach 9007199999999999, which is above 2^53, so it is no longer safe
-
-  score = 1000     → score_key ≈ 1.0 x 10^13, inside the limit ✓
-  score = 1000000  → score_key ≈ 1.0 x 10^16, above 2^53 (spacing is 2), so adjacent seconds can collapse ✗
-
-Period-relative variant when raw scores can exceed ~900K (weekly board):
-  score_key = score x 10^6 + (604799 - seconds_since_week_start)
-  604800 seconds per week < 10^6, so raw scores stay exact up to 2^53 / 10^6 ≈ 9.0 x 10^9`;
-
-const scaling = `Approach 1: Single Redis Sorted Set (recommended up to ~100M)
-  100M x 150 bytes = 15 GB → fits in single large Redis instance
-  All operations still O(log N), with log₂(100M) ≈ 27
-
-Approach 2: Sharded by Score Range (for > 100M)
-  Shard 0: scores 0-999 → Redis instance 0
-  Shard N: scores 9000-9999 → Redis instance N
-  Top-K: query highest shard → get top from that shard
-  Rank: sum counts in all higher shards + ZREVRANK within shard
-
-Approach 3: Fenwick Tree / Binary Indexed Tree (for percentile rank)
-  Score range [0, MAX_SCORE] → array of counts
-  players_above(score) = prefix_sum(MAX_SCORE) - prefix_sum(score), and rank = players_above + 1
-  O(log S) where S = max score range, regardless of user count`;
-
-const leaderboardRotation = `Problem: At midnight, rotate weekly leaderboard
-
-Naive approach (WRONG):
-  At 00:00:
-    1. ZREVRANGE 0 9999 → snapshot top 10K to PostgreSQL
-    2. DEL lb:weekly:game1
-    3. New week begins
-  Race: score update arrives between step 1 and 2 → lost forever
-
-Correct approach: Key rotation with grace period ⭐
-  Leaderboard key includes time bucket: lb:weekly:game1:2026-W11
-  At 00:00:
-    1. Update "current week" pointer: SET current_lb_week "2026-W12"
-    2. All NEW scores go to lb:weekly:game1:2026-W12
-    3. Background job: after the grace period, snapshot old to PostgreSQL
-    4. After snapshot confirmed: DEL old key
-  ✓ No race: "current week" atomically switches with SET
-  ✓ A writer that read the old pointer just before the SET still lands in the
-    old key, and the grace period lets that write finish before the snapshot`;
 
 const leaderboardApi = `# Score update from a game server
 POST /api/leaderboard/{lb_id}/score
@@ -160,23 +91,6 @@ const whyRedisRows = [
   { solution: "Fenwick Tree", topK: "O(S)", userRank: "O(log S)", update: "O(log S)", memory: "RAM", complexity: "Medium" },
   { solution: "Pre-computed ranks", topK: "O(1)", userRank: "O(1)", update: "O(N) recompute", memory: "RAM", complexity: "High" },
 ];
-
-const kafkaEventDesign = `Topic: score-events
-  Partitions: 64 (partition by leaderboard_id)
-  Partition key: leaderboard_id (per-board ordering for replay)
-  Retention: 7 days (Redis rebuild buffer after failover)
-  Producers: Score Writer after ZINCRBY/ZADD succeeds
-  Payload: {lb_id, user_id, delta, new_score, tiebreak_key, timestamp}
-  Consumers: Redis rebuild on failover, analytics pipeline, cross-region sync, PostgreSQL audit log
-
-Topic: leaderboard-snapshots
-  Low volume, emitted on each rotation
-  Consumers: History Service → PostgreSQL archive of top 10K
-
-Score update path: validate → Redis score script (ZSCORE then ZADD in Lua, < 1ms) → publish score-events → 200
-  Rank reads never touch Kafka, Kafka enables rebuild if Redis shard is lost
-  Replay applies the absolute new_score and tiebreak_key with ZADD, which is idempotent,
-  instead of re-applying deltas, which would double count`;
 
 const kafkaPayload = `{
   "lb_id": "weekly:game1",
@@ -496,26 +410,62 @@ export const content: ProblemContent = {
             <h3>Redis Sorted Set: Core Data Structure</h3>
             <p>Redis sorted sets are the entire design in one data structure, so lead with ZADD and ZINCRBY semantics. Then cover tie-breaking, which encodes the timestamp into the score, and finally sharding for when a single board exceeds memory or hot-key limits. The patterns behind these commands are collected in <Link prefetch={false} href="/system-design/core-concepts/13-redis-patterns-for-interview-systems" className="content-internal-link">Redis Patterns for Interview Systems</Link>.</p>
             <CodeBlock language="redis" code={redisCommands} />
-            <CodeBlock language="text" code={skipListNotes} />
+            <p>Internally, a sorted set combines a skip list with a hash table that maps each member to its score. With Redis&apos;s promotion probability of 1/4, search costs about <Formula inline>{String.raw`2 \times \log_2(N)`}</Formula> pointer hops:</p>
+            <FormulaList items={[
+              { label: "10M members", formula: String.raw`\log_2(10\mathrm{M}) \approx 23\ \mathrm{so\ about\ }47\mathrm{\ hops}` },
+              { label: "100M members", formula: String.raw`\log_2(100\mathrm{M}) \approx 27\ \mathrm{so\ about\ }53\mathrm{\ hops}` },
+            ]} />
+            <p>Each hop is a pointer dereference, so a lookup takes microseconds of server time and the network round trip dominates what a client sees. The &quot;27&quot; quoted elsewhere on this page is log₂(100M), a proxy for that O(log N) cost, not a literal step count. Memory is ~1.5 GB for 10M entries, including the key, score and overhead.</p>
           </section>
 
           <section>
             <h3>Tie-Breaking Mechanism</h3>
             <p>Once scores tie, the interviewer will ask who ranks higher. Encoding the achievement timestamp into the score makes ordering deterministic without requiring a secondary sort pass.</p>
-            <CodeBlock language="text" code={tieBreaking} />
+            <p>When two users have score=1000, the one who achieved it earlier ranks higher. Encode the timestamp into the score to implement that rule:</p>
+            <Formula>{String.raw`\mathrm{score\_key} = \mathrm{score} \times 10^{10} + (\mathrm{MAX\_TIMESTAMP} - \mathrm{actual\_timestamp})`}</Formula>
+            <p>For example, MAX_TIMESTAMP = 9999999999, which must be &lt; 10^10 so it never disturbs the score ordering. Timestamps are toy values here; real epoch seconds are about 1.8 x 10^9 today.</p>
+            <FormulaList items={[
+              { label: "User A: score=1000 at t=100", formula: String.raw`\mathrm{key} = 1000\_0000000000 + 9999999899 = 10009999999899` },
+              { label: "User B: score=1000 at t=200", formula: String.raw`\mathrm{key} = 1000\_0000000000 + 9999999799 = 10009999999799` },
+            ]} />
+            <p>User A&apos;s key &gt; User B&apos;s key, so User A ranks higher.</p>
             <p>The same second can still produce two identical composites, and Redis then orders equal scores by comparing the member strings (in descending order for ZREVRANK and ZREVRANGE), so the user_id acts as the final deterministic tie-break. The timestamp comes from the Score Writer&apos;s clock in whole seconds, so writers or regions whose clocks differ by a few seconds can reorder players who reached a score within that gap.</p>
             <h4>Updating a composite score</h4>
             <p>A plain ZINCRBY adds its delta to the whole composite. It would bump the low timestamp digits instead of the raw score, and it could never refresh the timestamp to the moment the player reached the new score. On a board that uses the composite, the Score Writer therefore runs a small Lua script. Redis executes a script atomically, so reading the current composite, splitting off the raw score, adding the delta and writing the new composite cannot interleave with another update to the same player. The script costs O(log N), the same as a single ZADD, and boards that do not need tie-breaking can keep using ZINCRBY directly.</p>
             <CodeBlock language="lua" code={compositeUpdate} />
             <h4>Float64 precision limit</h4>
             <p>Redis stores sorted-set scores as float64, which represents integers exactly only up to 2^53. With a 10^10 multiplier the raw score must therefore stay below about 900K. Beyond that the low digits are rounded away and two players with different timestamps can receive the same composite, so the tie-break is lost without any error. When raw scores can grow past that bound, count seconds from the start of the board period instead of from the epoch, so the timestamp field shrinks to 604,800 values on a weekly board.</p>
-            <CodeBlock language="text" code={tieBreakPrecision} />
+            <FormulaList items={[
+              { label: "Integer precision limit", formula: String.raw`2^{53} = 9007199254740992` },
+              { label: "Composite score", formula: String.raw`\mathrm{score\_key} = \mathrm{score} \times 10^{10} + \mathrm{low\ part}\;(\mathrm{up\ to\ }9999999999)` },
+              { label: "Raw-score boundary", formula: String.raw`2^{53} / 10^{10} \approx 900719.9` },
+              { label: "score = 900718: safe cap of about 900K", formula: String.raw`\mathrm{at\ most\ }9007189999999999 < 2^{53}`, note: "The composite stays below 2^53, so the raw score remains exact at this safe cap." },
+              { label: "score = 900719: no longer safe", formula: String.raw`\mathrm{can\ reach\ }9007199999999999 > 2^{53}` },
+              { label: "score = 1000: inside the limit", formula: String.raw`\mathrm{score\_key} \approx 1.0 \times 10^{13}` },
+              { label: "score = 1000000: adjacent seconds can collapse", formula: String.raw`\mathrm{score\_key} \approx 1.0 \times 10^{16} > 2^{53}`, note: "The spacing is 2 above 2^53." },
+            ]} />
+            <p>For a weekly board whose raw scores can exceed ~900K, use the period-relative variant:</p>
+            <FormulaList items={[
+              { label: "Period-relative encoding", formula: String.raw`\mathrm{score\_key} = \mathrm{score} \times 10^6 + (604799 - \mathrm{seconds\_since\_week\_start})` },
+              { label: "Exact raw-score range", formula: String.raw`604800\mathrm{\ seconds\ per\ week} < 10^6,\quad 2^{53} / 10^6 \approx 9.0 \times 10^9` },
+            ]} />
           </section>
 
           <section>
             <h3>Scaling Beyond 100M Members</h3>
             <p>When a single board outgrows one Redis node or hot-key limits, evaluate sharding strategies such as score-range shards, global heap merge, or Fenwick trees for percentile-only queries. The general options are covered in <Link prefetch={false} href="/system-design/core-concepts/09-sharding-and-partitioning" className="content-internal-link">Database Sharding and Partitioning</Link>.</p>
-            <CodeBlock language="text" code={scaling} />
+            <h4>Approach 1: Single Redis Sorted Set (recommended up to ~100M)</h4>
+            <Formula>{String.raw`100\mathrm{M} \times 150\mathrm{\ bytes} = 15\mathrm{\ GB}`}</Formula>
+            <p>The board fits in a single large Redis instance. All operations remain O(log N), with log₂(100M) ≈ 27.</p>
+            <h4>Approach 2: Sharded by Score Range (for &gt; 100M)</h4>
+            <p>Shard 0 holds scores 0-999 on Redis instance 0, and shard N holds scores 9000-9999 on Redis instance N. Top-K queries the highest shard and gets the top entries from that shard. Rank is the sum of counts in all higher shards plus ZREVRANK within the user&apos;s shard.</p>
+            <h4>Approach 3: Fenwick Tree / Binary Indexed Tree (for percentile rank)</h4>
+            <p>Represent the score range [0, MAX_SCORE] as an array of counts:</p>
+            <FormulaList items={[
+              { label: "Players above a score", formula: String.raw`\mathrm{players\_above}(\mathrm{score}) = \mathrm{prefix\_sum}(\mathrm{MAX\_SCORE}) - \mathrm{prefix\_sum}(\mathrm{score})` },
+              { label: "Rank", formula: String.raw`\mathrm{rank} = \mathrm{players\_above} + 1` },
+            ]} />
+            <p>This costs O(log S), where S is the maximum score range, regardless of user count.</p>
             <p>
               Memory alone does not force a split at 100M players, because 15 GB fits on one large instance. CPU is the pressure, since exact global ZREVRANK at 100M is O(log 100M), with log₂ of about 27, at 200K lookups/sec on top of the write load, which can saturate a single Redis process. Read replicas help, but each one must hold the whole 15 GB board. The global board is therefore split by a hash of the player id into 16 sub-sets, one per master, about 0.94 GB each, and the top-K is a heap merge of the top K from each shard. For K = 100 the merge reads 16 ZREVRANGE results of 100 entries each, which is about 1.6K entries (O(K x 16)), and it takes a few milliseconds when the 16 calls are issued in parallel, so a refresh every 60s costs almost nothing. The split does not shrink total memory, which stays 15 GB.
             </p>
@@ -542,7 +492,24 @@ export const content: ProblemContent = {
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Kafka acts as the durability layer behind Redis. If a Redis shard fails, score events are replayed to rebuild the leaderboard without losing player progress. See <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link> for partitioning and retention behavior.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <h4>score-events</h4>
+            <ContentTable headers={["Setting", "Value"]} rows={[
+              { setting: "Partitions", value: "64 (partition by leaderboard_id)" },
+              { setting: "Partition key", value: "leaderboard_id (per-board ordering for replay)" },
+              { setting: "Retention", value: "7 days (Redis rebuild buffer after failover)" },
+              { setting: "Producers", value: "Score Writer after ZINCRBY/ZADD succeeds" },
+              { setting: "Payload", value: <code>{"{lb_id, user_id, delta, new_score, tiebreak_key, timestamp}"}</code> },
+              { setting: "Consumers", value: "Redis rebuild on failover, analytics pipeline, cross-region sync, PostgreSQL audit log" },
+            ]} />
+            <h4>leaderboard-snapshots</h4>
+            <p>This low-volume topic emits on each rotation. The History Service consumes it and writes the top 10K to the PostgreSQL archive.</p>
+            <h4>Score update path</h4>
+            <FlowList items={[
+              { title: "Validate the update.", children: "Check the incoming score before changing Redis." },
+              { title: "Run the Redis score script.", children: <>Run ZSCORE then ZADD in Lua, taking &lt; 1ms.</> },
+              { title: "Publish and respond.", children: <>Publish <code>score-events</code>, then return 200.</> },
+            ]} />
+            <p>Rank reads never touch Kafka. Kafka enables a rebuild if a Redis shard is lost. Replay applies the absolute new_score and tiebreak_key with ZADD, which is idempotent, instead of re-applying deltas, which would double count.</p>
           </section>
         </div>
       ),
@@ -593,7 +560,23 @@ export const content: ProblemContent = {
           <section>
             <h3>Leaderboard Rotation: Race Condition</h3>
             <p>A naive weekly reset snapshots the top 10K and then deletes the key, which loses any score that arrives between the two steps. Rotating by key avoids this because the pointer flips atomically, so every new score lands in the new week&apos;s key.</p>
-            <CodeBlock language="text" code={leaderboardRotation} />
+            <p>At midnight, the weekly leaderboard must rotate without losing updates.</p>
+            <h4>Naive approach (WRONG)</h4>
+            <FlowList items={[
+              { title: "Snapshot at 00:00.", children: <>Run <code>ZREVRANGE 0 9999</code> to snapshot the top 10K to PostgreSQL.</> },
+              { title: "Delete the old board.", children: <>Run <code>DEL lb:weekly:game1</code>.</> },
+              { title: "Begin the new week.", children: "Accept scores for the new period." },
+            ]} />
+            <p>A score update that arrives between steps 1 and 2 is lost forever.</p>
+            <h4>Correct approach: Key rotation with grace period</h4>
+            <p>The leaderboard key includes a time bucket, such as <code>lb:weekly:game1:2026-W11</code>. At 00:00:</p>
+            <FlowList items={[
+              { title: "Switch the current week.", children: <>Update the &quot;current week&quot; pointer with <code>SET current_lb_week &quot;2026-W12&quot;</code>.</> },
+              { title: "Write new scores to the new key.", children: <>All NEW scores go to <code>lb:weekly:game1:2026-W12</code>.</> },
+              { title: "Snapshot after the grace period.", children: "A background job snapshots the old key to PostgreSQL." },
+              { title: "Delete only after confirmation.", children: "After the snapshot is confirmed, DEL the old key." },
+            ]} />
+            <p>There is no race because the &quot;current week&quot; pointer switches atomically with SET. A writer that read the old pointer just before the SET still lands in the old key, and the grace period lets that write finish before the snapshot.</p>
           </section>
 
           <section>

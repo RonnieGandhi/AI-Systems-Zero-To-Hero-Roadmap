@@ -1,6 +1,6 @@
 import Link from "@/components/link";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -68,21 +68,6 @@ const eventStreamStreamCode = `[
   }
 ]`
 
-const compareCasCode = `When appending an event to stream "order-12345":
-  Expected version: 3 (client read version 3 prior to command validation)
-  Attempted append version: 4
-  
-  Concurrency Check:
-    IF current stream version != 3:
-      Trigger optimistic concurrency conflict (another writer has appended version 4).
-      Action: Client must reload latest aggregate state, re-evaluate business invariant rules, and retry append.
-    ELSE:
-      Append succeeds atomically, establishing version 4.
-
-Key Architectural Guarantees:
-  - Compare-And-Swap (CAS) executes at the aggregate stream boundary.
-  - Avoids long held application-level locks and removes this source of lock contention and deadlocks.`;
-
 const compareCrudCode = `-- Traditional CRUD (Destructive In-Place Mutation):
 UPDATE orders SET status = 'shipped' WHERE id = 12345;
 -- Previous state is overwritten and lost. Auditability requires separate manual logging.
@@ -97,33 +82,21 @@ VALUES (
 );
 -- Complete immutable lineage is preserved. Every state transition is intrinsically auditable.`;
 
-const rebuildSnapshotCode = `State Reconstruction Workflow:
-  1. Fetch latest snapshot: Load snapshot state at stream version 9,900.
-  2. Sequential event replay: Replay only delta events from version 9,901 through 10,000 (100 events instead of 10,000).
-  3. In-memory convergence: Reconstruct current aggregate state in under 5 milliseconds.
+const orderProjectionCode = `-- OrderCreated
+INSERT INTO orders (id, items, total, status)
+VALUES (event.stream_id, event.data.items, event.data.total, 'created');
 
-Snapshot Trigger Strategies:
-  - Event interval threshold: Snapshot every N events (for example, every 100 events).
-  - Data size threshold: Snapshot when cumulative aggregate payload size exceeds a specific memory limit.
-  - On-demand hot aggregate trigger: Snapshot dynamically when an aggregate experiences elevated read or command velocity.`;
+-- PaymentReceived
+UPDATE orders SET status = 'paid', payment_method = event.data.method
+WHERE id = event.stream_id;
 
-const readProjectionsCode = `Event Stream Consumer  -->  Projection Worker  -->  Materialized Read Database
+-- OrderShipped
+UPDATE orders SET status = 'shipped', tracking = event.data.tracking
+WHERE id = event.stream_id;`;
 
-Projection 1: Order Details (PostgreSQL Read Model)
-  OrderCreated:
-    INSERT INTO orders (id, items, total, status) VALUES (event.stream_id, event.data.items, event.data.total, 'created');
-  PaymentReceived:
-    UPDATE orders SET status = 'paid', payment_method = event.data.method WHERE id = event.stream_id;
-  OrderShipped:
-    UPDATE orders SET status = 'shipped', tracking = event.data.tracking WHERE id = event.stream_id;
-
-Projection 2: Daily Revenue Dashboard (ClickHouse OLAP Analytics)
-  PaymentReceived:
-    INSERT INTO daily_revenue (event_date, amount, currency) VALUES (event.metadata.timestamp::date, event.data.amount, event.data.currency);
-
-Projection 3: Real-Time Order Velocity (Redis In-Memory Counter)
-  OrderCreated:
-    INCR user:{event.data.customer_id}:order_count`;
+const revenueProjectionCode = `-- PaymentReceived
+INSERT INTO daily_revenue (event_date, amount, currency)
+VALUES (event.metadata.timestamp::date, event.data.amount, event.data.currency);`;
 
 const eventSourcingApiInterface = `// Domain models and client contracts for event sourced aggregates, commands, and temporal queries
 
@@ -631,14 +604,12 @@ export const content: ProblemContent = {
             Event volume grows continuously over time because records are never deleted. Sizing the append only event store, network ingress, and projection fan-out upfront ensures the design handles both peak transaction bursts and historical backfill loads.
           </p>
           <CapacityTable rows={capacityRows} />
-          <CodeBlock language="text" code={`I/O and Bandwidth Derivations:
-1. Daily Telemetry and Event Ingestion:
-   - 5 Billion events/day x 500 bytes/event = 2.5 TB per day.
-2. Peak Write Throughput:
-   - 200,000 events/sec peak x 500 bytes = 100 MB/s network ingestion rate.
-3. Multi-Year Aggregate Storage Footprint:
-   - 2.5 TB/day x 365 days = ~912 TB/year.
-   - Handled reliably through distributed object storage tiering and sharded database storage blocks.`} />
+          <FormulaList items={[
+            { label: "Daily Telemetry and Event Ingestion", formula: String.raw`5\mathrm{\ Billion\ events/day} \times 500\mathrm{\ bytes/event} = 2.5\mathrm{\ TB\ per\ day}` },
+            { label: "Peak Write Throughput", formula: String.raw`200{,}000\mathrm{\ events/sec\ peak} \times 500\mathrm{\ bytes} = 100\mathrm{\ MB/s\ network\ ingestion\ rate}` },
+            { label: "Multi-Year Aggregate Storage Footprint", formula: String.raw`2.5\mathrm{\ TB/day} \times 365\mathrm{\ days} \approx 912\mathrm{\ TB/year}` },
+          ]} />
+          <p>The multi-year footprint is handled reliably through distributed object storage tiering and sharded database storage blocks.</p>
         </div>
       ),
     },
@@ -680,7 +651,9 @@ export const content: ProblemContent = {
             </p>
             <CodeBlock language="json" code={eventStreamStreamCode} />
             <p><strong>Compare-And-Swap (CAS) Concurrency Protocol:</strong></p>
-            <CodeBlock language="text" code={compareCasCode} />
+            <p>When appending an event to stream <code>order-12345</code>, the expected version is 3 because the client read version 3 before command validation, and the attempted append version is 4.</p>
+            <p>If the current stream version is not 3, the append triggers an optimistic concurrency conflict because another writer has appended version 4. The client must reload the latest aggregate state, re-evaluate business invariant rules, and retry the append. Otherwise the append succeeds atomically, establishing version 4.</p>
+            <p>Compare-And-Swap executes at the aggregate stream boundary. It avoids long held application-level locks and removes this source of lock contention and deadlocks.</p>
             <p><strong>Event Sourcing vs Traditional CRUD:</strong></p>
             <CodeBlock language="sql" code={compareCrudCode} />
           </section>
@@ -690,7 +663,12 @@ export const content: ProblemContent = {
             <p>
               When an aggregate accumulates thousands of state transitions over its lifetime, hydrating state from version one on every command introduces unacceptable processing delays. The snapshot service checkpoints serialized aggregate state at fixed revision boundaries to cap reconstruction times:
             </p>
-            <CodeBlock language="text" code={rebuildSnapshotCode} />
+            <FlowList items={[
+              { title: "Fetch latest snapshot.", children: <>Load snapshot state at stream version 9,900.</> },
+              { title: "Replay sequentially.", children: <>Replay only delta events from version 9,901 through 10,000, which is 100 events instead of 10,000.</> },
+              { title: "Converge in memory.", children: <>Reconstruct current aggregate state in under 5 milliseconds.</> },
+            ]} />
+            <p>Snapshot trigger strategies include an event interval threshold, such as every 100 events, a data size threshold when cumulative aggregate payload size exceeds a specific memory limit, and an on-demand hot aggregate trigger when an aggregate experiences elevated read or command velocity.</p>
           </section>
 
           <section>
@@ -698,7 +676,13 @@ export const content: ProblemContent = {
             <p>
               Command Query Responsibility Segregation isolates write throughput from read traffic. While the write store prioritizes sequential append latency, projection workers asynchronously ingest events from Kafka to maintain read optimized representations tailored to specific user experiences:
             </p>
-            <CodeBlock language="text" code={readProjectionsCode} />
+            <p>The event stream consumer feeds a projection worker, which writes to a materialized read database.</p>
+            <h4>Projection 1: Order Details (PostgreSQL Read Model)</h4>
+            <CodeBlock language="sql" code={orderProjectionCode} />
+            <h4>Projection 2: Daily Revenue Dashboard (ClickHouse OLAP Analytics)</h4>
+            <CodeBlock language="sql" code={revenueProjectionCode} />
+            <h4>Projection 3: Real-Time Order Velocity (Redis In-Memory Counter)</h4>
+            <p>On <code>OrderCreated</code>, run <code>INCR user:{"{event.data.customer_id}"}:order_count</code>.</p>
           </section>
         </div>
       ),
@@ -948,7 +932,7 @@ export const content: ProblemContent = {
               rows={dbComparisonRows}
             />
             <p>
-              <strong>Recommendation</strong>: Use PostgreSQL while the sustained append rate fits the chosen primary's measured capacity because its transactional maturity and relational SQL tooling minimize operational complexity. At sustained rates above roughly 100,000 events per second, evaluate partitioning or sharding the event store or adopting a specialized event store such as EventStoreDB. Leverage Kafka primarily as a high throughput event delivery bus rather than an authoritative event store, because Kafka lacks stream-level optimistic concurrency checks on partition keys.
+              <strong>Recommendation</strong>: Use PostgreSQL while the sustained append rate fits the chosen primary&apos;s measured capacity because its transactional maturity and relational SQL tooling minimize operational complexity. At sustained rates above roughly 100,000 events per second, evaluate partitioning or sharding the event store or adopting a specialized event store such as EventStoreDB. Leverage Kafka primarily as a high throughput event delivery bus rather than an authoritative event store, because Kafka lacks stream-level optimistic concurrency checks on partition keys.
             </p>
           </section>
 

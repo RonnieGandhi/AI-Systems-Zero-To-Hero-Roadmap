@@ -252,7 +252,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Kafka carries audit and cross-system events. It is never on the lookup path.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
 
         </div>

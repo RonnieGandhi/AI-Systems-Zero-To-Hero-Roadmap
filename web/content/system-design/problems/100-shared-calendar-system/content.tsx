@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula } from "@/content/components";
 
 const capacityRows = [
   { metric: "Users", calculation: "Given", value: "1B" },
@@ -14,35 +14,7 @@ const capacityRows = [
   { metric: "Free/busy queries / sec", calculation: "Derived from daily volume ÷ 86400 (+ peak factor)", value: "50K" },
 ];
 
-const freeBusyAlgorithm = `Input: "Find when Alice, Bob, and Carol are all free next Tuesday 9am-5pm"
-
-1. Fetch all events for each person on Tuesday (from cache or DB)
-2. Build busy intervals per person:
-   Alice: [9:00-10:00, 11:00-12:00, 14:00-15:00]
-   Bob:   [9:30-10:30, 13:00-14:00]
-   Carol: [10:00-11:30]
-3. Merge all busy intervals -> union: [9:00-12:00, 13:00-15:00]
-4. Invert -> free slots: [12:00-13:00, 15:00-17:00]
-5. Filter by desired meeting duration
-
-Optimization: Pre-compute daily free/busy bitmask (one bit per 15-min slot)
-  8 hours x 4 slots/hr = 32 bits per day per person
-  AND all bitmasks -> free slots in O(1) bitwise operation`;
-
-const rruleExpansion = `Wrong approach: Store every occurrence of "daily standup for 2 years" = 730 rows
-Right approach: Store ONE row with recurrence rule (RRULE)
-
-RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;UNTIL=20261231
--> Expands at query time to show individual occurrences
-
-Exception handling:
-  - "Edit this occurrence": store exception (overrides that single instance)
-  - "Edit this and following": split into two recurrence rules
-  - "Delete this occurrence": store exclusion date (EXDATE)
-
-Storage: 1 event row + exceptions
-Query: expand RRULE in [view_start, view_end] range at read time
-Cache: pre-expand next 30 days in Redis for fast calendar view`;
+const rruleExample = `RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;UNTIL=20261231`;
 
 const roomBooking = `-- Atomic room reservation (prevent double-booking)
 BEGIN;
@@ -85,64 +57,6 @@ CREATE TABLE event_attendees (
     PRIMARY KEY (event_id, user_id)
 );`;
 
-const timezoneDst = `Problem: "9 AM every Monday" in New York
-  Summer (EDT, UTC-4): 9 AM local = 13:00 UTC
-  Winter (EST, UTC-5): 9 AM local = 14:00 UTC
-
-Storage: Store RRULE + original timezone ("America/New_York")
-Expansion: At query time, expand RRULE using IANA tz database
-
-NEVER store computed UTC offsets in the RRULE itself
-Offsets change when DST rules change (governments update DST dates)
-Must re-expand using latest IANA tzdata at render time`;
-
-const shardingCalendar = `Shard by calendar_id (~ user_id for primary calendar):
-  events table: shard by calendar_id
-  1B users / 256 shards = ~4M users per shard
-  Single-user operations: single shard query (direct lookup)
-
-Cross-shard challenges:
-  1. Free/busy query for 10 attendees across 10 shards:
-     Solution: Pre-computed free/busy bitmasks in Redis
-     Key: freebusy:{user_id}:{date} -> 32-bit bitmask
-     No cross-shard DB queries needed
-
-  2. Shared calendar: Kafka topic calendar-changes -> each shard's consumer
-     Eventual consistency: updates visible within 2-5 seconds
-
-  3. Room booking: Separate rooms shard with exclusion constraints`;
-
-const offlineSync = `Strategy: Field-level merge with last-write-wins per field
-
-Example:
-  Phone edit (offline, T=10:00): Changed title to "Team Standup v2"
-  Laptop edit (online, T=10:05): Changed time to 10:30 AM
-  
-  Phone reconnects at T=10:15:
-    - title: phone="Team Standup v2" (T=10:00), server is older
-      -> Accept phone's title
-    - time: phone=10:00 AM (unchanged), server=10:30 AM (T=10:05)
-      -> Keep server's time
-
-Same-field conflict: Last-write-wins by timestamp
-Deletion conflict: Option A (delete wins) vs Option B (preserve with changes)
-Recurring event conflict: Apply bulk changes first, then single exceptions`;
-
-const rruleVsMaterialized = `Option 1: Expand at read time (recommended)
-  Store: 1 row with RRULE
-  ✓ Storage efficient: 1 row instead of 365+ rows per recurring event
-  ✓ "Edit all future" is a single row update
-  ✗ CPU cost at read time (~1ms per event)
-  Mitigation: Redis cache of expanded events for next 30 days
-
-Option 2: Materialized occurrences
-  Store: 365 rows for "daily standup for 1 year"
-  ✓ Simple queries (no expansion logic)
-  ✗ Storage explosion: 500B+ rows for all users
-  ✗ "Edit all future" requires updating 200+ rows atomically
-
-Recommendation: Expand at read time + aggressive caching`;
-
 const calendarApi = `POST   /api/events              -> Create event
 GET    /api/events?start=...&end=...&calendar_id=...  -> List events in range
 PUT    /api/events/{id}          -> Update event (this/all/following)
@@ -153,24 +67,24 @@ POST   /api/rooms/search         -> Find available rooms for time slot
 GET    /api/calendars            -> List user's calendars
 POST   /api/calendars/{id}/share -> Share calendar with user/group`;
 
-const kafkaEventDesign = `Topic: calendar-changes
-  Partitions: 64 (partition by calendar_id)
-  Events: event_created, event_updated, event_deleted, rsvp_changed, recurrence_exception
-  Retention: 7 days
-  Producers: Event Service after PostgreSQL commit (EXCLUDE constraint validated)
-  Consumers: Free/Busy cache invalidator, Notification Service, CalDAV sync push
-
-Topic: reminder-dispatch
-  Partitions: 32 (partition by user_id)
-  Events: reminder_due (15m / 1h / 1d before start)
-  Consumers: Notification workers (push, email, SMS)
-
-Topic: free-busy-invalidation
-  Fan-out when attendee accepts/declines on shared calendar
-  Consumers: per-shard bitmask cache rebuild (Redis)
-
-Event CRUD path: validate TZ/DST -> PG transaction -> publish calendar-changes -> 201
-  Free/busy queries read Redis bitmask; invalidation triggered by calendar-changes consumer`;
+const kafkaEventDesign = `topics:
+  calendar-changes:
+    partitions: 64
+    partition_key: calendar_id
+    events: [event_created, event_updated, event_deleted, rsvp_changed, recurrence_exception]
+    retention: 7 days
+    producers: Event Service after PostgreSQL commit (EXCLUDE constraint validated)
+    consumers: [Free/Busy cache invalidator, Notification Service, CalDAV sync push]
+  reminder-dispatch:
+    partitions: 32
+    partition_key: user_id
+    events: reminder_due (15m / 1h / 1d before start)
+    consumers: Notification workers (push, email, SMS)
+  free-busy-invalidation:
+    fanout: when attendee accepts/declines on shared calendar
+    consumers: per-shard bitmask cache rebuild (Redis)
+event_crud_path: validate TZ/DST -> PG transaction -> publish calendar-changes -> 201
+free_busy_queries: Read Redis bitmask; invalidation triggered by calendar-changes consumer`;
 
 export const content: ProblemContent = {
   slug: "100-shared-calendar-system",
@@ -358,7 +272,7 @@ export const content: ProblemContent = {
             <li><strong>Free/busy lookup</strong>: Check availability across multiple people and calendars.</li>
             <li><strong>Calendar sharing</strong>: Grant view-only, busy-only, or full edit access across organizations.</li>
             <li><strong>Reminders and notifications</strong>: Push notifications and emails dispatched before events begin.</li>
-            <li><strong>Time zone handling</strong>: Store events in UTC while rendering in the viewing user's local timezone.</li>
+            <li><strong>Time zone handling</strong>: Store events in UTC while rendering in the viewing user&apos;s local timezone.</li>
             <li><strong>Room and resource booking</strong>: Find and reserve conference rooms with guaranteed no-double-booking.</li>
             <li><strong>Calendar synchronization</strong>: Provide CalDAV and iCal standards for external clients.</li>
             <li><strong>Multiple calendars per user</strong>: Support separate personal, work, holiday, and secondary calendars.</li>
@@ -421,13 +335,40 @@ export const content: ProblemContent = {
           <section>
             <h3>Recurring Events: Storage vs Expansion</h3>
             <p>Recurrence storage is a primary architectural decision: storing a single RRULE row avoids materializing 730 instances of a daily standup, but exception handling adds complexity during query expansion.</p>
-            <CodeBlock language="text" code={rruleExpansion} />
+            <p><strong>Wrong approach:</strong> Store every occurrence of &quot;daily standup for 2 years&quot; = 730 rows. <strong>Right approach:</strong> Store ONE row with recurrence rule (RRULE).</p>
+            <CodeBlock language="yaml" code={rruleExample} />
+            <p>This expands at query time to show individual occurrences.</p>
+            <ContentTable
+              headers={["Exception", "Storage operation"]}
+              rows={[
+                { Exception: '"Edit this occurrence"', "Storage operation": "Store exception (overrides that single instance)" },
+                { Exception: '"Edit this and following"', "Storage operation": "Split into two recurrence rules" },
+                { Exception: '"Delete this occurrence"', "Storage operation": "Store exclusion date (EXDATE)" },
+              ]}
+            />
+            <ul>
+              <li><strong>Storage</strong>: 1 event row + exceptions</li>
+              <li><strong>Query</strong>: expand RRULE in <code>[view_start, view_end]</code> range at read time</li>
+              <li><strong>Cache</strong>: pre-expand next 30 days in Redis for fast calendar view</li>
+            </ul>
           </section>
 
           <section>
             <h3>Free/Busy Query (Key Algorithm)</h3>
             <p>The free/busy scheduling algorithm merges busy intervals across attendees and inverts them to find mutual gaps, while precomputed daily bitmasks make this an O(1) bitwise operation at scale.</p>
-            <CodeBlock language="text" code={freeBusyAlgorithm} />
+            <p>Input: &quot;Find when Alice, Bob, and Carol are all free next Tuesday 9am-5pm&quot;</p>
+            <FlowList items={[
+              { title: "Fetch", children: "Fetch all events for each person on Tuesday (from cache or DB)." },
+              {
+                title: "Build busy intervals per person",
+                children: "Alice: [9:00-10:00, 11:00-12:00, 14:00-15:00]; Bob: [9:30-10:30, 13:00-14:00]; Carol: [10:00-11:30].",
+              },
+              { title: "Merge", children: "Merge all busy intervals -> union: [9:00-12:00, 13:00-15:00]." },
+              { title: "Invert", children: "Free slots: [12:00-13:00, 15:00-17:00]." },
+              { title: "Filter", children: "Filter by desired meeting duration." },
+            ]} />
+            <p><strong>Optimization:</strong> Pre-compute a daily free/busy bitmask (one bit per 15-min slot), then AND all bitmasks to get free slots in an O(1) bitwise operation.</p>
+            <Formula>{String.raw`8\ \text{hours} \times 4\ \text{slots/hour} = 32\ \text{bits per day per person}`}</Formula>
           </section>
 
           <section>
@@ -439,7 +380,13 @@ export const content: ProblemContent = {
           <section>
             <h3>Time Zone + DST Deep Dive</h3>
             <p>Daylight saving time shifts UTC offsets twice a year for recurring events, requiring the system to store IANA timezones and expand them dynamically with the latest tzdata rather than storing static UTC offsets.</p>
-            <CodeBlock language="text" code={timezoneDst} />
+            <p>Problem: &quot;9 AM every Monday&quot; in New York:</p>
+            <ul>
+              <li>Summer (EDT, UTC-4): 9 AM local = 13:00 UTC</li>
+              <li>Winter (EST, UTC-5): 9 AM local = 14:00 UTC</li>
+            </ul>
+            <p><strong>Storage:</strong> Store RRULE + original timezone (<code>America/New_York</code>). <strong>Expansion:</strong> At query time, expand RRULE using the IANA tz database.</p>
+            <p><strong>NEVER store computed UTC offsets in the RRULE itself.</strong> Offsets change when DST rules change (governments update DST dates). Must re-expand using latest IANA tzdata at render time.</p>
           </section>
 
           <section>
@@ -451,7 +398,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Kafka propagates calendar changes asynchronously to invalidate free/busy caches, trigger notifications, and push external sync updates off the critical event creation path.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -482,8 +429,13 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Redis Key Structure (Free/Busy & RRULE Expansion Caches)</h3>
-            <CodeBlock language="text" code={`freebusy:{user_id}:{date} -> 32-bit bitmask
-calendar:{user_id}:{month} -> expanded events for month`} />
+            <ContentTable
+              headers={["Key", "Value"]}
+              rows={[
+                { Key: "freebusy:{user_id}:{date}", Value: "32-bit bitmask" },
+                { Key: "calendar:{user_id}:{month}", Value: "Expanded events for month" },
+              ]}
+            />
           </section>
         </div>
       ),
@@ -563,17 +515,57 @@ calendar:{user_id}:{month} -> expanded events for month`} />
         <div className="stack-md">
           <section>
             <h3>Scalability: Sharding Calendar Data</h3>
-            <CodeBlock language="text" code={shardingCalendar} />
+            <p>Shard by <code>calendar_id</code> (~ <code>user_id</code> for the primary calendar). The <code>events</code> table is sharded by <code>calendar_id</code>. Single-user operations use a single-shard query (direct lookup).</p>
+            <Formula>{String.raw`1\text{B users} \div 256\ \text{shards} \approx 4\text{M users per shard}`}</Formula>
+            <ContentTable
+              headers={["Cross-shard challenge", "Solution"]}
+              rows={[
+                { "Cross-shard challenge": "Free/busy query for 10 attendees across 10 shards", Solution: "Pre-computed free/busy bitmasks in Redis; key freebusy:{user_id}:{date} -> 32-bit bitmask. No cross-shard DB queries needed." },
+                { "Cross-shard challenge": "Shared calendar", Solution: "Kafka topic calendar-changes -> each shard's consumer. Eventual consistency: updates visible within 2-5 seconds." },
+                { "Cross-shard challenge": "Room booking", Solution: "Separate rooms shard with exclusion constraints." },
+              ]}
+            />
           </section>
 
           <section>
             <h3>Offline Sync Conflict Resolution</h3>
-            <CodeBlock language="text" code={offlineSync} />
+            <p><strong>Strategy:</strong> Field-level merge with last-write-wins per field.</p>
+            <ul>
+              <li>Phone edit (offline, T=10:00): Changed title to &quot;Team Standup v2&quot;</li>
+              <li>Laptop edit (online, T=10:05): Changed time to 10:30 AM</li>
+            </ul>
+            <p>Phone reconnects at T=10:15:</p>
+            <ul>
+              <li><strong>Title</strong>: phone=&quot;Team Standup v2&quot; (T=10:00), server is older, so accept the phone&apos;s title.</li>
+              <li><strong>Time</strong>: phone=10:00 AM (unchanged), server=10:30 AM (T=10:05), so keep the server&apos;s time.</li>
+            </ul>
+            <ul>
+              <li><strong>Same-field conflict</strong>: Last-write-wins by timestamp</li>
+              <li><strong>Deletion conflict</strong>: Option A (delete wins) vs Option B (preserve with changes)</li>
+              <li><strong>Recurring event conflict</strong>: Apply bulk changes first, then single exceptions</li>
+            </ul>
           </section>
 
           <section>
             <h3>RRULE Expansion at Read-Time vs Materialized</h3>
-            <CodeBlock language="text" code={rruleVsMaterialized} />
+            <ContentTable
+              headers={["Option", "Storage", "Advantages", "Costs and mitigation"]}
+              rows={[
+                {
+                  Option: "Expand at read time (recommended)",
+                  Storage: "1 row with RRULE",
+                  Advantages: 'Storage efficient: 1 row instead of 365+ rows per recurring event. "Edit all future" is a single row update.',
+                  "Costs and mitigation": "CPU cost at read time (~1ms per event). Mitigation: Redis cache of expanded events for next 30 days.",
+                },
+                {
+                  Option: "Materialized occurrences",
+                  Storage: '365 rows for "daily standup for 1 year"',
+                  Advantages: "Simple queries (no expansion logic).",
+                  "Costs and mitigation": 'Storage explosion: 500B+ rows for all users. "Edit all future" requires updating 200+ rows atomically.',
+                },
+              ]}
+            />
+            <p><strong>Recommendation:</strong> Expand at read time + aggressive caching.</p>
           </section>
 
           <section>

@@ -2,7 +2,7 @@ import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Total production data", calculation: "Given, assumed split Tier 1 25 TB, Tier 2 175 TB, Tier 3 300 TB", value: "500 TB" },
@@ -18,112 +18,6 @@ const capacityRows = [
   { metric: "Cross-region transfer", calculation: "10 TB incrementals + 200 TB ÷ 7 per day", value: "about 39 TB/day, about 450 MB/s (3.6 Gbps)" },
   { metric: "Restore throughput to rebuild all data in 15 min (RTO)", calculation: "500 TB ÷ 900 s", value: "556 GB/s" },
 ];
-
-const automatedFailover = `Detection: probes every 10 s from several vantage points, 3 consecutive failures = region down
-
-Automated sequence (T=0 is the first failed probe):
-  T=0s:   First failed health probe (Route 53 fast health check, 10 s interval)
-  T=30s:  Third consecutive failure: declare the primary region down
-  T=35s:  Page on-call (PagerDuty) and post to the incident channel
-  T=40s:  Fence the old primary: revoke its credentials and block its endpoints from
-          the control plane, which lives outside the failed region
-  T=45s:  Promote the DR PostgreSQL replica to primary (pg_promote(), usually seconds)
-  T=50s:  Update service discovery (Consul or etcd) to the DR endpoints
-  T=55s:  Scale DR auto-scaling groups to full capacity (continues in the background)
-  T=60s:  DNS failover: Route 53 switches records to the DR region, TTL 60 s
-  T=120s: Clients have re-resolved, traffic is flowing to the DR region
-  T=150s: Run smoke tests
-  T=180s: Declare DR active
-
-Total RTO: about 3 minutes automated, vs 30 minutes or more with a human in the loop
-
-CRITICAL: fence the old primary BEFORE promoting the DR replica.
-  If the old primary comes back online, you have two writers (split-brain) and corrupt data.`;
-
-const rpoVsRto = `RPO 0 (zero data loss), Tier 1:
-  Requires: synchronous replication to the DR site.
-  The primary WAITS for the DR site to confirm each write.
-  Latency cost: one inter-region round trip per write, roughly 20 to 100 ms by distance.
-  Use for: financial transactions, ledgers, payment data.
-  If the DR site is unreachable, writes block or you degrade to async and lose the RPO promise.
-
-RPO about 1 minute, Tier 2:
-  Requires: asynchronous replication plus WAL archiving (archive_timeout = 60 s).
-  No added write latency, but RPO equals the replication lag at the moment of failure.
-  Alert when lag nears the RPO. In the worst case, when the replica and the WAL stream are lost
-  together, the hourly incrementals cap the loss at 1 hour.
-  Use for: e-commerce orders, user data.
-
-RPO 1 hour, Tier 3:
-  Requires: hourly incremental backups copied to the DR region, with no replication.
-  The cheapest approach. Use for: analytics and other rebuildable data.
-
-RTO and cost:
-  RTO of hours: backup and restore. Pay for storage only.
-  RTO of about 15 to 30 minutes: pilot light or warm standby. Pay for always-on replicas
-  and a reduced fleet.
-  RTO of seconds: active-active. Pay for full capacity in two or more regions.
-  Each step down in RTO multiplies the infrastructure bill, so assign tiers instead of
-  giving everything the strongest option.`;
-
-const splitBrainPrevention = `1. Fencing (STONITH, Shoot The Other Node In The Head):
-   Before promoting the DR site, revoke the old primary's credentials, block its traffic,
-   and shut its database down if reachable. Only AFTER fencing succeeds, promote the DR site.
-
-2. Witness and quorum:
-   Deploy a witness node in a third region. Failover needs 2 of 3 to agree, so a region that
-   is merely partitioned from the others cannot promote itself.
-
-3. Lease-based leadership:
-   The primary holds a lease in a distributed lock that expires after 30 seconds.
-   If the primary cannot renew it, it must stop accepting writes, so promotion is safe.
-
-4. Epoch-based writes:
-   Every write carries an epoch number. On failover the new primary increments the epoch,
-   and storage rejects writes carrying an older epoch.`;
-
-const restoreTesting = `"A backup that has never been tested is not a backup"
-
-Three cadences:
-  Weekly, automated: restore a random recent backup (sampled tables or one shard)
-  Monthly: restore one full database to a chosen timestamp using PITR and time it
-  Quarterly: regional game day, fail a tier over to the DR region with traffic shift
-
-Each automated restore test:
-1. Pick a random recent backup generation
-2. Restore into an isolated environment (separate VPC)
-3. Run validation checks:
-   a. Row counts match the source at the restore point (within 0.1%)
-   b. Checksums of critical tables match
-   c. The application can connect and run its smoke queries
-   d. Measure actual restore time against the RTO target
-4. Report to a dashboard and alert on any failure
-5. Tear down the isolated environment`;
-
-const immutableBackups = `Solution: S3 Object Lock (WORM: write once, read many) in COMPLIANCE mode
-  No user can delete or overwrite a locked version, including the root user, until its
-  retention date passes. Retention is at least 30 days and matches each generation's
-  tier (1 year warm, 7 years cold).
-
-  Combined with:
-  - Cross-account replication: backups copied to a separate AWS account
-  - Break-glass access: deleting anything in the backup account needs a separate role with MFA
-  - Separate KMS keys: backup encryption keys live in the backup account, not production
-  - Versioning, so an overwrite creates a new version and keeps the old one`;
-
-const cryptoshredding = `Problem: a user requests deletion, but their data sits in every retained backup
-  (up to 7 years of generations) that we are not allowed to modify.
-
-Crypto-shredding:
-  1. The application encrypts each user's sensitive fields with a per-user data key,
-     itself wrapped by a KMS key. Backups therefore contain ciphertext.
-  2. On a deletion request, delete that user's data key.
-  3. The backup bytes still exist but are unreadable.
-  4. The data is effectively erased without modifying any backup.
-  5. Immutable backups and the right to erasure are both satisfied.
-
-Limit: this protects only fields encrypted under the per-user key.
-  Keep metadata that could identify the user out of those backups or encrypt it too.`;
 
 const pgSchema = `CREATE TABLE backup_jobs (
     backup_id      UUID PRIMARY KEY,
@@ -153,22 +47,6 @@ CREATE TABLE restore_jobs (
     validated      BOOLEAN DEFAULT FALSE
 );`;
 
-const activeActive = `Instead of active-passive, run BOTH regions as active simultaneously.
-
-Why it is hard:
-  Conflict resolution: last-write-wins (LWW), application-level merge, CRDTs, or region-owned data.
-  Referential integrity: route a user and all related entities to the same region.
-
-When active-active makes sense:
-  - Read-heavy workloads (global CDN-like caching)
-  - Partitionable data (each user assigned a home region)
-  - CRDT-compatible operations (counters, sets, append-only logs)
-
-When active-passive is better:
-  - Strong consistency required (financial, inventory)
-  - Complex transactions spanning multiple entities
-  - Write-heavy workloads
-  - Simpler operations`;
 export const content: ProblemContent = {
   slug: "97-backup-disaster-recovery",
   quickCard: {
@@ -444,25 +322,70 @@ GET  /api/dr/status              -> DR region health, replication lag`} />
           <section>
             <h3>Automated Failover Runbook</h3>
             <p>This timeline is the RTO budget for Tier 1 and Tier 2 with a warm standby. It lasts about 3 minutes, and the worst delay is DNS clients that cache the old record.</p>
-            <CodeBlock language="text" code={automatedFailover} />
+            <p><strong>Detection</strong>: probes run every 10 s from several vantage points; 3 consecutive failures mean the region is down. T=0 is the first failed probe.</p>
+            <ContentTable
+              headers={["Time", "Automated failover step"]}
+              rows={[
+                { time: "T=0s", step: "First failed health probe (Route 53 fast health check, 10 s interval)" },
+                { time: "T=30s", step: "Third consecutive failure: declare the primary region down" },
+                { time: "T=35s", step: "Page on-call (PagerDuty) and post to the incident channel" },
+                { time: "T=40s", step: "Fence the old primary: revoke its credentials and block its endpoints from the control plane, which lives outside the failed region" },
+                { time: "T=45s", step: "Promote the DR PostgreSQL replica to primary (pg_promote(), usually seconds)" },
+                { time: "T=50s", step: "Update service discovery (Consul or etcd) to the DR endpoints" },
+                { time: "T=55s", step: "Scale DR auto-scaling groups to full capacity (continues in the background)" },
+                { time: "T=60s", step: "DNS failover: Route 53 switches records to the DR region, TTL 60 s" },
+                { time: "T=120s", step: "Clients have re-resolved, traffic is flowing to the DR region" },
+                { time: "T=150s", step: "Run smoke tests" },
+                { time: "T=180s", step: "Declare DR active" },
+              ]}
+            />
+            <p><strong>Total RTO</strong>: about 3 minutes automated, versus 30 minutes or more with a human in the loop.</p>
+            <p><strong>CRITICAL</strong>: fence the old primary BEFORE promoting the DR replica. If the old primary comes back online, you have two writers (split-brain) and corrupt data.</p>
           </section>
 
           <section>
             <h3>Restore Testing</h3>
             <p>A backup that has never been restored is only a hope. We test at three cadences so that each failure mode is covered: weekly automated checks, monthly PITR restores, and quarterly regional game days.</p>
-            <CodeBlock language="text" code={restoreTesting} />
+            <blockquote><p>&quot;A backup that has never been tested is not a backup&quot;</p></blockquote>
+            <FlowList ordered={false} items={[
+              { title: "Weekly, automated.", children: "Restore a random recent backup (sampled tables or one shard)." },
+              { title: "Monthly.", children: "Restore one full database to a chosen timestamp using PITR and time it." },
+              { title: "Quarterly.", children: "Run a regional game day: fail a tier over to the DR region with traffic shift." },
+            ]} />
+            <p>Each automated restore test follows this sequence:</p>
+            <FlowList items={[
+              { title: "Pick a random recent backup generation.", children: "Select the generation to verify." },
+              { title: "Restore into an isolated environment.", children: "Use a separate VPC." },
+              { title: "Run validation checks.", children: "Verify that row counts match the source at the restore point (within 0.1%), checksums of critical tables match, and the application can connect and run its smoke queries. Measure actual restore time against the RTO target." },
+              { title: "Report the result.", children: "Update a dashboard and alert on any failure." },
+              { title: "Tear down the isolated environment.", children: "Remove the temporary restore infrastructure." },
+            ]} />
           </section>
 
           <section>
             <h3>Immutable Backups (Ransomware Protection)</h3>
             <p>Ransomware that gets admin access will try to delete or encrypt backups first, so backups need protection that even an administrator cannot lift.</p>
-            <CodeBlock language="text" code={immutableBackups} />
+            <p><strong>Solution</strong>: S3 Object Lock (WORM: write once, read many) in COMPLIANCE mode. No user can delete or overwrite a locked version, including the root user, until its retention date passes. Retention is at least 30 days and matches each generation&apos;s tier (1 year warm, 7 years cold).</p>
+            <ul>
+              <li><strong>Cross-account replication</strong>: backups copied to a separate AWS account</li>
+              <li><strong>Break-glass access</strong>: deleting anything in the backup account needs a separate role with MFA</li>
+              <li><strong>Separate KMS keys</strong>: backup encryption keys live in the backup account, not production</li>
+              <li><strong>Versioning</strong>: an overwrite creates a new version and keeps the old one</li>
+            </ul>
           </section>
 
           <section>
             <h3>Crypto-Shredding (GDPR Right to Erasure from Backups)</h3>
             <p>Immutable backups cannot be edited, so erasure requests are met by destroying the key instead of rewriting the backups.</p>
-            <CodeBlock language="text" code={cryptoshredding} />
+            <p><strong>Problem</strong>: a user requests deletion, but their data sits in every retained backup (up to 7 years of generations) that we are not allowed to modify.</p>
+            <FlowList items={[
+              { title: "Encrypt per user.", children: "The application encrypts each user's sensitive fields with a per-user data key, itself wrapped by a KMS key. Backups therefore contain ciphertext." },
+              { title: "Delete the key on a deletion request.", children: "Delete that user's data key." },
+              { title: "Leave the backup bytes unreadable.", children: "The bytes still exist but cannot be decrypted." },
+              { title: "Erase without modifying backups.", children: "The data is effectively erased without modifying any backup." },
+              { title: "Satisfy both requirements.", children: "Immutable backups and the right to erasure are both satisfied." },
+            ]} />
+            <p><strong>Limit</strong>: this protects only fields encrypted under the per-user key. Keep metadata that could identify the user out of those backups or encrypt it too.</p>
           </section>
         </div>
       ),
@@ -514,13 +437,35 @@ GET  /api/dr/status              -> DR region health, replication lag`} />
           <section>
             <h3>RPO vs RTO: The Fundamental Trade-off</h3>
             <p>RPO is set by how data is copied, and RTO is set by how much infrastructure is waiting. Each step down in either one costs more, so we choose the cheapest option that meets each tier.</p>
-            <CodeBlock language="text" code={rpoVsRto} />
+            <ContentTable
+              headers={["Tier and RPO", "Mechanism", "Cost, behavior and use"]}
+              rows={[
+                { tier: "Tier 1: RPO 0 (zero data loss)", mechanism: "Synchronous replication to the DR site. The primary WAITS for the DR site to confirm each write", behavior: "One inter-region round trip per write, roughly 20 to 100 ms by distance. Use for financial transactions, ledgers, payment data. If the DR site is unreachable, writes block or you degrade to async and lose the RPO promise" },
+                { tier: "Tier 2: RPO about 1 minute", mechanism: "Asynchronous replication plus WAL archiving (archive_timeout = 60 s)", behavior: "No added write latency, but RPO equals the replication lag at the moment of failure. Alert when lag nears the RPO. In the worst case, when the replica and the WAL stream are lost together, the hourly incrementals cap the loss at 1 hour. Use for e-commerce orders, user data" },
+                { tier: "Tier 3: RPO 1 hour", mechanism: "Hourly incremental backups copied to the DR region, with no replication", behavior: "The cheapest approach. Use for analytics and other rebuildable data" },
+              ]}
+            />
+            <ContentTable
+              caption="RTO and cost"
+              headers={["Target RTO", "Strategy and infrastructure cost"]}
+              rows={[
+                { rto: "Hours", strategy: "Backup and restore. Pay for storage only" },
+                { rto: "About 15 to 30 minutes", strategy: "Pilot light or warm standby. Pay for always-on replicas and a reduced fleet" },
+                { rto: "Seconds", strategy: "Active-active. Pay for full capacity in two or more regions" },
+              ]}
+            />
+            <p>Each step down in RTO multiplies the infrastructure bill, so assign tiers instead of giving everything the strongest option.</p>
           </section>
 
           <section>
             <h3>Split-Brain Prevention During Failover</h3>
             <p>Split-brain means two nodes both believe they are the primary and accept writes. Several mechanisms exist, and a robust design uses more than one.</p>
-            <CodeBlock language="text" code={splitBrainPrevention} />
+            <FlowList items={[
+              { title: "Fencing (STONITH, Shoot The Other Node In The Head).", children: "Before promoting the DR site, revoke the old primary's credentials, block its traffic, and shut its database down if reachable. Only AFTER fencing succeeds, promote the DR site." },
+              { title: "Witness and quorum.", children: "Deploy a witness node in a third region. Failover needs 2 of 3 to agree, so a region that is merely partitioned from the others cannot promote itself." },
+              { title: "Lease-based leadership.", children: "The primary holds a lease in a distributed lock that expires after 30 seconds. If the primary cannot renew it, it must stop accepting writes, so promotion is safe." },
+              { title: "Epoch-based writes.", children: "Every write carries an epoch number. On failover the new primary increments the epoch, and storage rejects writes carrying an older epoch." },
+            ]} />
           </section>
 
           <section>
@@ -531,7 +476,16 @@ GET  /api/dr/status              -> DR region health, replication lag`} />
           <section>
             <h3>Active-Active Multi-Region</h3>
             <p>Active-active removes the cutover, but every region now accepts writes, so concurrent updates need a conflict rule.</p>
-            <CodeBlock language="text" code={activeActive} />
+            <p>Instead of active-passive, run BOTH regions as active simultaneously. This is hard because concurrent writes require conflict resolution: last-write-wins (LWW), application-level merge, CRDTs, or region-owned data. Referential integrity also requires routing a user and all related entities to the same region.</p>
+            <ContentTable
+              headers={["When active-active makes sense", "When active-passive is better"]}
+              rows={[
+                { active: "Read-heavy workloads (global CDN-like caching)", passive: "Strong consistency required (financial, inventory)" },
+                { active: "Partitionable data (each user assigned a home region)", passive: "Complex transactions spanning multiple entities" },
+                { active: "CRDT-compatible operations (counters, sets, append-only logs)", passive: "Write-heavy workloads" },
+                { active: "", passive: "Simpler operations" },
+              ]}
+            />
           </section>
         </div>
       ),

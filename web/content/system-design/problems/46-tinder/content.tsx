@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, FormulaList } from "@/content/components";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -261,16 +261,6 @@ deck_generation_lock:
   ttl_seconds: 30
   renewal: "Extend while generation is active, releasing only when the owner token still matches"`;
 
-const mutualSwipeRaceCondition = `Timeline of a Concurrent Mutual Swipe Race Condition:
-T=0.000s: User A swipes right on User B. Worker A reads User B's right-swipe set (empty).
-T=0.001s: User B swipes right on User A. Worker B reads User A's right-swipe set (empty).
-T=0.002s: Worker A records User A's right-swipe and evaluates no match.
-T=0.003s: Worker B records User B's right-swipe and evaluates no match.
-Result: Both users liked each other, but the system missed the mutual match.
-
-Alternative Race Condition (Duplicate Match Events):
-Both workers read after writes finish, both detect a mutual match, and both dispatch duplicate push notifications. A relational unique constraint is still required to prevent duplicate durable match rows.`;
-
 const mutualMatchLuaScript = `-- KEYS[1]: match_pair:{min_user_id:max_user_id}
 -- ARGV: [1] current_field, [2] request_id
 -- The full normalized pair is the Redis Cluster hash tag, so all state for the pair stays on one slot.
@@ -354,23 +344,6 @@ ON DUPLICATE KEY UPDATE event_type = event_type;
 
 COMMIT;`;
 
-const bloomFilterComparisonText = `Raw Redis Set Storage (Baseline):
-  Average member history: 50,000 swiped profiles
-  Per-member memory in Redis SET: 50,000 * 16 bytes = 800 KB per active user
-  Fleet memory for 25M active users: 25,000,000 * 800 KB = 20 TB
-  Fleet memory for 200M total accounts: 200,000,000 * 800 KB = 160 TB (prohibitively expensive)
-
-Bloom Filter Optimization:
-  Target capacity: 50,000 items with 0.1% false-positive rate
-  Memory required per filter: ~90 KB per active user (for 50,000 items at 0.1% false-positive rate, before implementation overhead)
-  Fleet memory for 25M active users: 25,000,000 * 90 KB = ~2.25 TB (roughly 9x memory reduction vs the simplified raw-set model)
-  Fleet memory for 200M total accounts: 200,000,000 * 90 KB = ~18 TB
-
-Impact of False Positives:
-  A false positive indicates that a candidate is treated as already seen even though the user may not have swiped on them.
-  At a 0.1% false-positive rate, approximately 1 in 1,000 membership checks can produce this omission.
-  The system should tolerate this as a recall trade-off rather than treating the Bloom filter as authoritative history, because exact swipe history remains the source of truth for undo and audit behavior.`;
-
 const bloomFilterRedisCommands = `# Add a target profile to the current bounded Bloom filter bucket
 BF.ADD swiped_bf:{user_id}:{bucket} {target_user_id}
 
@@ -415,12 +388,6 @@ const boostMixingPolicyYaml = `boost_delivery_pipeline:
   monetization_metrics:
     pricing: "Approximately $5 per 30-minute boost"
     projected_volume: "10M monthly boosts generating approximately $50M per month in revenue"`;
-
-const staleLocationScenario = `Relocation Handling Workflow:
-  1. Member resides in New York and receives recommendation decks consisting of New York profiles.
-  2. Member travels to London. Without active invalidation, cached decks continue serving New York profiles.
-  3. On application launch in London, the location update service receives fresh GPS coordinates.
-  4. The service removes the user from the previous regional cell, adds the new coordinates, and invalidates the cached deck so generation moves to London.`;
 
 const staleLocationRedisCommands = `# Remove the member from the previous regional geohash cell
 ZREM users:geo:{old_geohash_prefix} {user_id}
@@ -791,7 +758,17 @@ export const content: ProblemContent = {
             <p>
               When user A and user B swipe right on each other within milliseconds, uncoordinated read-then-write checks allow both application servers to conclude they are the first to complete the match:
             </p>
-            <CodeBlock language="text" code={mutualSwipeRaceCondition} />
+            <ContentTable
+              headers={["Time", "Concurrent Action"]}
+              rows={[
+                { time: "T=0.000s", concurrentAction: "User A swipes right on User B. Worker A reads User B's right-swipe set, which is empty." },
+                { time: "T=0.001s", concurrentAction: "User B swipes right on User A. Worker B reads User A's right-swipe set, which is empty." },
+                { time: "T=0.002s", concurrentAction: "Worker A records User A's right-swipe and evaluates no match." },
+                { time: "T=0.003s", concurrentAction: "Worker B records User B's right-swipe and evaluates no match." },
+              ]}
+            />
+            <p>Both users liked each other, but the system missed the mutual match.</p>
+            <p><strong>Alternative race condition, duplicate match events:</strong> Both workers read after writes finish, both detect a mutual match, and both dispatch duplicate push notifications. A relational unique constraint is still required to prevent duplicate durable match rows.</p>
           </section>
 
           <section>
@@ -842,7 +819,18 @@ export const content: ProblemContent = {
             <p>
               Comparing raw Redis set storage against space-efficient probabilistic bit arrays for swipe deduplication across 25M daily active members and 200M total accounts:
             </p>
-            <CodeBlock language="text" code={bloomFilterComparisonText} />
+            <p>The raw Redis SET baseline assumes an average member history of 50,000 swiped profiles:</p>
+            <FormulaList items={[
+              { label: "Per-member Redis SET memory", formula: String.raw`50{,}000 \times 16\mathrm{\ bytes} = 800\mathrm{\ KB\ per\ active\ user}` },
+              { label: "Fleet memory for 25M active users", formula: String.raw`25{,}000{,}000 \times 800\mathrm{\ KB} = 20\mathrm{\ TB}` },
+              { label: "Fleet memory for 200M total accounts", formula: String.raw`200{,}000{,}000 \times 800\mathrm{\ KB} = 160\mathrm{\ TB}`, note: "Prohibitively expensive." },
+            ]} />
+            <p>The Bloom filter targets 50,000 items with a 0.1% false-positive rate, requiring ~90 KB per active user before implementation overhead:</p>
+            <FormulaList items={[
+              { label: "Fleet memory for 25M active users", formula: String.raw`25{,}000{,}000 \times 90\mathrm{\ KB} \approx 2.25\mathrm{\ TB}`, note: "Roughly 9x memory reduction versus the simplified raw-set model." },
+              { label: "Fleet memory for 200M total accounts", formula: String.raw`200{,}000{,}000 \times 90\mathrm{\ KB} \approx 18\mathrm{\ TB}` },
+            ]} />
+            <p>A false positive indicates that a candidate is treated as already seen even though the user may not have swiped on them. At a 0.1% false-positive rate, approximately 1 in 1,000 membership checks can produce this omission. The system should tolerate this as a recall trade-off rather than treating the Bloom filter as authoritative history, because exact swipe history remains the source of truth for undo and audit behavior.</p>
           </section>
 
           <section>
@@ -985,7 +973,12 @@ export const content: ProblemContent = {
             <p>
               When a member travels to a new city, cached discovery decks and regional geospatial entries must be refreshed automatically:
             </p>
-            <CodeBlock language="text" code={staleLocationScenario} />
+            <FlowList items={[
+              { title: "Initial location", children: "The member resides in New York and receives recommendation decks consisting of New York profiles." },
+              { title: "Travel", children: "The member travels to London. Without active invalidation, cached decks continue serving New York profiles." },
+              { title: "Fresh coordinates", children: "On application launch in London, the location update service receives fresh GPS coordinates." },
+              { title: "Reindex and invalidate", children: "The service removes the user from the previous regional cell, adds the new coordinates, and invalidates the cached deck so generation moves to London." },
+            ]} />
             <CodeBlock language="redis" code={staleLocationRedisCommands} />
           </section>
         </div>

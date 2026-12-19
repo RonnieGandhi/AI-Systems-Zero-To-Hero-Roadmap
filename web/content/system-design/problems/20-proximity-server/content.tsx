@@ -1,6 +1,6 @@
 import type { ProblemContent } from "@/content/content-types";
 import Link from "@/components/link";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 
@@ -168,32 +168,7 @@ ZRANGEBYSCORE geo_expiry:{9q8y} -inf {now}
 ZREM geo:{9q8y} {expired_user_id}
 ZREM geo_expiry:{9q8y} {expired_user_id}`;
 
-const geohashExplain = `GeoHash cell size by length (width by height, at the equator):
-  Length 4: 39 km by 19.5 km
-  Length 5: 4.9 km by 4.9 km (only 3.9 km wide at San Francisco, 4.9 km tall)
-  Length 6: 1.2 km by 0.6 km (1.0 km by 0.6 km at San Francisco), walking distance
-  Length 7: 153 m by 153 m
-  Length 8: 38 m by 19 m
-
-Prefix means containment: every point in "9q8yy" lies inside "9q8y". Nearby points usually share a prefix, but not always.
-
-Search algorithm:
-1. Choose the coarsest length whose SHORTER cell edge (at the query latitude) is at least the radius
-2. Hash the query point at that length
-3. Read the home cell plus its 8 neighbours. Under the rule in step 1 these 9 cells always cover the search circle.
-4. When the radius is larger than the shorter edge of the finest useful length, use the exact covering set of cells
-   that intersect the circle
-5. Filter by exact Haversine distance, because cells are rectangles, not circles
-6. Rank by the requested sort mode
-
-Examples at San Francisco (the shorter edge is the cell width at length 5 and the cell height at length 6):
-  radius   500 m: length 6 (0.61 km >= 0.5 km), 3 x 3 cells = 5.3 km2 for a 0.79 km2 circle, 15% of fetched points survive
-  radius     3 km: length 5 (3.87 km >= 3 km), 3 x 3 cells = 170 km2 for a 28.3 km2 circle, 17% survive
-  radius     5 km: length 5 is the borderline case, the shorter edge is 3.87 km < 5 km, so 9 cells can miss the edge of the circle.
-                    Use the covering set (at most 4 x 4 = 16 cells, 302 km2, 26% survive) or a 5 x 5 block (25 cells).
-                    Length 4 would be 9 cells of about 600 km2 each, which is far too many candidates.`;
-
-const quadTreeExplain = `Root (World)
+const quadTreeDiagram = `Root (World)
 ├── NW (Americas)
 │   ├── NW (Canada)
 │   ├── NE (NE US) -> [biz1, biz2, ..., biz87]  (leaf with 87 businesses, illustrative)
@@ -203,65 +178,7 @@ const quadTreeExplain = `Root (World)
 │   │   └── ...
 │   └── SE (SE US)
 ├── NE (Europe/Asia)
-└── ...
-
-Search algorithm:
-1. Start at the root and recursively visit nodes whose bounding boxes intersect the search circle
-2. Prune nodes whose boxes are entirely outside the circle
-3. Collect businesses from the intersecting leaves
-4. Filter by exact distance
-
-Build: O(N log N) for N businesses. Search: O(log N + M) for M businesses returned.
-Depth: each level halves the cell width, so 13 levels reach about 4.9 km from the 40,075 km world, and dense districts keep splitting.
-Leaves: with 200M businesses and a threshold of 100, at least 2M leaves.
-Memory: 200M x 32-byte entries = 6.4 GB plus node overhead for the 2M leaves, which fits in memory on one server.
-Rebuild: every night, with incremental updates during the day.`;
-
-const gridSearchExplain = `Two ways to answer "find businesses within 5 km":
-
-Approach 1: Cell-based (GeoHash or QuadTree)
-  Find the cells covering the search circle, then read every business in them
-  Pros: fast lookup, no scan of the catalog
-  Cons: the cells are rectangles, so the corners return businesses outside the circle
-    The 5 km case above fetches 302 km2 for a 78.5 km2 circle, so about 3 of 4 candidates are discarded
-  Tuning: finer cells fetch less. Length 6 for 5 km is a 10 km by 10 km box over cells of 1.2 km by 0.6 km
-    (equator sizes), about 140 cells, against 9 to 25 at length 5. Fewer false positives, but many more lookups.
-
-Approach 2: Distance scan (brute force)
-  Compute exact Haversine distance for every business in a bounded candidate set and sort
-  Only works if the set is bounded, for example under 100K candidates
-  Dense cities fit that limit only after a category filter, and a sparse area is trivial
-
-Best practice:
-  1. Use the cell index to fetch the category-filtered candidates (about 2,300 in the 5 km example)
-  2. Run exact Haversine and keep those inside the radius (about 590)
-  3. Score, sort, and return the first page of 20 without sending the rest
-
-Haversine is the exact great-circle distance. A flat-earth approximation is cheaper and accurate to a small fraction of a
-percent at city scale, but Haversine stays correct near the antimeridian and costs little on a few thousand candidates:
-  d = sqrt((dLat)^2 + (dLng x cos(lat))^2) x 111 km per degree`;
-
-const privacyExplain = `Problem: precise coordinates reveal home and work locations.
-
-Level 1: exact coordinates (avoid for social features)
-  lat=37.774929, lng=-122.419418 identifies the building
-
-Level 2: fuzzy distance (recommended for Nearby Friends)
-  Return only "about 500 m away", with the distance rounded to the nearest 100 m, never coordinates
-  Truncating a stored position to 3 decimals is a grid of about 111 m by 88 m at San Francisco
-
-Level 3: coarse zone
-  Share a geohash length 5 cell (4.9 km by 4.9 km at the equator, 3.9 km wide at San Francisco)
-  "Alice is in this part of downtown" works for "friends in the same neighbourhood"
-
-Attack to defend against: a friend who can query repeatedly while walking around can triangulate a person from exact distances.
-  Round the distance, rate limit queries per viewer, and let the user choose which friends see them.
-
-Implementation:
-  The phone sends precise GPS to the trusted backend over TLS, only while sharing is on
-  Precise positions live only in the regional Redis, with a 15 s expiry and removal on disconnect
-  API responses carry distance in meters or a zone, never raw coordinates
-  Privacy off: friends see "Alice is in San Francisco" at city level`;
+└── ...`;
 
 const kafkaEventDesign = `Topic: business-changes (Debezium CDC from the MySQL binlog)
   Partitions: 16, key = business_id (changes to one business stay in order)
@@ -620,11 +537,46 @@ export const content: ProblemContent = {
             <p>Four index families cover almost every interview, and the production choice here is GeoHash for the catalog. For the full comparison see <Link prefetch={false} href="/system-design/core-concepts/41-geospatial-indexing-geohash-quadtree-and-s2" className="content-internal-link">Geospatial Indexing: Geohash, Quadtree, S2 and H3</Link>.</p>
             <h4>Option 1: GeoHash</h4>
             <p>GeoHash halves the longitude and latitude ranges alternately, interleaves the bits, and encodes them as a base 32 string, so nearby points share a prefix. The catalog index is a sorted array of compact entries keyed by category and an 8 character hash, so a search at any precision is a binary search followed by a contiguous scan. The precision comes from the radius, as in the examples below.</p>
-            <CodeBlock language="text" code={geohashExplain} />
+            <ContentTable
+              headers={["GeoHash length", "Cell width by height at the equator", "San Francisco note"]}
+              rows={[
+                { length: "Length 4", size: "39 km by 19.5 km", note: "" },
+                { length: "Length 5", size: "4.9 km by 4.9 km", note: "Only 3.9 km wide at San Francisco, 4.9 km tall" },
+                { length: "Length 6", size: "1.2 km by 0.6 km", note: "1.0 km by 0.6 km at San Francisco, walking distance" },
+                { length: "Length 7", size: "153 m by 153 m", note: "" },
+                { length: "Length 8", size: "38 m by 19 m", note: "" },
+              ]}
+            />
+            <p>Prefix means containment: every point in &quot;9q8yy&quot; lies inside &quot;9q8y&quot;. Nearby points usually share a prefix, but not always.</p>
+            <FlowList items={[
+              { title: "Choose the precision.", children: <>Choose the coarsest length whose SHORTER cell edge at the query latitude is at least the radius.</> },
+              { title: "Hash the query point.", children: <>Hash the query point at that length.</> },
+              { title: "Read the neighboring cells.", children: <>Read the home cell plus its 8 neighbours. Under the rule in step 1 these 9 cells always cover the search circle.</> },
+              { title: "Cover larger circles.", children: <>When the radius is larger than the shorter edge of the finest useful length, use the exact covering set of cells that intersect the circle.</> },
+              { title: "Filter by distance.", children: <>Filter by exact Haversine distance, because cells are rectangles, not circles.</> },
+              { title: "Rank.", children: <>Rank by the requested sort mode.</> },
+            ]} />
+            <p>Examples at San Francisco, where the shorter edge is the cell width at length 5 and the cell height at length 6:</p>
+            <ContentTable
+              headers={["Radius", "Precision and covering", "Candidate outcome"]}
+              rows={[
+                { radius: "500 m", covering: "Length 6 (0.61 km >= 0.5 km), 3 x 3 cells = 5.3 km2 for a 0.79 km2 circle", outcome: "15% of fetched points survive" },
+                { radius: "3 km", covering: "Length 5 (3.87 km >= 3 km), 3 x 3 cells = 170 km2 for a 28.3 km2 circle", outcome: "17% survive" },
+                { radius: "5 km", covering: "Length 5 is the borderline case, the shorter edge is 3.87 km < 5 km, so 9 cells can miss the edge of the circle. Use the covering set (at most 4 x 4 = 16 cells, 302 km2) or a 5 x 5 block (25 cells). Length 4 would be 9 cells of about 600 km2 each, which is far too many candidates.", outcome: "26% survive" },
+              ]}
+            />
 
             <h4>Option 2: QuadTree (alternative in-memory structure)</h4>
             <p>A QuadTree starts with the world as the root and splits a node into 4 quadrants (NW, NE, SW, SE) once it holds more than K businesses, for example K = 100. It adapts to density, which makes it a good alternative when the data is very uneven.</p>
-            <CodeBlock language="text" code={quadTreeExplain} />
+            <CodeBlock language="text" code={quadTreeDiagram} />
+            <FlowList items={[
+              { title: "Traverse intersecting nodes.", children: <>Start at the root and recursively visit nodes whose bounding boxes intersect the search circle.</> },
+              { title: "Prune.", children: <>Prune nodes whose boxes are entirely outside the circle.</> },
+              { title: "Collect.", children: <>Collect businesses from the intersecting leaves.</> },
+              { title: "Filter.", children: <>Filter by exact distance.</> },
+            ]} />
+            <p>Build is O(N log N) for N businesses. Search is O(log N + M) for M businesses returned. Each level halves the cell width, so 13 levels reach about 4.9 km from the 40,075 km world, and dense districts keep splitting.</p>
+            <p>With 200M businesses and a threshold of 100, there are at least 2M leaves. Memory is 200M x 32-byte entries = 6.4 GB plus node overhead for the 2M leaves, which fits in memory on one server. Rebuild every night, with incremental updates during the day.</p>
 
             <h4>Option 3: Google S2 Geometry</h4>
             <p>S2 is the better fit once shapes or global data appear.</p>
@@ -747,7 +699,7 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Nearby Friends (Real Time Variant)</h3>
-            <CodeBlock language="text" code={nearbyFriendsWS} />
+            <CodeBlock language="json" code={nearbyFriendsWS} />
           </section>
 
         </div>
@@ -948,11 +900,31 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Grid Search vs Pure Radius Trade-off</h3>
-            <CodeBlock language="text" code={gridSearchExplain} />
+            <p>There are two ways to answer &quot;find businesses within 5 km&quot;.</p>
+            <ContentTable
+              headers={["Approach", "Benefits", "Costs and tuning"]}
+              rows={[
+                { approach: "Cell-based (GeoHash or QuadTree)", benefits: "Find the cells covering the search circle, then read every business in them. Fast lookup with no scan of the catalog.", costs: "The cells are rectangles, so the corners return businesses outside the circle. The 5 km case above fetches 302 km2 for a 78.5 km2 circle, so about 3 of 4 candidates are discarded. Finer cells fetch less. Length 6 for 5 km is a 10 km by 10 km box over cells of 1.2 km by 0.6 km (equator sizes), about 140 cells, against 9 to 25 at length 5. Fewer false positives, but many more lookups." },
+                { approach: "Distance scan (brute force)", benefits: "Compute exact Haversine distance for every business in a bounded candidate set and sort. A sparse area is trivial.", costs: "Only works if the set is bounded, for example under 100K candidates. Dense cities fit that limit only after a category filter." },
+              ]}
+            />
+            <p>Best practice is to use the cell index to fetch the category-filtered candidates, about 2,300 in the 5 km example, run exact Haversine and keep the roughly 590 inside the radius, then score, sort, and return the first page of 20 without sending the rest.</p>
+            <p>Haversine is the exact great-circle distance. A flat-earth approximation is cheaper and accurate to a small fraction of a percent at city scale, but Haversine stays correct near the antimeridian and costs little on a few thousand candidates:</p>
+            <Formula>{String.raw`d = \sqrt{(\Delta\mathrm{Lat})^2 + (\Delta\mathrm{Lng} \times \cos(\mathrm{lat}))^2} \times 111\mathrm{\ km\ per\ degree}`}</Formula>
           </section>
           <section>
             <h3>Nearby Friends: Location Privacy and Precision Levels</h3>
-            <CodeBlock language="text" code={privacyExplain} />
+            <p>Precise coordinates reveal home and work locations.</p>
+            <ContentTable
+              headers={["Precision level", "Data shared", "Use"]}
+              rows={[
+                { level: "Level 1: exact coordinates", data: "lat=37.774929, lng=-122.419418 identifies the building", use: "Avoid for social features" },
+                { level: "Level 2: fuzzy distance", data: "Return only \"about 500 m away\", with the distance rounded to the nearest 100 m, never coordinates. Truncating a stored position to 3 decimals is a grid of about 111 m by 88 m at San Francisco.", use: "Recommended for Nearby Friends" },
+                { level: "Level 3: coarse zone", data: "Share a geohash length 5 cell (4.9 km by 4.9 km at the equator, 3.9 km wide at San Francisco). \"Alice is in this part of downtown\" works for \"friends in the same neighbourhood\".", use: "Neighbourhood-level sharing" },
+              ]}
+            />
+            <p>A friend who can query repeatedly while walking around can triangulate a person from exact distances. Round the distance, rate limit queries per viewer, and let the user choose which friends see them.</p>
+            <p>The phone sends precise GPS to the trusted backend over TLS only while sharing is on. Precise positions live only in regional Redis, with a 15 s expiry and removal on disconnect. API responses carry distance in meters or a zone, never raw coordinates. With privacy off, friends see &quot;Alice is in San Francisco&quot; at city level.</p>
           </section>
         </div>
       ),

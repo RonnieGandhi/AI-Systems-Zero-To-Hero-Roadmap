@@ -6,6 +6,7 @@ import { GoogleOneTap } from "@/components/google-one-tap";
 import { SyncNudgeModal } from "@/components/sync-nudge-modal";
 import { StudyOnboardingWizard } from "@/components/study-onboarding-wizard";
 import { SpeedInsights } from "@vercel/speed-insights/next";
+import "katex/dist/katex.min.css";
 import "./globals.css";
 
 const sora = Sora({

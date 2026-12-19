@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii, hnswIndexAscii, filteredAnnAscii } from "./ascii";
@@ -29,51 +29,6 @@ const ftRows = [
   { concern: "Delete followed by stale upsert resurrects a vector", solution: "Use monotonic per vector versions and durable tombstones. Reject any stale upsert or delete whose version is older than the latest recorded version." },
   { concern: "Read replica serves stale data after a successful write", solution: "Return an index version or visibility token and allow queries to request a minimum indexed version. Route version bound reads to a replica confirmed to have reached that version, or wait within a bounded timeout and return an explicit visibility timeout." },
 ];
-
-const hybridSearchPipeline = `Hybrid Search Pipeline (used by RAG Platform and Recommendation System):
-
-Stage 1: Parallel recall:
-  Dense ANN (HNSW):     query_vector → Top-100 candidates    ~15ms
-  Sparse BM25:          query_text  → Top-100 candidates    ~20ms
-
-Stage 2: Fusion:
-  Reciprocal Rank Fusion (RRF):
-    score(d) = Σ 1/(k + rank_i(d))   where k=60, rank_i from each retriever
-  Output: Top-50 unified candidates                              ~2ms
-
-Stage 3: Optional rerank downstream in the RAG Platform:
-  Cross-encoder: 50 → Top-10                                    ~150ms
-
-When to use hybrid vs dense only:
-  - SKU, serial number, legal citation: hybrid is typically preferred
-  - Semantic Q&A, recommendation similarity: dense may be sufficient
-  - Recommendation System candidate generation: dense ANN on item embeddings
-
-Latency note:
-  The ~15ms, ~20ms, ~2ms, and ~150ms figures are illustrative stage budgets, not universal guarantees.`;
-
-const namespaceIsolation = `Multi-Tenant Namespace Model:
-
-  API Key → namespace_id (1:1 or 1:many for enterprise)
-  namespace_id → shard assignment via a consistent hash ring with virtual nodes
-  large namespace → optional multi shard placement by vector_id hash
-  namespace_id → index config (dimension, metric, read replica count)
-
-  Namespace quotas:
-    - max_vectors: 10M (default soft limit with alerts at 80%, though enterprise tiers may raise it)
-    - max_qps: 1000 queries/sec
-    - max_upsert_qps: 500 vectors/sec
-
-  Physical isolation tiers:
-    Tier 1 (shared): Small tenants share shards (cost-efficient)
-    Tier 2 (dedicated shard): Large tenants get their own shard
-    Tier 3 (dedicated cluster): Enterprise SLA, isolated hardware
-
-  Large-namespace routing:
-    Namespace placement remains the authorization boundary.
-    Vector-level sharding is used only when a namespace exceeds one shard's capacity.
-
-  Live Likes Reactions uses a similar high write Kafka buffer pattern, and embedding math in Vector Embeddings and ANN Search uses a similar Kafka batch to index pattern.`;
 
 const upsertApiExample = `POST /v1/namespaces/{namespace_id}/vectors/upsert
 Authorization: Bearer <api_key>
@@ -631,7 +586,24 @@ export const content: ProblemContent = {
           <section>
             <h3>3. Hybrid Search Pipeline</h3>
             <p>Hybrid search runs dense and sparse recall in parallel and fuses candidates with Reciprocal Rank Fusion, which is essential when queries contain part numbers, SKUs, or legal citations.</p>
-            <CodeBlock language="text" code={hybridSearchPipeline} />
+            <p>This pipeline is used by the RAG Platform and Recommendation System:</p>
+            <ContentTable
+              headers={["Stage", "Retrieval", "Candidates", "Illustrative Budget"]}
+              rows={[
+                { stage: "Parallel recall", retrieval: "Dense ANN (HNSW) using query_vector", candidates: "Top-100", illustrativeBudget: "~15ms" },
+                { stage: "Parallel recall", retrieval: "Sparse BM25 using query_text", candidates: "Top-100", illustrativeBudget: "~20ms" },
+                { stage: "Fusion", retrieval: "Reciprocal Rank Fusion (RRF)", candidates: "Top-50 unified candidates", illustrativeBudget: "~2ms" },
+                { stage: "Optional rerank downstream in the RAG Platform", retrieval: "Cross-encoder", candidates: "50 to Top-10", illustrativeBudget: "~150ms" },
+              ]}
+            />
+            <Formula>{String.raw`\mathrm{score}(d) = \sum_i \frac{1}{k + \mathrm{rank}_i(d)}, \qquad k = 60`}</Formula>
+            <p><code>rank_i</code> comes from each retriever.</p>
+            <ul>
+              <li><strong>SKU, serial number, or legal citation</strong>: Hybrid is typically preferred.</li>
+              <li><strong>Semantic Q&amp;A or recommendation similarity</strong>: Dense may be sufficient.</li>
+              <li><strong>Recommendation System candidate generation</strong>: Use dense ANN on item embeddings.</li>
+            </ul>
+            <p>The ~15ms, ~20ms, ~2ms, and ~150ms figures are illustrative stage budgets, not universal guarantees.</p>
           </section>
 
           <section>
@@ -640,16 +612,14 @@ export const content: ProblemContent = {
             <p>
               High throughput writes (50K vectors/sec) enqueue to Kafka before being batch applied to HNSW segments by Index Builder workers. Stable vector IDs and idempotency keys make client retries safe, while per vector versions prevent stale updates from overwriting newer state. Large backfills return 202 Accepted with a job ID for status polling.
             </p>
-            <CodeBlock
-              language="text"
-              code={`Ingest flow:
-  1. POST /vectors/upsert → validate dimension, namespace quota
-  2. Publish to Kafka: vector-upsert (partition by namespace_id)
-  3. Index Builder consumer: batch 100ms window → apply to HNSW segment
-  4. Flush segment to disk → replicate to followers
-  5. Update metadata index (inverted index for filters)
-  6. Vector searchable within ~5s (eventual consistency)`}
-            />
+            <FlowList items={[
+              { title: "Validate", children: <>Accept <code>POST /vectors/upsert</code> and validate dimension and namespace quota.</> },
+              { title: "Publish", children: <>Publish to the <code>vector-upsert</code> Kafka topic, partitioned by <code>namespace_id</code>.</> },
+              { title: "Batch", children: "The Index Builder consumer batches over a 100ms window and applies updates to the HNSW segment." },
+              { title: "Persist and replicate", children: "Flush the segment to disk and replicate to followers." },
+              { title: "Index metadata", children: "Update the inverted metadata index used for filters." },
+              { title: "Make visible", children: "The vector becomes searchable within ~5s under eventual consistency." },
+            ]} />
           </section>
 
           <section>
@@ -667,7 +637,29 @@ export const content: ProblemContent = {
           <section>
             <h3>6. Multi-Tenant Namespace Isolation</h3>
             <p>API keys map to namespaces and namespaces map to shards, ensuring tenant isolation is enforced at every layer of the architecture.</p>
-            <CodeBlock language="text" code={namespaceIsolation} />
+            <ul>
+              <li>API Key maps to <code>namespace_id</code>, either 1:1 or 1:many for enterprise.</li>
+              <li><code>namespace_id</code> maps to shard assignment through a consistent hash ring with virtual nodes.</li>
+              <li>A large namespace can use optional multi shard placement by <code>vector_id</code> hash.</li>
+              <li><code>namespace_id</code> maps to index configuration for dimension, metric, and read replica count.</li>
+            </ul>
+            <CodeBlock
+              language="yaml"
+              code={`namespace_quotas:
+  max_vectors: 10M # default soft limit with alerts at 80%; enterprise tiers may raise it
+  max_qps: 1000 queries/sec
+  max_upsert_qps: 500 vectors/sec`}
+            />
+            <ContentTable
+              headers={["Physical Isolation Tier", "Placement"]}
+              rows={[
+                { physicalIsolationTier: "Tier 1 (shared)", placement: "Small tenants share shards for cost efficiency" },
+                { physicalIsolationTier: "Tier 2 (dedicated shard)", placement: "Large tenants get their own shard" },
+                { physicalIsolationTier: "Tier 3 (dedicated cluster)", placement: "Enterprise SLA with isolated hardware" },
+              ]}
+            />
+            <p>Namespace placement remains the authorization boundary. Vector-level sharding is used only when a namespace exceeds one shard&apos;s capacity.</p>
+            <p><Link prefetch={false} href="/system-design/problems/35-live-likes-reactions" className="content-internal-link">Live Likes Reactions</Link> uses a similar high write Kafka buffer pattern, and embedding math in <Link prefetch={false} href="/system-design/core-concepts/35-vector-embeddings-and-ann-search" className="content-internal-link">Vector Embeddings and ANN Search</Link> uses a similar Kafka batch to index pattern.</p>
           </section>
 
           <section>
@@ -841,36 +833,34 @@ CREATE TABLE namespace_api_keys (
           <section>
             <h3>Metadata Inverted Index (per shard)</h3>
             <CodeBlock
-              language="text"
-              code={`Field index for pre filtering:
-  category:legal     → [chunk_001, chunk_042, chunk_998, ...]
-  document_id:doc_8899 → [chunk_001, chunk_002, ..., chunk_020]
-  namespace_id:org_123 → [all vectors in namespace]
-
-Query: filter(category=legal) AND filter(document_id IN [...])
-  → intersect posting lists → candidate set → HNSW search within candidates`}
+              language="yaml"
+              code={`category:legal: [chunk_001, chunk_042, chunk_998, ...]
+document_id:doc_8899: [chunk_001, chunk_002, ..., chunk_020]
+namespace_id:org_123: [all vectors in namespace]`}
             />
+            <p>For <code>filter(category=legal) AND filter(document_id IN [...])</code>, intersect the posting lists to form the candidate set, then run HNSW search within those candidates.</p>
           </section>
           <section>
             <h3>Kafka Topics</h3>
             <CodeBlock
-              language="text"
-              code={`Topic: vector-upsert
-  Partitions: 64 (partition by namespace_id for normal tenants, with adaptive vector-id salting for hot namespaces)
-  Producers: Ingest Coordinator
-  Consumers: Index Builder worker pool
-  Ordering: Per vector_id version order is enforced during apply
-  Note: Kafka partitions provide ingestion parallelism. Physical storage shard count is independent.
-  Note: Cross-topic ordering is not assumed. The durable per-vector version is authoritative.
+              language="yaml"
+              code={`vector-upsert:
+  partitions: 64 # partition by namespace_id for normal tenants, with adaptive vector-id salting for hot namespaces
+  producers: Ingest Coordinator
+  consumers: Index Builder worker pool
+  ordering: Per vector_id version order is enforced during apply
+  notes:
+    - Kafka partitions provide ingestion parallelism. Physical storage shard count is independent.
+    - Cross-topic ordering is not assumed. The durable per-vector version is authoritative.
 
-Topic: vector-delete
-  Partitions: 32
-  Consumers: Index Builder (apply tombstone and remove from HNSW + metadata index)
-  Ordering: Delete versions must not be older than the latest vector version
+vector-delete:
+  partitions: 32
+  consumers: Index Builder (apply tombstone and remove from HNSW + metadata index)
+  ordering: Delete versions must not be older than the latest vector version
 
-Topic: index-segment-snapshot
-  Producers: Index Builder (periodic HNSW segment flush)
-  Consumers: S3 archival, cross region replication`}
+index-segment-snapshot:
+  producers: Index Builder (periodic HNSW segment flush)
+  consumers: [S3 archival, cross region replication]`}
             />
           </section>
         </div>

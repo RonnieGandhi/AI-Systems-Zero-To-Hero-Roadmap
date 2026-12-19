@@ -25,31 +25,34 @@ const capacityRows = [
   { metric: "Historical queries / sec", calculation: "Given (peak workload assumption)", value: "10K" },
 ];
 
-const kafkaEventDesign = `Topic: vehicle-locations
-  Partitions: 512 (illustrative starting point for 2M updates/sec, ~3,900 per partition on average)
-  Partition key: vehicle_id
-  Retention: 48h (replay after TimescaleDB or Flink recovery)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `topics:
+  vehicle-locations:
+    partitions: 512 # illustrative starting point for 2M updates/sec, ~3,900 per partition on average
+    partition_key: vehicle_id
+    retention: 48h # replay after TimescaleDB or Flink recovery
+    replication_factor: 3
+    min_insync_replicas: 2
+  vehicle-alerts:
+    partitions: 64
+    consumer: Notification Service (push, webhook)
+  vehicle-status-changes:
+    partitions: 64
+    consumer: fleet management integrations
 
-Producer: MQTT broker bridge (idempotent producer)
-  Event: { event_id, vehicle_id, lat, lng, speed, heading, timestamp, events[] }
+producer: MQTT broker bridge (idempotent producer)
+event: { event_id, vehicle_id, lat, lng, speed, heading, timestamp, events[] }
 
-Consumer groups (independent, each reads the full topic):
-  1. location-processor (Flink): validate coordinates and speed < 300 km/h, dedup by event_id,
-     update vehicle:{id} in Redis through the Lua timestamp guard (5-min TTL), compute movement status,
-     publish to fleet:{fleet_id}:geo:{geohash_prefix} for dashboard WebSocket fan out,
-     and emit status transitions to vehicle-status-changes
-  2. trail-writer (Flink): 5s micro-batches, bulk INSERT into TimescaleDB location_points hypertable
-  3. alert-engine (Flink): geofence breach, speed above the fleet limit, idle > 30 min -> vehicle-alerts topic
+consumer_groups:
+  location-processor: "Flink: validate coordinates and speed < 300 km/h, dedup by event_id, update vehicle:{id} in Redis through the Lua timestamp guard (5-min TTL), compute movement status, publish to fleet:{fleet_id}:geo:{geohash_prefix} for dashboard WebSocket fan out, and emit status transitions to vehicle-status-changes"
+  trail-writer: "Flink: 5s micro-batches, bulk INSERT into TimescaleDB location_points hypertable"
+  alert-engine: "Flink: geofence breach, speed above the fleet limit, idle > 30 min -> vehicle-alerts topic"
 
-Topic: vehicle-alerts (64 partitions) -> Notification Service (push, webhook)
-Topic: vehicle-status-changes (64 partitions) -> fleet management integrations
-
-Ingest path: broker ACK < 100ms after durable acceptance, with the Kafka bridge retrying independently
-Hot read path: dashboard reads current position from Redis
-Async path: trail history, alerts, and analytics never block GPS ingest
-DLQ: vehicle-locations-dlq after 3 retries, with an alert when consumer lag > 60s
-Recovery: rewind location-processor to 5 minutes back (the key TTL) and replay Kafka to rebuild Redis latest state after cache loss`;
+execution_paths:
+  ingest: "broker ACK < 100ms after durable acceptance, with the Kafka bridge retrying independently"
+  hot_read: "dashboard reads current position from Redis"
+  async: "trail history, alerts, and analytics never block GPS ingest"
+  dlq: "vehicle-locations-dlq after 3 retries, with an alert when consumer lag > 60s"
+  recovery: "rewind location-processor to 5 minutes back (the key TTL) and replay Kafka to rebuild Redis latest state after cache loss"`;
 
 export const content: ProblemContent = {
   slug: "58-realtime-vehicle-tracking",
@@ -304,7 +307,7 @@ export const content: ProblemContent = {
             <li><strong>Location ingestion</strong>: Ingest GPS coordinates from thousands to millions of vehicles at configurable intervals</li>
             <li><strong>Trip tracking</strong>: Track active trips with start, waypoints, and end, and record the full route trail</li>
             <li><strong>Geofence alerts</strong>: Trigger alerts when vehicles enter or exit defined zones</li>
-            <li><strong>Historical playback</strong>: Replay a vehicle's route over any past time period</li>
+            <li><strong>Historical playback</strong>: Replay a vehicle&apos;s route over any past time period</li>
             <li><strong>Speed and idle alerts</strong>: Detect speeding, excessive idling, and harsh braking events</li>
             <li><strong>Fleet dashboard</strong>: Real time overview of entire fleet: active, idle, offline vehicles</li>
             <li><strong>ETA for deliveries</strong>: Show customer the live position and ETA of their delivery</li>
@@ -401,7 +404,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Three consumer groups read the same vehicle-locations topic independently, so each one keeps its own offset and a lagging group never blocks the others or the device acknowledgement.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
 
         </div>
@@ -469,9 +472,8 @@ interface FleetOverviewResponse {
           </section>
           <section>
             <h3>Send Location Update (MQTT)</h3>
-            <CodeBlock language="text" code={`MQTT Topic: vehicles/{vehicle_id}/location  QoS: 1
-Payload schema: VehicleLocationUpdate (protobuf on the wire, about 100 bytes, shown as JSON for readability)
-{
+            <p>MQTT Topic: <code>vehicles/{"{vehicle_id}"}/location</code>, QoS: 1. Payload schema: <code>VehicleLocationUpdate</code>, protobuf on the wire at about 100 bytes, shown as JSON for readability.</p>
+            <CodeBlock language="json" code={`{
   "event_id": "evt-uuid",
   "vehicle_id": "v-uuid",
   "lat": 37.7749, "lng": -122.4194,
@@ -541,14 +543,17 @@ Response: 200 OK
           <section>
             <h3>Redis: Latest Vehicle State</h3>
             <p>Both vehicle keys use a 300 second TTL for different reasons. The position key is only a stale telemetry guard, while the connectivity key is refreshed by MQTT heartbeats, so its expiry means the session is gone.</p>
-            <CodeBlock language="text" code={`vehicle:{vehicle_id}  -> Hash { lat, lng, speed, heading, status, fleet_id, driver_id, fuel_level, last_updated, event_id }
-TTL: 300 (stale telemetry guard)
-vehicle_connectivity:{vehicle_id}  -> { state, last_heartbeat, session_epoch }
-TTL: 300 (offline detection)
-fleet_vehicles:{fleet_id}  -> SET of vehicle_ids
-fleet_stats:{fleet_id}:moving  -> INT (Flink-maintained aggregate counter)
-alerts:{vehicle_id}  -> LIST of active alert JSONs
-dashboard_channel -> fleet:{fleet_id}:geo:{geohash_prefix}`} />
+            <ContentTable
+              headers={["Key or channel", "Value and policy"]}
+              rows={[
+                { key: "vehicle:{vehicle_id}", value: "Hash { lat, lng, speed, heading, status, fleet_id, driver_id, fuel_level, last_updated, event_id }; TTL: 300 (stale telemetry guard)" },
+                { key: "vehicle_connectivity:{vehicle_id}", value: "{ state, last_heartbeat, session_epoch }; TTL: 300 (offline detection)" },
+                { key: "fleet_vehicles:{fleet_id}", value: "SET of vehicle_ids" },
+                { key: "fleet_stats:{fleet_id}:moving", value: "INT (Flink-maintained aggregate counter)" },
+                { key: "alerts:{vehicle_id}", value: "LIST of active alert JSONs" },
+                { key: "dashboard_channel", value: "fleet:{fleet_id}:geo:{geohash_prefix}" },
+              ]}
+            />
           </section>
           <section>
             <h3>TimescaleDB: Location Trail (90 Days)</h3>
@@ -593,11 +598,14 @@ SELECT add_retention_policy('location_points', INTERVAL '90 days');`} />
           </section>
           <section>
             <h3>Kafka Topics</h3>
-            <CodeBlock language="text" code={`Topic: vehicle-locations  (512 partitions, 48h retention)
-  Key: vehicle_id  Value: protobuf { event_id, lat, lng, speed, heading, timestamp, events[] }
-
-Topic: vehicle-alerts  (64 partitions)
-Topic: vehicle-status-changes  (64 partitions)`} />
+            <ContentTable
+              headers={["Topic", "Configuration"]}
+              rows={[
+                { topic: "vehicle-locations", configuration: "512 partitions, 48h retention. Key: vehicle_id. Value: protobuf { event_id, lat, lng, speed, heading, timestamp, events[] }" },
+                { topic: "vehicle-alerts", configuration: "64 partitions" },
+                { topic: "vehicle-status-changes", configuration: "64 partitions" },
+              ]}
+            />
           </section>
         </div>
       ),

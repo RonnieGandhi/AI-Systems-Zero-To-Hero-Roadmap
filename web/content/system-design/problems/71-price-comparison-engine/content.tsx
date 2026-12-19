@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList, FlowList } from "@/content/components";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -66,33 +66,6 @@ const ftRows = [
   { concern: "Alert notification lost or duplicated", solution: "Kafka delivery is at least once, so the notifier dedupes on (alert_id, trigger_time) and the alert flips to inactive in the same transaction that records the trigger" },
   { concern: "Out of order or duplicate price events", solution: "The current price upsert only applies when the event's scraped_at is newer than the stored updated_at" },
 ];
-
-const kafkaEventDesign = `Topic: raw-price-events
-  Partitions: 64
-  Partition key: product_id (keeps one product's observations in order for dedup and the 50% check)
-  Retention: 7 days (replay after a Flink outage)
-  Replication factor: 3, min.insync.replicas: 2
-  Sizing: ~12K events/s at peak x ~500 B = ~6 MB/s, so 64 partitions is for parallelism and replay speed, not throughput
-
-Producer: API connectors, feed processors and scraper workers (idempotent producer)
-  Event: { retailer_id, offer_url, price, currency, scraped_at, raw_html_s3_key }
-
-Topic: price-changes (written by Flink after dedup, validation and matching)
-  Partition key: product_id, retention 7 days
-  Event: { product_id, retailer_id, old_price, new_price, currency, in_stock, scraped_at }
-
-Consumer groups on price-changes:
-  1. current-price-writer: upserts PostgreSQL current_prices and refreshes the Redis price cache
-  2. alert-checker: batches product IDs over 60 seconds and joins them to price_alerts
-  3. anomaly-detector: sends moves of more than 50% against the rolling median to the review queue
-  4. history-writer: inserts the change into ClickHouse price_history
-
-Flink job on raw-price-events: drops duplicates for the same offer within 5 minutes, validates the price,
-  maps the offer to a product_id (known URLs from the offers table, new listings through the matching service)
-
-Sync path: GET /prices reads the Redis price cache, then PostgreSQL on a miss, in under 50 ms
-Async path: ~500M daily observations never block the read API
-DLQ: raw-price-events-dlq. Alert when Flink lag exceeds 5 minutes`;
 
 export const content: ProblemContent = {
   slug: "71-price-comparison-engine",
@@ -400,15 +373,15 @@ export const content: ProblemContent = {
             <p>
               Product matching is the core algorithmic challenge in multi-retailer aggregation because the same product has different titles, formats and identifiers on each site. The pipeline tries an exact GTIN or UPC match first, then falls back to fuzzy matching and a human review queue.
             </p>
-            <CodeBlock language="text" code={`Matching steps for a new listing (known listings skip this, they already have a row in offers):
-  1. GTIN or UPC present: look up the canonical product. Exact match, confidence 1.0.
-  2. No barcode (assumed about 5% of SKUs): search Elasticsearch candidates on brand, model number and title.
-  3. Score each candidate with an embedding model. Confidence >= 0.85 auto-matches.
-  4. Confidence < 0.85: send to the human review queue and keep the listing unmatched until a reviewer decides.
-  5. Save the result in the offers table (product_id, retailer_id, retailer_sku, match_confidence).
-
-Precision matters more than recall: a wrong match (a phone case shown as the phone) costs more trust than a missing offer.
-User reports of a wrong match reopen the pair and feed the review queue and the model's training data.`} />
+            <p>Matching steps for a new listing (known listings skip this because they already have a row in offers):</p>
+            <FlowList items={[
+              { title: "Match the barcode.", children: "GTIN or UPC present: look up the canonical product. Exact match, confidence 1.0." },
+              { title: "Find candidates.", children: "No barcode (assumed about 5% of SKUs): search Elasticsearch candidates on brand, model number and title." },
+              { title: "Score candidates.", children: "Score each candidate with an embedding model. Confidence >= 0.85 auto-matches." },
+              { title: "Review uncertain matches.", children: "Confidence < 0.85: send to the human review queue and keep the listing unmatched until a reviewer decides." },
+              { title: "Save the result.", children: "Save in the offers table (product_id, retailer_id, retailer_sku, match_confidence)." },
+            ]} />
+            <p>Precision matters more than recall: a wrong match (a phone case shown as the phone) costs more trust than a missing offer. User reports of a wrong match reopen the pair and feed the review queue and the model&apos;s training data.</p>
             <p>
               Because the result is stored, the scrapers revisit known offer URLs and the matcher runs only for newly discovered listings. That keeps the matching service off the hot path of about 5.8K events per second.
             </p>
@@ -416,9 +389,19 @@ User reports of a wrong match reopen the pair and feed the review queue and the 
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>
-              Two topics separate raw observations from validated changes. Partitioning both by product_id keeps one product's events in order, which the 5 minute dedup and the 50% change check depend on.
+              Two topics separate raw observations from validated changes. Partitioning both by product_id keeps one product&apos;s events in order, which the 5 minute dedup and the 50% change check depend on.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <p><strong>Topic: raw-price-events.</strong> 64 partitions. Partition key: <code>product_id</code> (keeps one product&apos;s observations in order for dedup and the 50% check). Retention: 7 days (replay after a Flink outage). Replication factor: 3, <code>min.insync.replicas: 2</code>. Sizing: ~12K events/s at peak x ~500 B = ~6 MB/s, so 64 partitions is for parallelism and replay speed, not throughput.</p>
+            <p>Producer: API connectors, feed processors and scraper workers (idempotent producer). Event: <code>{'{ retailer_id, offer_url, price, currency, scraped_at, raw_html_s3_key }'}</code>.</p>
+            <p><strong>Topic: price-changes</strong> (written by Flink after dedup, validation and matching). Partition key: <code>product_id</code>, retention 7 days. Event: <code>{'{ product_id, retailer_id, old_price, new_price, currency, in_stock, scraped_at }'}</code>.</p>
+            <FlowList items={[
+              { title: "current-price-writer.", children: "Upserts PostgreSQL current_prices and refreshes the Redis price cache." },
+              { title: "alert-checker.", children: "Batches product IDs over 60 seconds and joins them to price_alerts." },
+              { title: "anomaly-detector.", children: "Sends moves of more than 50% against the rolling median to the review queue." },
+              { title: "history-writer.", children: "Inserts the change into ClickHouse price_history." },
+            ]} />
+            <p>The Flink job on <code>raw-price-events</code> drops duplicates for the same offer within 5 minutes, validates the price, and maps the offer to a <code>product_id</code> (known URLs from the offers table, new listings through the matching service).</p>
+            <p>Sync path: <code>GET /prices</code> reads the Redis price cache, then PostgreSQL on a miss, in under 50 ms. Async path: ~500M daily observations never block the read API. DLQ: <code>raw-price-events-dlq</code>. Alert when Flink lag exceeds 5 minutes.</p>
           </section>
         </div>
       ),
@@ -434,35 +417,21 @@ User reports of a wrong match reopen the pair and feed the review queue and the 
             <p>
               Ingestion prefers affiliate APIs first, structured bulk feeds second, and headless browser scraping last as a targeted gap filler with rate limiting and proxy rotation.
             </p>
-            <CodeBlock language="text" code={`Three data sources:
-
-1. Affiliate APIs (highest data quality):
-   Marketplace affiliate APIs (for example Amazon's Creators API, which replaced the Product Advertising API in 2026, and eBay's Browse API) and retailer partner APIs
-   Structured data: price, availability, shipping, and product imagery
-   Rate limited per key (often only a few requests per second, and limits differ by provider)
-   Coverage: major national retailers
-
-2. Data Feeds (bulk ingestion):
-   Retailers provide daily CSV or XML dumps containing all active catalog prices
-   Process: download feed -> parse rows -> match canonical products -> update prices
-   Coverage: merchants enrolled in affiliate networks
-
-3. Web Scraping (filling catalog gaps):
-   Crawl merchant product pages when no programmatic API or feed exists
-   Challenges: anti-bot fingerprinting, dynamic JavaScript rendering, and rate limits
-   Compliance: strictly honor robots.txt and published terms of service
-   Execution: headless Chromium (Playwright) backed by rotating residential proxy pools
-   Share: assumed about 20% of observations, roughly 1,250 page loads per second
-
-Pipeline execution:
-  Source -> Kafka raw-price-events -> Flink (dedup, validate, match, drop unchanged)
-    -> Kafka price-changes -> PostgreSQL (current prices) + ClickHouse (history) + alert checker
-
-Validation rules:
-  - Price is positive and realistic (flagging obvious anomalies such as a $0.01 laptop)
-  - Currency codes match country specifications
-  - Product target URL returns HTTP 200 and remains active
-  - Price changes above 50% against the last known price wait for a confirmation fetch before they are published`} />
+            <ContentTable
+              headers={["Data source", "Details"]}
+              rows={[
+                { "Data source": "1. Affiliate APIs (highest data quality)", details: "Marketplace affiliate APIs (for example Amazon's Creators API, which replaced the Product Advertising API in 2026, and eBay's Browse API) and retailer partner APIs. Structured data: price, availability, shipping, and product imagery. Rate limited per key (often only a few requests per second, and limits differ by provider). Coverage: major national retailers" },
+                { "Data source": "2. Data Feeds (bulk ingestion)", details: "Retailers provide daily CSV or XML dumps containing all active catalog prices. Process: download feed -> parse rows -> match canonical products -> update prices. Coverage: merchants enrolled in affiliate networks" },
+                { "Data source": "3. Web Scraping (filling catalog gaps)", details: "Crawl merchant product pages when no programmatic API or feed exists. Challenges: anti-bot fingerprinting, dynamic JavaScript rendering, and rate limits. Compliance: strictly honor robots.txt and published terms of service. Execution: headless Chromium (Playwright) backed by rotating residential proxy pools. Share: assumed about 20% of observations, roughly 1,250 page loads per second" },
+              ]}
+            />
+            <p>Pipeline execution: <code>Source -&gt; Kafka raw-price-events -&gt; Flink (dedup, validate, match, drop unchanged) -&gt; Kafka price-changes -&gt; PostgreSQL (current prices) + ClickHouse (history) + alert checker</code>.</p>
+            <ul>
+              <li>Price is positive and realistic (flagging obvious anomalies such as a $0.01 laptop)</li>
+              <li>Currency codes match country specifications</li>
+              <li>Product target URL returns HTTP 200 and remains active</li>
+              <li>Price changes above 50% against the last known price wait for a confirmation fetch before they are published</li>
+            </ul>
           </section>
         </div>
       ),
@@ -478,29 +447,20 @@ Validation rules:
             <p>
               Price alerts invert the normal read path. Instead of a user asking for a price, each price change is matched against stored user thresholds, and the checks are batched so a burst of changes does not become a burst of queries.
             </p>
-            <CodeBlock language="text" code={`User sets alert: "Notify me when AirPods Pro drops below $180"
-
-Implementation:
-  1. Alerts stored in PostgreSQL:
-     price_alerts: { alert_id, user_id, product_id, target_price, active }
-     Partial index on (product_id, target_price) WHERE active
-
-  2. Price change arrives for product X at $175 (naive version, one query per change):
-     SELECT user_id FROM price_alerts
-     WHERE product_id = 'X' AND active AND target_price >= 175
-
-  3. For each matching user: dispatch push or email notification
-     Mark the alert as triggered: UPDATE price_alerts SET active = false
-
-  Batched version (what we build):
-    The alert checker collects (product_id, new_price) pairs for 60 seconds
-    (~50M changes/day is ~35K per minute, split into chunks of 1,000 products):
-      SELECT a.alert_id, a.user_id FROM price_alerts a
-      JOIN (VALUES ('X', 175.00), ('Y', 42.50), ...) AS c(product_id, new_price)
-        ON a.product_id = c.product_id
-      WHERE a.active AND a.target_price >= c.new_price
-    A single IN list cannot work, because each product has its own new price.
-    The trigger flips the alert inactive in one transaction, and the notifier dedupes on (alert_id, trigger_time).`} />
+            <p>User sets alert: &quot;Notify me when AirPods Pro drops below $180.&quot;</p>
+            <FlowList items={[
+              { title: "Store alerts in PostgreSQL.", children: <><code>price_alerts: {"{ alert_id, user_id, product_id, target_price, active }"}</code>, with a partial index on <code>(product_id, target_price) WHERE active</code>.</> },
+              { title: "Match a change (naive version, one query per change).", children: "A price change arrives for product X at $175." },
+              { title: "Notify.", children: <>For each matching user, dispatch push or email notification. Mark the alert as triggered: <code>UPDATE price_alerts SET active = false</code>.</> },
+            ]} />
+            <CodeBlock language="sql" code={`SELECT user_id FROM price_alerts
+WHERE product_id = 'X' AND active AND target_price >= 175;`} />
+            <p>The batched version (what we build) collects <code>(product_id, new_price)</code> pairs for 60 seconds (~50M changes/day is ~35K per minute, split into chunks of 1,000 products):</p>
+            <CodeBlock language="sql" code={`SELECT a.alert_id, a.user_id FROM price_alerts a
+JOIN (VALUES ('X', 175.00), ('Y', 42.50), ...) AS c(product_id, new_price)
+  ON a.product_id = c.product_id
+WHERE a.active AND a.target_price >= c.new_price;`} />
+            <p>A single IN list cannot work, because each product has its own new price. The trigger flips the alert inactive in one transaction, and the notifier dedupes on <code>(alert_id, trigger_time)</code>.</p>
           </section>
         </div>
       ),
@@ -591,58 +551,54 @@ Implementation:
             <p>
               Price engines trade real-time accuracy for polite crawl intervals, and they rank offers by what the shopper actually pays.
             </p>
-            <CodeBlock language="text" code={`Price alone is misleading:
-  Amazon: $189.99 with free shipping and no regional tax = $189.99
-  Specialty Retailer: $179.99 + $9.99 shipping + $14.40 tax = $204.38
-
-Landed cost computation:
-  total_cost = price + shipping + estimated_tax
-
-Sorting by total_cost rather than sticker price reflects actual checkout expense.
-Tax estimation uses user postal code, product tax category, and state jurisdiction rules.`} />
+            <p>Price alone is misleading:</p>
+            <ContentTable
+              headers={["Offer", "Landed cost"]}
+              rows={[
+                { offer: "Amazon: $189.99 with free shipping and no regional tax", "Landed cost": "$189.99" },
+                { offer: "Specialty Retailer: $179.99 + $9.99 shipping + $14.40 tax", "Landed cost": "$204.38" },
+              ]}
+            />
+            <FormulaList items={[
+              { label: "Landed cost", formula: String.raw`\mathrm{total\_cost} = \mathrm{price} + \mathrm{shipping} + \mathrm{estimated\_tax}` },
+            ]} />
+            <p>Sorting by <code>total_cost</code> rather than sticker price reflects actual checkout expense. Tax estimation uses user postal code, product tax category, and state jurisdiction rules.</p>
           </section>
           <section>
             <h3>Web Scraper Architecture and Tiered Crawling</h3>
             <p>
               Splitting products into refresh tiers gives in-demand items a high crawl frequency without exceeding the proxy bandwidth budget.
             </p>
-            <CodeBlock language="text" code={`Tiered crawl distribution across 100M catalog products:
-
-Tier 1 (hot products, top 1%): refresh every 1 hour
-  Products with > 1000 daily views or active user price alerts
-  ~1M products x 24 refreshes/day = 24M refreshes/day
-
-Tier 2 (popular, the next 10%): refresh every 6 hours
-  ~10M products x 4 refreshes/day = 40M refreshes/day
-
-Tier 3 (long tail, the remaining 89%): refresh every 24 to 48 hours
-  ~89M products x 0.5 refreshes/day = 44.5M refreshes/day
-
-Total: ~108.5M refreshes/day = ~1,256 refreshes/sec
-Each refresh covers ~5 offers, so ~540M observations/day (the ~500M design figure).
-About 20% of observations need a scraper: ~108M page loads/day = ~1,250/sec.
-
-Scraper infrastructure:
-  ~400 containerized scraper pods (Kubernetes), ~10 concurrent pages each
-  (1,250 loads/s x ~3 s per page = ~3,750 concurrent pages)
-  Worker stack: headless Chromium (Playwright) + rotating residential proxies
-  Politeness: about 1 request per second per exit IP per retailer.
-  1,250 loads/s across 50 retailers is ~25/s per retailer on average, so each needs a pool of at least ~25 IPs.`} />
+            <ContentTable
+              headers={["Tier", "Refresh policy", "Daily refreshes"]}
+              rows={[
+                { tier: "Tier 1 (hot products, top 1%)", "Refresh policy": "Every 1 hour. Products with > 1000 daily views or active user price alerts", "Daily refreshes": "~1M products x 24 refreshes/day = 24M" },
+                { tier: "Tier 2 (popular, the next 10%)", "Refresh policy": "Every 6 hours", "Daily refreshes": "~10M products x 4 refreshes/day = 40M" },
+                { tier: "Tier 3 (long tail, the remaining 89%)", "Refresh policy": "Every 24 to 48 hours", "Daily refreshes": "~89M products x 0.5 refreshes/day = 44.5M" },
+              ]}
+              caption="Tiered crawl distribution across 100M catalog products"
+            />
+            <FormulaList items={[
+              { label: "Total refresh load", formula: String.raw`24\mathrm{M} + 40\mathrm{M} + 44.5\mathrm{M} = 108.5\mathrm{M\ refreshes/day} \approx 1{,}256\mathrm{\ refreshes/sec}` },
+              { label: "Observations", formula: String.raw`108.5\mathrm{M} \times {\sim}5\mathrm{\ offers} \approx 540\mathrm{M\ observations/day}`, note: "The ~500M design figure." },
+              { label: "Scraped page loads", formula: String.raw`20\% \times 540\mathrm{M} \approx 108\mathrm{M\ page\ loads/day} \approx 1{,}250/\mathrm{sec}` },
+              { label: "Concurrent pages", formula: String.raw`1{,}250\mathrm{\ loads/s} \times {\sim}3\mathrm{\ s/page} \approx 3{,}750\mathrm{\ concurrent\ pages}` },
+              { label: "Retailer IP pool", formula: String.raw`1{,}250\mathrm{\ loads/s} / 50\mathrm{\ retailers} \approx 25/\mathrm{s\ per\ retailer}`, note: "Each retailer needs a pool of at least ~25 IPs on average." },
+            ]} />
+            <p>Scraper infrastructure: ~400 containerized scraper pods (Kubernetes), ~10 concurrent pages each. Worker stack: headless Chromium (Playwright) + rotating residential proxies. Politeness: about 1 request per second per exit IP per retailer.</p>
           </section>
           <section>
             <h3>Price Manipulation Detection</h3>
             <p>
               Tracking historical price distributions prevents retailers from exaggerating discounts through temporary pre-sale markups.
             </p>
-            <CodeBlock language="text" code={`Retailers may inflate prices immediately before promotional events to advertise deceptive discounts:
-  Baseline price: $100. Retailer marks up to $150, then claims "50% off" at $75.
-  Actual savings: true discount from baseline is 25%, not 50%.
-
-Algorithmic detection:
-  1. Track rolling 90-day median price per product per retailer in ClickHouse
-  2. If current "original price" exceeds 120% of 90-day median, flag as promotional inflation
-  3. Display transparent badges: "Lowest price in 90 days: $75" and "90-day median: $100"
-  4. This is the same idea as the public price history charts that price trackers show`} />
+            <p>Retailers may inflate prices immediately before promotional events to advertise deceptive discounts. With a baseline price of $100, the retailer marks up to $150, then claims &quot;50% off&quot; at $75. Actual savings: the true discount from baseline is 25%, not 50%.</p>
+            <FlowList items={[
+              { title: "Track history.", children: "Track rolling 90-day median price per product per retailer in ClickHouse." },
+              { title: "Detect inflation.", children: "If current \"original price\" exceeds 120% of 90-day median, flag as promotional inflation." },
+              { title: "Display transparent badges.", children: "\"Lowest price in 90 days: $75\" and \"90-day median: $100\"." },
+              { title: "Show public price history.", children: "This is the same idea as the public price history charts that price trackers show." },
+            ]} />
           </section>
         </div>
       ),

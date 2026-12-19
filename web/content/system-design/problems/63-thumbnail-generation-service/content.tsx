@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { architectureAscii } from "./ascii";
@@ -63,27 +63,27 @@ const thumbnailsSchema = `CREATE TABLE thumbnails (
     INDEX idx_content (content_id, variant_type)
 );`;
 
-const kafkaEventDesign = `Topic: thumbnail-requests-video
-  Partitions: 64 (CPU-heavy jobs, roughly 8s each)
-  Partition key: content_id
-  Retention: 3 days
+const kafkaEventDesign = `topics:
+  thumbnail-requests-video:
+    partitions: 64  # CPU-heavy jobs, roughly 8s each
+    partition_key: content_id
+    retention: 3 days
+  thumbnail-requests-image:
+    partitions: 256  # lightweight, roughly 200ms each, 10:1 volume ratio vs video
+    partition_key: content_id
 
-Topic: thumbnail-requests-image
-  Partitions: 256 (lightweight, roughly 200ms each, 10:1 volume ratio vs video)
-  Partition key: content_id
+producer: upload service on S3 complete
+  event: "{ content_id, s3_key, content_type, options: { count: 5, formats: [webp] } }"
 
-Producer: upload service on S3 complete
-  Event: { content_id, s3_key, content_type, options: { count: 5, formats: ["webp"] } }
+consumer_groups:
+  video-thumb-workers: FFmpeg frame extract + ML scene detection to yield 5 candidates
+  image-thumb-workers: libvips resize to generate WebP ladder
+  doc-thumb-workers: PDF/PPTX first-page render
+  metadata-writer: UPDATE thumbnails SET urls[], selected_index in MySQL + Redis
 
-Consumer groups:
-  1. video-thumb-workers: FFmpeg frame extract + ML scene detection to yield 5 candidates
-  2. image-thumb-workers: libvips resize to generate WebP ladder
-  3. doc-thumb-workers: PDF/PPTX first-page render
-  4. metadata-writer: UPDATE thumbnails SET urls[], selected_index in MySQL + Redis
-
-Sync path: upload ACK < 200ms, while thumbnail URLs appear asynchronously within 30s p99
-Separate topics prevent image starvation behind video backlog
-DLQ: thumbnail-requests-*-dlq, with auto-scaling triggered when consumer lag exceeds 60s`;
+sync_path: upload ACK < 200ms, while thumbnail URLs appear asynchronously within 30s p99
+queue_isolation: Separate topics prevent image starvation behind video backlog
+dlq: thumbnail-requests-*-dlq, with auto-scaling triggered when consumer lag exceeds 60s`;
 
 export const content: ProblemContent = {
   slug: "63-thumbnail-generation-service",
@@ -179,7 +179,7 @@ export const content: ProblemContent = {
           <ul>
             <li><strong>Auto-generate thumbnails</strong>: From videos, images, PDFs, documents</li>
             <li><strong>Multiple sizes</strong>: Small 150x150, medium 300x200, large 640x360</li>
-            <li><strong>Video thumbnails</strong>: Extract the "best" frame using ML scoring</li>
+            <li><strong>Video thumbnails</strong>: Extract the &quot;best&quot; frame using ML scoring</li>
             <li><strong>Sprite sheets</strong>: Grid of thumbnails for video seek preview</li>
             <li><strong>Custom thumbnails</strong>: Upload or select from candidates</li>
             <li><strong>A/B test thumbnails</strong>: Serve variants, measure CTR</li>
@@ -245,20 +245,20 @@ export const content: ProblemContent = {
             <p>Start with queue architecture and horizontal scaling to address throughput targets. ML frame scoring serves as a senior add-on that should not block the core worker pool explanation.</p>
             <p>Throughput comes from horizontal workers rather than faster FFmpeg execution. Video and image jobs use separate queues so 500K image thumbnails per hour never queue behind 50K video extraction tasks.</p>
             <p>Upload triggers an S3 event that publishes a message to Kafka with the content identifier and processing options. The worker pool auto-scales on queue depth to meet the target of processing within 30 seconds at p99.</p>
-            <CodeBlock language="text" code={`Queue sizing:
-  500 thumbs/sec x 2 sec avg FFmpeg job = ~1,000 concurrent workers
-  GPU workers for ML scoring: 50 nodes x 20 parallel = 1,000 inferences/sec
-  Priority queue: user-facing uploads > batch backfill
-
-Worker lifecycle:
-  1. Pull job from queue (visibility timeout = 2x expected duration)
-  2. Download source from S3 to local /tmp (streaming for large videos)
-  3. FFmpeg extract frames → ML score → select best → resize → upload to S3
-  4. Write metadata to MySQL, invalidate Redis cache
-  5. ACK message; on failure: retry 3x → DLQ with alert
-
-Poison messages: corrupt video → skip segment, use adjacent frame;
-  unrecoverable → mark failed, serve placeholder, notify uploader`} />
+            <FormulaList items={[
+              { label: "Queue sizing: FFmpeg workers", formula: String.raw`500\ \mathrm{thumbs/sec} \times 2\ \mathrm{sec\ avg\ job} \approx 1{,}000\ \mathrm{concurrent\ workers}` },
+              { label: "GPU workers for ML scoring", formula: String.raw`50\ \mathrm{nodes} \times 20\ \mathrm{parallel} = 1{,}000\ \mathrm{inferences/sec}` },
+            ]} />
+            <p><strong>Priority queue</strong>: user-facing uploads &gt; batch backfill.</p>
+            <h4>Worker lifecycle</h4>
+            <FlowList items={[
+              { title: "Pull the job", children: "Pull job from queue (visibility timeout = 2x expected duration)." },
+              { title: "Download the source", children: "Download source from S3 to local /tmp (streaming for large videos)." },
+              { title: "Generate the thumbnail", children: "FFmpeg extract frames, ML score, select best, resize, then upload to S3." },
+              { title: "Publish metadata", children: "Write metadata to MySQL, invalidate Redis cache." },
+              { title: "Acknowledge or retry", children: "ACK message. On failure, retry 3x, then DLQ with alert." },
+            ]} />
+            <p><strong>Poison messages</strong>: for a corrupt video, skip the segment and use an adjacent frame. If unrecoverable, mark failed, serve a placeholder, and notify the uploader.</p>
           </section>
           <section>
             <h3>Video Thumbnail Selection: Finding the Best Frame</h3>
@@ -278,7 +278,7 @@ Poison messages: corrupt video → skip segment, use adjacent frame;
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
 
         </div>
@@ -317,10 +317,14 @@ Poison messages: corrupt video → skip segment, use adjacent frame;
             <CodeBlock language="text" code={`S3 Bucket: thumbnails
   /{content_id}/default_640x360.webp
   /{content_id}/sprite_sheet.jpg
-  /{content_id}/animated_preview.webp
-
-Redis: thumb:{content_id} → CDN URL (TTL: 86400)
-       thumb_ab:{content_id}:{user_hash} → variant_index (TTL: 7d)`} />
+  /{content_id}/animated_preview.webp`} />
+            <ContentTable
+              headers={["Redis key", "Value", "TTL"]}
+              rows={[
+                { "Redis key": "thumb:{content_id}", Value: "CDN URL", TTL: "86400" },
+                { "Redis key": "thumb_ab:{content_id}:{user_hash}", Value: "variant_index", TTL: "7d" },
+              ]}
+            />
           </section>
         </div>
       ),

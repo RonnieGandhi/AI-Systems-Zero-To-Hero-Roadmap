@@ -56,40 +56,28 @@ const ftRows = [
   },
 ];
 
-const kafkaEventDesign = `Topic: secret-access-events
-  Partitions: 128 (partition by tenant_id for per-tenant ordering during compliance export)
-  Retention: 7 days hot replay buffer, while compliance retention lives in immutable WORM storage for 7 years
-  Events: secret.read, secret.write, secret.rotate, dynamic_lease.issued, dynamic_lease.revoked,
-          break_glass.access, kms.decrypt, policy.denied
-  Payload: { event_id, tenant_id, secret_id, version, principal_id, principal_ip, trace_id, outcome, timestamp }
-
-Consumer groups:
-  1. audit-indexer: ClickHouse immutable store, compliance dashboards
-  2. siem-forwarder: Splunk/Datadog security analytics
-  3. anomaly-detector: bulk read, geo anomaly, break-glass usage
-  4. billing-metering: API call counts per tenant (optional)
-
-Sync path: GET /secrets/{id} → authZ → load ciphertext metadata → unwrap DEK if not cached → decrypt → durable audit staging → async Kafka publish
-Async path: rotation scheduler, cross-region replication, re-wrap jobs
-
-DLQ: secret-access-events-dlq (alert on any message because audit loss is P0)`;
-
-const rotationFlow = `Zero-downtime rotation for static secret (e.g., DB password):
-
-  T0: Secret v3 is CURRENT (password: old_pw)
-  T1: Rotation job generates new_pw, creates v4 as PENDING
-  T2: Rotation hook updates upstream (e.g., ALTER USER in PostgreSQL with admin creds)
-  T3: Smoke test: dynamic engine verifies new_pw works (SELECT 1)
-  T4: Transactionally CAS v3 CURRENT → v4 CURRENT and v3 → DEPRECATED (grace_until = T4 + 48h)
-  T5: Workloads still on v3 succeed until grace ends. The SDK polls version every 5 min, and repeated retries are idempotent
-  T6: After grace: v3 → DISABLED (reads return 410). Audit confirms zero v3 reads before destructive cleanup
-
-Rollback: if smoke test fails at T3, delete v4, alert operator, v3 remains CURRENT. Every state transition is guarded by the secret version and expected current-version value so retries cannot promote a stale version.
-
-Dynamic secret rotation (Vault-style):
-  - Each lease is independent. There is no shared password across services
-  - Lease TTL is 1h. Renewal is allowed up to max_ttl 24h
-  - On expiry: background revoker claims the lease with compare-and-set, DROP USER in DB, then marks it revoked. Failed DB revocation remains retryable`;
+const kafkaEventDesign = `secret-access-events:
+  partitions: 128
+  partition_key: tenant_id # per-tenant ordering during compliance export
+  retention: 7 days hot replay buffer, while compliance retention lives in immutable WORM storage for 7 years
+  events:
+    - secret.read
+    - secret.write
+    - secret.rotate
+    - dynamic_lease.issued
+    - dynamic_lease.revoked
+    - break_glass.access
+    - kms.decrypt
+    - policy.denied
+  payload: { event_id, tenant_id, secret_id, version, principal_id, principal_ip, trace_id, outcome, timestamp }
+  consumer_groups:
+    audit-indexer: ClickHouse immutable store, compliance dashboards
+    siem-forwarder: Splunk/Datadog security analytics
+    anomaly-detector: bulk read, geo anomaly, break-glass usage
+    billing-metering: API call counts per tenant (optional)
+  sync_path: GET /secrets/{id} -> authZ -> load ciphertext metadata -> unwrap DEK if not cached -> decrypt -> durable audit staging -> async Kafka publish
+  async_path: [rotation scheduler, cross-region replication, re-wrap jobs]
+  dlq: secret-access-events-dlq, alert on any message because audit loss is P0`;
 
 const dynamicSecretFlow = `POST /v1/dynamic/database/creds (lease request)
 
@@ -554,7 +542,25 @@ export const content: ProblemContent = {
             <p>
               Zero-downtime rotation requires versioned credentials with overlapping grace windows so existing workload instances continue functioning while new instances adopt fresh credentials.
             </p>
-            <CodeBlock language="text" code={rotationFlow} />
+            <ContentTable
+              headers={["Stage", "Static Secret Rotation"]}
+              rows={[
+                { stage: "T0", staticSecretRotation: "Secret v3 is CURRENT with password old_pw" },
+                { stage: "T1", staticSecretRotation: "The rotation job generates new_pw and creates v4 as PENDING" },
+                { stage: "T2", staticSecretRotation: "The rotation hook updates upstream, for example ALTER USER in PostgreSQL with admin credentials" },
+                { stage: "T3", staticSecretRotation: "Smoke test: the dynamic engine verifies new_pw works with SELECT 1" },
+                { stage: "T4", staticSecretRotation: "Transactionally compare-and-set v3 CURRENT to v4 CURRENT and v3 to DEPRECATED, with grace_until = T4 + 48h" },
+                { stage: "T5", staticSecretRotation: "Workloads still on v3 succeed until grace ends. The SDK polls version every 5 min, and repeated retries are idempotent" },
+                { stage: "T6", staticSecretRotation: "After grace, v3 becomes DISABLED and reads return 410. Audit confirms zero v3 reads before destructive cleanup" },
+              ]}
+            />
+            <p>If the smoke test fails at T3, delete v4, alert the operator, and leave v3 CURRENT. Every state transition is guarded by the secret version and expected current-version value so retries cannot promote a stale version.</p>
+            <p><strong>Dynamic secret rotation, Vault-style:</strong></p>
+            <ul>
+              <li>Each lease is independent. There is no shared password across services.</li>
+              <li>Lease TTL is 1h. Renewal is allowed up to max_ttl 24h.</li>
+              <li>On expiry, the background revoker claims the lease with compare-and-set, executes DROP USER in the database, then marks it revoked. Failed database revocation remains retryable.</li>
+            </ul>
             <ul>
               <li>
                 <strong>Rotation policies</strong>: Specify rotation intervals, grace period durations, and webhook target URLs for custom upstream systems.
@@ -604,7 +610,7 @@ Cache: policy decisions in Redis (TTL 60s), including a policy version in cache 
             <p>
               Audit durability is non-negotiable. All access attempts, including rejected requests, are durably staged before the request is considered complete and then published asynchronously to Kafka so the Kafka path does not block the read path.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
             <p>
               Audit records correlate with <Link prefetch={false} href="/system-design/core-concepts/29-observability-and-distributed-tracing" className="content-internal-link">Distributed Tracing</Link> via a trace identifier on every event. The compliance export API allows authorized auditors to extract cryptographically signed logs partitioned by tenant.
             </p>
@@ -873,7 +879,7 @@ TTL event_time + INTERVAL 7 YEAR;`}
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),

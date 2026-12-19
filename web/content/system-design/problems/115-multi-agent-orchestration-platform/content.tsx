@@ -2,30 +2,27 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, stateGraphAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 
-const supervisorSystemPrompt = `System: You are the supervisor router for a multi-agent workflow.
-You read the shared graph state and decide which specialized worker runs next.
-
-Shared state (authoritative):
+const supervisorSystemPrompt = `system: "You are the supervisor router for a multi-agent workflow. You read the shared graph state and decide which specialized worker runs next."
+shared_state:
+  authoritative: true
   task: string
-  artifacts: {type, content_ref, producer_agent}[]
-  open_questions: string[]
-  budget: {tokens_remaining, usd_remaining, wall_clock_deadline}
+  artifacts: "{type, content_ref, producer_agent}[]"
+  open_questions: "string[]"
+  budget: "{tokens_remaining, usd_remaining, wall_clock_deadline}"
   hitl_pending: boolean
-
-Available next nodes:
-  - researcher: web search, document RAG, summarize sources
-  - coder: draft and edit documents, optional cloud sandbox execution
-  - reviewer: policy check, redline, compliance flags
-  - human_gate: pause until operator approves (required before external send)
-  - END: task complete, emit final artifact
-
-Rules:
-  - Never route to coder until researcher has at least one cited source (unless task is code-only).
-  - Route to human_gate before any action with external side effects (email, PR merge, API write).
-  - If budget.tokens_remaining < 10%: prefer reviewer summary + END over more research.
-  - Output JSON only: {"next_node": "...", "reason": "...", "state_patch": {...}}`;
+available_next_nodes:
+  researcher: "web search, document RAG, summarize sources"
+  coder: "draft and edit documents, optional cloud sandbox execution"
+  reviewer: "policy check, redline, compliance flags"
+  human_gate: "pause until operator approves (required before external send)"
+  END: "task complete, emit final artifact"
+rules:
+  - "Never route to coder until researcher has at least one cited source (unless task is code-only)."
+  - "Route to human_gate before any action with external side effects (email, PR merge, API write)."
+  - "If budget.tokens_remaining < 10%: prefer reviewer summary + END over more research."
+  - 'Output JSON only: {"next_node": "...", "reason": "...", "state_patch": {...}}'`;
 
 const createRunApi = `POST /api/v1/graph-runs
 Authorization: Bearer <token>
@@ -130,25 +127,6 @@ CREATE TABLE hitl_approvals (
     decided_at       TIMESTAMPTZ,
     PRIMARY KEY (run_id, gate_id)
 );`;
-
-const nodeBudgetPolicy = `Per-node cost/latency budgets (enforced before dispatch):
-
-Node            Max tokens   Max latency   Model tier (via LLM Gateway)
-────────────────────────────────────────────────────────────────────────
-supervisor      4K           3s p95        fast router (Haiku / GPT-4o-mini)
-researcher      32K          60s p95       Sonnet + tool calls
-coder           48K          120s p95      Sonnet, cloud sandbox billed separately
-reviewer        16K          30s p95       Sonnet or dedicated compliance model
-human_gate      0            24h SLA       no LLM, Temporal timer
-
-Global run budget is waterfall: child nodes cannot exceed run.tokens_remaining.
-On breach: supervisor forced-routes to END with partial artifact + budget_exhausted flag.
-
-Checkpoint every N=5 steps (configurable):
-  - Persist full shared state to graph_checkpoints at the checkpoint boundary
-  - Append GraphCheckpointCreated to graph_events (append-only log)
-  - Await the durable checkpoint before dispatching the next node so the recovery point is committed
-  - Low N causes write amplification, while high N increases replay cost on failure`;
 
 const capacityRows = [
   { metric: "Enterprise tenants", calculation: "Given", value: "5K" },
@@ -520,7 +498,7 @@ export const content: ProblemContent = {
               The graph operates as a state machine rather than a DAG batch pipeline. After each worker completes, control returns to the supervisor node, which evaluates the updated shared state and determines the next hop, including cycles between coder and reviewer or routing to the terminal END state.
             </p>
             <AsciiDiagram diagram={stateGraphAscii} />
-            <CodeBlock language="text" code={supervisorSystemPrompt} />
+            <CodeBlock language="yaml" code={supervisorSystemPrompt} />
           </section>
 
           <section>
@@ -570,7 +548,24 @@ export const content: ProblemContent = {
             <p>
               Each graph run maps directly to a dedicated <Link prefetch={false} href="/system-design/problems/103-workflow-orchestration-temporal" className="content-internal-link">Workflow Orchestration (Temporal)</Link> workflow. Node executions run as discrete activities equipped with timeouts, heartbeats, and retry policies. Checkpointing every N steps materializes shared state to ensure rapid worker recovery.
             </p>
-            <CodeBlock language="text" code={nodeBudgetPolicy} />
+            <ContentTable
+              headers={["Node", "Max tokens", "Max latency", "Model tier (via LLM Gateway)"]}
+              rows={[
+                { node: "supervisor", tokens: "4K", latency: "3s p95", model: "fast router (Haiku / GPT-4o-mini)" },
+                { node: "researcher", tokens: "32K", latency: "60s p95", model: "Sonnet + tool calls" },
+                { node: "coder", tokens: "48K", latency: "120s p95", model: "Sonnet, cloud sandbox billed separately" },
+                { node: "reviewer", tokens: "16K", latency: "30s p95", model: "Sonnet or dedicated compliance model" },
+                { node: "human_gate", tokens: "0", latency: "24h SLA", model: "no LLM, Temporal timer" },
+              ]}
+            />
+            <p>Per-node cost and latency budgets are enforced before dispatch. The global run budget is a waterfall, so child nodes cannot exceed <code>run.tokens_remaining</code>. On breach, the supervisor forced-routes to END with a partial artifact + <code>budget_exhausted</code> flag.</p>
+            <p>Checkpoint every N=5 steps, configurable:</p>
+            <FlowList ordered={false} items={[
+              { title: "Persist state.", children: <>Persist full shared state to <code>graph_checkpoints</code> at the checkpoint boundary.</> },
+              { title: "Append the event.", children: <>Append <code>GraphCheckpointCreated</code> to <code>graph_events</code>, the append-only log.</> },
+              { title: "Commit recovery.", children: <>Await the durable checkpoint before dispatching the next node so the recovery point is committed.</> },
+              { title: "Tune N.", children: <>Low N causes write amplification, while high N increases replay cost on failure.</> },
+            ]} />
             <ul>
               <li>
                 <strong>Workflow lifecycle</strong>: Coordinates the supervisor loop, activity dispatch, checkpoint persistence, and graph-version pinning across process restarts. Long runs use continue-as-new before workflow history approaches configured limits.

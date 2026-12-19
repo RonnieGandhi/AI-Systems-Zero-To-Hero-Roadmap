@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -160,7 +160,16 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: payment retry. <strong>Step 1 (client sends):</strong> POST with an Idempotency-Key UUID. <strong>Step 2 (server check):</strong> look up the key in the idempotency store. <strong>Step 3 (first seen):</strong> process the payment and store the result keyed by the idempotency key. <strong>Step 4 (duplicate):</strong> return the cached result without re-charging. <strong>Step 5 (TTL):</strong> expire keys after 24h, and state the at-least-once plus idempotent consumer model.</p>
+          <p>A payment request and its retries follow the same idempotency key.</p>
+          <FlowList
+            items={[
+              { title: "Client sends", children: "POST with an Idempotency-Key UUID." },
+              { title: "Server check", children: "Look up the key in the idempotency store." },
+              { title: "First seen", children: "Process the payment and store the result keyed by the idempotency key." },
+              { title: "Duplicate", children: "Return the cached result without re-charging." },
+              { title: "TTL", children: "Expire keys after 24h, and state the at-least-once plus idempotent consumer model." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
           <h3>Idempotent handler skeleton</h3>
           <CodeBlock language="typescript" code={`async function chargePayment(idempotencyKey: string, amount: number) {

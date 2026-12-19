@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Active locks", calculation: "Given concurrent workflows", value: "1M" },
@@ -293,47 +293,54 @@ export const content: ProblemContent = {
           <AsciiDiagram diagram={architectureAscii} />
           <section>
             <h3>Approach 1: Single Redis Node (Fastest but Weakest)</h3>
-            <CodeBlock language="text" code={`ACQUIRE:
-  SET lock:{name} {owner_id} NX EX {ttl_seconds}
-  NX = only set if Not eXists (atomic), EX = expire after ttl_seconds
-  Returns "OK" if lock acquired, or nil if lock is already held by someone else
-
-RELEASE: (must be executed atomically using Lua script)
-  if redis.call("GET", KEYS[1]) == ARGV[1] then
-      return redis.call("DEL", KEYS[1])
-  else
-      return 0  -- not the lock holder, so abort deletion
-  end`} />
+            <p>Acquire the lock atomically:</p>
+            <CodeBlock language="redis" code={`SET lock:{name} {owner_id} NX EX {ttl_seconds}`} />
+            <p>
+              <code>NX</code> means only set if Not eXists (atomic), and <code>EX</code> means expire after <code>ttl_seconds</code>. Redis returns <code>&quot;OK&quot;</code> if the lock is acquired, or <code>nil</code> if the lock is already held by someone else.
+            </p>
+            <p>Release must be executed atomically using a Lua script:</p>
+            <CodeBlock language="lua" code={`if redis.call("GET", KEYS[1]) == ARGV[1] then
+    return redis.call("DEL", KEYS[1])
+else
+    return 0  -- not the lock holder, so abort deletion
+end`} />
           </section>
 
           <section>
             <h3>Approach 2: Redlock Algorithm (Distributed Redis Quorum)</h3>
-            <CodeBlock language="text" code={`Redlock Setup across 5 Independent Redis Nodes:
-1. Record initial start timestamp
-2. Attempt SET key uuid NX PX ttl on all 5 nodes, preferably in parallel to reduce elapsed time
-3. Count successful responses: if >= 3 nodes respond OK and elapsed time < TTL, lock is held
-4. If majority quorum is not reached, dispatch DEL commands to all 5 nodes immediately
-
-Fault Tolerance: Can still form a 3-node quorum after 2 host failures, assuming the remaining nodes are reachable and the algorithm's timing assumptions hold`} />
+            <p>Set up Redlock across 5 independent Redis nodes:</p>
+            <FlowList
+              items={[
+                { title: "Record initial start timestamp", children: "Capture the time before acquisition begins." },
+                { title: "Attempt acquisition on every node", children: "Attempt SET key uuid NX PX ttl on all 5 nodes, preferably in parallel to reduce elapsed time." },
+                { title: "Count successful responses", children: "If >= 3 nodes respond OK and elapsed time < TTL, the lock is held." },
+                { title: "Release after quorum failure", children: "If majority quorum is not reached, dispatch DEL commands to all 5 nodes immediately." },
+              ]}
+            />
+            <p>
+              <strong>Fault tolerance:</strong> Redlock can still form a 3-node quorum after 2 host failures, assuming the remaining nodes are reachable and the algorithm&apos;s timing assumptions hold.
+            </p>
           </section>
 
           <section>
             <h3>Approach 3: ZooKeeper-Based Lock (Strongest Consensus Correctness)</h3>
-            <CodeBlock language="text" code={`Lock path: /locks/resource-name/
-
-Algorithm:
-1. Create an ephemeral sequential znode under /locks/{resource}/
-2. Query all existing child znodes in the path
-3. If your znode owns the lowest sequence number, you hold the lock
-4. Otherwise, place an event watch on the znode with the next-lower sequence number
-5. When that watched znode is deleted, receive event notification and recheck sequence
-6. To release: delete your assigned znode
-7. If client process crashes: ZooKeeper session expires and auto-deletes the ephemeral znode`} />
+            <p>The lock path is <code>/locks/resource-name/</code>.</p>
+            <FlowList
+              items={[
+                { title: "Create", children: "Create an ephemeral sequential znode under /locks/{resource}/." },
+                { title: "Query", children: "Query all existing child znodes in the path." },
+                { title: "Check ownership", children: "If your znode owns the lowest sequence number, you hold the lock." },
+                { title: "Watch", children: "Otherwise, place an event watch on the znode with the next-lower sequence number." },
+                { title: "Recheck", children: "When that watched znode is deleted, receive event notification and recheck sequence." },
+                { title: "Release", children: "Delete your assigned znode." },
+                { title: "Recover from a crash", children: "If the client process crashes, the ZooKeeper session expires and auto-deletes the ephemeral znode." },
+              ]}
+            />
           </section>
 
           <section>
             <h3>Approach 4: etcd-Based Lock (Modern Raft Alternative)</h3>
-            <CodeBlock language="text" code={`// Grant a 30-second TTL lease
+            <CodeBlock language="go" code={`// Grant a 30-second TTL lease
 lease, _ := client.Grant(ctx, 30)
 
 // Put key with lease attachment, which auto-expires if heartbeats cease
@@ -368,20 +375,27 @@ _, err := client.Put(ctx, "/locks/resource", "owner-id", clientv3.WithLease(leas
             <p>
               When the token source is strictly ordered and the protected storage engine enforces it, fencing tokens protect against stale writes during timing anomalies. Without storage enforcement, a stale lock holder whose lease expired during a pause can still issue corrupting writes to persistent storage.
             </p>
-            <CodeBlock language="text" code={`Execution Without Fencing Tokens:
-  1. Client A acquires lock with 30s TTL
-  2. Client A enters a 60s stop the world garbage collection pause
-  3. Lock TTL expires at T=30s
-  4. Client B acquires the released lock and writes updated state to storage
-  5. Client A wakes up, mistakenly believes it still holds the lock, and overwrites Client B's update
-
-Execution With Fencing Tokens:
-  1. Lock service issues monotonic fencing token 33 to Client A
-  2. Client A pauses, and the lock expires at T=30s
-  3. Client B acquires lock and receives monotonic fencing token 34
-  4. Client B writes to storage with token 34, causing storage to record last_seen_token = 34
-  5. Client A wakes up and attempts to write with token 33
-  6. Storage server evaluates token (33 <= 34) and rejects Client A's stale write`} />
+            <h4>Execution without fencing tokens</h4>
+            <FlowList
+              items={[
+                { title: "Client A acquires", children: "Client A acquires a lock with 30s TTL." },
+                { title: "Client A pauses", children: "Client A enters a 60s stop the world garbage collection pause." },
+                { title: "The lease expires", children: "The lock TTL expires at T=30s." },
+                { title: "Client B writes", children: "Client B acquires the released lock and writes updated state to storage." },
+                { title: "Client A overwrites", children: "Client A wakes up, mistakenly believes it still holds the lock, and overwrites Client B's update." },
+              ]}
+            />
+            <h4>Execution with fencing tokens</h4>
+            <FlowList
+              items={[
+                { title: "Token 33", children: "The lock service issues monotonic fencing token 33 to Client A." },
+                { title: "The lease expires", children: "Client A pauses, and the lock expires at T=30s." },
+                { title: "Token 34", children: "Client B acquires the lock and receives monotonic fencing token 34." },
+                { title: "Client B writes", children: "Client B writes to storage with token 34, causing storage to record last_seen_token = 34." },
+                { title: "Client A resumes", children: "Client A wakes up and attempts to write with token 33." },
+                { title: "Storage rejects the stale write", children: "The storage server evaluates token (33 <= 34) and rejects Client A's stale write." },
+              ]}
+            />
           </section>
 
           <section>
@@ -470,9 +484,14 @@ export interface DistributedLockManagement {
           <p>Lock storage models span lightweight Redis lease keys, hierarchical ZooKeeper sequential nodes, and monotonically tracked storage-tier fencing tokens.</p>
           <section>
             <h3>Redis Lock Entry</h3>
-            <CodeBlock language="text" code={`Key:    lock:{resource_name}
-Value:  {owner_id}:{uuid_token}    // identifies verified owner and token
-TTL:    30 seconds (configured lease window)`} />
+            <ContentTable
+              headers={["Field", "Value"]}
+              rows={[
+                { field: "Key", value: "lock:{resource_name}" },
+                { field: "Value", value: "{owner_id}:{uuid_token} — identifies verified owner and token" },
+                { field: "TTL", value: "30 seconds (configured lease window)" },
+              ]}
+            />
           </section>
 
           <section>
@@ -510,19 +529,26 @@ WHERE user_id = 'user_123'
             <p>
               A distributed lock with a lease duration cannot guarantee mutual exclusion if a client experiences an unexpected delay, such as a major garbage collection pause, network freeze, or process paging. If the lease expires while the client is paused, another client acquires the lock, resulting in dual active writers.
             </p>
-            <CodeBlock language="text" code={`Scenario:
-1. Client A acquires lock (TTL = 30s)
-2. Client A enters a long garbage collection pause (60s)
-3. Lock auto-expires at 30s due to lease expiration
-4. Client B acquires the same lock
-5. Client A wakes up and assumes it still holds valid lease ownership
-6. Both Client A and Client B concurrently write to the shared resource, causing silent data corruption
-
-Solution: Monotonically Increasing Fencing Tokens
-  T=0:   Client A acquires lock with fencing_token = 33
-  T=31:  Client B acquires lock with fencing_token = 34
-  T=60:  Client A resumes and issues write with fencing_token = 33
-  Storage engine validation: fencing_token 33 < last_seen 34 (write rejected)`} />
+            <FlowList
+              items={[
+                { title: "Client A acquires", children: "Client A acquires the lock with TTL = 30s." },
+                { title: "Client A pauses", children: "Client A enters a long garbage collection pause (60s)." },
+                { title: "The lease expires", children: "The lock auto-expires at 30s due to lease expiration." },
+                { title: "Client B acquires", children: "Client B acquires the same lock." },
+                { title: "Client A resumes", children: "Client A wakes up and assumes it still holds valid lease ownership." },
+                { title: "Both clients write", children: "Both Client A and Client B concurrently write to the shared resource, causing silent data corruption." },
+              ]}
+            />
+            <h4>Solution: monotonically increasing fencing tokens</h4>
+            <ContentTable
+              headers={["Time", "Event"]}
+              rows={[
+                { time: "T=0", event: "Client A acquires lock with fencing_token = 33" },
+                { time: "T=31", event: "Client B acquires lock with fencing_token = 34" },
+                { time: "T=60", event: "Client A resumes and issues write with fencing_token = 33" },
+                { time: "Storage engine validation", event: "fencing_token 33 < last_seen 34 (write rejected)" },
+              ]}
+            />
           </section>
 
           <ContentTable headers={["Concern", "Solution"]} rows={faultToleranceRows} />
@@ -555,10 +581,9 @@ Solution: Monotonically Increasing Fencing Tokens
             <p>
               Redlock quorum coordination, lease extension, and lock acquisition ordering can help reduce deadlocks and contention during long running background tasks, but Redlock does not provide consensus semantics.
             </p>
-            <CodeBlock language="text" code={`Lock acquired with TTL = 30s
-Background thread: Every 10s, extend lock lease by 30s
-If holder crashes: heartbeat thread terminates and the lock expires naturally
-(Redisson implements this pattern as RLock)`} />
+            <p>
+              The lock is acquired with <code>TTL = 30s</code>. A background thread extends the lock lease by 30s every 10s. If the holder crashes, the heartbeat thread terminates and the lock expires naturally. Redisson implements this pattern as <code>RLock</code>.
+            </p>
           </section>
 
           <section>
@@ -576,15 +601,13 @@ If holder crashes: heartbeat thread terminates and the lock expires naturally
             <p>
               A distributed semaphore generalizes locks by allowing up to N concurrent leaseholders rather than restricting access to a single client. In ZooKeeper, clients acquire a permit only if the total count of active child nodes remains strictly below N. In Redis, permit acquisition must use an atomic check and decrement, together with an owner token and lease cleanup so a crashed holder cannot permanently consume a permit.
             </p>
-            <CodeBlock language="redis" code={`ACQUIRE:
-  Atomically verify available_permits > 0, then decrement available_permits
-  Store an owner token with a lease for the acquired permit
-
-RELEASE:
-  Validate the owner token, then increment available_permits
-
-Recovery:
-  Expired permit leases are reclaimed so crashed holders do not leak capacity`} />
+            <FlowList
+              items={[
+                { title: "Acquire", children: "Atomically verify available_permits > 0, then decrement available_permits. Store an owner token with a lease for the acquired permit." },
+                { title: "Release", children: "Validate the owner token, then increment available_permits." },
+                { title: "Recovery", children: "Expired permit leases are reclaimed so crashed holders do not leak capacity." },
+              ]}
+            />
           </section>
 
           <section>
@@ -698,70 +721,91 @@ Recovery:
 
           <section>
             <h3>Redlock Algorithm: Step-by-Step</h3>
-            <CodeBlock language="text" code={`Lock acquisition for resource "inventory:item-42":
-  1. Generate identifiers:
-     lock_key = "lock:inventory:item-42"
-     owner_id = UUID "abc-123"
-     ttl = 10000ms
-
-  2. Request acquisition across all 5 independent Redis nodes in parallel:
-     SET lock_key abc-123 NX PX 10000
-
-  3. Evaluate quorum:
-     3 out of 5 instances respond OK (majority quorum achieved)
-
-  4. Compute validity window:
-     elapsed = 50ms
-     validity = ttl - elapsed - clock_drift_bound
-     validity > 0: LOCK ACQUIRED (lease valid for remaining validity window)`} />
+            <p>For lock acquisition on resource <code>inventory:item-42</code>:</p>
+            <FlowList
+              items={[
+                {
+                  title: "Generate identifiers",
+                  children: <><code>lock_key = &quot;lock:inventory:item-42&quot;</code>; <code>owner_id = UUID &quot;abc-123&quot;</code>; <code>ttl = 10000ms</code>.</>,
+                },
+                {
+                  title: "Request acquisition across all 5 independent Redis nodes in parallel",
+                  children: <code>SET lock_key abc-123 NX PX 10000</code>,
+                },
+                {
+                  title: "Evaluate quorum",
+                  children: "3 out of 5 instances respond OK (majority quorum achieved).",
+                },
+                {
+                  title: "Compute validity window",
+                  children: <>With <code>elapsed = 50ms</code>, compute the validity below. If <code>validity &gt; 0</code>, the lock is acquired and the lease is valid for the remaining validity window.</>,
+                },
+              ]}
+            />
+            <Formula>{String.raw`\text{validity} = \text{ttl} - \text{elapsed} - \text{clock\_drift\_bound}`}</Formula>
           </section>
 
           <section>
-            <h3>ZooKeeper Lock: Why It's Stronger (and Slower)</h3>
-            <CodeBlock language="text" code={`Why ZooKeeper provides strict correctness:
-  - ZAB consensus: CREATE operations are linearizable, ensuring total order guarantees
-  - Ephemeral nodes: if a client crashes, the session expires, the znode is deleted, and the lock releases automatically
-  - Heartbeat-driven liveness: session keepalive heartbeats replace fragile wall-clock TTLs
-  - Monotonic ordering: avoids clock drift issues by relying on zxid logical sequence counters
-
-Operational Latency:
-  Acquire: 2 ZooKeeper round-trips (~15-20ms)
-  Release: 1 ZooKeeper round-trip (~5-10ms)
-  Compare: Redis SET NX in-memory command (~0.5ms)`} />
+            <h3>ZooKeeper Lock: Why It&apos;s Stronger (and Slower)</h3>
+            <p>ZooKeeper provides strict correctness through four properties:</p>
+            <ul>
+              <li><strong>ZAB consensus</strong>: CREATE operations are linearizable, ensuring total order guarantees.</li>
+              <li><strong>Ephemeral nodes</strong>: If a client crashes, the session expires, the znode is deleted, and the lock releases automatically.</li>
+              <li><strong>Heartbeat-driven liveness</strong>: Session keepalive heartbeats replace fragile wall-clock TTLs.</li>
+              <li><strong>Monotonic ordering</strong>: ZooKeeper avoids clock drift issues by relying on zxid logical sequence counters.</li>
+            </ul>
+            <ContentTable
+              headers={["Operation", "Round-trips and latency"]}
+              rows={[
+                { operation: "Acquire", latency: "2 ZooKeeper round-trips (~15-20ms)" },
+                { operation: "Release", latency: "1 ZooKeeper round-trip (~5-10ms)" },
+                { operation: "Compare: Redis SET NX in-memory command", latency: "~0.5ms" },
+              ]}
+            />
           </section>
 
           <section>
             <h3>Lock Renewal: The Watchdog Pattern</h3>
-            <CodeBlock language="text" code={`main_thread:
-  lock = acquire("resource-X", owner_id, ttl=30s)
-  watchdog = start_renewal_thread(lock, renewal_interval=10s)
-  do_critical_work()  // may take 45 seconds
-  watchdog.stop()
-  lock.release()
+            <CodeBlock language="python" code={`# main_thread
+lock = acquire("resource-X", owner_id, ttl="30s")
+watchdog = start_renewal_thread(lock, renewal_interval="10s")
+do_critical_work()  # may take 45 seconds
+watchdog.stop()
+lock.release()
 
-renewal_thread (runs every 10 seconds):
-  success = extend_lock(lock.key, lock.lockToken, new_ttl=30s)
-  if not success: signal_main_thread_to_abort()`} />
+# renewal_thread (runs every 10 seconds)
+success = extend_lock(lock.key, lock.lockToken, new_ttl="30s")
+if not success:
+    signal_main_thread_to_abort()`} />
           </section>
 
           <section>
             <h3>Decision Tree: When to Use Each Approach</h3>
-            <CodeBlock language="text" code={`1. Is absolute correctness required (such as financial transactions or inventory decrement)?
-   - YES: Choose ZooKeeper or etcd with monotonic fencing tokens.
-   - NO: Proceed to step 2.
-
-2. Is ultra low latency critical (< 1ms)?
-   - YES: Choose Single Redis SET NX (acceptable if underlying operations are idempotent).
-   - NO: Proceed to step 3.
-
-3. Is losing lock state during Redis master failover acceptable?
-   - YES: A single Redis SET NX lock can be used when duplicate execution is acceptable.
-   - NO: Use a consensus-backed coordination system such as ZooKeeper or etcd, because Redlock provides fault tolerance under its timing assumptions rather than consensus semantics.
-
-Summary Guide:
-   - Non-critical deduplication: Single Redis instance without fencing tokens
-   - Database mutation protection: ZooKeeper or etcd with storage enforced fencing
-   - Financial ledgers and stateful resources: ZooKeeper or etcd with end to end fencing enforced by the storage layer`} />
+            <FlowList
+              items={[
+                {
+                  title: "Is absolute correctness required (such as financial transactions or inventory decrement)?",
+                  children: "YES: Choose ZooKeeper or etcd with monotonic fencing tokens. NO: Proceed to step 2.",
+                },
+                {
+                  title: "Is ultra low latency critical (< 1ms)?",
+                  children: "YES: Choose Single Redis SET NX (acceptable if underlying operations are idempotent). NO: Proceed to step 3.",
+                },
+                {
+                  title: "Is losing lock state during Redis master failover acceptable?",
+                  children: "YES: A single Redis SET NX lock can be used when duplicate execution is acceptable. NO: Use a consensus-backed coordination system such as ZooKeeper or etcd, because Redlock provides fault tolerance under its timing assumptions rather than consensus semantics.",
+                },
+              ]}
+            />
+            <ContentTable
+              caption="Summary guide"
+              headers={["Workload", "Approach"]}
+              rows={[
+                { workload: "Non-critical deduplication", approach: "Single Redis instance without fencing tokens" },
+                { workload: "Database mutation protection", approach: "ZooKeeper or etcd with storage enforced fencing" },
+                { workload: "Financial ledgers and stateful resources", approach: "ZooKeeper or etcd with end to end fencing enforced by the storage layer" },
+              ]}
+            />
           </section>
         </div>
       ),

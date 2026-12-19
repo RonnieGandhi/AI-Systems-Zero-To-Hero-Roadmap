@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Total venues", calculation: "Given (assumption documented in value)", value: "100M" },
@@ -77,26 +77,33 @@ CREATE TABLE tips (
     upvote_count INT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );`;
 
-const kafkaEventDesign = `Topic: checkin-events
-  Partitions: 32
-  Partition key: user_id (keeps a user's check-ins ordered for idempotency)
-  Retention: 7 days
-  Replication factor: 3, min.insync.replicas: 2
-
-Producer: Check-in Service after PostgreSQL INSERT (sync path returns 201 first)
-  Event: { event_id, checkin_id, user_id, venue_id, lat, lng, shout, visibility, timestamp }
-
-Consumer groups:
-  1. feed-writer: LPUSH friend_feed:{friend_id} for visible check-ins
-  2. mayorship: ZINCRBY mayor:{venue_id} (atomic, tie-break by timestamp)
-  3. venue-stats: INCR venue checkin_count in Redis
-  4. trending: ZINCRBY trending:{city} (1-hour sliding window)
-  5. recommendations: update user preference vector
-  6. notifications: push "Alice checked in at Tartine"
-
-Sync path: validate → anti-fraud → Postgres INSERT → 201 (< 200ms)
-Async path: gamification, feeds, and trending via idempotent consumers
-DLQ: checkin-events-dlq; alert when mayorship consumer lag > 5 min`;
+const kafkaEventDesign = `topic: checkin-events
+partitions: 32
+partition_key: user_id # Keeps a user's check-ins ordered for idempotency
+retention: 7 days
+replication_factor: 3
+min.insync.replicas: 2
+producer: Check-in Service after PostgreSQL INSERT; sync path returns 201 first
+event:
+  - event_id
+  - checkin_id
+  - user_id
+  - venue_id
+  - lat
+  - lng
+  - shout
+  - visibility
+  - timestamp
+consumer_groups:
+  feed-writer: LPUSH friend_feed:{friend_id} for visible check-ins
+  mayorship: ZINCRBY mayor:{venue_id} (atomic, tie-break by timestamp)
+  venue-stats: INCR venue checkin_count in Redis
+  trending: ZINCRBY trending:{city} (1-hour sliding window)
+  recommendations: update user preference vector
+  notifications: push "Alice checked in at Tartine"
+sync_path: validate → anti-fraud → Postgres INSERT → 201 (< 200ms)
+async_path: gamification, feeds, and trending via idempotent consumers
+dlq: checkin-events-dlq; alert when mayorship consumer lag > 5 min`;
 
 export const content: ProblemContent = {
   slug: "56-foursquare-checkins",
@@ -295,8 +302,8 @@ export const content: ProblemContent = {
             <li><strong>Tips</strong>: Users leave short tips/reviews</li>
             <li><strong>Lists</strong>: Curated venue lists</li>
             <li><strong>Friends</strong>: Social layer: see where friends checked in</li>
-            <li><strong>Mayorships</strong>: Most frequent check-in at a venue earns "Mayor" status</li>
-            <li><strong>Trending</strong>: Show what's trending nearby right now</li>
+            <li><strong>Mayorships</strong>: Most frequent check-in at a venue earns &quot;Mayor&quot; status</li>
+            <li><strong>Trending</strong>: Show what&apos;s trending nearby right now</li>
             <li><strong>Explore feed</strong>: Discovery feed of nearby popular/new venues</li>
           </ul>
         </>
@@ -311,7 +318,7 @@ export const content: ProblemContent = {
           <p>Check-in under a few hundred ms and nearby search under 500ms. Spatial queries are the core.</p>
           <ul>
             <li><strong>Low Latency</strong>: Nearby venue search in &lt; 200 ms; recommendations in &lt; 500 ms</li>
-            <li><strong>Location Accuracy</strong>: Relevant to user's exact location</li>
+            <li><strong>Location Accuracy</strong>: Relevant to user&apos;s exact location</li>
             <li><strong>Scalability</strong>: 100M+ venues, 50M+ MAU, 10M+ check-ins/day</li>
             <li><strong>Freshness</strong>: New venues appear in minutes and counts update in real-time</li>
             <li><strong>Personalization</strong>: Recommendations improve with history</li>
@@ -360,49 +367,46 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>Venue Discovery: Nearby Search</h3>
-            <CodeBlock language="text" code={`Approach 1: PostGIS spatial query
-  Accurate, supports complex filters. DB query per request → may not handle 10K QPS.
-
-Approach 2: Elasticsearch geo query ⭐
-  Full-text + geo + filtering in one query. Handles 10K+ QPS.
-
-Recommended: Elasticsearch for user-facing search; PostGIS for admin queries`} />
+            <ContentTable
+              headers={["Approach", "Trade-off"]}
+              rows={[
+                { Approach: "PostGIS spatial query", "Trade-off": "Accurate, supports complex filters. DB query per request → may not handle 10K QPS." },
+                { Approach: "Elasticsearch geo query ⭐", "Trade-off": "Full-text + geo + filtering in one query. Handles 10K+ QPS." },
+              ]}
+            />
+            <p><strong>Recommended:</strong> Elasticsearch for user-facing search; PostGIS for admin queries.</p>
           </section>
           <section>
             <h3>Check-in Flow and Kafka Event Pipeline</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
           <section>
             <h3>Recommendation Service: Personalized Venue Discovery</h3>
-            <CodeBlock language="text" code={`Recommendation signals:
-  1. User Profile Vector (cuisine, price, time preferences)
-  2. Collaborative Filtering
-  3. Context-Aware: time of day, day of week, weather
-  4. Venue Quality: rating, check-in count, tip sentiment
-
-ML Architecture:
-  Offline: Spark computes user/venue embeddings (128-dim) nightly
-  Online: candidates from ES geo query → score = dot_product x recency x distance x context
-  Cache in Redis (TTL: 15 min). Latency budget: ~100 ms total.`} />
+            <p>Recommendation signals:</p>
+            <ol>
+              <li>User Profile Vector (cuisine, price, time preferences)</li>
+              <li>Collaborative Filtering</li>
+              <li>Context-Aware: time of day, day of week, weather</li>
+              <li>Venue Quality: rating, check-in count, tip sentiment</li>
+            </ol>
+            <p>ML Architecture:</p>
+            <ul>
+              <li><strong>Offline</strong>: Spark computes user/venue embeddings (128-dim) nightly</li>
+              <li><strong>Online</strong>: take candidates from the ES geo query, then calculate score = dot_product x recency x distance x context</li>
+              <li>Cache in Redis (TTL: 15 min). Latency budget: ~100 ms total.</li>
+            </ul>
           </section>
           <section>
             <h3>Mayorship: Race Conditions and Tie-Breaking</h3>
-            <CodeBlock language="text" code={`"Mayor" = user with most check-ins at a venue in the last 60 days
-
-Redis: mayor:{venue_id} → Sorted Set { user_id: checkin_count_60d }
-
-On check-in (async consumer):
-  ZINCRBY mayor:{venue_id} 1 {user_id}
-  current_mayor = ZREVRANGE mayor:{venue_id} 0 0
-  if user_id == current_mayor → notify "You're the new mayor!"
-
-Race: two users tie at same count → tie-break by earliest check-in timestamp
-  (store score as count * 1e10 - timestamp for lexicographic ordering)
-
-Daily cron: recompute from PostgreSQL for venues with disputed mayorships
-  (handles Redis eviction or consumer lag > 24h)
-
-Stale mayor window: if no check-in for 60 days, mayorship expires`} />
+            <p><strong>&quot;Mayor&quot;</strong> = user with most check-ins at a venue in the last 60 days.</p>
+            <p><strong>Redis</strong>: <code>mayor:{"{venue_id}"}</code> is a Sorted Set containing <code>{"{ user_id: checkin_count_60d }"}</code></p>
+            <p>On check-in (async consumer):</p>
+            <CodeBlock language="bash" code={`ZINCRBY mayor:{venue_id} 1 {user_id}
+ZREVRANGE mayor:{venue_id} 0 0`} />
+            <p>If <code>user_id == current_mayor</code>, notify &quot;You&apos;re the new mayor!&quot;</p>
+            <p><strong>Race</strong>: when two users tie at the same count, break the tie by earliest check-in timestamp (store score as <code>count * 1e10 - timestamp</code> for lexicographic ordering).</p>
+            <p><strong>Daily cron</strong>: recompute from PostgreSQL for venues with disputed mayorships (handles Redis eviction or consumer lag &gt; 24h).</p>
+            <p><strong>Stale mayor window</strong>: if no check-in for 60 days, mayorship expires.</p>
           </section>
         </div>
       ),
@@ -421,7 +425,7 @@ Stale mayor window: if no check-in for 60 days, mayorship expires`} />
           <section><h3>Search Nearby Venues</h3><CodeBlock language="http" code={searchVenues} /></section>
           <section><h3>Get Explore Recommendations</h3><CodeBlock language="http" code={explore} /></section>
           <section><h3>Add Tip</h3><CodeBlock language="http" code={addTip} /></section>
-          <section><h3>Get Friends' Recent Check-ins</h3><CodeBlock language="http" code={friendFeed} /></section>
+          <section><h3>Get Friends&apos; Recent Check-ins</h3><CodeBlock language="http" code={friendFeed} /></section>
         </div>
       ),
     },
@@ -434,12 +438,17 @@ Stale mayor window: if no check-in for 60 days, mayorship expires`} />
           <section><h3>PostgreSQL + PostGIS</h3><CodeBlock language="sql" code={pgSchema} /></section>
           <section>
             <h3>Redis: Caches and Real-time</h3>
-            <CodeBlock language="text" code={`mayor:{venue_id} → Sorted Set { user_id: count }
-venue:{venue_id} → Hash { name, category, rating, lat, lng }
-recs:{user_id}:{geohash} → List of venue_ids (TTL: 900)
-trending:{city} → Sorted Set { venue_id: check-in count in last hour }
-user_emb:{user_id} → Binary (128-dim float32 vector)
-friend_feed:{user_id} → List of recent friend check-in IDs`} />
+            <ContentTable
+              headers={["Key", "Data structure and value"]}
+              rows={[
+                { Key: "mayor:{venue_id}", "Data structure and value": "Sorted Set { user_id: count }" },
+                { Key: "venue:{venue_id}", "Data structure and value": "Hash { name, category, rating, lat, lng }" },
+                { Key: "recs:{user_id}:{geohash}", "Data structure and value": "List of venue_ids (TTL: 900)" },
+                { Key: "trending:{city}", "Data structure and value": "Sorted Set { venue_id: check-in count in last hour }" },
+                { Key: "user_emb:{user_id}", "Data structure and value": "Binary (128-dim float32 vector)" },
+                { Key: "friend_feed:{user_id}", "Data structure and value": "List of recent friend check-in IDs" },
+              ]}
+            />
           </section>
         </div>
       ),
@@ -474,21 +483,24 @@ friend_feed:{user_id} → List of recent friend check-in IDs`} />
               Offline ML dedup merges candidates before they pollute search ranking, and mayorship and trending keys must
               point at canonical <code>venue_id</code> or counts split across duplicates.
             </p>
-            <CodeBlock language="text" code={`Dedup pipeline:
-  1. Normalize name (lowercase, punctuation, abbreviations)
-  2. Geo-cluster within 50m
-  3. Name similarity (Jaccard/edit distance)
-  4. Category match
-  5. ML model: combine features → P(same_venue)
-  6. P > 0.85 → auto-merge; 0.5-0.85 → human review`} />
+            <FlowList items={[
+              { title: "Normalize name", children: "Lowercase, punctuation, abbreviations." },
+              { title: "Geo-cluster", children: "Group candidates within 50m." },
+              { title: "Name similarity", children: "Compare Jaccard/edit distance." },
+              { title: "Category match", children: "Check that venue categories agree." },
+              { title: "ML model", children: "Combine features → P(same_venue)." },
+              { title: "Decision", children: "P > 0.85 → auto-merge; 0.5-0.85 → human review." },
+            ]} />
           </section>
           <section>
             <h3>Privacy-Preserving Location History</h3>
-            <CodeBlock language="text" code={`1. Store venue_id, not raw GPS (venue location is public)
-2. Check-in aging: after 2 years, remove specific timestamps
-3. Embeddings are irreversible
-4. Friend visibility: server-side filtering
-5. GDPR export/delete cascades to all data`} />
+            <ol>
+              <li>Store <code>venue_id</code>, not raw GPS (venue location is public)</li>
+              <li>Check-in aging: after 2 years, remove specific timestamps</li>
+              <li>Embeddings are irreversible</li>
+              <li>Friend visibility: server-side filtering</li>
+              <li>GDPR export/delete cascades to all data</li>
+            </ol>
           </section>
 
           <section>
@@ -530,13 +542,15 @@ friend_feed:{user_id} → List of recent friend check-in IDs`} />
           </section>
           <section>
             <h3>PostgreSQL vs DynamoDB vs Cassandra for Check-ins</h3>
-            <CodeBlock language="text" code={`PostgreSQL ✓: ACID for check-in + tip in one txn, PostGIS geo queries,
-  rich analytics JOINs, ~115 writes/sec (trivial at this scale)
-DynamoDB: 25-item transaction limit, no JOINs, cost adds up for geo queries
-Cassandra: Overkill for 115 writes/sec, no multi-row transactions
-
-At Foursquare scale (~10M check-ins/day): PostgreSQL is correct.
-Scale path: read replicas for analytics, ES for search, Redis for hot counts.`} />
+            <ContentTable
+              headers={["Database", "Assessment"]}
+              rows={[
+                { Database: "PostgreSQL ✓", Assessment: "ACID for check-in + tip in one txn, PostGIS geo queries, rich analytics JOINs, ~115 writes/sec (trivial at this scale)" },
+                { Database: "DynamoDB", Assessment: "25-item transaction limit, no JOINs, cost adds up for geo queries" },
+                { Database: "Cassandra", Assessment: "Overkill for 115 writes/sec, no multi-row transactions" },
+              ]}
+            />
+            <p>At Foursquare scale (~10M check-ins/day): PostgreSQL is correct. Scale path: read replicas for analytics, ES for search, Redis for hot counts.</p>
           </section>
           <section>
             <h3>Elasticsearch vs PostGIS for Venue Search</h3>

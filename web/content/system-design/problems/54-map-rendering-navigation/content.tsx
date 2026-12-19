@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import Link from "@/components/link";
@@ -15,11 +15,7 @@ const capacityRows = [
   { "Metric": "Road graph (global)", "Calculation": "Nodes and edges representation", "Value": "~2B nodes, ~5B edges" }
 ];
 
-const tileIoEstCode = `I/O Estimations:
-1. Map tile bandwidth:
-   - 2M tile requests/sec x 10 KB avg vector tile size = 20 GB/s egress bandwidth (handled by CDNs).
-2. Traffic telemetry data ingest:
-   - 10M GPS updates/sec x 100 bytes/update = 1 GB/s ingress. Kafka handles this with dynamic partitioning.`;
+
 
 const getTilesCode = `GET /api/v1/tiles/{z}/{x}/{y}.mvt
 Headers:
@@ -90,27 +86,38 @@ CREATE TABLE road_nodes (
 CREATE INDEX idx_road_nodes_geom ON road_nodes USING GIST(geometry);`;
 
 const redisCacheCode = `# Segment Congestion speeds (stale in 120s)
-Key: traffic:{segment_id} -> Hash { avg_speed, congestion_level, updated_at }
+"traffic:{segment_id}":
+  type: Hash
+  value: "{ avg_speed, congestion_level, updated_at }"
 
 # Popular geocoding locations (stale in 24 hours)
-Key: geocode:{address_hash} -> JSON { lat, lng, formatted_address }`;
+"geocode:{address_hash}":
+  type: JSON
+  value: "{ lat, lng, formatted_address }"`;
 
-const kafkaEventDesign = `Topics:
-  traffic-telemetry: partition key: device_id (GPS pings from navigation clients)
-  incident-reports: partition key: road_segment_id
-  Partitions: 128; Retention: 24 hours; RF=3
+const kafkaEventDesign = `topics:
+  traffic-telemetry:
+    partition_key: device_id  # GPS pings from navigation clients
+    partitions: 128
+    retention: 24 hours
+    replication.factor: 3
+  incident-reports:
+    partition_key: road_segment_id
+    partitions: 128
+    retention: 24 hours
+    replication.factor: 3
 
-Producer events:
-  traffic-telemetry: { device_id, lat, lng, speed_mps, heading, timestamp }
-  incident-reports: { segment_id, type, severity, reporter_id, timestamp }
+producer_events:
+  traffic-telemetry: "{ device_id, lat, lng, speed_mps, heading, timestamp }"
+  incident-reports: "{ segment_id, type, severity, reporter_id, timestamp }"
 
-Consumer groups:
-  1. traffic-flink: HMM map-match -> aggregate speed per segment -> Redis traffic:{segment_id}
-  2. tile-regenerator: trigger traffic overlay tile regen every 60s
-  3. routing-updater: push congestion weights to Contraction Hierarchies index
+consumer_groups:
+  traffic-flink: HMM map-match -> aggregate speed per segment -> Redis traffic:{segment_id}
+  tile-regenerator: trigger traffic overlay tile regen every 60s
+  routing-updater: push congestion weights to Contraction Hierarchies index
 
-Read path: Routing Service reads Redis segment speeds for real-time edge weights.
-DLQ: traffic-telemetry-dlq, alerting when Flink lag exceeds 90 seconds.`;
+read_path: Routing Service reads Redis segment speeds for real-time edge weights.
+dlq: traffic-telemetry-dlq, alerting when Flink lag exceeds 90 seconds.`;
 
 export const content: ProblemContent = {
   slug: "54-map-rendering-navigation",
@@ -362,7 +369,11 @@ export const content: ProblemContent = {
         <div className="stack-md">
           <p>Tile pyramid storage and routing graph size for your coverage area drive CDN and server memory. At 2M tile requests/sec, CDN hit ratio is the headline metric, because a 1% miss rate can overwhelm origin capacity. Run zoom-level math before sizing SSD edge caches.</p>
           <CapacityTable rows={capacityRows} />
-          <CodeBlock language="text" code={tileIoEstCode} />
+          <h4>I/O Estimations</h4>
+          <FormulaList items={[
+            { label: "Map tile bandwidth (handled by CDNs)", formula: String.raw`2\mathrm{M\ tile\ requests/sec} \times 10\ \mathrm{KB\ avg\ vector\ tile\ size} = 20\ \mathrm{GB/s\ egress\ bandwidth}` },
+            { label: "Traffic telemetry data ingest (Kafka with dynamic partitioning)", formula: String.raw`10\mathrm{M\ GPS\ updates/sec} \times 100\ \mathrm{bytes/update} = 1\ \mathrm{GB/s\ ingress}` },
+          ]} />
         </div>
       ),
     },
@@ -450,7 +461,7 @@ export const content: ProblemContent = {
           <section>
             <h3>Event Bus Design (Kafka)</h3>
             <p>Traffic telemetry and incident reports publish to partitioned Kafka topics, driving stream aggregation in Flink and edge speed updates in Redis.</p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -487,7 +498,7 @@ export const content: ProblemContent = {
 
           <section>
             <h3>Redis Transient Caching Structure</h3>
-            <CodeBlock language="text" code={redisCacheCode} />
+            <CodeBlock language="yaml" code={redisCacheCode} />
           </section>
 
           <section>
@@ -547,7 +558,7 @@ export const content: ProblemContent = {
             <h3>1. Polyline Delta Compression</h3>
             <p>
               Sending raw arrays of floats for a long route (e.g. 5,000 lat/lng coordinates from SF to LA) would consume ~200 KB.
-              Google's <strong>Encoded Polyline Algorithm</strong> uses delta compression (only encoding small variations from the previous point)
+              Google&apos;s <strong>Encoded Polyline Algorithm</strong> uses delta compression (only encoding small variations from the previous point)
               and base64-like character sets. This reduces the route coordinates footprint to ~15 KB (a 13x reduction), saving massive mobile data.
             </p>
           </section>
@@ -582,7 +593,7 @@ export const content: ProblemContent = {
               <li>Separate tile serving (CDN-cached vector MVT pyramids) from routing (graph-based pathfinding), because they have different latency and storage profiles.</li>
               <li>Serve map tiles as vector MVT bundles at zoom levels 0 to 18, cached at the CDN edge so clients render locally to conserve bandwidth compared to raster PNGs.</li>
               <li>Preprocess road networks with Contraction Hierarchies offline so A* queries on mobile complete in &lt;50ms on a simplified local graph.</li>
-              <li>Compress route polylines with Google's encoded polyline algorithm: 5000 coordinates shrink from ~200 KB to ~15 KB (a 13x reduction).</li>
+              <li>Compress route polylines with Google&apos;s encoded polyline algorithm: 5000 coordinates shrink from ~200 KB to ~15 KB (a 13x reduction).</li>
               <li>Support offline city packs: pre-fetch zoom 0 to 16 tiles, simplified road graphs, and local POI SQLite databases (~700 MB per city).</li>
               <li>Apply tile cache invalidation by versioning tile sets, pushing delta updates weekly rather than re-downloading full packs.</li>
               <li>Quantify tile storage: global coverage across zoom 0 to 18 comprises billions of tiles, so only pre-render and cache tiles within the active viewport and immediate buffer.</li>

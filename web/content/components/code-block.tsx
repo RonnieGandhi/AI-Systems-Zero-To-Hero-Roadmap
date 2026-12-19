@@ -21,6 +21,7 @@ import "prismjs/components/prism-javascript";
 import "prismjs/components/prism-typescript";
 import "prismjs/components/prism-jsx";
 import "prismjs/components/prism-tsx";
+import "prismjs/components/prism-protobuf";
 
 type Props = {
   language?: string;
@@ -45,7 +46,8 @@ export function CodeBlock({ language, code, hideHeader }: Props) {
     }
   };
 
-  // If the language is text/txt or not specified, render like other normal text!
+  // Text blocks are reserved for aligned layouts, byte formats, mappings, and
+  // raw examples. Prose should use ordinary article elements or ProseBlock.
   if (!language || language === "text" || language === "txt") {
     return (
       <pre className="code-block-text-normal" suppressHydrationWarning>

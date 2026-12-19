@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -110,7 +110,7 @@ export const content: ConceptContent = {
             </div>
             <div >
               <p className="font-bold concept-subsection">🧠 Layer 7 Smart Routing</p>
-              <p className="concept-subsection">High intelligence. Decrypts HTTP/TLS traffic to steer requests dynamically based on URL paths (`/feed`), cookies, or headers.</p>
+              <p className="concept-subsection">High intelligence. Decrypts HTTP/TLS traffic to steer requests dynamically based on URL paths (<code>/feed</code>), cookies, or headers.</p>
             </div>
             <div >
               <p className="font-bold concept-subsection">🏥 Active Health Checks</p>
@@ -154,12 +154,21 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: the request path. <strong>Step 1 (DNS and L4 entry):</strong> the client connects to a VIP, and the L4 LB forwards TCP to a healthy backend. <strong>Step 2 (L7 routing):</strong> the HTTP LB inspects the path and headers and routes to service pools. <strong>Step 3 (algorithm pick):</strong> round-robin for uniform servers, least-connections for long-lived requests, and consistent hash for cache affinity. <strong>Step 4 (health checks):</strong> evict unhealthy nodes, and state the interval and threshold. <strong>Step 5 (sticky sessions):</strong> use these only if state cannot move to Redis.</p>
+          <p>Trace the request from network entry to the selected backend.</p>
+          <FlowList
+            items={[
+              { title: "DNS and L4 entry", children: "The client connects to a VIP, and the L4 LB forwards TCP to a healthy backend." },
+              { title: "L7 routing", children: "The HTTP LB inspects the path and headers and routes to service pools." },
+              { title: "Algorithm pick", children: "Use round-robin for uniform servers, least-connections for long-lived requests, and consistent hash for cache affinity." },
+              { title: "Health checks", children: "Evict unhealthy nodes, and state the interval and threshold." },
+              { title: "Sticky sessions", children: "Use these only if state cannot move to Redis." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
         
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Say L4 vs L7 and name your algorithm in one breath, such as "L7 round-robin for stateless REST, consistent hash for cache nodes." That signals you know the layer, not just the box.</p>
+            <p className="concept-subsection">Say L4 vs L7 and name your algorithm in one breath, such as &ldquo;L7 round-robin for stateless REST, consistent hash for cache nodes.&rdquo; That signals you know the layer, not just the box.</p>
           </div>
         </div>
       )
@@ -225,7 +234,7 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <p className="mb-2">These scenarios map to specific LB algorithms and layers:</p>
           <ul className="list-disc pl-4 space-y-1">
-            <li><strong>AWS ALB (L7)</strong>: Leveraged to route HTTP path queries dynamically, where `/api/v1/checkout` routes to payment fleets and `/static/logo.png` routes to a separate static-asset service (an ALB cannot target S3 directly, so static files usually go through a CDN instead).</li>
+            <li><strong>AWS ALB (L7)</strong>: Leveraged to route HTTP path queries dynamically, where <code>/api/v1/checkout</code> routes to payment fleets and <code>/static/logo.png</code> routes to a separate static-asset service (an ALB cannot target S3 directly, so static files usually go through a CDN instead).</li>
             <li><strong>NGINX Proxy (L7)</strong>: Deployed as a high-concurrency gateway handling TLS decryption, rate limiting, and sticky session cookies for downstream monolith pools.</li>
             <li><strong>HAProxy (L4/L7)</strong>: Configured at L4 to forward high-concurrency database queries directly across read replicas with very low per-connection overhead.</li>
           </ul>
@@ -267,7 +276,7 @@ export const content: ConceptContent = {
       content: (
         <div className="stack-md">
           <h3>BGP Anycast Edge Steering</h3>
-          <p >For massive global web entries, systems bypass local L7 load balancers at the entry-level by deploying **Anycast Routing** combined with **ECMP (Equal-Cost Multi-Path)** at the BGP edge routers layer:</p>
+          <p >For massive global web entries, systems bypass local L7 load balancers at the entry-level by deploying <strong>Anycast Routing</strong> combined with <strong>ECMP (Equal-Cost Multi-Path)</strong> at the BGP edge routers layer:</p>
           <ol className="list-decimal pl-4 space-y-1">
             <li>Multiple load balancer gateways in different datacenters advertise the exact same IP address to global routers using BGP.</li>
             <li>When a client sends TCP packets, global internet routers steer them geographically to the closest physical load balancer announcing that IP.</li>

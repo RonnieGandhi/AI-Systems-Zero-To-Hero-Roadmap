@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, CodeBlock, FlowList, Formula } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -149,12 +149,30 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: the cache stack top-down. <strong>Step 1 (browser and CDN):</strong> cache static and cacheable GETs at the edge. <strong>Step 2 (app check):</strong> the read path hits Redis before the database. <strong>Step 3 (miss path):</strong> load from the DB and populate the cache with a TTL. <strong>Step 4 (write path):</strong> update the DB, then delete or update the cache key, and state whether you use cache-aside or write-through. <strong>Step 5 (stampede guard):</strong> mention singleflight or probabilistic early refresh for hot keys.</p>
+          <p>Walk the cache stack top-down, then account for writes and hot-key stampedes.</p>
+          <FlowList
+            items={[
+              { title: "Browser and CDN", children: "Cache static and cacheable GETs at the edge." },
+              { title: "App check", children: "The read path hits Redis before the database." },
+              { title: "Miss path", children: "Load from the DB and populate the cache with a TTL." },
+              { title: "Write path", children: "Update the DB, then delete or update the cache key, and state whether you use cache-aside or write-through." },
+              { title: "Stampede guard", children: "Mention singleflight or probabilistic early refresh for hot keys." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
           
           <h3>Core Caching Patterns Code Layout</h3>
           <p >Standard lazy-load Cache-Aside query and update paths executed in code:</p>
-          <CodeBlock language="text" code={"Read:\n  data = cache.get(key)\n  if data is None:\n      data = db.query(key)\n      cache.set(key, data, ttl=300)\n  return data\n\nWrite:\n  db.update(key, data)\n  cache.delete(key)  // Invalidate immediately to prevent stales"} />
+          <CodeBlock language="python" code={`# Read:
+data = cache.get(key)
+if data is None:
+    data = db.query(key)
+    cache.set(key, data, ttl=300)
+return data
+
+# Write:
+db.update(key, data)
+cache.delete(key)  # Invalidate immediately to prevent stales`} />
         </div>
       )
     },
@@ -267,16 +285,16 @@ export const content: ConceptContent = {
         <div className="stack-md">
           <h3>The XFetch Probabilistic Cache Expiration Algorithm</h3>
           <p >To reduce Cache Stampedes without locking, systems use <strong>XFetch</strong> (from the paper on optimal probabilistic cache stampede prevention). Instead of waiting for a key to expire to trigger recomputation, readers evaluate a probabilistic test during normal gets:</p>
-          <CodeBlock language="text" code={"# Probabilistic early compute check (Python-style pseudocode)\nimport random, math\n\ndef should_recompute(remaining_ttl, compute_time, beta=1.0):\n    # beta > 1.0 makes early recomputation more aggressive\n    # log(random()) is negative, so the term below shrinks remaining_ttl\n    return remaining_ttl + compute_time * beta * math.log(random.random()) <= 0"} />
+          <CodeBlock language="python" code={"# Probabilistic early compute check (Python-style pseudocode)\nimport random, math\n\ndef should_recompute(remaining_ttl, compute_time, beta=1.0):\n    # beta > 1.0 makes early recomputation more aggressive\n    # log(random()) is negative, so the term below shrinks remaining_ttl\n    return remaining_ttl + compute_time * beta * math.log(random.random()) <= 0"} />
           <p >If the test is true, that reader recomputes the value before the key expires (a common variant serves the cached value and refreshes in a background task). Because the chance rises as expiry nears and as recompute cost grows, usually one reader refreshes early instead of everyone missing at once.</p>
           
           <h3>Cache Consistency Race Conditions</h3>
           <p >Under high concurrency, the Cache-Aside pattern (write: update DB, delete cache) has a rare race condition that can leave stale data in the cache:</p>
           <ol className="list-decimal pl-4 space-y-1">
-            <li>Cache is empty. Client A queries key $K$, misses, then queries the DB and gets value $V1$.</li>
-            <li>Client B updates key $K$ in the DB to $V2$, then deletes the cache key, which is currently empty anyway.</li>
-            <li>Client A (delayed by CPU scheduling) writes stale value $V1$ back into the cache.</li>
-            <li>The cache now stores stale value $V1$ while the database holds $V2$, until the TTL expires or the next write deletes the key.</li>
+            <li>Cache is empty. Client A queries key <Formula inline>K</Formula>, misses, then queries the DB and gets value <Formula inline>{String.raw`V_1`}</Formula>.</li>
+            <li>Client B updates key <Formula inline>K</Formula> in the DB to <Formula inline>{String.raw`V_2`}</Formula>, then deletes the cache key, which is currently empty anyway.</li>
+            <li>Client A (delayed by CPU scheduling) writes stale value <Formula inline>{String.raw`V_1`}</Formula> back into the cache.</li>
+            <li>The cache now stores stale value <Formula inline>{String.raw`V_1`}</Formula> while the database holds <Formula inline>{String.raw`V_2`}</Formula>, until the TTL expires or the next write deletes the key.</li>
           </ol>
           <p ><strong>Mitigation:</strong> Keep a TTL as a safety net, or use leases or version checks (for example set the cache only if the version is not older) or a lock during recomputation.</p>
 

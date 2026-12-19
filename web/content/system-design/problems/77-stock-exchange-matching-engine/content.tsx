@@ -1,7 +1,7 @@
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, orderFlowSequenceAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula, FormulaList } from "@/content/components";
 import Link from "@/components/link";
 
 const capacityRows = [
@@ -413,52 +413,57 @@ export const content: ProblemContent = {
             <h3>1. Matching Algorithm: Price-Time Priority</h3>
             <p>Price-time priority is the fundamental ordering mechanism for equitable trading execution. The order book is split into Bid and Ask sides, and within the same price level, priority is strictly determined by arrival time. A sorted map of price levels, usually a red-black tree, is the standard answer, so explain why arrival time breaks ties at the same price.</p>
             <p>In the example below, the 100 share bid at 09:30:01.001 fills before the 50 share bid at 09:30:01.005 because both rest at $150.10 and the earlier arrival wins. Every fill prints at the resting order&apos;s price, so an incoming sell for 120 shares with a limit of $150.10 or lower takes 100 shares from the first bid and 20 from the second, both at $150.10.</p>
-            <CodeBlock language="text" code={`Order Book for AAPL:
-BUY (Bids)                          SELL (Asks)
-Price    Qty    Time                 Price    Qty    Time
-$150.10  100    09:30:01.001        $150.15  200    09:30:01.002
-$150.10  50     09:30:01.005        $150.20  300    09:30:01.003
-
-Data structure:
-  Bids: sorted map keyed by price (descending), each value a doubly-linked list of orders in FIFO order
-  Asks: sorted map keyed by price (ascending), each value a doubly-linked list of orders in FIFO order
-  orders: HashMap<OrderId, pointer-to-node-in-linked-list>
-
-  Cancel by order_id is O(1) (plus O(log P) in the rare case it empties its price level),
-  which is critical since algos cancel 90% of the orders they send`} />
+            <h4>Order Book for AAPL</h4>
+            <ContentTable
+              headers={["Side", "Price", "Qty", "Time"]}
+              rows={[
+                { Side: "BUY (Bid)", Price: "$150.10", Qty: "100", Time: "09:30:01.001" },
+                { Side: "BUY (Bid)", Price: "$150.10", Qty: "50", Time: "09:30:01.005" },
+                { Side: "SELL (Ask)", Price: "$150.15", Qty: "200", Time: "09:30:01.002" },
+                { Side: "SELL (Ask)", Price: "$150.20", Qty: "300", Time: "09:30:01.003" },
+              ]}
+            />
+            <h4>Data structure</h4>
+            <ul>
+              <li><strong>Bids</strong>: sorted map keyed by price (descending), each value a doubly-linked list of orders in FIFO order</li>
+              <li><strong>Asks</strong>: sorted map keyed by price (ascending), each value a doubly-linked list of orders in FIFO order</li>
+              <li><strong>orders</strong>: <code>HashMap&lt;OrderId, pointer-to-node-in-linked-list&gt;</code></li>
+            </ul>
+            <p>Cancel by <code>order_id</code> is O(1) (plus O(log P) in the rare case it empties its price level), which is critical since algos cancel 90% of the orders they send.</p>
           </section>
 
           <section>
             <h3>2. Sequencer: Total Ordering of Events</h3>
             <p>Fairness is paramount. The order that reaches the sequencer first must be processed first, and single-threaded assignment ensures exact sequencing. Each partition has its own sequencer, and an instrument lives in exactly one partition, so the order is total for every instrument.</p>
-            <CodeBlock language="text" code={`Why total ordering? Fairness. The order that arrives first MUST be processed first.
-
-Implementation:
-  All gateways send to the sequencer (single thread, single machine per partition)
-  For each incoming order:
-    1. Assign seq_num = atomic_counter++
-    2. Append {seq_num, order_data} to the local journal
-       (battery-backed RAM: ~0.1-0.5 μs, NVMe flush: 5-20 μs)
-    3. Replicate WAL entry to standby server (adds a network round trip if awaited)
-    4. Publish to ring buffer for matching engine consumption
-
-Throughput: ~10M seq assignments/sec (the counter alone)
-Latency: ~1-2 μs per assignment (counter plus a battery-backed RAM append, no standby wait)`} />
+            <p>Why total ordering? Fairness. The order that arrives first MUST be processed first. All gateways send to the sequencer (single thread, single machine per partition), which handles each incoming order as follows:</p>
+            <FlowList items={[
+              { title: "Assign the sequence number", children: <><code>seq_num = atomic_counter++</code></> },
+              { title: "Append the event", children: <>Append <code>{"{seq_num, order_data}"}</code> to the local journal (battery-backed RAM: ~0.1-0.5 μs, NVMe flush: 5-20 μs).</> },
+              { title: "Replicate", children: "Replicate WAL entry to standby server (adds a network round trip if awaited)." },
+              { title: "Publish", children: "Publish to ring buffer for matching engine consumption." },
+            ]} />
+            <ul>
+              <li><strong>Throughput</strong>: ~10M seq assignments/sec (the counter alone)</li>
+              <li><strong>Latency</strong>: ~1-2 μs per assignment (counter plus a battery-backed RAM append, no standby wait)</li>
+            </ul>
             <p>The two figures describe different things. The counter alone can hand out about 10M seq_nums per second, but each order also waits for its WAL write, so one sequencer sustains roughly one order per 1 to 2 μs, or about 0.5M to 1M orders/sec. A partition sees about 15.6K events/sec at the 1M/sec peak, which is only about 1.6% to 3.1% of that ceiling, so each sequencer runs with a very large margin. That ceiling assumes the 1 to 2 μs log append, and a blocking NVMe flush of 5 to 20 μs per event would lower it to 50K to 200K events/sec per partition (see Storage Choice in the trade-offs). Group commit, which flushes a batch of queued events with one NVMe write, raises that ceiling again, at the price of making the first event in each batch wait for the flush.</p>
           </section>
 
           <section>
             <h3>3. Why Single-Threaded Matching (Not Multi-Threaded)</h3>
             <p>Rather than complex locking or CAS operations inside the hot path, giving each order book to a single thread provides unmatched performance. The 10,000 instruments are grouped into 64 partitions of about 156 instruments, and each partition runs on dedicated hardware where every book is owned by exactly one pinned thread.</p>
-            <CodeBlock language="text" code={`1. No locking overhead: Single-threaded = zero lock contention
-2. Deterministic replay: Same input → same output, always
-3. CPU cache efficiency: Hot order book data fits in L1/L2 cache
-4. Good enough throughput: Single core processes 500K+ ops/sec per instrument
-
-Per-instrument parallelism:
-  10,000 instruments across 64 partitions (about 156 instruments each)
-  Each partition on dedicated hardware
-  Core pinning: Thread for AAPL always runs on core 4 (no context switches)`} />
+            <ol>
+              <li><strong>No locking overhead</strong>: Single-threaded = zero lock contention</li>
+              <li><strong>Deterministic replay</strong>: The same input always produces the same output</li>
+              <li><strong>CPU cache efficiency</strong>: Hot order book data fits in L1/L2 cache</li>
+              <li><strong>Good enough throughput</strong>: Single core processes 500K+ ops/sec per instrument</li>
+            </ol>
+            <h4>Per-instrument parallelism</h4>
+            <ul>
+              <li>10,000 instruments across 64 partitions (about 156 instruments each)</li>
+              <li>Each partition on dedicated hardware</li>
+              <li><strong>Core pinning</strong>: Thread for AAPL always runs on core 4 (no context switches)</li>
+            </ul>
             <p>The headroom is large. A hot stock sends about 10K orders/sec while one core handles 500K+ ops/sec per instrument, which is about 50x of margin, so the matcher is never the first thing to saturate.</p>
           </section>
 
@@ -477,37 +482,29 @@ Per-instrument parallelism:
           <section>
             <h3>5. Deterministic Order Book Recovery</h3>
             <p>If the engine crashes, we reboot from the last snapshot and replay the sequenced WAL. Pure in-memory replay hits up to 10M events/second, and the under 1 second target depends on the snapshot, as the numbers in step 3 and step 5 show.</p>
-            <CodeBlock language="text" code={`Matching engine crashes at 10:30:15 AM. How to recover?
-
-1. Sequencer WAL contains: every order, cancel, and amend event with seq_num
-   WAL persisted to a local journal (NVMe SSD or battery-backed RAM) + replicated to standby server.
-
-2. Recovery process:
-   a. Start fresh matching engine with empty order books
-   b. Replay ALL events from WAL starting from market open (9:30:00 AM)
-   c. Each event replayed in strict seq_num order
-   d. Same events → same state (deterministic guarantee)
-   e. Order book fully reconstructed to exact pre-crash state
-
-3. Recovery time:
-   Replay speed: 10M events/sec (pure in-memory, no I/O, no network, aggregate over the
-   partition's cores, since one thread replays only about 1-2M events/sec)
-   Light load: 1 hour of events ≈ 3.6M events (at 1K events/sec on one partition)
-     Recovery time: 3.6M ÷ 10M/sec = 0.36 seconds, which is < 1 second
-   Peak load: a partition sees 1M ÷ 64 ≈ 15.6K events/sec
-     1 hour ≈ 56M events, so full replay takes about 5.6 seconds
-     Full 6.5 hour day (23,400 sec) ≈ 365M events, so full replay takes about 37 seconds
-     Last 5 minutes (300 sec) ≈ 4.7M events, so snapshot replay takes about 0.47 seconds
-
-4. Gap detection:
-   After recovery, matching engine announces its last processed seq_num.
-   If any client's last seen seq_num is greater than the engine's, the client detects a gap and reconnects.
-
-5. Snapshot optimization:
-   Periodically (every 5 minutes): snapshot entire order book state to disk.
-   On recovery: load snapshot + replay only events SINCE snapshot.
-   Reduces replay from 6.5 hours (full day) to < 5 minutes of events.
-   This is what keeps recovery under 1 second at peak load.`} />
+            <p>Matching engine crashes at 10:30:15 AM. How to recover?</p>
+            <p><strong>1. Sequencer WAL contains</strong>: every order, cancel, and amend event with <code>seq_num</code>. WAL persisted to a local journal (NVMe SSD or battery-backed RAM) + replicated to standby server.</p>
+            <h4>2. Recovery process</h4>
+            <FlowList items={[
+              { title: "Start fresh", children: "Start fresh matching engine with empty order books." },
+              { title: "Replay", children: "Replay ALL events from WAL starting from market open (9:30:00 AM)." },
+              { title: "Preserve order", children: <>Each event replayed in strict <code>seq_num</code> order.</> },
+              { title: "Reproduce state", children: "The same events produce the same state (deterministic guarantee)." },
+              { title: "Finish reconstruction", children: "Order book fully reconstructed to exact pre-crash state." },
+            ]} />
+            <h4>3. Recovery time</h4>
+            <p>Replay speed: 10M events/sec (pure in-memory, no I/O, no network, aggregate over the partition&apos;s cores, since one thread replays only about 1-2M events/sec).</p>
+            <FormulaList items={[
+              { label: "Light load: 1 hour at 1K events/sec on one partition", formula: String.raw`3.6\mathrm{M\ events} \div 10\mathrm{M/sec} = 0.36\ \mathrm{seconds} < 1\ \mathrm{second}` },
+              { label: "Peak load per partition", formula: String.raw`1\mathrm{M} \div 64 \approx 15.6\mathrm{K\ events/sec}` },
+              { label: "1 hour at peak load", formula: String.raw`\approx 56\mathrm{M\ events} \Rightarrow \text{full replay takes about }5.6\ \mathrm{seconds}` },
+              { label: "Full 6.5 hour day (23,400 sec)", formula: String.raw`\approx 365\mathrm{M\ events} \Rightarrow \text{full replay takes about }37\ \mathrm{seconds}` },
+              { label: "Last 5 minutes (300 sec)", formula: String.raw`\approx 4.7\mathrm{M\ events} \Rightarrow \text{snapshot replay takes about }0.47\ \mathrm{seconds}` },
+            ]} />
+            <h4>4. Gap detection</h4>
+            <p>After recovery, matching engine announces its last processed <code>seq_num</code>. If any client&apos;s last seen <code>seq_num</code> is greater than the engine&apos;s, the client detects a gap and reconnects.</p>
+            <h4>5. Snapshot optimization</h4>
+            <p>Periodically (every 5 minutes): snapshot entire order book state to disk. On recovery: load snapshot + replay only events SINCE snapshot. This reduces replay from 6.5 hours (full day) to &lt; 5 minutes of events. This is what keeps recovery under 1 second at peak load.</p>
             <p>The 10M events/sec replay speed is an aggregate across the partition&apos;s cores. A single thread replays roughly 1 to 2M events/sec, which matches the 0.5 to 1 μs match step in the latency budget, so the 4.7M events since a snapshot would take about 2.4 to 4.7 seconds on one thread. The under 1 second target therefore needs the independent books of a partition replayed by about 5 to 10 threads in parallel. The figure also covers replay only, because failure detection, process start and snapshot load come on top, which is why many designs keep a warm standby matcher consuming the same sequenced stream so that a takeover does not wait for a replay at all.</p>
           </section>
 
@@ -528,10 +525,15 @@ Per-instrument parallelism:
           <section>
             <h3>FIX Protocol (Institutional and Algo)</h3>
             <p>The standard protocol for low-latency institutional trading. Text-tag value pairs parsed at the gateway, or optimized via Simple Binary Encoding (SBE).</p>
-            <CodeBlock language="text" code={`FIX 4.4 / 5.0 is an ASCII tag-value protocol, and Simple Binary Encoding (SBE) is the binary encoding that removes most of the text parsing cost.
-  New Order: MsgType=D, ClOrdID, Symbol, Side, OrdType, Price, OrderQty, TimeInForce
-  Cancel: MsgType=F, OrigClOrdID
-  Execution Report: MsgType=8, ExecType=0 (New), F (Fill), 4 (Cancelled), 8 (Rejected)`} />
+            <p>FIX 4.4 / 5.0 is an ASCII tag-value protocol, and Simple Binary Encoding (SBE) is the binary encoding that removes most of the text parsing cost.</p>
+            <ContentTable
+              headers={["Message", "Fields"]}
+              rows={[
+                { Message: "New Order", Fields: "MsgType=D, ClOrdID, Symbol, Side, OrdType, Price, OrderQty, TimeInForce" },
+                { Message: "Cancel", Fields: "MsgType=F, OrigClOrdID" },
+                { Message: "Execution Report", Fields: "MsgType=8, ExecType=0 (New), F (Fill), 4 (Cancelled), 8 (Rejected)" },
+              ]}
+            />
           </section>
 
           <section>
@@ -567,7 +569,7 @@ HTTP/1.1 200 OK
           <section>
             <h3>1. In-Memory Order Book (per instrument, hot path)</h3>
             <p>Must be fully pre-allocated to avoid Garbage Collection (GC) pauses or memory allocation overhead on the hot path.</p>
-            <CodeBlock language="text" code={`OrderBook {
+            <CodeBlock language="cpp" code={`OrderBook {
   bids: TreeMap<PriceTicks, DoublyLinkedList<Order>>   // price DESC
   asks: TreeMap<PriceTicks, DoublyLinkedList<Order>>    // price ASC
   best_bid / best_ask: PriceTicks   // cached
@@ -697,7 +699,7 @@ storage: recent segments in Kafka, archived segments in S3 (tiered storage)`} />
 
           <section>
             <h3>2. Co-Location and Fairness</h3>
-            <p>High-Frequency Trading (HFT) firms co-locate their servers inside the exchange’s physical data center (e.g., Mahwah for NYSE). The exchange provides <strong>equal-length fiber cables</strong> to all racks to neutralize the physical speed-of-light advantage. Some venues (like IEX) introduce a 350-microsecond coiled fiber "speed bump" to neutralize latency arbitrage.</p>
+            <p>High-Frequency Trading (HFT) firms co-locate their servers inside the exchange’s physical data center (e.g., Mahwah for NYSE). The exchange provides <strong>equal-length fiber cables</strong> to all racks to neutralize the physical speed-of-light advantage. Some venues (like IEX) introduce a 350-microsecond coiled fiber &ldquo;speed bump&rdquo; to neutralize latency arbitrage.</p>
           </section>
 
           <section>
@@ -736,25 +738,27 @@ storage: recent segments in Kafka, archived segments in S3 (tiered storage)`} />
           <section>
             <h3>1. The LMAX Disruptor Pattern</h3>
             <p>Matching engines trade in-memory speed against durability, balancing WAL fsync latency against sub-microsecond matching. The LMAX Disruptor is the industry benchmark for trading architecture. Rather than multi-threaded queues with locks, LMAX utilizes a lock-free, single-threaded consumer spinning over a pre-allocated ring buffer.</p>
-            <CodeBlock language="text" code={`Pre-allocated ring buffer: Circular array of size 2^N (allows fast bitwise masking)
-  Slot index = seq_num & (buffer_size - 1)  // Bitwise masking instead of modulo
-
-Consumer features:
-  - Cache-line padding: prevents false sharing between thread cores
-  - Zero-allocation hot path: pre-instantiated event objects, no runtime GC
-  - Busy-spin wait: never yields to the OS scheduler, avoiding context switch lag
-  - sub-1μs delivery time in Java/C++`} />
+            <p><strong>Pre-allocated ring buffer</strong>: Circular array of size 2^N (allows fast bitwise masking).</p>
+            <Formula>{String.raw`\mathrm{Slot\ index} = \mathrm{seq\_num}\ \&\ (\mathrm{buffer\_size} - 1)`}</Formula>
+            <p>Bitwise masking instead of modulo.</p>
+            <h4>Consumer features</h4>
+            <ul>
+              <li><strong>Cache-line padding</strong>: prevents false sharing between thread cores</li>
+              <li><strong>Zero-allocation hot path</strong>: pre-instantiated event objects, no runtime GC</li>
+              <li><strong>Busy-spin wait</strong>: never yields to the OS scheduler, avoiding context switch lag</li>
+              <li>sub-1μs delivery time in Java/C++</li>
+            </ul>
           </section>
 
           <section>
             <h3>2. Why Not Kafka for Order Sequencing?</h3>
             <p>Kafka is designed for high throughput and durability, but its 2-5ms p99 latency profile is 200x to 500x the whole &lt;10μs budget of a matching engine critical path, and 1,000x to 5,000x the 1-2 μs sequencer step. For the broker internals behind that latency, see <Link prefetch={false} href="/system-design/core-concepts/18-kafka-architecture-and-guarantees" className="content-internal-link">Kafka Architecture and Guarantees</Link>.</p>
-            <CodeBlock language="text" code={`Kafka Jitter Sources:
-  1. TCP round-trip and broker batching delay.
-  2. ISR (in-sync replicas) acknowledgments from the other brokers when acks=all.
-  3. OS page cache flush cycles causing latency stalls.
-
-Strategy: Use a custom Sequencer with a local journal (NVMe or battery-backed RAM) for the hot path. Use Kafka only for async downstream.`} />
+            <ol>
+              <li>TCP round-trip and broker batching delay.</li>
+              <li>ISR (in-sync replicas) acknowledgments from the other brokers when <code>acks=all</code>.</li>
+              <li>OS page cache flush cycles causing latency stalls.</li>
+            </ol>
+            <p><strong>Strategy</strong>: Use a custom Sequencer with a local journal (NVMe or battery-backed RAM) for the hot path. Use Kafka only for async downstream.</p>
           </section>
 
           <section>
@@ -790,15 +794,18 @@ def on_timer_expire():
           <section>
             <h3>5. Order Cancel and Amend Race Conditions</h3>
             <p>In a multi-threaded system, an incoming Cancel request and a matching execution Fill trigger complex race conditions. Single-threaded serialization resolves this cleanly.</p>
-            <CodeBlock language="text" code={`Race 1: Cancel arrives while Fill is executing
-  - Because sequencer enforces seq_num total ordering, whichever event receives the seq_num first wins.
-  - If Fill seq_num < Cancel seq_num: order is matched, and Cancel gets a NACK (too late to cancel).
-  - If Cancel seq_num < Fill seq_num: order is canceled, and incoming trade matches against the next level.
-
-Amend Price:
-  - Amending price always results in: Cancel old order + insert new order at new price.
-  - This loses time priority.
-  - Amending quantity down maintains the existing queue priority.`} />
+            <h4>Race 1: Cancel arrives while Fill is executing</h4>
+            <ul>
+              <li>Because sequencer enforces <code>seq_num</code> total ordering, whichever event receives the <code>seq_num</code> first wins.</li>
+              <li>If Fill <code>seq_num</code> &lt; Cancel <code>seq_num</code>: order is matched, and Cancel gets a NACK (too late to cancel).</li>
+              <li>If Cancel <code>seq_num</code> &lt; Fill <code>seq_num</code>: order is canceled, and incoming trade matches against the next level.</li>
+            </ul>
+            <h4>Amend Price</h4>
+            <ul>
+              <li>Amending price always results in: Cancel old order + insert new order at new price.</li>
+              <li>This loses time priority.</li>
+              <li>Amending quantity down maintains the existing queue priority.</li>
+            </ul>
           </section>
 
           <section>
@@ -814,14 +821,16 @@ Amend Price:
           <section>
             <h3>7. Market Data Distribution: Multicast UDP vs TCP</h3>
             <p>Distributing 5M updates/second to 10K clients requires optimized network routing.</p>
-            <CodeBlock language="text" code={`TCP Unicast:
-  5M updates x 10,000 clients = 50B packets/sec (overwhelming, doesn't scale).
-
-Multicast UDP:
-  - Exchange publishes 1 packet to a multicast group (e.g. 224.1.1.1 per partition).
-  - Network switches replicate the packet at the hardware layer.
-  - Clients detect gaps using sequential ITCH/SBE message numbers.
-  - Missed packets are recovered out-of-band via TCP retransmission servers.`} />
+            <h4>TCP Unicast</h4>
+            <Formula>{String.raw`5\mathrm{M\ updates} \times 10{,}000\ \mathrm{clients} = 50\mathrm{B\ packets/sec}`}</Formula>
+            <p>Overwhelming, doesn&apos;t scale.</p>
+            <h4>Multicast UDP</h4>
+            <ul>
+              <li>Exchange publishes 1 packet to a multicast group (e.g. 224.1.1.1 per partition).</li>
+              <li>Network switches replicate the packet at the hardware layer.</li>
+              <li>Clients detect gaps using sequential ITCH/SBE message numbers.</li>
+              <li>Missed packets are recovered out-of-band via TCP retransmission servers.</li>
+            </ul>
           </section>
 
           <section>
@@ -851,9 +860,14 @@ Multicast UDP:
           <section>
             <h3>11. Storage Choice: NVMe WAL vs Battery-Backed RAM</h3>
             <p>The WAL device decides whether the sequencer fits its 1 to 2 μs budget. A blocking fsync on plain NVMe costs 5 to 20 μs, which alone is half of the 10 μs target at best and twice it at worst, so the 1 to 2 μs sequencer line in the latency budget is reachable only with a faster journal such as battery-backed RAM, or by taking the best case of the NVMe range. The standby replica keeps a second copy of every entry in either case.</p>
-            <CodeBlock language="text" code={`SATA SSD fsync: 50-200 μs (Unusable).
-NVMe SSD fsync: 5-20 μs (Intel Optane: 7-10 μs, but Intel has wound down that product line), which is a good baseline.
-Battery-Backed RAM (BBRAM): 0.1-0.5 μs (Ideal, ultra-low latency, expensive).`} />
+            <ContentTable
+              headers={["Storage", "fsync latency", "Assessment"]}
+              rows={[
+                { Storage: "SATA SSD", "fsync latency": "50-200 μs", Assessment: "Unusable." },
+                { Storage: "NVMe SSD", "fsync latency": "5-20 μs", Assessment: "Intel Optane: 7-10 μs, but Intel has wound down that product line. It remains a good baseline." },
+                { Storage: "Battery-Backed RAM (BBRAM)", "fsync latency": "0.1-0.5 μs", Assessment: "Ideal, ultra-low latency, expensive." },
+              ]}
+            />
             <p>These are typical orders of magnitude and not guarantees. Real flush latency depends on the drive, its power-loss protection, the filesystem and queue depth, so measure the actual device before relying on a figure.</p>
           </section>
         </div>

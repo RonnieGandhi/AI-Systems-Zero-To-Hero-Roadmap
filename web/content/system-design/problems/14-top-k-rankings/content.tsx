@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FormulaList, FlowList } from "@/content/components";
 
 const capacityRows = [
   { metric: "Total items", calculation: "Given (assumption)", value: "5M" },
@@ -311,117 +311,6 @@ calculation:
   baseline: "50 categories * 1 geography (global) * 5 periods * 4 metrics = 1,000 boards (20 MB in Redis)"
   expanded: "50 categories * 20 geographies * 5 periods * 4 metrics = 20,000 boards (about 400 MB in Redis)"
   storage_strategy: "Each board is maintained independently as a Redis Sorted Set of 100 entries"`;
-
-const exactVsApprox = `Exact counting (a counter per item per board in Flink keyed state):
-  Each item appears in its category board and the overall board, for 5 periods and 4 metrics
-  Baseline: 5M items * 2 boards * 5 periods * 4 metrics = 200M counters
-  At about 50 bytes per counter in RocksDB state that is roughly 10 GB, feasible but heavy to checkpoint
-  With 20 geographies it grows to 4B counters and roughly 200 GB, which is not
-  State grows with items * boards, so cost multiplies as dimensions are added
-
-Approximate counting (Count-Min Sketch, one per board):
-  Space: O(w * d), independent of the number of items
-  Parameters: w = 272,000 and d = 5 give 1.36M counters * 4 bytes = 5.4 MB for the busiest board
-  Error: an estimate exceeds the truth by at most (e / w) * N = about 0.001% of the N events in the window,
-    with probability at least 1 - e^-5 = 99.3%. For N = 1B that is under 10K events
-  Boards with less traffic use narrower sketches, so the total stays in the low gigabytes
-
-Decision:
-  At 5M items and 1000 boards exact counting also works, so the sketch is a headroom choice.
-  Choose exact below roughly 10 GB of counter state and sketches once boards or items multiply it.
-  Social hashtags with billions of distinct terms are a case where only a sketch fits.
-
-Why a small error is acceptable for top-K:
-  True counts: A = 1000, B = 999, C = 998
-  Sketch estimates: A = 1001, B = 1000, C = 999 (a uniform slight overcount keeps the order)
-  Near rank K two items can swap, which is acceptable for trending discovery
-  It is not acceptable for financial accounting or prize payouts, which is why closed hours use exact Spark totals`;
-
-const windowTypes = `For ranking systems, three primary stream window types apply:
-
-Tumbling Windows (non-overlapping fixed intervals):
-  Intervals: [0-5 min], [5-10 min], [10-15 min]
-  Advantages: Computationally simple and efficient because each event is processed exactly once
-  Disadvantages: Rankings exhibit boundary jumps rather than continuous trends
-    A 1-hour tumbling window that just reset holds almost no data, so its board is nearly empty for the first minutes
-  Best for: Official daily and weekly charts that should not move after they close
-
-Sliding Windows (overlapping continuous intervals):
-  Configuration: Window size = 5 minutes, slide interval = 1 minute
-  Intervals: [0-5 min], [1-6 min], [2-7 min], [3-8 min]
-  Advantages: Produces smooth, continuous updates that reflect immediate momentum
-  Disadvantages: Each event lands in size / slide windows (5 for this trending board, 12 for the 1-hour window with a 5-minute slide)
-  Resource cost: Requires maintaining state across all active sliding slices in memory
-  Best for: Live "Trending Now" and the hourly leaderboard
-
-Session Windows (inactivity-based intervals):
-  Configuration: Groups activity bursts separated by inactivity gaps greater than 30 minutes
-  Advantages: Natural grouping for individual user navigation sessions
-  Disadvantages: Unpredictable duration and cardinality make it unsuitable for global top-K lists
-  Best for: User behavioral analytics rather than global rankings
-
-Recommendation for rankings:
-  Live trending board: sliding window (5-minute window, 1-minute slide)
-  Hourly leaderboard: sliding window (1 hour, 5-minute slide)
-  Daily, weekly and monthly charts: tumbling windows built from exact hourly totals
-  Viral trend detection: sliding window combined with exponential time decay`;
-
-const lambdaReconciliation = `Lambda Architecture for Top-K Ranking Systems:
-
-Speed Layer (Apache Flink with approximately 5-second latency):
-  Operational strengths: Delivers near-real-time updates reflecting the latest 5 minutes of activity
-  Operational trade-offs:
-    Count-Min Sketch introduces bounded overcounting and can occasionally swap items near rank K
-    Flink operator state resides in memory and relies on checkpoint recovery during node restarts
-    Late-arriving events exceeding the watermark threshold are dropped, leading to slight undercounts
-
-Batch Layer (Apache Spark running on hourly intervals):
-  Operational strengths: Computes exact counts for the hour that just closed, including late arrivals
-  Operational trade-offs: Data reflects ground truth but is stale by up to 1 hour
-
-Serving Layer (Redis Sorted Sets):
-  Unified view: Serves low-latency reads directly from pre-computed sorted sets
-  Correction model: The merge stage builds each daily, weekly, monthly and all-time board as
-    exact closed-hour totals from Spark plus the sketch estimate of the live hour,
-    so Spark never overwrites Redis and the two writers cannot race
-
-Why real-time cannot run in batch-only mode:
-  Users expect immediate feedback for viral events, whereas hourly updates feel static and unresponsive
-
-Why streaming alone is insufficient without batch reconciliation:
-  Without an authoritative batch reconciliation job, streaming inaccuracies and dropped late events accumulate over days
-
-Practical production pattern:
-  Redis serves user reads with under 5-millisecond latency from the speed layer
-  Every hour, the Spark batch job computes exact totals for the closed hour
-  The error of a board is limited to the live hour, where the sketch bound applies (under 1% for the busiest boards)`;
-
-const countInflation = `Challenge: Fraudulent actors artificially inflate event counts to boost product rankings.
-
-Detection and Mitigation Strategies:
-
-1. Velocity Anomaly Detection:
-   Baseline: An application normally averages 10K downloads per day across 30 days
-   Anomaly: The same application receives 500K downloads in 1 hour (a full day's average repeated 50 times within one hour)
-   Action: Flag the application for review and apply a fraud discount factor to its ranking score
-
-2. Device and Account Deduplication (in the ingestion API, before publishing):
-   Rule: Multiple downloads from the same physical device count only once per 24-hour window
-   Implementation: SET dedup:{device_id}:{item_id} 1 NX EX 86400 in Redis
-   Execution: Publish the event only when SET returns OK (the key was newly created)
-
-3. Source Velocity Throttling (in the ingestion API):
-   Enforce a maximum of 1,000 downloads per IP address per hour (high enough for shared NAT addresses)
-   Enforce a maximum of 10 downloads per user account per day for standard consumers
-   Implementation: INCR downloads:{ip}:{hour} with a TTL of 1 hour in Redis
-
-4. Model-Based Post-Hoc Weighting (in Flink):
-   Machine learning pipelines generate a fraud_score between 0 and 1 for each event
-   Events with suspicious velocity from newly created accounts receive up to a 70% count discount
-   Implementation: the fraud_detector consumer publishes scores to a fraud-signals topic,
-     Flink reads it as broadcast state and applies a weighted count increment:
-     actual_count += (1.0 - fraud_score) * event_value
-   Result: Raw fraudulent events are logged, but ranking scores reflect clean, verified demand`;
 
 const kafkaEventDesign = `topic: "ranking-events"
 partitions: 64
@@ -780,7 +669,7 @@ export const content: ProblemContent = {
             <h3>Stream Processing (Apache Flink): The Core Engine</h3>
             <p>This is where event aggregation happens, with the choice between exact and approximate counting serving as the critical architectural decision.</p>
             <p><strong>Approach 1: Exact Count Pipeline (for small-to-medium scale)</strong></p>
-            <CodeBlock language="text" code={flinkExact} />
+            <CodeBlock language="yaml" code={flinkExact} />
             <p><strong>Approach 2: Approximate Count (for massive scale): Count-Min Sketch + Heap</strong></p>
             <p>When tracking millions of unique items, maintaining exact counters for every entity in memory becomes cost-prohibitive.</p>
             <p><strong>Count-Min Sketch</strong>:</p>
@@ -1047,22 +936,92 @@ export const content: ProblemContent = {
           <p>Your interviewer will evaluate your trade-off analysis between exact and approximate counting and stream window selection. Walk through each trade-off and state your architectural choice for an App Store-style leaderboard.</p>
           <section>
             <h3>Exact vs Approximate Counting: When Approximate Is Good Enough</h3>
-            <CodeBlock language="text" code={exactVsApprox} />
+            <h4>Exact counting: a counter per item per board in Flink keyed state</h4>
+            <p>Each item appears in its category board and the overall board, for 5 periods and 4 metrics.</p>
+            <FormulaList items={[
+              { label: "Baseline", formula: String.raw`5\mathrm{M\ items} \times 2\mathrm{\ boards} \times 5\mathrm{\ periods} \times 4\mathrm{\ metrics} = 200\mathrm{M\ counters}`, note: "At about 50 bytes per counter in RocksDB state that is roughly 10 GB, feasible but heavy to checkpoint." },
+              { label: "With 20 geographies", formula: String.raw`4\mathrm{B\ counters} \approx 200\mathrm{\ GB}`, note: "This is not feasible. State grows with items x boards, so cost multiplies as dimensions are added." },
+            ]} />
+            <h4>Approximate counting: Count-Min Sketch, one per board</h4>
+            <ul>
+              <li><strong>Space:</strong> O(w x d), independent of the number of items.</li>
+              <li><strong>Parameters:</strong> w = 272,000 and d = 5 give 1.36M counters x 4 bytes = 5.4 MB for the busiest board.</li>
+              <li><strong>Error:</strong> An estimate exceeds the truth by at most (e / w) x N = about 0.001% of the N events in the window, with probability at least 1 - e^-5 = 99.3%. For N = 1B that is under 10K events.</li>
+              <li>Boards with less traffic use narrower sketches, so the total stays in the low gigabytes.</li>
+            </ul>
+            <p><strong>Decision:</strong> At 5M items and 1000 boards exact counting also works, so the sketch is a headroom choice. Choose exact below roughly 10 GB of counter state and sketches once boards or items multiply it. Social hashtags with billions of distinct terms are a case where only a sketch fits.</p>
+            <h4>Why a small error is acceptable for top-K</h4>
+            <ContentTable
+              headers={["Item", "True count", "Sketch estimate"]}
+              rows={[
+                { "Item": "A", "True count": "1000", "Sketch estimate": "1001" },
+                { "Item": "B", "True count": "999", "Sketch estimate": "1000" },
+                { "Item": "C", "True count": "998", "Sketch estimate": "999" },
+              ]}
+              caption="A uniform slight overcount keeps the order."
+            />
+            <p>Near rank K two items can swap, which is acceptable for trending discovery. It is not acceptable for financial accounting or prize payouts, which is why closed hours use exact Spark totals.</p>
           </section>
 
           <section>
             <h3>Flink Tumbling vs Sliding vs Session Windows</h3>
-            <CodeBlock language="text" code={windowTypes} />
+            <p>For ranking systems, three primary stream window types apply:</p>
+            <ContentTable
+              headers={["Window", "Intervals or configuration", "Advantages", "Disadvantages", "Best for"]}
+              rows={[
+                { "Window": "Tumbling (non-overlapping fixed intervals)", "Intervals or configuration": "[0-5 min], [5-10 min], [10-15 min]", "Advantages": "Computationally simple and efficient because each event is processed exactly once", "Disadvantages": "Rankings exhibit boundary jumps rather than continuous trends. A 1-hour tumbling window that just reset holds almost no data, so its board is nearly empty for the first minutes", "Best for": "Official daily and weekly charts that should not move after they close" },
+                { "Window": "Sliding (overlapping continuous intervals)", "Intervals or configuration": "Window size = 5 minutes, slide interval = 1 minute. [0-5 min], [1-6 min], [2-7 min], [3-8 min]", "Advantages": "Produces smooth, continuous updates that reflect immediate momentum", "Disadvantages": "Each event lands in size / slide windows (5 for this trending board, 12 for the 1-hour window with a 5-minute slide). Requires maintaining state across all active sliding slices in memory", "Best for": "Live Trending Now and the hourly leaderboard" },
+                { "Window": "Session (inactivity-based intervals)", "Intervals or configuration": "Groups activity bursts separated by inactivity gaps greater than 30 minutes", "Advantages": "Natural grouping for individual user navigation sessions", "Disadvantages": "Unpredictable duration and cardinality make it unsuitable for global top-K lists", "Best for": "User behavioral analytics rather than global rankings" },
+              ]}
+            />
+            <h4>Recommendation for rankings</h4>
+            <ul>
+              <li>Live trending board: sliding window (5-minute window, 1-minute slide).</li>
+              <li>Hourly leaderboard: sliding window (1 hour, 5-minute slide).</li>
+              <li>Daily, weekly and monthly charts: tumbling windows built from exact hourly totals.</li>
+              <li>Viral trend detection: sliding window combined with exponential time decay.</li>
+            </ul>
           </section>
 
           <section>
             <h3>Reconciling Real-Time vs Batch Rankings</h3>
-            <CodeBlock language="text" code={lambdaReconciliation} />
+            <ContentTable
+              headers={["Layer", "Operational strengths", "Operational trade-offs"]}
+              rows={[
+                { "Layer": "Speed Layer: Apache Flink with approximately 5-second latency", "Operational strengths": "Delivers near-real-time updates reflecting the latest 5 minutes of activity", "Operational trade-offs": "Count-Min Sketch introduces bounded overcounting and can occasionally swap items near rank K. Flink operator state resides in memory and relies on checkpoint recovery during node restarts. Late-arriving events exceeding the watermark threshold are dropped, leading to slight undercounts" },
+                { "Layer": "Batch Layer: Apache Spark running on hourly intervals", "Operational strengths": "Computes exact counts for the hour that just closed, including late arrivals", "Operational trade-offs": "Data reflects ground truth but is stale by up to 1 hour" },
+                { "Layer": "Serving Layer: Redis Sorted Sets", "Operational strengths": "Serves low-latency reads directly from pre-computed sorted sets", "Operational trade-offs": "The merge stage builds each daily, weekly, monthly and all-time board as exact closed-hour totals from Spark plus the sketch estimate of the live hour, so Spark never overwrites Redis and the two writers cannot race" },
+              ]}
+            />
+            <p><strong>Why real-time cannot run in batch-only mode:</strong> Users expect immediate feedback for viral events, whereas hourly updates feel static and unresponsive.</p>
+            <p><strong>Why streaming alone is insufficient without batch reconciliation:</strong> Without an authoritative batch reconciliation job, streaming inaccuracies and dropped late events accumulate over days.</p>
+            <FlowList items={[
+              { title: "Serve reads", children: "Redis serves user reads with under 5-millisecond latency from the speed layer." },
+              { title: "Reconcile every hour", children: "The Spark batch job computes exact totals for the closed hour." },
+              { title: "Bound the error", children: "The error of a board is limited to the live hour, where the sketch bound applies (under 1% for the busiest boards)." },
+            ]} />
           </section>
 
           <section>
             <h3>The Count Inflation Problem in Ranking Systems</h3>
-            <CodeBlock language="text" code={countInflation} />
+            <p>Fraudulent actors artificially inflate event counts to boost product rankings.</p>
+            <h4>1. Velocity Anomaly Detection</h4>
+            <p>An application normally averages 10K downloads per day across 30 days. The same application then receives 500K downloads in 1 hour, a full day&apos;s average repeated 50 times within one hour. Flag the application for review and apply a fraud discount factor to its ranking score.</p>
+            <h4>2. Device and Account Deduplication (in the ingestion API, before publishing)</h4>
+            <p>Multiple downloads from the same physical device count only once per 24-hour window.</p>
+            <CodeBlock language="redis" code={`SET dedup:{device_id}:{item_id} 1 NX EX 86400`} />
+            <p>Publish the event only when SET returns OK, meaning the key was newly created.</p>
+            <h4>3. Source Velocity Throttling (in the ingestion API)</h4>
+            <ul>
+              <li>Enforce a maximum of 1,000 downloads per IP address per hour, high enough for shared NAT addresses.</li>
+              <li>Enforce a maximum of 10 downloads per user account per day for standard consumers.</li>
+            </ul>
+            <CodeBlock language="redis" code={`INCR downloads:{ip}:{hour}
+EXPIRE downloads:{ip}:{hour} 3600`} />
+            <h4>4. Model-Based Post-Hoc Weighting (in Flink)</h4>
+            <p>Machine learning pipelines generate a <code>fraud_score</code> between 0 and 1 for each event. Events with suspicious velocity from newly created accounts receive up to a 70% count discount. The <code>fraud_detector</code> consumer publishes scores to a <code>fraud-signals</code> topic, and Flink reads it as broadcast state and applies a weighted count increment:</p>
+            <CodeBlock language="typescript" code={`actual_count += (1.0 - fraud_score) * event_value`} />
+            <p>Raw fraudulent events are logged, but ranking scores reflect clean, verified demand.</p>
           </section>
         </div>
       ),

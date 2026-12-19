@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula, FormulaList } from "@/content/components";
 
 const capacityRows = [
   { metric: "ETA requests / sec", calculation: "From ETA requests / day ÷ 86400 (+ peak factor in value)", value: "500K peak" },
@@ -76,24 +76,25 @@ const clickhouseSchema = `CREATE TABLE completed_trips (
 PARTITION BY toYYYYMM(created_at)
 ORDER BY (origin_h3, dest_h3, departure_hour, day_of_week);`;
 
-const kafkaEventDesign = `Topic: gps-traces
-  Partitions: 256 (scale Flink map-matching parallelism)
-  Partition key: vehicle_id (preserves per-vehicle GPS ordering for HMM map-matching)
-  Retention: 24h (high-volume telemetry at 10M points/sec)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `topic: gps-traces
+partitions: 256 # scale Flink map-matching parallelism
+partition_key: vehicle_id # preserves per-vehicle GPS ordering for HMM map-matching
+retention: 24h # high-volume telemetry at 10M points/sec
+replication_factor: 3
+min_insync_replicas: 2
 
-Producer: fleet GPS ingest (MQTT bridge, idempotent producer)
-  Event: { event_id, vehicle_id, lat, lng, speed, heading, timestamp }
+producer: fleet GPS ingest (MQTT bridge, idempotent producer)
+event: { event_id, vehicle_id, lat, lng, speed, heading, timestamp }
 
-Consumer groups:
-  1. traffic-aggregation: Flink map-match → 60s tumbling window median speed per segment
-     → HSET traffic:{segment_id} {speed, confidence, updated_at} in Redis (TTL 120s)
-  2. trip-completion: completed trip actual_duration → ClickHouse for ML retrain
-  3. anomaly-detector: flag impossible speeds and GPS jumps for device health
+consumer_groups:
+  traffic-aggregation: "Flink map-match -> 60s tumbling window median speed per segment -> HSET traffic:{segment_id} {speed, confidence, updated_at} in Redis (TTL 120s)"
+  trip-completion: "completed trip actual_duration -> ClickHouse for ML retrain"
+  anomaly-detector: "flag impossible speeds and GPS jumps for device health"
 
-Sync path (GET /eta): route engine + Redis traffic lookup + ML correction → return < 100ms
-Async path: GPS never blocks ETA reads; Flink lag > 60s → degrade to historical speeds
-DLQ: gps-traces-dlq after 3 retries; alert when consumer lag > 60s`;
+execution_paths:
+  sync: "GET /eta: route engine + Redis traffic lookup + ML correction -> return < 100ms"
+  async: "GPS never blocks ETA reads; Flink lag > 60s -> degrade to historical speeds"
+  dlq: "gps-traces-dlq after 3 retries; alert when consumer lag > 60s"`;
 
 export const content: ProblemContent = {
   slug: "57-eta-calculation-service",
@@ -308,7 +309,7 @@ export const content: ProblemContent = {
             <li><strong>Point-to-point ETA</strong>: Estimate travel time with current traffic</li>
             <li><strong>Multi-stop ETA</strong>: Routes with multiple waypoints</li>
             <li><strong>ETA for pickup</strong>: How long until a driver reaches a pickup point</li>
-            <li><strong>Historical ETA</strong>: "How long does this trip usually take on Tuesday at 8 AM?"</li>
+            <li><strong>Historical ETA</strong>: &quot;How long does this trip usually take on Tuesday at 8 AM?&quot;</li>
             <li><strong>Batch ETA</strong>: Compute for N origin-destination pairs efficiently</li>
             <li><strong>ETA updates</strong>: Continuously update as trip progresses</li>
             <li><strong>Multi-modal</strong>: Driving, walking, cycling, transit</li>
@@ -379,47 +380,33 @@ export const content: ProblemContent = {
           </section>
           <section>
             <h3>ETA Calculation Pipeline: Three-Layer Architecture</h3>
-            <CodeBlock language="text" code={`Layer 1: Route Engine ETA (physics-based)
-  Find route via Contraction Hierarchies (< 1 ms)
-  For each segment: time = distance / speed (min of speed_limit, traffic_speed)
-  
-Layer 2: Traffic-Adjusted ETA
-  traffic_speed = Redis GET traffic:{segment_id} → current avg speed
-  If no traffic data: use historical avg speed
-  Add turn penalties (15-60s per major turn) and signal delays
-
-Layer 3: ML Correction Model ⭐ (secret sauce)
-  Gradient Boosted Trees (XGBoost/LightGBM)
-  Features: route, traffic, temporal, weather, historical, spatial
-  Output: correction_factor
-  Final ETA = route_engine_ETA x correction_factor`} />
+            <FlowList ordered={false} items={[
+              { title: "Layer 1: Route Engine ETA (physics-based).", children: <>Find the route via Contraction Hierarchies (&lt; 1 ms). For each segment, time = distance / speed, using the min of speed_limit and traffic_speed.</> },
+              { title: "Layer 2: Traffic-Adjusted ETA.", children: <>Read <code>traffic_speed</code> with Redis <code>GET traffic:{"{segment_id}"}</code> for the current avg speed. If no traffic data exists, use historical avg speed. Add turn penalties (15-60s per major turn) and signal delays.</> },
+              { title: "Layer 3: ML Correction Model ⭐ (secret sauce).", children: <>Gradient Boosted Trees (XGBoost/LightGBM) use route, traffic, temporal, weather, historical, and spatial features to output <code>correction_factor</code>.</> },
+            ]} />
+            <Formula>{String.raw`\mathrm{Final\ ETA} = \mathrm{route\_engine\_ETA} \times \mathrm{correction\_factor}`}</Formula>
           </section>
           <section>
             <h3>Traffic Aggregation Pipeline</h3>
-            <CodeBlock language="text" code={`1. GPS Ingestion (10M points/sec) → Kafka
-2. Map Matching (Flink): GPS point → road segment
-3. Segment Speed Aggregation (Flink, 60-sec window):
-   avg_speed = median(speeds), confidence = min(1.0, sample_count / 10)
-4. Store in Redis: HSET traffic:{segment_id} speed {s} confidence {c}
-   TTL: 120 seconds
-5. Fallback hierarchy: real-time → recent → historical → speed_limit x 0.7`} />
+            <FlowList items={[
+              { title: "GPS Ingestion.", children: <>Send 10M points/sec to Kafka.</> },
+              { title: "Map Matching.", children: <>Flink maps each GPS point to a road segment.</> },
+              { title: "Segment Speed Aggregation.", children: <>Flink uses a 60-sec window to calculate avg_speed = median(speeds) and confidence = min(1.0, sample_count / 10).</> },
+              { title: "Store in Redis.", children: <><code>HSET traffic:{"{segment_id}"} speed {"{s}"} confidence {"{c}"}</code>, with a TTL of 120 seconds.</> },
+              { title: "Fallback hierarchy.", children: <>Use real-time speeds first, then recent observations, historical data, and finally speed_limit x 0.7.</> },
+            ]} />
           </section>
           <section>
             <h3>Batch ETA: Matching System Integration</h3>
-            <CodeBlock language="text" code={`Many-to-One Routing:
-  Reverse Dijkstra from destination → find all 20 origins
-  ~5 ms for 20 origins (vs 20 ms for separate queries)
-
-ETA Matrix (pre-computed):
-  H3 cells (resolution 9: ~0.105 km2, ~201 m edges), pre-compute cell-to-cell ETAs within 30 km
-  30 km radius = ~2,830 km2 = ~27,000 cells, so ~720M pairs x 4 bytes = ~2.9 GB per city → O(1) lookup
-  Accuracy ±2-3 min, good enough for initial matching
-
-Refinement: After narrowing to top 3, compute exact ETA with full route + traffic`} />
+            <p>For many-to-one routing, reverse Dijkstra from the destination finds all 20 origins in ~5 ms, versus 20 ms for separate queries.</p>
+            <p>The pre-computed ETA matrix uses H3 cells (resolution 9: ~0.105 km2, ~201 m edges) and pre-computes cell-to-cell ETAs within 30 km.</p>
+            <Formula>{String.raw`30\mathrm{\ km\ radius} = {\sim}2{,}830\mathrm{\ km^2} = {\sim}27{,}000\mathrm{\ cells};\quad {\sim}720\mathrm{M\ pairs} \times 4\mathrm{\ bytes} = {\sim}2.9\mathrm{\ GB\ per\ city}`}</Formula>
+            <p>This gives an O(1) lookup with accuracy ±2-3 min, good enough for initial matching. After narrowing to the top 3, compute the exact ETA with full route + traffic.</p>
           </section>
           <section>
             <h3>Event Bus Design (Kafka)</h3>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
 
         </div>
@@ -451,18 +438,21 @@ Refinement: After narrowing to top 3, compute exact ETA with full route + traffi
         <div className="stack-md">
           <section>
             <h3>Redis: Live Traffic + ETA Cache</h3>
-            <CodeBlock language="text" code={`traffic:{segment_id} → Hash { speed, confidence, updated_at } (TTL: 120s)
-eta_matrix:{origin_h3}:{dest_h3} → INT (eta_seconds) (TTL: 300s)
-eta_cache:{origin_geo6}:{dest_geo6}:{mode}:{hour} → INT (TTL: 300s)
-hist_speed:{segment_id}:{dow}:{hour} → FLOAT (no TTL, updated weekly)`} />
+            <ContentTable
+              headers={["Key", "Value and policy"]}
+              rows={[
+                { key: "traffic:{segment_id}", value: "Hash { speed, confidence, updated_at } (TTL: 120s)" },
+                { key: "eta_matrix:{origin_h3}:{dest_h3}", value: "INT (eta_seconds) (TTL: 300s)" },
+                { key: "eta_cache:{origin_geo6}:{dest_geo6}:{mode}:{hour}", value: "INT (TTL: 300s)" },
+                { key: "hist_speed:{segment_id}:{dow}:{hour}", value: "FLOAT (no TTL, updated weekly)" },
+              ]}
+            />
           </section>
           <section><h3>ClickHouse: Historical Trip Data</h3><CodeBlock language="sql" code={clickhouseSchema} /></section>
           <section>
             <h3>ML Model Store</h3>
-            <CodeBlock language="text" code={`Model: gradient_boosted_trees_v23.pkl
-  50M trips trained, 50 features, ~50 MB in memory
-  Inference time: < 1 ms per prediction
-  Retrained weekly, A/B tested before deployment`} />
+            <p>The model is <code>gradient_boosted_trees_v23.pkl</code>, trained on 50M trips with 50 features and occupying ~50 MB in memory.</p>
+            <p>Inference time is &lt; 1 ms per prediction. It is retrained weekly and A/B tested before deployment.</p>
           </section>
         </div>
       ),
@@ -516,30 +506,28 @@ hist_speed:{segment_id}:{dow}:{hour} → FLOAT (no TTL, updated weekly)`} />
           </section>
           <section>
             <h3>Live ETA Updates: Smoothing</h3>
-            <CodeBlock language="text" code={`displayed_eta = 0.7 x previous + 0.3 x raw
-Only show change when delta > 2 min or > 10%
-
-Why: GPS jitter → ETA fluctuates ±1 min
-Without smoothing: "17 min" → "18 min" → "17 min" → confusing`} />
+            <Formula>{String.raw`\mathrm{displayed\_eta} = 0.7 \times \mathrm{previous} + 0.3 \times \mathrm{raw}`}</Formula>
+            <p>Only show a change when delta &gt; 2 min or &gt; 10%.</p>
+            <p>GPS jitter makes ETA fluctuate ±1 min. Without smoothing, the display can alternate between &quot;17 min&quot; and &quot;18 min&quot;, which is confusing.</p>
           </section>
           <section>
             <h3>Time-Dependent Routing</h3>
-            <CodeBlock language="text" code={`Trip starts at 5:30 PM, arrives at 6:30 PM (rush gets worse)
-
-For each segment: estimated_arrival = departure + sum(previous_times)
-  traffic_speed = predicted_speed(segment_id, estimated_arrival)
-
-predicted_speed: within 60 min → real-time + trend; 1-3h → blend 30/70; 3h+ → historical only`} />
+            <p>The trip starts at 5:30 PM and arrives at 6:30 PM, as rush gets worse.</p>
+            <FormulaList items={[
+              { label: "For each segment", formula: String.raw`\mathrm{estimated\_arrival} = \mathrm{departure} + \sum \mathrm{previous\_times}` },
+              { label: "Traffic speed", formula: String.raw`\mathrm{traffic\_speed} = \mathrm{predicted\_speed}(\mathrm{segment\_id}, \mathrm{estimated\_arrival})` },
+            ]} />
+            <p>For <code>predicted_speed</code>: within 60 min use real-time + trend; 1-3h use a blend 30/70; 3h+ use historical only.</p>
           </section>
           <section>
             <h3>ETA Percentiles</h3>
-            <CodeBlock language="text" code={`Single ETA = 28 min doesn't capture uncertainty.
-Better: "28 min (25-35 min range)"
-
-Quantile regression: p10, p50, p90 models
-  Rider display: P50 (median)
-  Delivery promise: P90 (90% confidence)
-  Matching: P50 for ranking, flag if P90 too high`} />
+            <p>A single ETA of 28 min doesn&apos;t capture uncertainty. Better: &quot;28 min (25-35 min range)&quot;.</p>
+            <p>Quantile regression uses p10, p50, and p90 models:</p>
+            <ul>
+              <li><strong>Rider display</strong>: P50 (median).</li>
+              <li><strong>Delivery promise</strong>: P90 (90% confidence).</li>
+              <li><strong>Matching</strong>: P50 for ranking, flag if P90 is too high.</li>
+            </ul>
           </section>
         </div>
       ),
@@ -569,14 +557,8 @@ Quantile regression: p10, p50, p90 models
           </section>
           <section>
             <h3>XGBoost vs Deep Learning for ETA</h3>
-            <CodeBlock language="text" code={`XGBoost ⭐:
-  - Tabular features → GBT excels (often beats DL on structured data)
-  - Inference < 1 ms (vs DL: 5-50 ms)
-  - Interpretable feature importance
-  - Trains in minutes on 50M samples
-
-When DL wins: sequence modeling (LSTM on GPS trace), GNN for spatial dependencies
-Google Maps: GBT for base ETA + GNN for spatial traffic prediction`} />
+            <p>XGBoost ⭐ is the better fit for tabular features: GBT excels and often beats DL on structured data. Inference is &lt; 1 ms (vs DL: 5-50 ms), feature importance is interpretable, and it trains in minutes on 50M samples.</p>
+            <p>DL wins for sequence modeling (LSTM on GPS trace) and GNN for spatial dependencies. Google Maps uses GBT for base ETA + GNN for spatial traffic prediction.</p>
           </section>
         </div>
       ),

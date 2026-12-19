@@ -1,5 +1,5 @@
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, FlowList, Formula, FormulaList } from "@/content/components";
 import { architectureAscii } from "./ascii";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
@@ -66,48 +66,61 @@ const feedbackApi = `POST /api/v1/recommendations/feedback
 Response: 200 OK`;
 
 const redisRecs = `# User features (updated in near-real-time by Flink)
-user_features:{user_id}  → Hash {
-  embedding: binary(1024),
-  preferred_categories: "tech,science,education",
-  avg_watch_duration: 480,
-  activity_level: "high",
-  country: "US",
-  language: "en",
+"user_features:{user_id}":
+  type: Hash
+  embedding: binary(1024)
+  preferred_categories: "tech,science,education"
+  avg_watch_duration: 480
+  activity_level: "high"
+  country: "US"
+  language: "en"
   last_updated: 1710400000
-}
 
 # User's recent watch history
-user_watch_history:{user_id}  → List [video_id_1, ..., video_id_50]
+"user_watch_history:{user_id}":
+  type: List
+  value: "[video_id_1, ..., video_id_50]"
 
 # Video features
-video_features:{video_id}  → Hash {
-  embedding: binary(1024),   duration: 1200, view_count: 1200000, like_ratio: 0.95, avg_watch_pct: 0.72
-}
-TTL: 86400
+"video_features:{video_id}":
+  type: Hash
+  embedding: binary(1024)
+  duration: 1200
+  view_count: 1200000
+  like_ratio: 0.95
+  avg_watch_pct: 0.72
+  TTL: 86400
 
 # Pre-computed similar videos (item-item)
-similar:{video_id}  → List [vid_1, ..., vid_100]
-TTL: 86400
+"similar:{video_id}":
+  type: List
+  value: "[vid_1, ..., vid_100]"
+  TTL: 86400
 
 # Cached recommendations per user
-recs:{user_id}:{context}  → List [vid_1, ..., vid_100]
-TTL: 300
+"recs:{user_id}:{context}":
+  type: List
+  value: "[vid_1, ..., vid_100]"
+  TTL: 300
 
 # Trending videos
-trending:global          → Sorted Set
-trending:{category}      → Sorted Set
-TTL: 900`;
+"trending:global":
+  type: Sorted Set
+  TTL: 900
+"trending:{category}":
+  type: Sorted Set
+  TTL: 900`;
 
-const kafkaRecTopics = `Topic: watch-events          (user watch behavior → training data + real-time features)
-Topic: recommendation-served  (what was shown → for CTR computation)
-Topic: recommendation-clicked (what was clicked → for CTR computation)
-Topic: video-published       (new video → needs embedding generation)
-Topic: model-events          (model deployed, A/B test started/ended)`;
+const kafkaRecTopics = `watch-events: user watch behavior → training data + real-time features
+recommendation-served: what was shown → for CTR computation
+recommendation-clicked: what was clicked → for CTR computation
+video-published: new video → needs embedding generation
+model-events: model deployed, A/B test started/ended`;
 
 const ftRows = [
   { concern: "Feature store (Redis) down", solution: "Serve from pre-computed cached recommendations and degrade to trending/popular" },
   { concern: "FAISS index unavailable", solution: "Fall back to pre-computed similar videos + trending and skip ANN retrieval" },
-  { concern: "Ranking model error", solution: "Circuit breaker → serve candidates by score from candidate generation (skip ranking)" },
+  { concern: "Ranking model error", solution: "Open the circuit breaker, then serve candidates by score from candidate generation (skip ranking)" },
   { concern: "Cold user (no history)", solution: "Trending + popular + category-based recommendations" },
   { concern: "Cold video (just uploaded)", solution: "Use content-based features (title, description, category) for initial embedding" },
   { concern: "Embedding drift", solution: "Daily retrain corrects drift, and embedding quality metrics are monitored" },
@@ -115,26 +128,28 @@ const ftRows = [
   { concern: "Thundering herd (homepage)", solution: "Pre-compute recommendations for active users every 5 minutes" },
 ];
 
-const kafkaEventDesign = `Topic: watch-events
-  Partitions: 256
-  Partition key: user_id (preserves per-user watch sequence for feature updates)
-  Retention: 7 days (training data replay)
-  Replication factor: 3, min.insync.replicas: 2
+const kafkaEventDesign = `topic: watch-events
+  partitions: 256
+  partition_key: user_id  # preserves per-user watch sequence for feature updates
+  retention: 7 days       # training data replay
+  replication.factor: 3
+  min.insync.replicas: 2
 
-Producer: video player SDK (idempotent producer)
-  Event: { user_id, video_id, watch_pct, duration_sec, timestamp, device }
+producer: video player SDK (idempotent producer)
+  event: "{ user_id, video_id, watch_pct, duration_sec, timestamp, device }"
 
-Consumer groups:
-  1. realtime-features: Flink updates user_features:{user_id} and user_watch_history List (last 50)
-  2. training-pipeline: batch to S3, followed by Spark feature engineering and weekly model retrain
-  3. ctr-computer: join recommendation-served and recommendation-clicked for A/B metrics
+consumer_groups:
+  realtime-features: Flink updates user_features:{user_id} and user_watch_history List (last 50)
+  training-pipeline: batch to S3, followed by Spark feature engineering and weekly model retrain
+  ctr-computer: join recommendation-served and recommendation-clicked for A/B metrics
 
-Topic: video-published: triggers embedding generation and ANN index update
-Topic: model-events: A/B framework automated rollback upon metric regression
+related_topics:
+  video-published: triggers embedding generation and ANN index update
+  model-events: A/B framework automated rollback upon metric regression
 
-Sync path: GET /recommendations reads Redis feature store and Faiss ANN in under 50ms
-Async path: watch events never block playback, and near-real-time features update in under 5 minutes
-DLQ: watch-events-dlq, with alerts when Flink consumer lag exceeds 300s`;
+sync_path: GET /recommendations reads Redis feature store and Faiss ANN in under 50ms
+async_path: watch events never block playback, and near-real-time features update in under 5 minutes
+dlq: watch-events-dlq, with alerts when Flink consumer lag exceeds 300s`;
 
 export const content: ProblemContent = {
   slug: "65-video-recommendation-engine",
@@ -200,8 +215,8 @@ export const content: ProblemContent = {
     ],
     "evolution": [
       { "phase": "Phase 1: Trending and Popular", "description": "Redis sorted sets by category with no personalization.", "components": ["Redis trending"], "trigger": "Product demands personalization" },
-      { "phase": "Phase 2: Retrieve and Rank", "description": "FAISS + GBDT ranker; batch pre-compute for DAU.", "components": ["FAISS", "Ranker", "Flink batch"], "trigger": "200K req/sec" },
-      { "phase": "Phase 3: Real-Time Features and A/B Testing", "description": "Streaming watch features, embedding refresh, auto-rollback on regression.", "components": ["Kafka watch-events", "Feature store", "A/B framework"], "trigger": "Up-next freshness; model regressions" }
+      { "phase": "Phase 2: Retrieve and Rank", "description": "FAISS + GBDT ranker with batch pre-compute for DAU.", "components": ["FAISS", "Ranker", "Flink batch"], "trigger": "200K req/sec" },
+      { "phase": "Phase 3: Real-Time Features and A/B Testing", "description": "Streaming watch features, embedding refresh, auto-rollback on regression.", "components": ["Kafka watch-events", "Feature store", "A/B framework"], "trigger": "Up-next freshness and model regressions" }
     ],
     "operational": {
       "slos": [
@@ -211,7 +226,7 @@ export const content: ProblemContent = {
       ],
       "incidents": [
         { "scenario": "FAISS index corrupt", "detection": "Nonsense recommendations", "mitigation": "Fallback similar lists + trending" },
-        { "scenario": "Ranker latency spike", "detection": "p99 > 50ms", "mitigation": "Circuit break; retrieval-only" },
+        { "scenario": "Ranker latency spike", "detection": "p99 > 50ms", "mitigation": "Circuit break and use retrieval-only recommendations" },
         { "scenario": "A/B model hurts watch time", "detection": ">2% drop", "mitigation": "Auto-rollback" }
       ],
       "costDrivers": ["FAISS RAM 500 GB video embeddings", "Redis 400 GB pre-compute", "GPU ranker pool", "Flink streaming"],
@@ -319,7 +334,7 @@ export const content: ProblemContent = {
               and Flink consumers update the Redis feature store in near real time while a separate training pipeline
               batches historical data for nightly model retrains.
             </p>
-            <CodeBlock language="text" code={kafkaEventDesign} />
+            <CodeBlock language="yaml" code={kafkaEventDesign} />
           </section>
         </div>
       ),
@@ -337,18 +352,21 @@ export const content: ProblemContent = {
               dot product of user and video embeddings correlates directly with watch probability. This mathematical alignment enables ANN search at
               500M-video scale. Without separate user and item towers, pre-computing embeddings and searching in sub-10ms would be impossible.
             </p>
-            <CodeBlock language="text" code={`User and video embeddings in 256-dim vector space.
-
-Two-Tower Model training:
-  User tower: user_id embedding + avg watched video embeddings + demographics
-  Video tower: video_id embedding + title embedding + category + channel
-  Objective: Maximize dot(user_emb, pos_video_emb) - dot(user_emb, neg_video_emb)
-
-ANN Index (FAISS IVF-PQ):
-  500M videos x 256 x 4 bytes = 512 GB raw → compressed to 32 GB with IVF-PQ
-  IVF: cluster into 4096 groups → search nearest 50 groups
-  PQ: compress each vector to 64 bytes (16x compression)
-  Query time: < 5 ms per user embedding → serves 200K QPS across 10 replicas`} />
+            <p>User and video embeddings in 256-dim vector space.</p>
+            <h4>Two-Tower Model training</h4>
+            <ul>
+              <li><strong>User tower</strong>: <code>user_id</code> embedding + avg watched video embeddings + demographics</li>
+              <li><strong>Video tower</strong>: <code>video_id</code> embedding + title embedding + category + channel</li>
+            </ul>
+            <p><strong>Objective</strong>:</p>
+            <Formula>{String.raw`\max\left(\mathrm{dot}(\mathrm{user\_emb}, \mathrm{pos\_video\_emb}) - \mathrm{dot}(\mathrm{user\_emb}, \mathrm{neg\_video\_emb})\right)`}</Formula>
+            <h4>ANN Index (FAISS IVF-PQ)</h4>
+            <Formula>{String.raw`500\mathrm{M\ videos} \times 256 \times 4\ \mathrm{bytes} = 512\ \mathrm{GB\ raw} \rightarrow 32\ \mathrm{GB\ with\ IVF\text{-}PQ}`}</Formula>
+            <ul>
+              <li><strong>IVF</strong>: cluster into 4096 groups, then search the nearest 50 groups</li>
+              <li><strong>PQ</strong>: compress each vector to 64 bytes (16x compression)</li>
+              <li><strong>Query time</strong>: &lt; 5 ms per user embedding, serving 200K QPS across 10 replicas</li>
+            </ul>
           </section>
         </div>
       ),
@@ -365,22 +383,22 @@ ANN Index (FAISS IVF-PQ):
               Recommendations feel fresh when user features update within minutes of a watch event. The streaming path
               updates lightweight features in Redis, while the heavy two-tower retraining job runs nightly and rebuilds the FAISS index.
             </p>
-            <CodeBlock language="text" code={`User watches a video at 3:00 PM. By 3:05 PM, recommendations reflect this.
-
-Pipeline:
-  1. User finishes video → watch event to Kafka
-  2. Flink streaming job:
-     a. Update user's recent watch history (last 50)
-     b. Update user interest vector (exponential moving average)
-     c. Lightweight user embedding update (avg of last 50 watched)
-     d. Update video stats (views, avg_watch_pct)
-  3. Next recommendation request (< 5 min later) uses updated features
-
-Full model retraining (daily):
-  Spark job: extract all watch events from last 30 days
-  Train two-tower model on GPU cluster (4-8 hours)
-  Generate new embeddings for ALL users and videos
-  Build new FAISS index → blue-green deployment swap`} />
+            <p>User watches a video at 3:00 PM. By 3:05 PM, recommendations reflect this.</p>
+            <FlowList items={[
+              { title: "Emit the watch event", children: "When the user finishes a video, send a watch event to Kafka." },
+              { title: "Update recent history", children: "Flink streaming job updates user's recent watch history (last 50)." },
+              { title: "Update interests", children: "Update user interest vector (exponential moving average)." },
+              { title: "Refresh the embedding", children: "Lightweight user embedding update (avg of last 50 watched)." },
+              { title: "Update video statistics", children: <>Update video stats (views, <code>avg_watch_pct</code>).</> },
+              { title: "Serve fresh recommendations", children: "Next recommendation request (< 5 min later) uses updated features." },
+            ]} />
+            <h4>Full model retraining (daily)</h4>
+            <FlowList items={[
+              { title: "Extract training data", children: "Spark job: extract all watch events from last 30 days." },
+              { title: "Train", children: "Train two-tower model on GPU cluster (4-8 hours)." },
+              { title: "Generate embeddings", children: "Generate new embeddings for ALL users and videos." },
+              { title: "Deploy the index", children: "Build a new FAISS index, then swap it in through a blue-green deployment." },
+            ]} />
           </section>
         </div>
       ),
@@ -397,14 +415,15 @@ Full model retraining (daily):
               The ranking model optimizes engagement, while post-ranking filters enforce essential product constraints such as diversity,
               freshness, quality floors, and business rules so the feed does not devolve into a monoculture from a single channel.
             </p>
-            <CodeBlock language="text" code={`After ranking model outputs top 100 scored candidates:
-
-1. Diversity filter: Max 3 videos per channel, 30% per category. MMR algorithm.
-2. Freshness boost: < 24h old → 1.2x, < 7 days → 1.1x
-3. Quality filter: Remove < 40% avg watch pct, high dislike ratio, flagged content
-4. Explore vs Exploit: 90% exploitation + 10% exploration (ε-greedy)
-5. Business rules: Inject ads, boost premium, suppress blocked creators
-6. Dedup: Remove watched, too-similar (pHash), reuploads`} />
+            <p>After ranking model outputs top 100 scored candidates:</p>
+            <FlowList items={[
+              { title: "Diversity filter", children: "Max 3 videos per channel, 30% per category. MMR algorithm." },
+              { title: "Freshness boost", children: "Boost videos less than 24h old by 1.2x and videos less than 7 days old by 1.1x." },
+              { title: "Quality filter", children: "Remove < 40% avg watch pct, high dislike ratio, flagged content." },
+              { title: "Explore vs Exploit", children: "90% exploitation + 10% exploration (ε-greedy)." },
+              { title: "Business rules", children: "Inject ads, boost premium, suppress blocked creators." },
+              { title: "Dedup", children: "Remove watched, too-similar (pHash), reuploads." },
+            ]} />
           </section>
         </div>
       ),
@@ -421,17 +440,21 @@ Full model retraining (daily):
               Cold start is where many recommendation system designs stumble in interviews. Address this with a deliberate fallback ladder
               (trending content, followed by content-based heuristics, and finally collaborative filtering) that gradually hands off to full personalization as watch history accumulates.
             </p>
-            <CodeBlock language="text" code={`New User:
-  - Onboarding: select interests → initialize interest vector
-  - Fallback: popular by country, language, time of day, referral source
-  - Progressive: 80% popular → 40% → 10% as watch history accumulates
-
-New Video:
-  - Content-based embedding from title/description/tags (BERT → 256-dim)
-  - Channel prior: inherit channel's avg engagement metrics
-  - Exploration allocation: 10% slots for < 24h old videos
-  - Multi-armed bandit (Thompson Sampling): learn CTR after ~1000 impressions
-  - Blend: blended_emb = α x content_emb + (1-α) x collab_emb (α decays from 1.0 to 0.2)`} />
+            <h4>New User</h4>
+            <ul>
+              <li><strong>Onboarding</strong>: select interests to initialize the interest vector</li>
+              <li><strong>Fallback</strong>: popular by country, language, time of day, referral source</li>
+              <li><strong>Progressive</strong>: popular content falls from 80% to 40% and then 10% as watch history accumulates</li>
+            </ul>
+            <h4>New Video</h4>
+            <ul>
+              <li>Content-based embedding from title/description/tags (BERT produces 256 dimensions)</li>
+              <li><strong>Channel prior</strong>: inherit channel&apos;s avg engagement metrics</li>
+              <li><strong>Exploration allocation</strong>: 10% slots for &lt; 24h old videos</li>
+              <li><strong>Multi-armed bandit (Thompson Sampling)</strong>: learn CTR after ~1000 impressions</li>
+            </ul>
+            <p><strong>Blend</strong> (α decays from 1.0 to 0.2):</p>
+            <Formula>{String.raw`\mathrm{blended\_emb} = \alpha \times \mathrm{content\_emb} + (1-\alpha) \times \mathrm{collab\_emb}`}</Formula>
           </section>
         </div>
       ),
@@ -476,11 +499,11 @@ New Video:
               all live here with TTLs tuned to freshness vs memory cost. Kafka topics feed the
               training loop and CTR measurement without touching the synchronous read path.
             </p>
-            <CodeBlock language="text" code={redisRecs} />
+            <CodeBlock language="yaml" code={redisRecs} />
           </section>
           <section>
             <h3>Kafka Topics</h3>
-            <CodeBlock language="text" code={kafkaRecTopics} />
+            <CodeBlock language="yaml" code={kafkaRecTopics} />
           </section>
         </div>
       ),
@@ -535,56 +558,55 @@ New Video:
             <p>
               Stage 1 and Stage 2 require fundamentally different model architectures. A two-tower model pre-computes separate user and video embeddings offline so FAISS can perform ANN searches across billions of videos, though it cannot model rich cross-features between user and item. A cross-network ranker handles that deep interaction modeling on approximately 500 candidates per request. YouTube&apos;s production stack employs both: two-tower models for candidate retrieval and Wide &amp; Deep models for final ranking.
             </p>
-            <CodeBlock language="text" code={`Two-Tower Model (candidate generation):
-  ✓ Offline computation, ANN-searchable, scales to billions
-  ✗ Limited interaction modeling (no cross-features)
-  
-Cross-Network (ranking):
-  ✓ Models complex feature interactions
-  ✗ Requires per-pair forward pass (1000 inferences/request)
-  ✗ Can't do ANN search
-
-YouTube's architecture: Two-Tower (Stage 1) + Wide & Deep (Stage 2)`} />
+            <ContentTable
+              headers={["Model", "Advantages", "Limitations"]}
+              rows={[
+                { Model: "Two-Tower Model (candidate generation)", Advantages: "Offline computation, ANN-searchable, scales to billions", Limitations: "Limited interaction modeling (no cross-features)" },
+                { Model: "Cross-Network (ranking)", Advantages: "Models complex feature interactions", Limitations: "Requires a per-pair forward pass (1000 inferences/request) and can't do ANN search" },
+              ]}
+            />
+            <p>YouTube&apos;s architecture: Two-Tower (Stage 1) + Wide &amp; Deep (Stage 2)</p>
           </section>
           <section>
             <h3>Watch Time vs CTR</h3>
             <p>
               Optimizing click-through rate alone rewards sensational clickbait where users click but abandon playback almost immediately. Watch time and watch completion percentage capture true user satisfaction more effectively, though they introduce a bias toward long-form videos. Production recommendation engines balance these tradeoffs through a multi-objective loss function weighted by likes, shares, and survey feedback.
             </p>
-            <CodeBlock language="text" code={`CTR: Maximize P(click) → clickbait wins, low satisfaction
-Watch Time: Maximize E[watch_time] → rewards engaging content
-  ✗ Bias toward long videos (60 min x 50% = 30 > 5 min x 100% = 5)
-
-Best: E[watch_time x watch_percentage] + multi-objective
-YouTube 2019+: w1xE[watch_time] + w2xP(like) + w3xP(share) - w4xP(dislike)`} />
+            <FormulaList items={[
+              { label: "CTR: clickbait wins, low satisfaction", formula: String.raw`\max P(\mathrm{click})` },
+              { label: "Watch Time: rewards engaging content", formula: String.raw`\max E[\mathrm{watch\_time}]`, note: "Bias toward long videos (60 min x 50% = 30 > 5 min x 100% = 5)." },
+              { label: "Best: multi-objective", formula: String.raw`E[\mathrm{watch\_time} \times \mathrm{watch\_percentage}] + \mathrm{multi\text{-}objective}` },
+              { label: "YouTube 2019+", formula: String.raw`w_1 \times E[\mathrm{watch\_time}] + w_2 \times P(\mathrm{like}) + w_3 \times P(\mathrm{share}) - w_4 \times P(\mathrm{dislike})` },
+            ]} />
           </section>
           <section>
             <h3>Batch Pre-Computation vs Real-Time Inference</h3>
             <p>
               Executing full real-time inference at 200K requests per second quickly overwhelms GPU serving clusters. The hybrid pattern resolves this bottleneck by pre-computing a base candidate shortlist every few hours and re-ranking on demand using fresh Flink-updated features, achieving sub-15ms latencies alongside near-real-time personalization.
             </p>
-            <CodeBlock language="text" code={`Hybrid approach ⭐ (YouTube/Netflix):
-  1. Pre-compute "base" recs every 4 hours (recs_base:{user_id} → top 200)
-  2. Real-time personalization on request:
-     - Read base from Redis
-     - Fetch fresh user features (Flink-updated)
-     - Re-rank 200 candidates with latest features (fast)
-     - Apply post-rank filters
-  3. If base stale → trigger full pipeline, show cached while computing
-  
-  Result: < 15 ms latency with near-real-time personalization`} />
+            <p><strong>Hybrid approach ⭐ (YouTube/Netflix)</strong></p>
+            <FlowList items={[
+              { title: "Pre-compute the base", children: <>Pre-compute &quot;base&quot; recs every 4 hours, storing the top 200 under <code>recs_base:{"{user_id}"}</code>.</> },
+              { title: "Read the base", children: "Real-time personalization on request starts by reading base from Redis." },
+              { title: "Fetch fresh features", children: "Fetch fresh user features (Flink-updated)." },
+              { title: "Re-rank", children: "Re-rank 200 candidates with latest features (fast)." },
+              { title: "Filter", children: "Apply post-rank filters." },
+              { title: "Handle stale data", children: "If the base is stale, trigger the full pipeline and show cached results while computing." },
+            ]} />
+            <p><strong>Result</strong>: &lt; 15 ms latency with near-real-time personalization.</p>
           </section>
           <section>
             <h3>Filter Bubble Prevention</h3>
             <p>
               Engagement-only ranking inevitably creates ideological and thematic filter bubbles. Epsilon-greedy exploration, Thompson Sampling on uncertain predictions, and deterministic diversity constraints (limiting channels to 3 videos and categories to 30%) deliberately sacrifice marginal watch time in exchange for catalog discovery and creator ecosystem fairness.
             </p>
-            <CodeBlock language="text" code={`Strategies:
-1. ε-greedy: 10% random high-quality content
-2. Thompson Sampling: explore where model is uncertain
-3. Contextual Bandits: learn when to explore
-4. Interest expansion: suggest boundary topics
-5. Diversity constraints: max 3 per channel, 30% per category, min 2 fresh`} />
+            <ol>
+              <li><strong>ε-greedy</strong>: 10% random high-quality content</li>
+              <li><strong>Thompson Sampling</strong>: explore where model is uncertain</li>
+              <li><strong>Contextual Bandits</strong>: learn when to explore</li>
+              <li><strong>Interest expansion</strong>: suggest boundary topics</li>
+              <li><strong>Diversity constraints</strong>: max 3 per channel, 30% per category, min 2 fresh</li>
+            </ol>
           </section>
         </div>
       ),

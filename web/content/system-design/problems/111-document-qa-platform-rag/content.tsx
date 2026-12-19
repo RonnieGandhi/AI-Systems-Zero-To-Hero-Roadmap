@@ -68,45 +68,6 @@ const capacityRows = [
   { metric: "Ingestion jobs/day", calculation: "Given", value: "1M new/updated docs" },
 ];
 
-const rerankBudget = `Reranking latency budget (target: retrieval + rerank < 500ms):
-
-Stage 1: Hybrid recall (parallel)
-  Dense ANN (HNSW):     Top-100 candidates     ~30ms
-  BM25 (Elasticsearch): Top-100 candidates     ~40ms
-  RRF merge:            Top-50 unified          ~5ms
-
-Stage 2: Cross encoder rerank
-  Model: Cohere Rerank or ms-marco-MiniLM
-  Input: 50 pairs x (query + 512-token chunk)
-  GPU batch inference:  ~150–250ms (A10G)
-  Output: Top-5 chunks for LLM context
-
-Capacity assumption: 5K QPS / 25 GPU nodes = ~200 query-equivalents/sec/GPU node, assuming sufficient batching and concurrency to sustain that throughput.
-
-Stage 3: LLM generation
-  5 chunks x 512 tokens + query, then stream answer
-  TTFT: ~800ms, with total Q&A p99 target < 3s
-
-Cost trade-off: skip reranking for low stakes queries (such as an internal FAQ),
-  while always applying reranking for compliance and legal tenants. Benchmark the bypass policy against quality and safety requirements.`;
-
-const evalMetrics = `Offline evaluation (pre-deploy):
-  - Recall@K: percentage of gold passages in top-K retrieved (target Recall@50 > 95%)
-  - MRR (Mean Reciprocal Rank): position of first relevant chunk
-  - nDCG@5: ranking quality after reranking (target > 0.85)
-  - Answer correctness: agreement with reference answers on the golden evaluation set
-  - Unanswerable query accuracy: ability to abstain when the indexed corpus lacks sufficient evidence
-
-Online evaluation (production):
-  - Faithfulness and groundedness: LLM judge evaluates whether answer claims are supported by cited evidence (target > 90%), calibrated against human reviewed samples
-  - Citation accuracy: cited chunk actually contains the claim based on human audit sampling
-  - Answer relevance: thumbs up/down signals combined with follow-up reformulation metrics
-  - Hallucination rate: unsupported answer claims (target < 5%)
-  - Retrieval authorization failures: unauthorized or policy mismatched chunks returned to the application target = 0
-  - Latency: retrieval p99, rerank p99, end to end p99
-
-Regression gate: block deployment if Recall@10 drops > 2% or faithfulness falls below the 85% release floor on the golden evaluation set, whereas the online faithfulness target remains > 90%.`;
-
 export const content: ProblemContent = {
   slug: "111-document-qa-platform-rag",
   quickCard: {
@@ -297,7 +258,7 @@ export const content: ProblemContent = {
         "Vector DB Hosting (requires significant RAM)",
         "Compute for OCR and document parsing"
       ],
-      "multiRegion": "The Vector DB can be replicated across regions for low latency retrieval, but replication lag and regional data residency requirements must be explicit. Route each tenant to an approved home region for source documents, metadata, embeddings, and LLM requests, and perform asynchronous replication only where policy permits. The ingestion pipeline can be regional or centrally orchestrated with work routed to the tenant's home region rather than assuming one global central region."
+      "multiRegion": "The Vector DB can be replicated across regions for low latency retrieval, but replication lag and regional data residency requirements must be explicit. Route each tenant to an approved home region for source documents, metadata, embeddings, and LLM requests, and perform asynchronous replication only where policy permits. The ingestion pipeline can be regional or centrally orchestrated with work routed to the tenant&apos;s home region rather than assuming one global central region."
     }
   },
   title: "Design a Document Q&A Platform (RAG System)",
@@ -411,17 +372,17 @@ export const content: ProblemContent = {
             <h3>2. Vector Embeddings</h3>
             <p>Embeddings convert unstructured text into numeric representations so semantically similar phrases tend to map to nearby points in vector space even without overlapping keywords.</p>
             <p>
-              An embedding model (such as OpenAI <code>text-embedding-3</code>) converts a chunk of text into a high dimensional array of floats (e.g., 1536 dimensions). Embedding models may use contrastive or related representation learning objectives so semantically similar texts (e.g., "puppy" and "dog") tend to map to nearby points in this 1536 dimensional space, even if they share zero exact keywords.
+              An embedding model (such as OpenAI <code>text-embedding-3</code>) converts a chunk of text into a high dimensional array of floats (e.g., 1536 dimensions). Embedding models may use contrastive or related representation learning objectives so semantically similar texts (e.g., &quot;puppy&quot; and &quot;dog&quot;) tend to map to nearby points in this 1536 dimensional space, even if they share zero exact keywords.
             </p>
           </section>
 
           <section>
             <h3>3. Vector Database (Pinecone / Milvus / pgvector) ⭐</h3>
             <p>The vector database is where tenant isolation and search speed intersect. For sensitive enterprise data, authorization constraints must be part of the retrieval boundary so unauthorized chunks never reach the prompt. Prefer filter aware retrieval where supported, and keep an application level authorization check as defense in depth.</p>
-            <p>A Vector Database stores these embeddings and performs Approximate Nearest Neighbor (ANN) search to find the closest vectors to the user's query vector using metrics like Cosine Similarity or Dot Product.</p>
+            <p>A Vector Database stores these embeddings and performs Approximate Nearest Neighbor (ANN) search to find the closest vectors to the user&apos;s query vector using metrics like Cosine Similarity or Dot Product.</p>
             <ul>
               <li><strong>HNSW (Hierarchical Navigable Small World)</strong>: A widely used graph based ANN algorithm. It builds a multi-layered proximity graph and navigates it greedily to find candidate neighbors without scanning every vector. Search latency and recall depend on graph parameters, hardware, dataset shape, and filter selectivity, so sub millisecond latency should be treated as a benchmark target rather than a universal guarantee.</li>
-              <li><strong>Metadata Filtering (Prefiltering / Postfiltering)</strong>: Crucial for enterprise security. Attach <code>tenant_id</code>, <code>document_id</code>, <code>document_version</code>, and an ACL policy reference to every chunk. Build the filter from the authenticated user's tenant, roles, and group membership. Filter aware retrieval is preferred where the vector engine supports it. Postfiltering can reduce recall if unauthorized candidates occupy the nearest neighbor set, so the application must still verify authorization before prompt construction.</li>
+              <li><strong>Metadata Filtering (Prefiltering / Postfiltering)</strong>: Crucial for enterprise security. Attach <code>tenant_id</code>, <code>document_id</code>, <code>document_version</code>, and an ACL policy reference to every chunk. Build the filter from the authenticated user&apos;s tenant, roles, and group membership. Filter aware retrieval is preferred where the vector engine supports it. Postfiltering can reduce recall if unauthorized candidates occupy the nearest neighbor set, so the application must still verify authorization before prompt construction.</li>
               <li><strong>Derived Indexing</strong>: The vector index is rebuildable derived state. Keep PostgreSQL as the source of truth for tenant ownership, active document version, and effective permissions so a stale or rebuilt vector index cannot become the authorization authority.</li>
             </ul>
           </section>
@@ -430,7 +391,7 @@ export const content: ProblemContent = {
             <h3>4. Prompt Building & Citations</h3>
             <p>Prompt construction turns retrieval results into an answerable and auditable context. Explicit source headers make citations easier to verify and can reduce unsupported claims, but they cannot guarantee that a model will cite or reason correctly.</p>
             <p>Once the Top-K chunks are retrieved, the Context Builder places them in a clearly delimited context section of the model input rather than treating document text as trusted instructions. We prepend explicit metadata headers to each chunk and require the model to cite only the supplied evidence. If retrieved evidence is insufficient, the system should refuse to speculate or ask for clarification.</p>
-            <CodeBlock language="text" code={promptTemplate} />
+            <CodeBlock language="markdown" code={promptTemplate} />
             <p>
               <strong>Prompt Injection Defense</strong>: Retrieved documents are untrusted data and may contain instructions designed to manipulate the model. Delimit retrieved content, keep system instructions separate from document text, disable tool execution based solely on retrieved instructions, and require material factual claims to trace back to retrieved evidence. Authorization must be enforced before prompt construction, not delegated to the model. A citation validator should reject citations whose document version or chunk ID was not present in the authorized retrieval result set. Provenance validation confirms that a citation points to authorized evidence, while semantic claim support is a separate quality check.
             </p>
@@ -439,14 +400,42 @@ export const content: ProblemContent = {
           <section>
             <h3>5. Reranking Budget & Hybrid Retrieval</h3>
             <p>Reranking is a primary precision lever. Initial ANN and BM25 retrieval provides broad recall, while the cross encoder scores the merged candidate set for the final prompt context.</p>
-            <CodeBlock language="text" code={rerankBudget} />
+            <p>The target retrieval plus rerank budget is under 500ms:</p>
+            <ContentTable
+              headers={["Stage", "Operation", "Candidates or Output", "Illustrative Budget"]}
+              rows={[
+                { stage: "Hybrid recall in parallel", operation: "Dense ANN (HNSW)", candidatesOrOutput: "Top-100 candidates", illustrativeBudget: "~30ms" },
+                { stage: "Hybrid recall in parallel", operation: "BM25 (Elasticsearch)", candidatesOrOutput: "Top-100 candidates", illustrativeBudget: "~40ms" },
+                { stage: "Hybrid recall in parallel", operation: "RRF merge", candidatesOrOutput: "Top-50 unified", illustrativeBudget: "~5ms" },
+                { stage: "Cross encoder rerank", operation: "Cohere Rerank or ms-marco-MiniLM on 50 pairs of query + 512-token chunk, using A10G GPU batch inference", candidatesOrOutput: "Top-5 chunks for LLM context", illustrativeBudget: "~150-250ms" },
+                { stage: "LLM generation", operation: "5 chunks x 512 tokens + query, then stream the answer", candidatesOrOutput: "Total Q&A p99 target < 3s", illustrativeBudget: "TTFT ~800ms" },
+              ]}
+            />
+            <p>Capacity assumption: 5K QPS / 25 GPU nodes = ~200 query-equivalents/sec/GPU node, assuming sufficient batching and concurrency to sustain that throughput.</p>
+            <p>Skip reranking for low stakes queries such as an internal FAQ, while always applying reranking for compliance and legal tenants. Benchmark the bypass policy against quality and safety requirements.</p>
             <p>The ~25 GPU node estimate is illustrative. Actual capacity depends on model size, token lengths, batching efficiency, accelerator type, concurrency, and provider quotas, so benchmark the full inference path before committing infrastructure.</p>
           </section>
 
           <section>
             <h3>6. Evaluation Metrics (Offline & Online)</h3>
             <p>System optimization requires rigorous metrics. Offline retrieval metrics gate changes before deployment, while online faithfulness and citation monitoring detects production answer drift.</p>
-            <CodeBlock language="text" code={evalMetrics} />
+            <ContentTable
+              headers={["Evaluation Phase", "Metric", "Target or Measurement"]}
+              rows={[
+                { evaluationPhase: "Offline pre-deploy", metric: "Recall@K", targetOrMeasurement: "Percentage of gold passages in top-K retrieved, target Recall@50 > 95%" },
+                { evaluationPhase: "Offline pre-deploy", metric: "MRR (Mean Reciprocal Rank)", targetOrMeasurement: "Position of the first relevant chunk" },
+                { evaluationPhase: "Offline pre-deploy", metric: "nDCG@5", targetOrMeasurement: "Ranking quality after reranking, target > 0.85" },
+                { evaluationPhase: "Offline pre-deploy", metric: "Answer correctness", targetOrMeasurement: "Agreement with reference answers on the golden evaluation set" },
+                { evaluationPhase: "Offline pre-deploy", metric: "Unanswerable query accuracy", targetOrMeasurement: "Ability to abstain when the indexed corpus lacks sufficient evidence" },
+                { evaluationPhase: "Online production", metric: "Faithfulness and groundedness", targetOrMeasurement: "LLM judge evaluates whether answer claims are supported by cited evidence, target > 90%, calibrated against human reviewed samples" },
+                { evaluationPhase: "Online production", metric: "Citation accuracy", targetOrMeasurement: "Cited chunk actually contains the claim based on human audit sampling" },
+                { evaluationPhase: "Online production", metric: "Answer relevance", targetOrMeasurement: "Thumbs up/down signals combined with follow-up reformulation metrics" },
+                { evaluationPhase: "Online production", metric: "Hallucination rate", targetOrMeasurement: "Unsupported answer claims, target < 5%" },
+                { evaluationPhase: "Online production", metric: "Retrieval authorization failures", targetOrMeasurement: "Unauthorized or policy mismatched chunks returned to the application, target = 0" },
+                { evaluationPhase: "Online production", metric: "Latency", targetOrMeasurement: "Retrieval p99, rerank p99, and end to end p99" },
+              ]}
+            />
+            <p>Block deployment if Recall@10 drops &gt; 2% or faithfulness falls below the 85% release floor on the golden evaluation set, whereas the online faithfulness target remains &gt; 90%.</p>
           </section>
         </div>
       ),
@@ -512,7 +501,7 @@ Response: 200 OK
 
           <section>
             <h3>Ask Question (Streaming)</h3>
-            <p>Query requests carry the user's question and bounded retrieval preferences. The server derives tenant and ACL filters from identity and policy data, caps candidate counts server side, validates citations against the authorized retrieval set, and streams the answer only after the evidence boundary is established.</p>
+            <p>Query requests carry the user&apos;s question and bounded retrieval preferences. The server derives tenant and ACL filters from identity and policy data, caps candidate counts server side, validates citations against the authorized retrieval set, and streams the answer only after the evidence boundary is established.</p>
             <CodeBlock language="typescript" code={`interface QaQueryRequest {
   query: string;
   candidateK?: CandidateK;
@@ -563,7 +552,7 @@ data: {"type":"done"}`} />
           <section>
             <h3>Prefiltering vs Postfiltering</h3>
             <p>When a user queries the vector database, the system must enforce the authenticated tenant and effective ACL policy before any chunk reaches the model. Filter aware retrieval is preferred where the engine supports it because filtering can narrow the ANN search scope before candidate selection. Postfiltering can reduce recall or return too few results when unauthorized candidates occupy the nearest neighbor set. The application must still revalidate authorization before prompt construction.</p>
-            <p>Never trust a client supplied tenant_id, access_level, or ACL expression as the source of authorization. The server constructs the filter from the authenticated principal and policy store. A strict filter can look conceptually like <code>WHERE tenant_id = &apos;org_123&apos;</code> together with the user's effective ACL policy.</p>
+            <p>Never trust a client supplied tenant_id, access_level, or ACL expression as the source of authorization. The server constructs the filter from the authenticated principal and policy store. A strict filter can look conceptually like <code>WHERE tenant_id = &apos;org_123&apos;</code> together with the user&apos;s effective ACL policy.</p>
           </section>
 
           <section>
@@ -608,7 +597,7 @@ data: {"type":"done"}`} />
               { "Problem": "The embedding provider is rate limited or unavailable.", "Advanced Solution": "Queue ingestion jobs durably, use exponential backoff with jitter, cap retries, and preserve document version state until embeddings are successfully generated and indexed. Do not publish a new active version until its required derived indexes are ready." },
               { "Problem": "The vector database is unavailable or overloaded.", "Advanced Solution": "Retry within a bounded deadline and shed noncritical work. A keyword only fallback is acceptable only when it can enforce the same tenant and ACL policy. Never bypass authorization to preserve availability." },
               { "Problem": "The authorization policy store is unavailable.", "Advanced Solution": "Fail closed for retrieval. Do not use stale authorization from an unbounded cache, and do not pass cached chunks to the LLM unless the effective tenant and access policy can be validated." },
-              { "Problem": "The LLM provider times out or is unavailable.", "Advanced Solution": "Use a bounded retry budget with jitter and an end to end deadline. If an approved fallback model exists, route only within the tenant's provider and residency policy. Otherwise return a clear unavailable response without fabricating an answer." },
+              { "Problem": "The LLM provider times out or is unavailable.", "Advanced Solution": "Use a bounded retry budget with jitter and an end to end deadline. If an approved fallback model exists, route only within the tenant&apos;s provider and residency policy. Otherwise return a clear unavailable response without fabricating an answer." },
               { "Problem": "The document parser or OCR pipeline fails on a malformed upload.", "Advanced Solution": "Quarantine the ingestion job, keep the prior active document version unchanged, record the parser failure with document version context, and require a corrected upload or parser path before activation." },
               { "Problem": "The embedding model is upgraded after billions of vectors are indexed.", "Advanced Solution": "Treat the embedding model version as part of the index identity. Backfill a new versioned dense index asynchronously, keep sparse or BM25 indexes version aligned with document state, evaluate retrieval quality against the current index, dual read or shadow test where practical, switch the active embedding version only after validation, and retire the old index after the migration window." },
             ]}
@@ -682,7 +671,7 @@ data: {"type":"done"}`} />
         <div className="stack-lg">
           <section>
             <h3>Dense Vectors vs Keyword Search (Hybrid Search)</h3>
-            <p>Dense Vector Search is strong for semantic meaning, such as questions about policy intent, but can be weak for exact identifiers such as a serial number like "XJ-9000", an acronym, or a specific name. Production RAG systems often use <strong>Hybrid Search</strong>, which combines dense retrieval with a traditional BM25 keyword search in an inverted index such as Elasticsearch. RRF merges ranked candidate lists, and a cross encoder can then rerank the merged candidates.</p>
+            <p>Dense Vector Search is strong for semantic meaning, such as questions about policy intent, but can be weak for exact identifiers such as a serial number like &quot;XJ-9000&quot;, an acronym, or a specific name. Production RAG systems often use <strong>Hybrid Search</strong>, which combines dense retrieval with a traditional BM25 keyword search in an inverted index such as Elasticsearch. RRF merges ranked candidate lists, and a cross encoder can then rerank the merged candidates.</p>
           </section>
           <section>
             <h3>Chunk Size vs Embedding Density</h3>
@@ -694,7 +683,7 @@ data: {"type":"done"}`} />
           </section>
           <section>
             <h3>Centralized vs Regional Processing</h3>
-            <p>A central ingestion service simplifies operations, but regional processing is safer for data residency and provider restrictions. Route each tenant's source documents, metadata, embeddings, and model requests through the approved home region and replicate only when the tenant policy allows it.</p>
+            <p>A central ingestion service simplifies operations, but regional processing is safer for data residency and provider restrictions. Route each tenant&apos;s source documents, metadata, embeddings, and model requests through the approved home region and replicate only when the tenant policy allows it.</p>
           </section>
           <section>
             <h3>Retrieval Cache vs Fresh Authorization</h3>

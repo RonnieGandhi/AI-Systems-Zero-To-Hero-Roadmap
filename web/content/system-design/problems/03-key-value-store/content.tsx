@@ -2,7 +2,7 @@ import Link from "@/components/link";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import { architectureAscii, sstableLayout } from "./ascii";
 import type { ProblemContent } from "@/content/content-types";
-import { ContentTable, CodeBlock, CapacityTable } from "@/content/components";
+import { ContentTable, CodeBlock, CapacityTable, Formula } from "@/content/components";
 
 const capacityRows = [
   { metric: "Total logical data", calculation: "Given", value: "1 PB" },
@@ -72,10 +72,6 @@ const vectorClockExample = `{
   },
   "timestamp": 1710320000
 }`;
-
-const memTableLayout = `Data Structure: Skip List (O(log n) concurrent inserts, lookups, and range scans)
-Capacity Threshold: 64 MB
-Lifecycle: When full, becomes an immutable MemTable and a new active MemTable is initialized while a background worker flushes the frozen instance to an on-disk SSTable.`;
 
 const consistencyRows = [
   { config: "W=1, R=1", behavior: "Fastest response with eventual consistency", useCase: "Ephemeral session state and click tracking" },
@@ -472,7 +468,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>State Exchange</strong>: Every second, each node selects a random peer and exchanges heartbeat sequences, token ownership maps, and schema metadata.</li>
               <li><strong>Convergence</strong>: Information propagates across a cluster of N nodes in O(log N) gossip rounds, achieving global cluster state synchronization within seconds.</li>
-              <li><strong>Phi Accrual Failure Detector</strong>: Rather than using binary up or down timeouts, nodes calculate a continuous suspicion value ($\Phi$) based on historical heartbeat arrival distributions. A node is declared unreachable when $\Phi$ crosses a configured threshold (such as $\Phi \ge 8$), adapting dynamically to network latency fluctuations.</li>
+              <li><strong>Phi Accrual Failure Detector</strong>: Rather than using binary up or down timeouts, nodes calculate a continuous suspicion value <Formula inline>{String.raw`\Phi`}</Formula> based on historical heartbeat arrival distributions. A node is declared unreachable when <Formula inline>{String.raw`\Phi`}</Formula> crosses a configured threshold (such as <Formula inline>{String.raw`\Phi \ge 8`}</Formula>), adapting dynamically to network latency fluctuations.</li>
             </ul>
           </section>
 
@@ -531,7 +527,7 @@ export const content: ProblemContent = {
               <li><strong>Write Coordination</strong>:
                 <ol>
                   <li>The coordinator appends the mutation to its local Write-Ahead Log and inserts it into its active MemTable.</li>
-                  <li>The coordinator forwards the write request concurrently to the remaining N-1 replica nodes responsible for the key's token range.</li>
+                  <li>The coordinator forwards the write request concurrently to the remaining N-1 replica nodes responsible for the key&apos;s token range.</li>
                   <li>The coordinator waits for W total acknowledgments (including its own local write).</li>
                   <li>Once W acknowledgments are received, the coordinator returns success to the client. If a replica is unreachable, a hinted handoff payload is stored on an available node.</li>
                 </ol>
@@ -599,7 +595,11 @@ export const content: ProblemContent = {
 
           <section>
             <h3>In-Memory MemTable Structure</h3>
-            <CodeBlock language="text" code={memTableLayout} />
+            <ContentTable headers={["Property", "Behavior"]} rows={[
+              { Property: "Data structure", Behavior: "Skip List with O(log n) concurrent inserts, lookups, and range scans" },
+              { Property: "Capacity threshold", Behavior: "64 MB" },
+              { Property: "Lifecycle", Behavior: "When full, becomes an immutable MemTable. A new active MemTable is initialized while a background worker flushes the frozen instance to an on-disk SSTable." },
+            ]} />
           </section>
 
           <section>
@@ -651,7 +651,7 @@ export const content: ProblemContent = {
             <h4>2. Permanent Node Loss and Hardware Decommissioning</h4>
             <ul>
               <li>The node is marked dead after exceeding the gossip suspicion threshold timeout.</li>
-              <li>Surviving nodes redistribute the dead node's virtual token ranges across remaining cluster members.</li>
+              <li>Surviving nodes redistribute the dead node&apos;s virtual token ranges across remaining cluster members.</li>
               <li>New replicas stream missing token ranges from surviving replica peers to restore the replication factor of N=3.</li>
             </ul>
           </section>

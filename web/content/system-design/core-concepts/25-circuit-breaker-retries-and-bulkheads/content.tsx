@@ -1,5 +1,5 @@
 import type { ConceptContent } from "@/content/content-types";
-import { ContentTable, CodeBlock } from "@/content/components";
+import { ContentTable, FlowList } from "@/content/components";
 import { AsciiDiagram } from "@/components/ascii-diagram";
 import Link from "@/components/link";
 import { diagram1 } from "./ascii";
@@ -97,7 +97,7 @@ export const content: ConceptContent = {
             </div>
             <div >
               <p className="font-bold concept-subsection">🎲 Backoff with Jitter</p>
-              <p className="concept-subsection">When retrying, double wait times (`2^attempt * base`) and inject random noise (jitter) to prevent all retrying nodes from hammering the DB together.</p>
+              <p className="concept-subsection">When retrying, double the base wait time on each attempt and inject random noise (jitter) to prevent all retrying nodes from hammering the DB together.</p>
             </div>
           </div>
           <div className="concept-subsection">
@@ -137,12 +137,21 @@ export const content: ConceptContent = {
       icon: "🗺️",
       content: (
         <div className="stack-md">
-          <p >The design can be evaluated in these steps: the failure path. <strong>Step 1 (normal):</strong> the client calls downstream with a timeout. <strong>Step 2 (failures accumulate):</strong> the error rate crosses the threshold. <strong>Step 3 (open circuit):</strong> fail fast without calling the sick dependency. <strong>Step 4 (half-open):</strong> probe with limited traffic after a cooldown. <strong>Step 5 (bulkhead):</strong> separate thread pools so one slow dependency cannot exhaust all workers.</p>
+          <p>The failure path bounds downstream calls, trips the breaker, and contains resource exhaustion.</p>
+          <FlowList
+            items={[
+              { title: "Normal.", children: "The client calls downstream with a timeout." },
+              { title: "Failures accumulate.", children: "The error rate crosses the threshold." },
+              { title: "Open circuit.", children: "Fail fast without calling the sick dependency." },
+              { title: "Half-open.", children: "Probe with limited traffic after a cooldown." },
+              { title: "Bulkhead.", children: "Separate thread pools so one slow dependency cannot exhaust all workers." },
+            ]}
+          />
           <AsciiDiagram diagram={diagram1} />
 
           <div className="concept-subsection">
             <p className="font-bold">Practical guidance</p>
-            <p className="concept-subsection">Say "retries with exponential backoff and jitter", not just "we'll retry." Jitter prevents synchronized retry storms that take down the recovering service.</p>
+            <p className="concept-subsection">Say &ldquo;retries with exponential backoff and jitter&rdquo;, not just &ldquo;we&apos;ll retry.&rdquo; Jitter prevents synchronized retry storms that take down the recovering service.</p>
           </div>
         </div>
       )
@@ -188,7 +197,7 @@ export const content: ConceptContent = {
 
           <div >
             <span className="font-bold text-accent">☠️ The Double-Charge Non-Idempotent Retry</span>
-            <p className="concept-subsection mb-2"><strong>Problem:</strong> A client calls `chargeCard()`. The server processes the card, but a network disconnect drops the HTTP response packet. The client times out and retries. Without deduplication, the server charges the card twice.</p>
+            <p className="concept-subsection mb-2"><strong>Problem:</strong> A client calls <code>chargeCard()</code>. The server processes the card, but a network disconnect drops the HTTP response packet. The client times out and retries. Without deduplication, the server charges the card twice.</p>
             <p ><strong>Mitigation:</strong> Require a unique <strong>idempotency key</strong> on every mutating retry, and dedupe against a short-TTL cache before executing the operation again.</p>
           </div>
         </div>
@@ -243,12 +252,12 @@ export const content: ConceptContent = {
           <p >In deep call chains that run from the client through ingress to services A, B, and C, identical static timeouts on every hop waste work, because the client may cancel while downstream services keep processing.</p>
           <ol className="list-decimal pl-4 space-y-1">
             <li>Service C becomes extremely slow, taking 8 seconds per query.</li>
-            <li>A client calls ingress. Because the path from ingress through A and B to C accumulates latency, the client's 10-second gateway timeout is exceeded, and the user cancels.</li>
+            <li>A client calls ingress. Because the path from ingress through A and B to C accumulates latency, the client&apos;s 10-second gateway timeout is exceeded, and the user cancels.</li>
             <li>Because downstream microservices are unaware of the cancellation, they continue processing slow transactions in the background, wasting CPU and thread pools on dead requests.</li>
           </ol>
           <p className="font-semibold mb-2">Solution: distributed timeout budgets</p>
-          <p className="mb-2">API Gateway sets an initial request deadline timestamp header (e.g. `X-Request-Deadline: current_time + 5s`).</p>
-          <p >As the RPC chain progresses, each downstream node inspects the deadline, calculates the *remaining* time budget, and automatically terminates processing instantly if the deadline is exceeded. This completely prevents zombie transactions from wasting system resources.</p>
+          <p className="mb-2">API Gateway sets an initial request deadline timestamp header (e.g. <code>X-Request-Deadline: current_time + 5s</code>).</p>
+          <p >As the RPC chain progresses, each downstream node inspects the deadline, calculates the <em>remaining</em> time budget, and automatically terminates processing instantly if the deadline is exceeded. This completely prevents zombie transactions from wasting system resources.</p>
         </div>
       )
     }

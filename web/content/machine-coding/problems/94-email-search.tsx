@@ -83,10 +83,11 @@ class InvertedIndex {
             recordToken(subjectTokens.get(i), doc.getId(), i, true);
         }
 
-        // Tokenize Body
+        // Tokenize Body, offset past the subject plus one gap so a phrase cannot match across fields
+        int bodyOffset = subjectTokens.size() + 1;
         List<String> bodyTokens = tokenize(doc.getBody());
         for (int i = 0; i < bodyTokens.size(); i++) {
-            recordToken(bodyTokens.get(i), doc.getId(), i, false);
+            recordToken(bodyTokens.get(i), doc.getId(), bodyOffset + i, false);
         }
     }
 
@@ -305,6 +306,13 @@ public class Main {
         } catch (IllegalArgumentException e) {
             System.out.println("Rejected: " + e.getMessage());
         }
+
+        System.out.println("\\n--- Body positions start after the subject ---");
+        for (Posting p : index.getPostings("let")) {
+            if (p.getDocId().equals("E1")) {
+                System.out.println("Body token 'let' in E1 sits at position " + p.getPositions().get(0) + " (subject uses 0 to 4)");
+            }
+        }
     }
 }
 `;
@@ -342,8 +350,10 @@ export class InvertedIndex {
     const sTokens = this.tokenize(doc.subject);
     sTokens.forEach((tok, pos) => this.recordToken(tok, doc.id, pos, true));
 
+    // Offset body positions past the subject plus one gap so a phrase cannot match across fields
+    const bodyOffset = sTokens.length + 1;
     const bTokens = this.tokenize(doc.body);
-    bTokens.forEach((tok, pos) => this.recordToken(tok, doc.id, pos, false));
+    bTokens.forEach((tok, pos) => this.recordToken(tok, doc.id, bodyOffset + pos, false));
   }
 
   private recordToken(token: string, docId: string, position: number, inSubject: boolean): void {
@@ -561,6 +571,13 @@ export function runDemo(): void {
   } catch (e) {
     console.log("Rejected: " + (e as Error).message);
   }
+
+  console.log("\\n--- Body positions start after the subject ---");
+  for (const p of index.getPostings("let")) {
+    if (p.docId === "E1") {
+      console.log("Body token 'let' in E1 sits at position " + p.positions[0] + " (subject uses 0 to 4)");
+    }
+  }
 }
 
 
@@ -604,9 +621,11 @@ class InvertedIndex:
         for pos, tok in enumerate(subject_tokens):
             self._record_token(tok, doc.id, pos, True)
 
+        # Offset body positions past the subject plus one gap so a phrase cannot match across fields
+        body_offset = len(subject_tokens) + 1
         body_tokens = self.tokenize(doc.body)
         for pos, tok in enumerate(body_tokens):
-            self._record_token(tok, doc.id, pos, False)
+            self._record_token(tok, doc.id, body_offset + pos, False)
 
     def _record_token(self, token: str, doc_id: str, position: int, in_subject: bool):
         if token not in self.index:
@@ -779,6 +798,11 @@ if __name__ == '__main__':
         SearchQuery.builder().keyword("   ").build()
     except ValueError as e:
         print("Rejected: " + str(e))
+
+    print("\\n--- Body positions start after the subject ---")
+    for p in index.get_postings("let"):
+        if p.doc_id == "E1":
+            print("Body token 'let' in E1 sits at position " + str(p.positions[0]) + " (subject uses 0 to 4)")
 `;
 
 export const content: ProblemContent = {
@@ -816,7 +840,7 @@ export const content: ProblemContent = {
       },
       {
         question: "How would you add quoted phrase queries using the stored positions?",
-        answer: "For each pair of adjacent query terms, intersect their postings by docId and keep a document only when some position of the second term equals a position of the first plus one. That check lives in QueryPlanner.search before scoring. One catch in the blueprint is that InvertedIndex.addDocument numbers subject tokens and body tokens both from zero, so positions from the two fields overlap. I would start body positions after the subject length plus a gap, otherwise a phrase can falsely match across the two fields.",
+        answer: "For each pair of adjacent query terms, intersect their postings by docId and keep a document only when some position of the second term equals a position of the first plus one. That check lives in QueryPlanner.search before scoring. InvertedIndex.addDocument starts body positions at the subject token count plus one, so a phrase cannot match across the two fields. What remains is that stopwords are dropped before numbering, so a phrase like report of the incident would match the adjacent terms report incident.",
         level: "senior",
       },
       {

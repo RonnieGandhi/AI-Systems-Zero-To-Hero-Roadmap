@@ -114,6 +114,7 @@ class Board {
         grid[7][2] = new Bishop(Color.WHITE, 7, 2);
     }
 
+    public static boolean inBounds(int r, int c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
     public Piece getPiece(int r, int c) { return grid[r][c]; }
     public void setPiece(int r, int c, Piece p) { grid[r][c] = p; }
     public Piece[][] getGrid() { return grid; }
@@ -182,6 +183,12 @@ class ChessGame {
     public boolean playMove(int sr, int sc, int er, int ec) {
         gameLock.lock();
         try {
+            // Reject off-board and same-square moves before any piece geometry runs
+            if (!Board.inBounds(sr, sc) || !Board.inBounds(er, ec) || (sr == er && sc == ec)) {
+                System.out.println("[Move Error] Coordinates out of bounds or source equals target.");
+                return false;
+            }
+
             Piece p = board.getPiece(sr, sc);
             if (p == null || p.getColor() != activeTurn) {
                 System.out.println("[Move Error] Invalid piece selection or not your turn.");
@@ -250,6 +257,10 @@ public class Main {
         
         // BLACK moves Rook at (0,0) to (0,2)
         game.playMove(0, 0, 0, 2);
+
+        // Off-board and same-square moves are rejected, not thrown
+        game.playMove(7, 7, 7, 7);
+        game.playMove(7, 7, 7, 8);
 
         // Attempt illegal move that puts own king in check (dummy check)
         System.out.println("Current status OK.");
@@ -348,6 +359,7 @@ export class Board {
     this.grid[7][2] = new Bishop(Color.WHITE, 7, 2);
   }
 
+  public static inBounds(r: number, c: number): boolean { return r >= 0 && r < 8 && c >= 0 && c < 8; }
   public getPiece(r: number, c: number): Piece | null { return this.grid[r][c]; }
   public setPiece(r: number, c: number, p: Piece | null): void { this.grid[r][c] = p; }
   public getGrid(): (Piece | null)[][] { return this.grid; }
@@ -412,6 +424,12 @@ export class ChessGame {
   private activeTurn = Color.WHITE;
 
   public playMove(sr: number, sc: number, er: number, ec: number): boolean {
+    // Reject off-board and same-square moves before any piece geometry runs
+    if (!Board.inBounds(sr, sc) || !Board.inBounds(er, ec) || (sr === er && sc === ec)) {
+      console.log("[Move Rejected] Coordinates out of bounds or source equals target.");
+      return false;
+    }
+
     const p = this.board.getPiece(sr, sc);
     if (!p || p.color !== this.activeTurn) {
       console.log("[Move Rejected] Out of turn or empty coordinate selection.");
@@ -459,6 +477,9 @@ export function runDriver() {
   console.log("=== CHESS TS DRIVER ===");
   const game = new ChessGame();
   game.playMove(7, 2, 5, 0); // Bishop moves
+  // Off-board and same-square moves are rejected, not thrown
+  game.playMove(0, 0, 0, 0);
+  game.playMove(0, 0, 0, 8);
   console.log("TS Simulation completed successfully.");
 }
 
@@ -549,6 +570,10 @@ class Board:
         self.grid[7][7] = Rook(Color.WHITE, 7, 7)
         self.grid[7][2] = Bishop(Color.WHITE, 7, 2)
 
+    @staticmethod
+    def in_bounds(r: int, c: int) -> bool:
+        return 0 <= r < 8 and 0 <= c < 8
+
     def get_piece(self, r: int, c: int) -> Piece:
         return self.grid[r][c]
 
@@ -602,6 +627,11 @@ class ChessGame:
 
     def play_move(self, sr: int, sc: int, er: int, ec: int) -> bool:
         with self._lock:
+            # Reject off-board and same-square moves before any piece geometry runs
+            if not (Board.in_bounds(sr, sc) and Board.in_bounds(er, ec)) or (sr == er and sc == ec):
+                print("[Move Rejected] Coordinates out of bounds or source equals target.")
+                return False
+
             p = self.board.get_piece(sr, sc)
             if p is None or p.color != self.active_turn:
                 print("[Move Rejected] Wrong turn or coordinate selection.")
@@ -642,6 +672,9 @@ if __name__ == "__main__":
     print("=== RUNNING CHESS PYTHON DRIVER ===")
     game = ChessGame()
     game.play_move(7, 2, 5, 0)
+    # Off-board and same-square moves are rejected, not raised
+    game.play_move(0, 0, 0, 0)
+    game.play_move(0, 0, 0, 8)
     print("Python simulation complete.")
 `;
 
@@ -878,7 +911,7 @@ Chess Game  ·  UML Class Diagram
           <h3>Interactive Step Lifecycle</h3>
           <ol>
             <li>Player invokes move details: <code>playMove(sr, sc, er, ec)</code>.</li>
-            <li>Verify board coordinates and active player turn color.</li>
+            <li>Reject off-board and same-square coordinates, then verify the active player turn color.</li>
             <li>Delegate checking math to piece subclass: <code>p.isValidMove(er, ec, board.grid)</code>.</li>
             <li>If move exposes own king to check, abort execution.</li>
             <li>Otherwise, instantiate <code>Move</code> containing captured piece info.</li>

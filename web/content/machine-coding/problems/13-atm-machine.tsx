@@ -132,6 +132,7 @@ class CashDispenser {
     private final Map<Integer, Integer> noteInventory = new ConcurrentHashMap<>();
     private final CashDispenseChain chain;
     private final ReentrantLock lock = new ReentrantLock();
+    private static final int[] DENOMS = {100, 50, 20};
 
     public CashDispenser() {
         noteInventory.put(100, 20); // $2000
@@ -151,7 +152,12 @@ class CashDispenser {
         lock.lock();
         try {
             Map<Integer, Integer> dispensed = new HashMap<>();
-            if (chain.dispense(amount, dispensed, noteInventory)) {
+            if (!chain.dispense(amount, dispensed, noteInventory)) {
+                // Greedy got stuck, so look for any exact combination within the stock.
+                dispensed = new LinkedHashMap<>();
+                if (!searchExact(0, amount, dispensed)) dispensed = null;
+            }
+            if (dispensed != null) {
                 for (Map.Entry<Integer, Integer> entry : dispensed.entrySet()) {
                     noteInventory.put(entry.getKey(), noteInventory.get(entry.getKey()) - entry.getValue());
                 }
@@ -163,6 +169,20 @@ class CashDispenser {
         } finally {
             lock.unlock();
         }
+    }
+
+    // Bounded backtracking over at most (stock + 1) counts per denomination, highest note first.
+    private boolean searchExact(int idx, int remaining, Map<Integer, Integer> out) {
+        if (remaining == 0) return true;
+        if (idx == DENOMS.length) return false;
+        int d = DENOMS[idx];
+        int max = Math.min(remaining / d, noteInventory.getOrDefault(d, 0));
+        for (int count = max; count >= 0; count--) {
+            if (count > 0) out.put(d, count);
+            if (searchExact(idx + 1, remaining - count * d, out)) return true;
+            out.remove(d);
+        }
+        return false;
     }
 }
 
@@ -286,12 +306,9 @@ public class Main {
         
         atm.insertCard("1234-5678");
         atm.enterPin("4321");
-        // Greedy picks 2x100, 1x50, 1x20 and is left with 10, so this fails and the debit is credited back.
+        // Greedy picks 2x100, 1x50, 1x20 and is left with 10, so the exact search takes over and finds 2x100 + 4x20.
         atm.withdraw(280);
 
-        // 2x100, 1x50, 2x20 covers 290 exactly, so this dispenses successfully.
-        atm.withdraw(290);
-        
         System.out.println("Final Account Balance: $" + acc.getBalance());
     }
 }
@@ -401,6 +418,7 @@ export class NoteDispenser implements CashDispenseChain {
 }
 
 export class CashDispenser {
+  private static readonly DENOMS = [100, 50, 20];
   private noteInventory = new Map<number, number>();
   private chain: CashDispenseChain;
 
@@ -419,8 +437,13 @@ export class CashDispenser {
   }
 
   public dispense(amount: number): boolean {
-    const dispensed = new Map<number, number>();
-    if (this.chain.dispense(amount, dispensed, this.noteInventory)) {
+    let dispensed: Map<number, number> | null = new Map<number, number>();
+    if (!this.chain.dispense(amount, dispensed, this.noteInventory)) {
+      // Greedy got stuck, so look for any exact combination within the stock.
+      dispensed = new Map<number, number>();
+      if (!this.searchExact(0, amount, dispensed)) dispensed = null;
+    }
+    if (dispensed) {
       dispensed.forEach((qty, denom) => {
         const curr = this.noteInventory.get(denom) ?? 0;
         this.noteInventory.set(denom, curr - qty);
@@ -429,6 +452,20 @@ export class CashDispenser {
       return true;
     }
     console.log(\`[Dispenser] Cannot dispense requested amount $\${amount} with current note inventory.\`);
+    return false;
+  }
+
+  // Bounded backtracking over at most (stock + 1) counts per denomination, highest note first.
+  private searchExact(idx: number, remaining: number, out: Map<number, number>): boolean {
+    if (remaining === 0) return true;
+    if (idx === CashDispenser.DENOMS.length) return false;
+    const d = CashDispenser.DENOMS[idx];
+    const max = Math.min(Math.floor(remaining / d), this.noteInventory.get(d) ?? 0);
+    for (let count = max; count >= 0; count--) {
+      if (count > 0) out.set(d, count);
+      if (this.searchExact(idx + 1, remaining - count * d, out)) return true;
+      out.delete(d);
+    }
     return false;
   }
 }
@@ -534,6 +571,12 @@ export function runDriver() {
   atm.enterPin("9999");
   atm.withdraw(370); // Should yield: 3x$100, 1x$50, 1x$20 = $370
   console.log("Post-withdraw Balance:", acc.getBalance());
+
+  // Greedy takes 2x100, 1x50, 1x20 and is left with 10, so the exact search finds 2x100 + 4x20.
+  atm.insertCard("TS-ATM-123");
+  atm.enterPin("9999");
+  atm.withdraw(280);
+  console.log("Final Balance:", acc.getBalance());
 }
 
 
@@ -637,6 +680,8 @@ class NoteDispenser(CashDispenseChain):
         return True
 
 class CashDispenser:
+    DENOMS = (100, 50, 20)
+
     def __init__(self):
         self.note_inventory = {100: 20, 50: 40, 20: 100}
         self.chain = NoteDispenser(100)
@@ -649,13 +694,33 @@ class CashDispenser:
     def dispense(self, amount: int) -> bool:
         with self._lock:
             dispensed = {}
-            if self.chain.dispense(amount, dispensed, self.note_inventory):
+            if not self.chain.dispense(amount, dispensed, self.note_inventory):
+                # Greedy got stuck, so look for any exact combination within the stock.
+                dispensed = {}
+                if not self._search_exact(0, amount, dispensed):
+                    dispensed = None
+            if dispensed is not None:
                 for denom, qty in dispensed.items():
                     self.note_inventory[denom] -= qty
                 print(f"[Dispenser] Dispensed bills: {dispensed}")
                 return True
             print(f"[Dispenser] Fails to dispense \${amount} with remaining inventory.")
             return False
+
+    # Bounded backtracking over at most (stock + 1) counts per denomination, highest note first.
+    def _search_exact(self, idx: int, remaining: int, out: dict) -> bool:
+        if remaining == 0:
+            return True
+        if idx == len(self.DENOMS):
+            return False
+        d = self.DENOMS[idx]
+        for count in range(min(remaining // d, self.note_inventory.get(d, 0)), -1, -1):
+            if count > 0:
+                out[d] = count
+            if self._search_exact(idx + 1, remaining - count * d, out):
+                return True
+            out.pop(d, None)
+        return False
 
 class Account:
     def __init__(self, account_number: str, pin: str, initial_balance: float):
@@ -740,6 +805,12 @@ if __name__ == "__main__":
     atm.enter_pin("1111")
     atm.withdraw(220) # 2x100, 1x20
     print(f"Final Balance: \${acc.get_balance()}")
+
+    # Greedy takes 2x100, 1x50, 1x20 and is left with 10, so the exact search finds 2x100 + 4x20.
+    atm.insert_card("PY-ATM-456")
+    atm.enter_pin("1111")
+    atm.withdraw(280)
+    print(f"After 280 Balance: \${acc.get_balance()}")
 `;
 
 export const content: ProblemContent = {
@@ -758,12 +829,12 @@ export const content: ProblemContent = {
       { pattern: "State", where: "Idle, CardInserted, PinVerified and Dispensing states reject out-of-order calls such as withdraw before PIN." },
       { pattern: "Chain of Responsibility", where: "`NoteDispenser` handlers for 100, 50 and 20 notes each take what fits and pass the remainder to the next handler." },
     ],
-    keyIdea: "Debit first, then dispense. `Account.debit()` checks and subtracts in one lock, then `CashDispenser.dispense()` runs the chain from the highest note down. Stock is only reduced if the remainder reaches zero, otherwise the balance is credited back.",
+    keyIdea: "Debit first, then dispense. `Account.debit()` checks and subtracts in one lock, then `CashDispenser.dispense()` runs the chain from the highest note down, and a bounded search if greedy gets stuck. Stock drops only when a plan covers the amount, else the balance is credited back.",
     hazard: "Overselling a balance or the note stock under concurrent withdrawals, or charging for cash never given. `Account` and `CashDispenser` each hold their own `ReentrantLock`, and a failed dispense calls `credit()`.",
     extensions: [
       "Add a 500 note by inserting one more `NoteDispenser` into the chain, with no edits to the other handlers.",
       "Lock the card after three wrong PINs by counting attempts in `CardInsertedState`.",
-      "Replace the greedy pass with a bounded change-making search when awkward stock makes greedy fail.",
+      "Prefer the plan that uses the fewest notes by comparing candidates in `searchExact` instead of taking the first match.",
     ],
   },
   lldDepth: {
@@ -784,13 +855,13 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "The driver asks for 280 and the dispense fails even though 2 hundreds and 4 twenties make it. Why, and how would you fix it?",
-        answer: "The chain is greedy. NoteDispenser(100) takes 2, NoteDispenser(50) takes 1, NoteDispenser(20) takes 1, and the remaining 10 cannot be paid, so CashDispenser.dispense returns false and Account.credit restores the balance. Greedy never backs up. I would replace the chain pass with a bounded search over note counts inside CashDispenser, still under its lock, trading simple code and O(1) steps for a small search cost.",
+        question: "A request for 280 makes the greedy chain stall even though 2 hundreds and 4 twenties cover it. How does the code handle that?",
+        answer: "NoteDispenser(100) takes 2, NoteDispenser(50) takes 1, NoteDispenser(20) takes 1, and the remaining 10 cannot be paid, so the chain returns false. CashDispenser.dispense then calls searchExact, a backtracking search over note counts from the highest note down, bounded by the stock of each denomination. It finds 2 hundreds and 4 twenties. It runs under the dispenser lock, so the cost is a small search only on the rare stuck case.",
         level: "staff",
       },
       {
         question: "How do you test the failure path where the debit succeeds but the dispense fails?",
-        answer: "Build ATMMachine with a registered Account, insert card, enter PIN, then withdraw 280. Assert getBalance is back to the starting value and that the state is PinVerifiedState again, so a second withdraw is accepted. The dispenser is constructed inside ATMMachine, so I would inject a CashDispenser to supply a stub that always fails. Then the test does not depend on the note counts or the greedy rule.",
+        answer: "Build ATMMachine with a registered Account, insert card, enter PIN, then withdraw an amount the stock cannot form, such as 10. Assert getBalance is back to the starting value and that the state is PinVerifiedState again, so a second withdraw is accepted. The dispenser is constructed inside ATMMachine, so I would inject a CashDispenser to supply a stub that always fails. Then the test does not depend on the note counts or the search.",
         level: "senior",
       },
       {
@@ -823,7 +894,7 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>State-Driven Terminal Control</strong>: Support distinct step flows (Idle, CardInserted, PINVerified, Dispensing) using structured State Pattern classes.</li>
-              <li><strong>Greedy Cash Dispensation</strong>: Distribute banknotes dynamically matching high-to-low greedy note alignments using a Chain of Responsibility pattern.</li>
+              <li><strong>Exact Cash Dispensation</strong>: Distribute banknotes with a high-to-low greedy Chain of Responsibility pass, backed by a bounded search for any exact combination when greedy gets stuck.</li>
               <li><strong>Atomic Account Debiting</strong>: Prevent partial payout errors by locking cash and debiting accounts atomically.</li>
               <li><strong>Fail-Safe Banknote Rollbacks</strong>: On failure to dispense requested note patterns, roll back balance subtractions instantly.</li>
             </ul>
@@ -845,7 +916,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The machine is the state context: it delegates every action to the current ATM state, debits accounts, and asks the dispenser for cash. The dispenser runs a chain of note handlers from the highest denomination down, and each account guards its own balance. The diagram shows the main fields and methods of the code blueprint.</p>
+          <p>The machine is the state context: it delegates every action to the current ATM state, debits accounts, and asks the dispenser for cash. The dispenser runs a chain of note handlers from the highest denomination down, falls back to an exact search when the chain stalls, and each account guards its own balance. The diagram shows the main fields and methods of the code blueprint.</p>
           <AsciiDiagram diagram={`
 ATM Machine  ·  UML Class Diagram
 ====================================================================================================
@@ -914,7 +985,8 @@ ATM Machine  ·  UML Class Diagram
 
   AHA: ATMMachine delegates to the current ATMState (illegal steps are rejected).
   CashDispenser runs a chain of NoteDispensers high-to-low; each takes what fits and
-  passes the remainder down. Debit happens first; a dispense failure credits it back.
+  passes the remainder down. If the chain stalls, searchExact looks for any exact
+  combination. Debit happens first; a dispense failure credits it back.
 
   Legend:   ◆── context / owns    ┄▶ uses    △── implements interface    → chain link
 `} />
@@ -959,11 +1031,12 @@ ATM Machine  ·  UML Class Diagram
           <ol>
             <li>The hundred handler takes as many hundreds as fit, then hands the remainder to the fifty handler.</li>
             <li>Each handler repeats, capped by its own note stock, until the chain ends.</li>
-            <li>If anything is still owed after the last handler, the whole dispense fails cleanly.</li>
+            <li>If anything is still owed after the last handler, <code>searchExact</code> tries every count of each denomination within stock, highest first.</li>
+            <li>If that search also finds nothing, the whole dispense fails cleanly.</li>
           </ol>
           <h3>Why a chain rather than one big function</h3>
           <p>
-            Adding a new denomination, say a five hundred note, is just inserting one more handler at the right spot, with no edits to the others. This is the Chain of Responsibility pattern, and it keeps each denomination rule isolated and testable. Because the greedy high-to-low pass can get stuck with awkward stock, the dispenser only commits the plan when the full amount is covered.
+            Adding a new denomination, say a five hundred note, is just inserting one more handler at the right spot, with no edits to the others. This is the Chain of Responsibility pattern, and it keeps each denomination rule isolated and testable. Because the greedy high-to-low pass can get stuck with awkward stock, such as 280 against a handler that takes one fifty, the dispenser then runs a bounded backtracking search over note counts for any exact combination. It commits a plan only when the full amount is covered.
           </p>
           <h3>Two-phase safety: debit then dispense</h3>
           <p>
@@ -988,7 +1061,7 @@ ATM Machine  ·  UML Class Diagram
                 <li>Verify balance: <code>balance &gt;= amount</code>.</li>
                 <li>Deduct funds (debit phase 1). If the balance is too low, report insufficient funds and return to <code>PIN_VERIFIED</code>.</li>
                 <li>Acquire exclusive CashDispenser inventory lock.</li>
-                <li>Check note combinations using Chain of Responsibility. If it fails, credit the balance back immediately (debit rollback) and return to <code>PIN_VERIFIED</code>.</li>
+                <li>Check note combinations using the Chain of Responsibility, then the exact search if greedy stalls. If both fail, credit the balance back immediately (debit rollback) and return to <code>PIN_VERIFIED</code>.</li>
                 <li>If notes are dispensed successfully, eject card and reset back to <code>IDLE</code>.</li>
               </ol>
             </li>
@@ -1007,7 +1080,7 @@ ATM Machine  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Per-Account Lock</strong>: <code>debit</code>, <code>credit</code> and <code>getBalance</code> run under the account&rsquo;s own lock, so the balance check and subtraction are one atomic step.</li>
-            <li><strong>Dispenser Lock</strong>: the chain plan and the inventory update run under one dedicated lock, which prevents double allocation of notes.</li>
+            <li><strong>Dispenser Lock</strong>: the chain plan, the exact search and the inventory update run under one dedicated lock, which prevents double allocation of notes.</li>
             <li><strong>Machine Lock</strong>: every ATM action takes <code>atmLock</code>, which is reentrant so a wrong PIN can call <code>cancel()</code> from inside <code>enterPin()</code>. Python uses an <code>RLock</code> for the same reason.</li>
             <li><strong>Known limitation</strong>: the debit and the dispense are separate lock acquisitions, so consistency relies on the compensating credit. The TypeScript blueprint has no locks because it runs on a single-threaded event loop.</li>
           </ul>

@@ -64,9 +64,9 @@ class DefensiveMatchProjector implements ProjectionStrategy {
     @Override
     public int projectFinalScore(int currentRuns, int ballsBowled, int totalBalls, int wickets) {
         int remainingBalls = totalBalls - ballsBowled;
-        int remainingOvers = remainingBalls / 6;
+        double remainingOvers = remainingBalls / 6.0;
         int expectedRate = (wickets > 7) ? 4 : (wickets > 4) ? 6 : 8;
-        return currentRuns + (remainingOvers * expectedRate);
+        return currentRuns + (int) Math.round(remainingOvers * expectedRate);
     }
 }
 
@@ -260,6 +260,9 @@ public class Main {
         scorecard.recordBall(1, 4, "Mitchell Starc", "Shubman Gill", 6, OutcomeType.RUNS, "Massive pull shot!");
 
         System.out.println("Dashboard received updates 1.." + dashboard.getLastSequence() + " in order: " + dashboard.sawEveryUpdateInOrder());
+
+        // 116 balls left is 19.33 overs, so the defensive projection rounds 154.67 to 155 and not 152
+        System.out.println("Defensive projection with 116 balls left: " + new DefensiveMatchProjector().projectFinalScore(10, 4, 120, 2));
     }
 }
 `;
@@ -433,6 +436,9 @@ export function runDriver(): void {
   scorecard.recordBall(0, 4, "Mitchell Starc", "Shubman Gill", 6, OutcomeType.RUNS, "Pulled over deep square leg! Massive six!");
 
   console.log("Dashboard received updates 1.." + webDashboard.lastSequence + " in order: " + webDashboard.inOrder);
+
+  // 116 balls left is 19.33 overs, so the defensive projection rounds 154.67 to 155 and not 152
+  console.log("Defensive projection with 116 balls left: " + new DefensiveMatchProjector().projectFinalScore(10, 4, 120, 2));
 }
 
 
@@ -596,6 +602,9 @@ if __name__ == "__main__":
     scorecard.record_ball(0, 2, "Mitchell Starc", "Rohit Sharma", 0, OutcomeType.WICKET, "Clean bowled!")
 
     print(f"Dashboard received updates 1..{web_observer.last_sequence} in order: {web_observer.in_order}")
+
+    # 116 balls left is 19.33 overs, so the defensive projection rounds 154.67 to 155 and not 152
+    print(f"Defensive projection with 116 balls left: {DefensiveMatchProjector().project_final_score(10, 4, 120, 2)}")
 `;
 
 export const content: ProblemContent = {

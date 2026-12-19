@@ -179,6 +179,7 @@ class DiversityFilter {
         List<VideoFeature> rankedCandidates, 
         Map<VideoFeature, Double> scores, 
         int categoryCap, 
+        int creatorCap,
         int targetLimit
     ) {
         List<VideoFeature> diversified = new ArrayList<>();
@@ -203,10 +204,18 @@ class DiversityFilter {
             int creatorCount = creatorCounts.getOrDefault(creator, 0);
 
             // Skip or apply penalty if category or creator cap has been exceeded
-            if (catCount < categoryCap && creatorCount < 2) {
+            if (catCount < categoryCap && creatorCount < creatorCap) {
                 diversified.add(video);
                 categoryCounts.put(cat, catCount + 1);
                 creatorCounts.put(creator, creatorCount + 1);
+            }
+        }
+
+        // Backfill from the next best skipped videos when the caps leave the list short
+        for (VideoFeature video : candidates) {
+            if (diversified.size() >= targetLimit) break;
+            if (!diversified.contains(video)) {
+                diversified.add(video);
             }
         }
         return diversified;
@@ -249,7 +258,7 @@ class RecommendationService {
         candidates.sort((v1, v2) -> Double.compare(scores.get(v2), scores.get(v1)));
 
         // 3. Diversity Filtering
-        return DiversityFilter.applyDiversity(candidates, scores, 2, targetCount);
+        return DiversityFilter.applyDiversity(candidates, scores, 2, 2, targetCount);
     }
 
     // Dynamic Online Feedback Loop
@@ -305,6 +314,19 @@ public class Main {
         for (VideoFeature v : recs2) {
             System.out.println(" - " + v.getTitle() + " (" + v.getCategory() + ")");
         }
+
+        // Caps of 1 would leave this one category, one creator pool short, so the filter backfills
+        VideoFeature p1 = new VideoFeature("p1", "Kotlin basics", "Tech", "creator-z", new double[]{0.1, 0.9});
+        VideoFeature p2 = new VideoFeature("p2", "Kotlin coroutines", "Tech", "creator-z", new double[]{0.1, 0.9});
+        VideoFeature p3 = new VideoFeature("p3", "Kotlin flows", "Tech", "creator-z", new double[]{0.1, 0.9});
+        Map<VideoFeature, Double> poolScores = new HashMap<>();
+        poolScores.put(p1, 0.9);
+        poolScores.put(p2, 0.8);
+        poolScores.put(p3, 0.7);
+        List<VideoFeature> filled = DiversityFilter.applyDiversity(Arrays.asList(p1, p2, p3), poolScores, 1, 1, 3);
+        StringBuilder ids = new StringBuilder();
+        for (VideoFeature v : filled) ids.append(v.getVideoId()).append(" ");
+        System.out.println("Backfill with caps of 1 returned " + filled.size() + " videos: " + ids.toString().trim());
 
         System.out.println("=== END OF JAVA SIMULATION ===");
     }
@@ -428,6 +450,7 @@ export class DiversityFilter {
     rankedCandidates: VideoFeature[],
     scores: Map<VideoFeature, number>,
     categoryCap: number,
+    creatorCap: number,
     targetLimit: number
   ): VideoFeature[] {
     const diversified: VideoFeature[] = [];
@@ -450,10 +473,18 @@ export class DiversityFilter {
       const catCount = categoryCounts.get(cat) || 0;
       const creatorCount = creatorCounts.get(creator) || 0;
 
-      if (catCount < categoryCap && creatorCount < 2) {
+      if (catCount < categoryCap && creatorCount < creatorCap) {
         diversified.push(video);
         categoryCounts.set(cat, catCount + 1);
         creatorCounts.set(creator, creatorCount + 1);
+      }
+    }
+
+    // Backfill from the next best skipped videos when the caps leave the list short
+    for (const video of candidates) {
+      if (diversified.length >= targetLimit) break;
+      if (!diversified.includes(video)) {
+        diversified.push(video);
       }
     }
 
@@ -487,7 +518,7 @@ export class RecommendationService {
 
     candidates.sort((a, b) => (scores.get(b) || 0) - (scores.get(a) || 0));
 
-    return DiversityFilter.applyDiversity(candidates, scores, 2, targetCount);
+    return DiversityFilter.applyDiversity(candidates, scores, 2, 2, targetCount);
   }
 
   public recordWatchEvent(userId: string, video: VideoFeature, completionRatio: number, liked: boolean): void {
@@ -530,6 +561,14 @@ async function runDemo() {
   const recs2 = service.getRecommendations("user-101", 2);
   console.log("Recommendations after watch event:");
   recs2.forEach(v => console.log(" - " + v.title + " (" + v.category + ")"));
+
+  // Caps of 1 would leave this one category, one creator pool short, so the filter backfills
+  const p1 = new VideoFeature("p1", "Kotlin basics", "Tech", "creator-z", [0.1, 0.9]);
+  const p2 = new VideoFeature("p2", "Kotlin coroutines", "Tech", "creator-z", [0.1, 0.9]);
+  const p3 = new VideoFeature("p3", "Kotlin flows", "Tech", "creator-z", [0.1, 0.9]);
+  const poolScores = new Map<VideoFeature, number>([[p1, 0.9], [p2, 0.8], [p3, 0.7]]);
+  const filled = DiversityFilter.applyDiversity([p1, p2, p3], poolScores, 1, 1, 3);
+  console.log("Backfill with caps of 1 returned " + filled.length + " videos: " + filled.map(v => v.videoId).join(" "));
 
   console.log("=== END OF TS DEMO ===");
 }
@@ -657,6 +696,7 @@ class DiversityFilter:
         ranked_candidates: List[VideoFeature],
         scores: Dict[VideoFeature, float],
         category_cap: int,
+        creator_cap: int,
         target_limit: int
     ) -> List[VideoFeature]:
         diversified = []
@@ -675,10 +715,17 @@ class DiversityFilter:
             cat_count = category_counts.get(cat, 0)
             creator_count = creator_counts.get(creator, 0)
 
-            if cat_count < category_cap and creator_count < 2:
+            if cat_count < category_cap and creator_count < creator_cap:
                 diversified.append(video)
                 category_counts[cat] = cat_count + 1
                 creator_counts[creator] = creator_count + 1
+
+        # Backfill from the next best skipped videos when the caps leave the list short
+        for video in candidates:
+            if len(diversified) >= target_limit:
+                break
+            if video not in diversified:
+                diversified.append(video)
 
         return diversified
 
@@ -718,7 +765,7 @@ class RecommendationService:
         candidates.sort(key=lambda v: scores.get(v, 0.0), reverse=True)
 
         # 3. Diversity Filtering
-        return DiversityFilter.apply_diversity(candidates, scores, 2, target_count)
+        return DiversityFilter.apply_diversity(candidates, scores, 2, 2, target_count)
 
     def record_watch_event(self, user_id: str, video: VideoFeature, completion_ratio: float, liked: bool) -> None:
         with self._lock:
@@ -769,6 +816,14 @@ if __name__ == "__main__":
     print("Recommendations after watch event:")
     for v in recs2:
         print(" - " + v.title + " (" + v.category + ")")
+
+    # Caps of 1 would leave this one category, one creator pool short, so the filter backfills
+    p1 = VideoFeature("p1", "Kotlin basics", "Tech", "creator-z", [0.1, 0.9])
+    p2 = VideoFeature("p2", "Kotlin coroutines", "Tech", "creator-z", [0.1, 0.9])
+    p3 = VideoFeature("p3", "Kotlin flows", "Tech", "creator-z", [0.1, 0.9])
+    pool_scores = {p1: 0.9, p2: 0.8, p3: 0.7}
+    filled = DiversityFilter.apply_diversity([p1, p2, p3], pool_scores, 1, 1, 3)
+    print("Backfill with caps of 1 returned " + str(len(filled)) + " videos: " + " ".join(v.video_id for v in filled))
 
     print("=== END OF PYTHON SIMULATION ===")
 `;
@@ -833,7 +888,7 @@ export const content: ProblemContent = {
       },
       {
         question: "A user whose pool is all one category asks for ten videos. What do they get?",
-        answer: "Two. DiversityFilter.applyDiversity skips any video once its category has two picks, and the creator limit is a hard coded two, so a pool of one category can never fill the list. There is no backfill, and the retrieval pool is only three times the target. I would add a second pass that fills the remaining slots from skipped items in score order, or fetch more candidates from other categories. The tradeoff is weaker diversity. Also the creator limit should become a parameter like categoryCap.",
+        answer: "Ten, if the pool holds ten. DiversityFilter.applyDiversity takes both categoryCap and creatorCap as parameters, and after the capped pass it backfills the remaining slots from the skipped videos in score order. The cost is that backfilled items break the caps, so a feed can still look repetitive. The retrieval pool is also only three times the target, so a thin pool still returns fewer, and fetching more candidates from other categories would be the next step.",
         level: "senior",
       },
       {
@@ -915,7 +970,7 @@ Video Recommendation Engine (LLD)  ·  UML Class Diagram
   │                   CandidateGenerator                   │    │                     RankingModel                     │    │                            «static»                             │    │         «static»          │
   ├────────────────────────────────────────────────────────┤    ├──────────────────────────────────────────────────────┤    │                         DiversityFilter                         │    │       EmbeddingMath       │
   │ - videoCatalog: Map<String, VideoFeature>              │    │ - wSimilarity, wEngagement: double                   │    ├─────────────────────────────────────────────────────────────────┤    ├───────────────────────────┤
-  ├────────────────────────────────────────────────────────┤    │ - wFreshness: double                                 │    │ + applyDiversity(ranked, scores, cap, limit)  «AHA break echo»  │    │ + cosineSimilarity(a, b)  │
+  ├────────────────────────────────────────────────────────┤    │ - wFreshness: double                                 │    │ + applyDiversity(ranked, scores, catCap, creatorCap, limit)   │    │ + cosineSimilarity(a, b)  │
   │ + generateCandidates(user, limit)  «cosine retrieval»  │    ├──────────────────────────────────────────────────────┤    └─────────────────────────────────────────────────────────────────┘    └───────────────────────────┘
   └────────────────────────────────────────────────────────┘    │ + calculateRankScore(user, video)  «weighted blend»  │
                                                                 └──────────────────────────────────────────────────────┘
@@ -996,7 +1051,7 @@ Video Recommendation Engine (LLD)  ·  UML Class Diagram
               <ol type="a">
                 <li>Retrieve three times the target count of unwatched videos, ordered by cosine similarity to the user&apos;s embedding.</li>
                 <li>Score candidate lists using the combined ranking model (60% embedding cosine, 30% engagement rate, 10% freshness).</li>
-                <li>Apply diversity caps by walking the ranked list and skipping any video whose category already has 2 picks or whose creator already has 2 picks.</li>
+                <li>Apply diversity caps by walking the ranked list and skipping any video whose category or creator already has its capped number of picks (2 each in the service). If the list is still short, backfill from the skipped videos in score order.</li>
               </ol>
             </li>
             <li><strong>Real-time Vector Shifting</strong>:

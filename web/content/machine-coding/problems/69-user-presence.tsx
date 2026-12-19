@@ -22,13 +22,12 @@ class UserPresence {
     private final String userId;
     private volatile PresenceStatus status;
     private volatile long lastHeartbeatMs;
-    private final Set<String> activeDevices;
+    private final ConcurrentHashMap<String, Long> deviceSeenMs = new ConcurrentHashMap<>();
 
     public UserPresence(String userId, PresenceStatus status, long nowMs) {
         this.userId = userId;
         this.status = status;
         this.lastHeartbeatMs = nowMs;
-        this.activeDevices = ConcurrentHashMap.newKeySet();
     }
 
     public String getUserId() { return userId; }
@@ -36,7 +35,9 @@ class UserPresence {
     public void setStatus(PresenceStatus status) { this.status = status; }
     public long getLastHeartbeatMs() { return lastHeartbeatMs; }
     public void updateHeartbeat(long nowMs) { this.lastHeartbeatMs = nowMs; }
-    public Set<String> getActiveDevices() { return activeDevices; }
+    public void touchDevice(String deviceId, long nowMs) { deviceSeenMs.put(deviceId, nowMs); }
+    public void dropDevicesSeenBefore(long cutoffMs) { deviceSeenMs.values().removeIf(seen -> seen < cutoffMs); }
+    public Set<String> getActiveDevices() { return deviceSeenMs.keySet(); }
 }
 
 class PresenceSystem {
@@ -60,11 +61,11 @@ class PresenceSystem {
     // Heartbeat Receiver endpoint
     public void receiveHeartbeat(String userId, String deviceId) {
         long now = System.currentTimeMillis();
-        UserPresence presence = presenceStore.computeIfAbsent(userId, id -> new UserPresence(id, PresenceStatus.ONLINE, now));
+        UserPresence presence = presenceStore.computeIfAbsent(userId, id -> new UserPresence(id, PresenceStatus.OFFLINE, now));
         
         synchronized (presence) { // same monitor as the sweeper, so a heartbeat is never overwritten by a stale OFFLINE
             presence.updateHeartbeat(now);
-            presence.getActiveDevices().add(deviceId);
+            presence.touchDevice(deviceId, now);
 
             PresenceStatus oldStatus = presence.getStatus();
             if (oldStatus != PresenceStatus.ONLINE) {
@@ -102,10 +103,10 @@ class PresenceSystem {
                 long idleTime = now - presence.getLastHeartbeatMs();
                 PresenceStatus oldStatus = presence.getStatus();
                 PresenceStatus newStatus = oldStatus;
+                presence.dropDevicesSeenBefore(now - offlineThresholdMs); // a silent device leaves the list even while others beat
 
                 if (idleTime > offlineThresholdMs) {
                     newStatus = PresenceStatus.OFFLINE;
-                    presence.getActiveDevices().clear();
                 } else if (idleTime > awayThresholdMs) {
                     newStatus = PresenceStatus.AWAY;
                 }
@@ -152,6 +153,7 @@ public class Main {
         UserPresence bobsPresence = system.getPresence("Bob");
         System.out.println("Bob current status: " + bobsPresence.getStatus());
         System.out.println("Bob active devices: " + bobsPresence.getActiveDevices());
+        System.out.println("Broadcasts after first heartbeat: " + system.getRecentBroadcasts().size());
 
         // Wait 800ms without heartbeats to transition Bob to AWAY
         System.out.println("Waiting 800ms for AWAY transition...");
@@ -162,6 +164,12 @@ public class Main {
         System.out.println("Bob sends heartbeat from Desktop...");
         system.receiveHeartbeat("Bob", "DesktopDevice");
         System.out.println("Bob current status: " + bobsPresence.getStatus() + ", active devices: " + bobsPresence.getActiveDevices());
+
+        // Desktop keeps beating while Mobile stays silent past the offline threshold
+        Thread.sleep(900);
+        system.receiveHeartbeat("Bob", "DesktopDevice");
+        Thread.sleep(200);
+        System.out.println("Devices after Mobile went silent: " + bobsPresence.getActiveDevices());
 
         // Wait 2000ms to transition Bob to OFFLINE
         System.out.println("Waiting 2000ms for OFFLINE transition...");
@@ -184,7 +192,7 @@ export class UserPresence {
   public userId: string;
   public status: PresenceStatus;
   public lastHeartbeatMs: number;
-  public activeDevices = new Set<string>();
+  public deviceSeenMs = new Map<string, number>();
 
   constructor(userId: string, status: PresenceStatus, nowMs: number) {
     this.userId = userId;
@@ -211,12 +219,12 @@ export class PresenceSystem {
     let presence = this.presenceStore.get(userId);
 
     if (!presence) {
-      presence = new UserPresence(userId, PresenceStatus.ONLINE, now);
+      presence = new UserPresence(userId, PresenceStatus.OFFLINE, now);
       this.presenceStore.set(userId, presence);
     }
 
     presence.lastHeartbeatMs = now;
-    presence.activeDevices.add(deviceId);
+    presence.deviceSeenMs.set(deviceId, now);
 
     const oldStatus = presence.status;
     if (oldStatus !== PresenceStatus.ONLINE) {
@@ -250,10 +258,13 @@ export class PresenceSystem {
       const idleTime = now - presence.lastHeartbeatMs;
       const oldStatus = presence.status;
       let newStatus = oldStatus;
+      for (const [deviceId, seen] of presence.deviceSeenMs) {
+        // a silent device leaves the list even while others beat
+        if (now - seen > this.offlineThresholdMs) presence.deviceSeenMs.delete(deviceId);
+      }
 
       if (idleTime > this.offlineThresholdMs) {
         newStatus = PresenceStatus.OFFLINE;
-        presence.activeDevices.clear();
       } else if (idleTime > this.awayThresholdMs) {
         newStatus = PresenceStatus.AWAY;
       }
@@ -296,6 +307,7 @@ async function runDemo() {
 
   const bobPresence = system.getPresence("Bob");
   console.log(\`Bob initial status: \${bobPresence?.status}\`);
+  console.log(\`Broadcasts after first heartbeat: \${system.getBroadcasts().length}\`);
 
   console.log("Waiting 800ms for AWAY transition...");
   await new Promise(resolve => setTimeout(resolve, 800));
@@ -303,11 +315,16 @@ async function runDemo() {
 
   console.log("Bob sends heartbeat from MobileApp...");
   system.receiveHeartbeat("Bob", "MobileApp");
-  console.log(\`Bob status: \${bobPresence?.status}, active devices: \${Array.from(bobPresence?.activeDevices || [])}\`);
+  console.log(\`Bob status: \${bobPresence?.status}, active devices: \${Array.from(bobPresence?.deviceSeenMs.keys() || [])}\`);
+
+  await new Promise(resolve => setTimeout(resolve, 900));
+  system.receiveHeartbeat("Bob", "WebApp");
+  await new Promise(resolve => setTimeout(resolve, 200));
+  console.log(\`Devices after MobileApp went silent: \${Array.from(bobPresence?.deviceSeenMs.keys() || [])}\`);
 
   console.log("Waiting 2000ms for OFFLINE transition...");
   await new Promise(resolve => setTimeout(resolve, 2000));
-  console.log(\`Bob status after 2s: \${bobPresence?.status}, active devices: \${Array.from(bobPresence?.activeDevices || [])}\`);
+  console.log(\`Bob status after 2s: \${bobPresence?.status}, active devices: \${Array.from(bobPresence?.deviceSeenMs.keys() || [])}\`);
 
   system.shutdown();
   console.log("=== END OF TS DEMO ===");
@@ -331,7 +348,7 @@ class UserPresence:
         self.user_id = user_id
         self.status = status
         self.last_heartbeat_ms = now_ms
-        self.active_devices: Set[str] = set()
+        self.device_seen_ms: Dict[str, int] = {}
         self.lock = threading.Lock()
 
 class PresenceSystem:
@@ -353,12 +370,12 @@ class PresenceSystem:
         with self.lock:
             presence = self.presence_store.get(user_id)
             if not presence:
-                presence = UserPresence(user_id, PresenceStatus.ONLINE, now)
+                presence = UserPresence(user_id, PresenceStatus.OFFLINE, now)
                 self.presence_store[user_id] = presence
 
         with presence.lock:
             presence.last_heartbeat_ms = now
-            presence.active_devices.add(device_id)
+            presence.device_seen_ms[device_id] = now
             old_status = presence.status
             
             if old_status != PresenceStatus.ONLINE:
@@ -399,10 +416,12 @@ class PresenceSystem:
                 idle_time = now - presence.last_heartbeat_ms
                 old_status = presence.status
                 new_status = old_status
+                # a silent device leaves the list even while others beat
+                for device_id in [d for d, seen in presence.device_seen_ms.items() if now - seen > self.offline_threshold_ms]:
+                    del presence.device_seen_ms[device_id]
 
                 if idle_time > self.offline_threshold_ms:
                     new_status = PresenceStatus.OFFLINE
-                    presence.active_devices.clear()
                 elif idle_time > self.away_threshold_ms:
                     new_status = PresenceStatus.AWAY
 
@@ -438,6 +457,7 @@ if __name__ == '__main__':
 
     bob_presence = system.get_presence("Bob")
     print(f"Bob current status: {bob_presence.status.value}")
+    print(f"Broadcasts after first heartbeat: {len(system.get_broadcasts())}")
 
     print("Waiting 800ms for AWAY transition...")
     time.sleep(0.8)
@@ -445,11 +465,16 @@ if __name__ == '__main__':
 
     print("Bob sends heartbeat from MobileApp...")
     system.receive_heartbeat("Bob", "MobileApp")
-    print(f"Bob current status: {bob_presence.status.value}, devices: {bob_presence.active_devices}")
+    print(f"Bob current status: {bob_presence.status.value}, devices: {list(bob_presence.device_seen_ms)}")
+
+    time.sleep(0.9)
+    system.receive_heartbeat("Bob", "WebApp")
+    time.sleep(0.2)
+    print(f"Devices after MobileApp went silent: {list(bob_presence.device_seen_ms)}")
 
     print("Waiting 2000ms for OFFLINE transition...")
     time.sleep(2.0)
-    print(f"Bob current status after 2s: {bob_presence.status.value}, devices: {bob_presence.active_devices}")
+    print(f"Bob current status after 2s: {bob_presence.status.value}, devices: {list(bob_presence.device_seen_ms)}")
 
     system.shutdown()
     print("=== END OF PYTHON DEMO ===")
@@ -485,12 +510,12 @@ export const content: ProblemContent = {
       },
       {
         question: "Bob sends his very first heartbeat. Do Alice and Charlie, who subscribed to him, get a notification?",
-        answer: "No. receiveHeartbeat creates the record with computeIfAbsent as a UserPresence already in ONLINE status, so the later check oldStatus != ONLINE is false and triggerBroadcast never runs. Subscribers only hear about Bob on his first change, such as AWAY, or by calling getPresence, which returns null before the first heartbeat. If the product needs an online event on first sight, create the record as OFFLINE so the normal edge path fires. The cost is one extra broadcast per new user and a short window where the record reads OFFLINE.",
+        answer: "Yes. receiveHeartbeat creates the record with computeIfAbsent as a UserPresence in OFFLINE status, so the check oldStatus != ONLINE is true and triggerBroadcast fires an ONLINE event for the first heartbeat. The cost is one extra broadcast per new user. A harder follow up is a subscriber who arrives later, since the event is already gone and the only way to learn the state is getPresence, which returns null for a user never seen. A snapshot sent at subscribe time would close that gap.",
         level: "senior",
       },
       {
         question: "Bob is on a phone and a laptop, and the laptop goes silent while the phone keeps beating. What does the model say?",
-        answer: "Bob stays ONLINE, which is right, because there is one lastHeartbeatMs per user and any device refreshes it. But activeDevices only ever grows through add, and it is cleared only when the sweeper marks the user OFFLINE. So the dead laptop stays listed for as long as the phone beats. To report devices honestly, replace the set with a map from deviceId to last seen time and have the sweeper drop entries past the offline threshold. The cost is a larger per user record to scan on each sweep.",
+        answer: "Bob stays ONLINE, which is right, because there is one lastHeartbeatMs per user and any device refreshes it. UserPresence also keeps deviceSeenMs, a map from deviceId to last seen time, and each sweep drops entries older than the offline threshold. So the dead laptop leaves getActiveDevices after 1.5 seconds even while the phone beats. The cost is a larger per user record to scan on each sweep. At scale I would store a per device expiry and let a TTL remove it instead of scanning.",
         level: "senior",
       },
       {
@@ -578,7 +603,7 @@ User Presence System  ·  UML Class Diagram
   │ - userId: String              │          ├────────────────┤
   │ - status: PresenceStatus      │          │ ONLINE, AWAY   │
   │ - lastHeartbeatMs: long       │          │ OFFLINE        │
-  │ - activeDevices: Set<String>  │          └────────────────┘
+  │ - deviceSeenMs: Map<String,L> │          └────────────────┘
   └───────────────────────────────┘
 
   subscriberMap: targetUserId ──▶ Set<subscriberId>  (fan-out on change)   ·   UserPresence ── holds PresenceStatus
@@ -623,7 +648,7 @@ User Presence System  ·  UML Class Diagram
           <h3>Edge-Triggered, Not Level-Triggered</h3>
           <p>A sweeper runs frequently and recomputes each user's status, but it broadcasts only when the status actually changes. This edge-triggered approach means a user who stays away for minutes generates one notification, not one per sweep. Comparing the new status against the old before fanning out is what keeps the broadcast volume proportional to real transitions rather than to the sweep frequency.</p>
           <h3>Multi-Device Reconciliation</h3>
-          <p>A user may be online on a phone and a laptop at once. The record keeps a set of active devices, and any heartbeat refreshes the user to online. Only when all devices fall silent past the offline threshold is the device set cleared and the user marked offline, so closing one tab does not knock someone offline.</p>
+          <p>A user may be online on a phone and a laptop at once. The record keeps the last seen time of each device, and any heartbeat refreshes the user to online. Each sweep drops devices silent past the offline threshold, so a dead device leaves the list while another still beats. Only when all devices fall silent is the user marked offline, so closing one tab does not knock someone offline.</p>
           <ol>
             <li>Stamp the last heartbeat time on every incoming signal.</li>
             <li>Let the sweeper map idle duration onto online, away, or offline.</li>
@@ -644,7 +669,7 @@ User Presence System  ·  UML Class Diagram
             <li><strong>Heartbeat Registration & Status Upgrade</strong>:
               <ol type="a">
                 <li>Receive device heartbeat containing user identifiers.</li>
-                <li>Fetch or create user presence details. Add active device nodes.</li>
+                <li>Fetch or create user presence details, starting as <code>OFFLINE</code>. Stamp the device last seen time.</li>
                 <li>Record system timestamp. If status was <code>AWAY</code> or <code>OFFLINE</code>, update to <code>ONLINE</code> and trigger broadcasts to subscribers.</li>
               </ol>
             </li>
@@ -653,7 +678,7 @@ User Presence System  ·  UML Class Diagram
                 <li>Run background thread sweeps at regular intervals.</li>
                 <li>For each user, evaluate time elapsed since the last heartbeat.</li>
                 <li>If the idle duration exceeds 500ms, transition status to <code>AWAY</code>. If it exceeds 1.5s, transition to <code>OFFLINE</code>.</li>
-                <li>On a status change, broadcast the new status. When the new status is <code>OFFLINE</code>, also clear the device set.</li>
+                <li>Drop devices not seen within the offline threshold. On a status change, broadcast the new status.</li>
               </ol>
             </li>
           </ol>

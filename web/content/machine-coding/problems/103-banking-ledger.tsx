@@ -76,7 +76,7 @@ class BankingLedgerSystem {
     // In-memory Ledger Data Stores
     private final Map<String, Account> accounts = new HashMap<>();
     private final List<JournalEntry> journal = new ArrayList<>();
-    private final Set<String> processedReferenceIds = new HashSet<>(); // Idempotency check
+    private final Map<String, JournalEntry> processedReferenceIds = new HashMap<>(); // Idempotency check, maps a key to its first entry
     private final Set<String> reversedReferenceIds = new HashSet<>(); // Each original is reversed at most once
 
     public synchronized void createAccount(Account account) {
@@ -88,13 +88,14 @@ class BankingLedgerSystem {
 
     // Atomic double-entry poster
     public synchronized JournalEntry postTransaction(String referenceId, String debitAccId, String creditAccId, long amountCents, String description) {
+        // 1. Idempotency Check: a retried key returns the original entry and posts nothing new
+        JournalEntry original = processedReferenceIds.get(referenceId);
+        if (original != null) {
+            return original;
+        }
+
         if (amountCents <= 0) {
             throw new IllegalArgumentException("Transaction amount must be positive");
-        }
-        
-        // 1. Idempotency Check
-        if (processedReferenceIds.contains(referenceId)) {
-            throw new IllegalStateException("Transaction already processed: " + referenceId);
         }
 
         // 2. Validate Accounts exist and have matching currencies
@@ -113,7 +114,7 @@ class BankingLedgerSystem {
         JournalEntry entry = new JournalEntry(entryId, referenceId, debitAccId, creditAccId, amountCents, description);
         
         journal.add(entry);
-        processedReferenceIds.add(referenceId);
+        processedReferenceIds.put(referenceId, entry);
         
         return entry;
     }
@@ -147,6 +148,10 @@ class BankingLedgerSystem {
 
     // Post reversal to correct a transaction without modifying history
     public synchronized JournalEntry postReversal(String originalReferenceId, String newReferenceId) {
+        // A retried reversal key returns the reversal that was already posted
+        JournalEntry alreadyPosted = processedReferenceIds.get(newReferenceId);
+        if (alreadyPosted != null) return alreadyPosted;
+
         JournalEntry target = null;
         for (JournalEntry entry : journal) {
             if (entry.getReferenceId().equals(originalReferenceId)) {
@@ -225,12 +230,9 @@ public class Main {
 
         // 4. Test Idempotency
         System.out.println("\\nTesting Idempotency on duplicate Reference ID (ref-init-100)...");
-        try {
-            ledger.postTransaction("ref-init-100", "acc-cash", "acc-deposits", 500000, "Duplicate attempt");
-            System.out.println("WARNING: Duplicate transaction succeeded incorrectly!");
-        } catch (IllegalStateException e) {
-            System.out.println("SUCCESS: Duplicate transaction blocked as expected. Message: " + e.getMessage());
-        }
+        JournalEntry duplicate = ledger.postTransaction("ref-init-100", "acc-cash", "acc-deposits", 500000, "Duplicate attempt");
+        System.out.println("Duplicate returned the original entry: " + duplicate.getEntryId().equals(entry1.getEntryId()));
+        System.out.println("Cash Account Balance after duplicate: $" + (ledger.getBalance("acc-cash", Instant.now()) / 100.0));
 
         // 5. Post Reversal
         System.out.println("\\nReversing the service charge transaction (ref-init-200)...");
@@ -277,7 +279,7 @@ export interface JournalEntry {
 export class BankingLedgerSystem {
   private accounts = new Map<string, Account>();
   private journal: JournalEntry[] = [];
-  private processedReferenceIds = new Set<string>();
+  private processedReferenceIds = new Map<string, JournalEntry>();
   private reversedReferenceIds = new Set<string>();
 
   public createAccount(account: Account): void {
@@ -295,13 +297,14 @@ export class BankingLedgerSystem {
     amountCents: number,
     description: string
   ): JournalEntry {
-    if (amountCents <= 0) {
-      throw new Error("Amount must be positive");
+    // Idempotency verification: a retried key returns the original entry and posts nothing new
+    const original = this.processedReferenceIds.get(referenceId);
+    if (original) {
+      return original;
     }
 
-    // Idempotency verification
-    if (this.processedReferenceIds.has(referenceId)) {
-      throw new Error(\`Idempotency Block: Transaction with Ref ID \${referenceId} already exists\`);
+    if (amountCents <= 0) {
+      throw new Error("Amount must be positive");
     }
 
     const debitAcc = this.accounts.get(debitAccId);
@@ -328,7 +331,7 @@ export class BankingLedgerSystem {
 
     // Commit both entries together
     this.journal.push(entry);
-    this.processedReferenceIds.add(referenceId);
+    this.processedReferenceIds.set(referenceId, entry);
 
     return entry;
   }
@@ -359,6 +362,10 @@ export class BankingLedgerSystem {
   }
 
   public postReversal(originalReferenceId: string, newReferenceId: string): JournalEntry {
+    // A retried reversal key returns the reversal that was already posted
+    const alreadyPosted = this.processedReferenceIds.get(newReferenceId);
+    if (alreadyPosted) return alreadyPosted;
+
     const target = this.journal.find(e => e.referenceId === originalReferenceId);
     if (!target) throw new Error("Original transaction not found");
     if (this.reversedReferenceIds.has(originalReferenceId)) {
@@ -418,12 +425,9 @@ export function runDriver(): void {
   console.log("Revenue Account Balance: $" + ledger.getBalance("acc-revenue") / 100.0);
 
   console.log("\\nTesting Idempotency on duplicate Reference ID (ref-init-100)...");
-  try {
-    ledger.postTransaction("ref-init-100", "acc-cash", "acc-deposits", 500000, "Duplicate attempt");
-    console.log("WARNING: Duplicate transaction succeeded incorrectly!");
-  } catch (e: any) {
-    console.log("SUCCESS: Duplicate transaction blocked as expected. Message: " + e.message);
-  }
+  const duplicate = ledger.postTransaction("ref-init-100", "acc-cash", "acc-deposits", 500000, "Duplicate attempt");
+  console.log("Duplicate returned the original entry: " + (duplicate.entryId === entry1.entryId));
+  console.log("Cash Account Balance after duplicate: $" + ledger.getBalance("acc-cash") / 100.0);
 
   console.log("\\nReversing the service charge transaction (ref-init-200)...");
   const reversal = ledger.postReversal("ref-init-200", "ref-rev-200");
@@ -473,7 +477,7 @@ class BankingLedgerSystem:
     def __init__(self):
         self.accounts: Dict[str, Account] = {}
         self.journal: List[JournalEntry] = []
-        self.processed_reference_ids: Set[str] = set()
+        self.processed_reference_ids: Dict[str, JournalEntry] = {}
         self.reversed_reference_ids: Set[str] = set()
         self._lock = threading.Lock()
 
@@ -516,6 +520,11 @@ class BankingLedgerSystem:
 
     def post_reversal(self, original_reference_id: str, new_reference_id: str) -> JournalEntry:
         with self._lock:
+            # A retried reversal key returns the reversal that was already posted
+            already_posted = self.processed_reference_ids.get(new_reference_id)
+            if already_posted is not None:
+                return already_posted
+
             target = None
             for entry in self.journal:
                 if entry.reference_id == original_reference_id:
@@ -538,12 +547,13 @@ class BankingLedgerSystem:
             return reversal
 
     def post_transaction_unlocked(self, reference_id: str, debit_acc_id: str, credit_acc_id: str, amount_cents: int, description: str) -> JournalEntry:
+        # Idempotency check: a retried key returns the original entry and posts nothing new
+        original = self.processed_reference_ids.get(reference_id)
+        if original is not None:
+            return original
+
         if amount_cents <= 0:
             raise ValueError("Amount must be positive")
-            
-        # Idempotency check
-        if reference_id in self.processed_reference_ids:
-            raise ValueError(f"Idempotency error: reference {reference_id} already posted")
 
         debit_acc = self.accounts.get(debit_acc_id)
         credit_acc = self.accounts.get(credit_acc_id)
@@ -558,7 +568,7 @@ class BankingLedgerSystem:
         entry = JournalEntry(entry_id, reference_id, debit_acc_id, credit_acc_id, amount_cents, description)
         
         self.journal.append(entry)
-        self.processed_reference_ids.add(reference_id)
+        self.processed_reference_ids[reference_id] = entry
         return entry
 
     def verify_trial_balance(self) -> bool:
@@ -607,11 +617,9 @@ if __name__ == '__main__':
     
     # 4. Test Idempotency
     print("\\nTesting Idempotency on duplicate Reference ID (ref-init-100)...")
-    try:
-        ledger.post_transaction("ref-init-100", "acc-cash", "acc-deposits", 500000, "Duplicate attempt")
-        print("WARNING: Duplicate transaction succeeded incorrectly!")
-    except ValueError as e:
-        print(f"SUCCESS: Duplicate transaction blocked as expected. Message: {e}")
+    duplicate = ledger.post_transaction("ref-init-100", "acc-cash", "acc-deposits", 500000, "Duplicate attempt")
+    print(f"Duplicate returned the original entry: {duplicate.entry_id == entry1.entry_id}")
+    print(f"Cash Account Balance after duplicate: \${ledger.get_balance('acc-cash') / 100.0}")
         
     # 5. Post Reversal
     print("\\nReversing the service charge transaction (ref-init-200)...")
@@ -639,7 +647,7 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Append-only journal", where: "`journal` is never edited, and balances are derived by replaying it up to an as-of time." },
-      { pattern: "Idempotency key", where: "`processedReferenceIds` rejects a repeated `referenceId` before `postTransaction()` writes anything." },
+      { pattern: "Idempotency key", where: "`processedReferenceIds` maps each `referenceId` to its first entry, so a retry returns it before `postTransaction()` writes." },
       { pattern: "Compensating entry", where: "`postReversal()` appends an entry with debit and credit swapped instead of changing history." },
     ],
     keyIdea: "Each event is one immutable `JournalEntry` debiting one account and crediting another by the same integer cents, so conservation of money is part of the data model. Balances are never stored, only derived by replay.",
@@ -654,7 +662,7 @@ export const content: ProblemContent = {
     probes: [
       {
         question: "A client retries the same transfer after a timeout. What stops two journal entries?",
-        answer: "postTransaction is synchronized and checks processedReferenceIds before it appends to the journal. The first call adds the referenceId, so the retry throws IllegalStateException and no second JournalEntry exists. The check and the add share one lock, so two simultaneous retries cannot both pass. One gap is that the retry gets an exception, not the original entry. A friendlier design looks up the stored JournalEntry by referenceId and returns it, which makes the call truly idempotent.",
+        answer: "postTransaction is synchronized and checks processedReferenceIds before it appends to the journal. The first call stores the entry under its referenceId, so the retry returns that same JournalEntry and no second one exists. The check and the put share one lock, so two simultaneous retries cannot both pass. The remaining gap is that the key is not bound to the payload, so a retry with the same referenceId but a different amount silently returns the old entry. Store a hash of the request and reject a mismatch.",
         level: "senior",
       },
       {
@@ -716,7 +724,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>Every posting writes one immutable journal entry naming a debit and a credit account, guarded by an idempotency set so retries never double-post. Balances are never stored and are instead derived by replaying the append-only journal with the account's normal-balance rule. Field and method names mirror the code blueprint.</p>
+          <p>Every posting writes one immutable journal entry naming a debit and a credit account, guarded by an idempotency map so retries never double-post. Balances are never stored and are instead derived by replaying the append-only journal with the account's normal-balance rule. Field and method names mirror the code blueprint.</p>
           <AsciiDiagram diagram={`
 Banking Ledger  ·  UML Class Diagram
 ========================================================================================================================
@@ -726,7 +734,7 @@ Banking Ledger  ·  UML Class Diagram
                   ├─────────────────────────────────────────────────────────────────────────────────────────────┤
                   │ - accounts: Map<String, Account>                                                            │
                   │ - journal: List<JournalEntry>  (append-only)                                                │
-                  │ - processedReferenceIds, reversedReferenceIds: Set<String>  (idempotency, one reversal)     │
+                  │ - processedReferenceIds: Map<String, JournalEntry>, reversedReferenceIds: Set<String>       │
                   ├─────────────────────────────────────────────────────────────────────────────────────────────┤
                   │ + createAccount(account)                                                                    │
                   │ + postTransaction(refId, debitAcc, creditAcc, amount, desc)  «AHA idempotent double-entry»  │
@@ -748,7 +756,7 @@ Banking Ledger  ·  UML Class Diagram
 
   AHA: every event is ONE immutable entry debiting one account and crediting another by the SAME amount, so conservation of money is baked into the data model.
   Balances are NEVER stored; getBalance replays the append-only journal with the account's normal-balance rule (ASSET/EXPENSE up on debit; others up on credit).
-  Idempotency: referenceId checked before posting. Corrections post a REVERSING entry (swap debit/credit) once per original, and never edit history. Trial balance: debit-normal balances = credit-normal balances.
+  Idempotency: referenceId looked up before posting, a repeat returns the first entry. Corrections post a REVERSING entry (swap debit/credit) once per original, and never edit history. Trial balance: debit-normal balances = credit-normal balances.
 
   Legend:   ──▶ association    «enum» AccountType    journal = append-only log    reversal = correcting entry
 `} />
@@ -768,13 +776,13 @@ Banking Ledger  ·  UML Class Diagram
         <div className="stack-md">
           <p>A ledger is correct only if money is never created or destroyed. Double-entry bookkeeping enforces that structurally, and derived balances plus a trial-balance check keep the whole system auditable.</p>
           <h3>Idempotent Double-Entry Posting</h3>
-          <p>Each financial event records exactly one journal entry that debits one account and credits another by the same amount. Before writing, the reference ID is checked against the processed set, so a retried request is rejected rather than posted twice. The aha moment is that pairing every debit with an equal credit makes conservation of money an invariant of the data model, not something the application has to remember to enforce.</p>
+          <p>Each financial event records exactly one journal entry that debits one account and credits another by the same amount. Before writing, the reference ID is looked up in the processed map, so a retried request returns the original entry rather than posting twice. The aha moment is that pairing every debit with an equal credit makes conservation of money an invariant of the data model, not something the application has to remember to enforce.</p>
           <h3>Derived Balances</h3>
           <p>Balances are never stored and mutated. They are computed by scanning the journal up to an as-of time and applying the account's normal-balance rule. Asset and expense accounts increase on debits, while liability, equity, and income accounts increase on credits. Because the journal is append-only and immutable, any historical balance is reproducible exactly.</p>
           <h3>Trial-Balance Invariant and Reversals</h3>
           <p>System health is proven by one equation: the balances of all debit-normal accounts (assets and expenses) equal the balances of all credit-normal accounts (liabilities, equity, and income). A correction never edits history. It posts a reversing entry that swaps debit and credit, preserving the audit trail, and each original can be reversed only once. This keeps the ledger both immutable and self-verifying.</p>
           <ol>
-            <li>Reject the post if the reference ID was already processed.</li>
+            <li>Return the original entry if the reference ID was already processed.</li>
             <li>Write one immutable entry debiting and crediting equal amounts.</li>
             <li>Derive any balance by replaying the journal with the normal-balance rule.</li>
             <li>Verify that debit-normal balances equal credit-normal balances, and correct only via reversing entries.</li>
@@ -804,7 +812,7 @@ Banking Ledger  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Atomicity &amp; Idempotency Flow</h3>
           <ol>
-            <li><strong>Verify Idempotency</strong>: Check whether the transaction <code>referenceId</code> was already processed and reject duplicates immediately.</li>
+            <li><strong>Verify Idempotency</strong>: Check whether the transaction <code>referenceId</code> was already processed and return the original entry immediately.</li>
             <li><strong>Assert Invariants</strong>: Ensure that both the debit and credit accounts exist and use the same currency code.</li>
             <li><strong>Commit Journal Entry</strong>: Append the immutable entry, which carries both the debit and credit sides, to the journal and record its reference ID.</li>
             <li><strong>Verify the Trial Balance</strong>: Run <code>verifyTrialBalance()</code> on demand to confirm that debit-normal and credit-normal balances still match.</li>
@@ -832,7 +840,7 @@ Banking Ledger  ·  UML Class Diagram
               <strong>Atomic Double-Entry Transactions</strong>: To prevent split-brain entries where a debit succeeds but the corresponding credit fails, the posting of journal entries and balance updates are committed inside a strict database transaction wrapper supporting ACID compliance.
             </li>
             <li>
-              <strong>Idempotency Keys with Unique Indexes</strong>: Retried client requests must never result in duplicate postings. Using a unique database index on the <code>referenceId</code> (or idempotency key) ensures that concurrent retries fail at the database constraint level.
+              <strong>Idempotency Keys with Unique Indexes</strong>: Retried client requests must never result in duplicate postings. Using a unique database index on the <code>referenceId</code> (or idempotency key) ensures that concurrent retries hit the database constraint, after which the service reads and returns the existing row.
             </li>
           </ul>
         </div>
@@ -1009,7 +1017,7 @@ function Simulator() {
     // Idempotency Check
     const exists = journal.some(entry => entry.referenceId.trim().toLowerCase() === refId.trim().toLowerCase());
     if (exists) {
-      addLog(`Idempotency Check Blocked: Reference ID [${refId}] already processed!`, "error");
+      addLog(`Idempotency Check: Reference ID [${refId}] already processed, original entry returned and nothing posted.`, "info");
       return;
     }
 
@@ -1208,7 +1216,7 @@ function Simulator() {
                 onClick={() => {
                   const cents = Math.round(parseFloat(amountUSD) * 100);
                   if (journal.some(e => e.referenceId === refId)) {
-                    addLog(`Replay test: Blocked duplicate Reference ID: ${refId}`, "error");
+                    addLog(`Replay test: Duplicate Reference ID ${refId} returns the original entry, nothing posted.`, "info");
                   } else {
                     addLog(`Replay test: Unique reference. Allowed initial post.`, "info");
                   }

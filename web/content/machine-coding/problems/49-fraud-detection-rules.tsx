@@ -116,14 +116,21 @@ class VelocityAnomalyRule implements Rule {
 class RuleWeight {
     private final Rule rule;
     private final double weight;
+    private final double hardBlockAt; // raw score that forces BLOCK regardless of the average
 
     public RuleWeight(Rule rule, double weight) {
+        this(rule, weight, Double.POSITIVE_INFINITY);
+    }
+
+    public RuleWeight(Rule rule, double weight, double hardBlockAt) {
         this.rule = rule;
         this.weight = weight;
+        this.hardBlockAt = hardBlockAt;
     }
 
     public Rule getRule() { return rule; }
     public double getWeight() { return weight; }
+    public double getHardBlockAt() { return hardBlockAt; }
 }
 
 // Audit record containing individual rule contribution details
@@ -188,9 +195,14 @@ class RulesEngine {
         
         double totalWeightedScore = 0.0;
         double sumWeights = 0.0;
+        boolean hardBlocked = false;
 
         for (RuleWeight rw : rules) {
             double rawScore = rw.getRule().evaluate(txn, context);
+            if (rawScore >= rw.getHardBlockAt()) {
+                hardBlocked = true;
+                System.out.println("[ENGINE] Hard block rule fired: " + rw.getRule().getName());
+            }
             double contribution = rawScore * rw.getWeight();
             totalWeightedScore += contribution;
             sumWeights += rw.getWeight();
@@ -202,7 +214,7 @@ class RulesEngine {
         finalScore = Math.min(100.0, Math.max(0.0, finalScore));
 
         FraudAction action = FraudAction.ALLOW;
-        if (finalScore >= blockThreshold) {
+        if (hardBlocked || finalScore >= blockThreshold) {
             action = FraudAction.BLOCK;
         } else if (finalScore >= challengeThreshold) {
             action = FraudAction.CHALLENGE;
@@ -263,6 +275,24 @@ public class Main {
         Decision d2Swapped = engine.evaluateTransaction(txn2, customerContext);
         System.out.println("Post hot-swap Decision Result: " + d2Swapped.getAction() + 
                            " | Final Risk: " + d2Swapped.getFinalRiskScore());
+
+        System.out.println("\\n=== 4. HARD BLOCK RULE OVERRIDES THE WEIGHTED AVERAGE ===");
+        Map<String, Object> cleanContext = new ConcurrentHashMap<>();
+        Transaction txn3 = new Transaction("tx-103", "u-99", 9000.0, "US", "d-88", System.currentTimeMillis());
+        engine.updateRules(Arrays.asList(
+            new RuleWeight(new HighAmountRule(5000.0), 3.0),
+            new RuleWeight(new LocationAnomalyRule(), 2.0),
+            new RuleWeight(new VelocityAnomalyRule(3, 10000), 4.0)
+        ));
+        Decision plain = engine.evaluateTransaction(txn3, cleanContext);
+        System.out.println("Without override: " + plain.getAction() + " | Final Risk: " + String.format("%.2f", plain.getFinalRiskScore()));
+        engine.updateRules(Arrays.asList(
+            new RuleWeight(new HighAmountRule(5000.0), 3.0, 100.0),
+            new RuleWeight(new LocationAnomalyRule(), 2.0),
+            new RuleWeight(new VelocityAnomalyRule(3, 10000), 4.0)
+        ));
+        Decision forced = engine.evaluateTransaction(txn3, cleanContext);
+        System.out.println("With hard block: " + forced.getAction() + " | Final Risk: " + String.format("%.2f", forced.getFinalRiskScore()));
     }
 }
 `;
@@ -326,6 +356,7 @@ export class VelocityAnomalyRule implements Rule {
 export interface RuleWeight {
   readonly rule: Rule;
   readonly weight: number;
+  readonly hardBlockAt?: number; // raw score that forces BLOCK regardless of the average
 }
 
 export interface RuleEvaluationResult {
@@ -361,9 +392,14 @@ export class RulesEngine {
     const explanations: RuleEvaluationResult[] = [];
     let totalWeightedScore = 0;
     let sumWeights = 0;
+    let hardBlocked = false;
 
-    for (const { rule, weight } of this.activeRules) {
+    for (const { rule, weight, hardBlockAt } of this.activeRules) {
       const rawScore = rule.evaluate(txn, context);
+      if (hardBlockAt !== undefined && rawScore >= hardBlockAt) {
+        hardBlocked = true;
+        console.log("[ENGINE] Hard block rule fired: " + rule.name);
+      }
       const contribution = rawScore * weight;
       totalWeightedScore += contribution;
       sumWeights += weight;
@@ -379,7 +415,7 @@ export class RulesEngine {
     const boundedScore = Math.min(100, Math.max(0, finalScore));
 
     let action = FraudAction.ALLOW;
-    if (boundedScore >= this.blockThreshold) {
+    if (hardBlocked || boundedScore >= this.blockThreshold) {
       action = FraudAction.BLOCK;
     } else if (boundedScore >= this.challengeThreshold) {
       action = FraudAction.CHALLENGE;
@@ -431,6 +467,23 @@ export function runDriver(): void {
   engine.updateRules([{ rule: new LocationAnomalyRule(), weight: 2.0 }]);
   const d2Swapped = engine.evaluateTransaction(txn2, customerContext);
   console.log("Post hot-swap Decision Result: " + d2Swapped.action + " | Final Risk: " + d2Swapped.finalRiskScore.toFixed(2));
+
+  console.log("\\n=== 4. HARD BLOCK RULE OVERRIDES THE WEIGHTED AVERAGE ===");
+  const txn3 = new Transaction("tx-103", "u-99", 9000.0, "US", "d-88", nowMs);
+  engine.updateRules([
+    { rule: new HighAmountRule(5000.0), weight: 3.0 },
+    { rule: new LocationAnomalyRule(), weight: 2.0 },
+    { rule: new VelocityAnomalyRule(3, 10000), weight: 4.0 },
+  ]);
+  const plain = engine.evaluateTransaction(txn3, {});
+  console.log("Without override: " + plain.action + " | Final Risk: " + plain.finalRiskScore.toFixed(2));
+  engine.updateRules([
+    { rule: new HighAmountRule(5000.0), weight: 3.0, hardBlockAt: 100 },
+    { rule: new LocationAnomalyRule(), weight: 2.0 },
+    { rule: new VelocityAnomalyRule(3, 10000), weight: 4.0 },
+  ]);
+  const forced = engine.evaluateTransaction(txn3, {});
+  console.log("With hard block: " + forced.action + " | Final Risk: " + forced.finalRiskScore.toFixed(2));
 }
 
 runDriver();
@@ -502,9 +555,10 @@ class VelocityAnomalyRule(Rule):
         return 90.0 if len(recent) >= self.max_count else 0.0
 
 class RuleWeight:
-    def __init__(self, rule: Rule, weight: float):
+    def __init__(self, rule: Rule, weight: float, hard_block_at: float = float("inf")):
         self.rule = rule
         self.weight = weight
+        self.hard_block_at = hard_block_at  # raw score that forces BLOCK regardless of the average
 
 class RuleEvaluationResult:
     def __init__(self, rule_name: str, raw_score: float, weighted_contribution: float):
@@ -544,9 +598,13 @@ class RulesEngine:
         explanations = []
         total_weighted_score = 0.0
         sum_weights = 0.0
+        hard_blocked = False
 
         for rw in rules:
             raw_score = rw.rule.evaluate(txn, context)
+            if raw_score >= rw.hard_block_at:
+                hard_blocked = True
+                print(f"[ENGINE] Hard block rule fired: {rw.rule.name}")
             contribution = raw_score * rw.weight
             total_weighted_score += contribution
             sum_weights += rw.weight
@@ -556,7 +614,7 @@ class RulesEngine:
         bounded_score = min(100.0, max(0.0, final_score))
 
         action = FraudAction.ALLOW
-        if bounded_score >= self.block_threshold:
+        if hard_blocked or bounded_score >= self.block_threshold:
             action = FraudAction.BLOCK
         elif bounded_score >= self.challenge_threshold:
             action = FraudAction.CHALLENGE
@@ -601,6 +659,23 @@ if __name__ == "__main__":
 
     d2_swapped = engine.evaluate_transaction(txn2, customer_context)
     print(f"Post hot-swap Decision Result: {d2_swapped.action.name} | Final Risk: {d2_swapped.final_risk_score:.2f}")
+
+    print("\\n=== 4. HARD BLOCK RULE OVERRIDES THE WEIGHTED AVERAGE ===")
+    txn3 = Transaction("tx-103", "u-99", 9000.0, "US", "d-88", now_ms)
+    engine.update_rules([
+        RuleWeight(HighAmountRule(5000.0), 3.0),
+        RuleWeight(LocationAnomalyRule(), 2.0),
+        RuleWeight(VelocityAnomalyRule(3, 10000), 4.0)
+    ])
+    plain = engine.evaluate_transaction(txn3, {})
+    print(f"Without override: {plain.action.name} | Final Risk: {plain.final_risk_score:.2f}")
+    engine.update_rules([
+        RuleWeight(HighAmountRule(5000.0), 3.0, 100.0),
+        RuleWeight(LocationAnomalyRule(), 2.0),
+        RuleWeight(VelocityAnomalyRule(3, 10000), 4.0)
+    ])
+    forced = engine.evaluate_transaction(txn3, {})
+    print(f"With hard block: {forced.action.name} | Final Risk: {forced.final_risk_score:.2f}")
 `;
 
 export const content: ProblemContent = {
@@ -630,8 +705,8 @@ export const content: ProblemContent = {
   lldDepth: {
     probes: [
       {
-        question: "A single huge transaction should always be blocked. Does the current scoring do that?",
-        answer: "No. RulesEngine.evaluateTransaction divides the weighted total by the sum of all weights. With the demo weights of 3, 2 and 4, a HighAmountRule score of 100 alone gives about 33, which is below the challenge threshold of 35, so the result is ALLOW. Add a hard override, such as a rule result that carries a force block flag, or a max of scores policy. The cost is analysts lose a single smooth knob.",
+        question: "A single huge transaction should always be blocked. How does the scoring guarantee that?",
+        answer: "The weighted average alone does not. With the demo weights of 3, 2 and 4, a HighAmountRule score of 100 gives about 33, which would be ALLOW. So RuleWeight carries a hardBlockAt value, and evaluateTransaction forces BLOCK when any rule raw score reaches it, whatever the average says. The cost is that analysts now tune two knobs, and a hard block score is not smooth, so it should be used only for rules that are certain.",
         level: "senior",
       },
       {
@@ -724,8 +799,8 @@ Fraud Detection Rules Engine  ·  UML Class Diagram
   ├───────────────────┤      │             Rule              │      ├─────────────────────────────────────────────┤
   │ - rule: Rule      │      ├───────────────────────────────┤      │ - transactionId: String                     │
   │ - weight: double  │      │ + getName(): String           │      │ - finalRiskScore: double                    │
-  └───────────────────┘      │ + evaluate(txn, ctx): double  │      │ - action: FraudAction                       │
-                             └───────────────△───────────────┘      │ - explanations: List<RuleEvaluationResult>  │
+  │ - hardAt: double  │      │ + evaluate(txn, ctx): double  │      │ - action: FraudAction                       │
+  └───────────────────┘      └───────────────△───────────────┘      │ - explanations: List<RuleEvaluationResult>  │
                                              ┊                      └─────────────────────────────────────────────┘
                                              ┊
                                   implements ┊
@@ -790,7 +865,7 @@ Fraud Detection Rules Engine  ·  UML Class Diagram
           <ol>
             <li>Run every active rule to get raw scores.</li>
             <li>Combine them as a weighted average into a bounded 0 to 100 score.</li>
-            <li>Map the score to allow, challenge, or block via thresholds.</li>
+            <li>Map the score to allow, challenge, or block via thresholds. A rule whose raw score reaches its <code>hardBlockAt</code> value forces block whatever the average is.</li>
             <li>Attach per-rule contributions so the decision is fully explainable.</li>
           </ol>
           <h3>Hot-Swapping Without Stopping Traffic</h3>

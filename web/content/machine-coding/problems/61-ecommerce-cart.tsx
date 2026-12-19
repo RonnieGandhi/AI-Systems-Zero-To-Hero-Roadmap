@@ -89,6 +89,17 @@ class Cart {
         });
     }
 
+    // Copies a line as is. Weight and tax category are not stored on the line, checkout reads them from the catalog.
+    public void addLine(String productId, int quantity, double snapshotPrice) {
+        items.compute(productId, (id, currentItem) -> {
+            if (currentItem == null) {
+                return new CartItem(id, quantity, snapshotPrice);
+            }
+            currentItem.setQuantity(currentItem.getQuantity() + quantity);
+            return currentItem;
+        });
+    }
+
     public void removeItem(String productId) {
         items.remove(productId);
     }
@@ -272,7 +283,7 @@ class OrderService {
                 .findFirst()
                 .ifPresentOrElse(
                     existing -> existing.setQuantity(existing.getQuantity() + item.getQuantity()),
-                    () -> userCart.addItem(new Product(item.getProductId(), "Product", 0, item.getSnapshotPrice(), TaxCategory.PHYSICAL_GOODS), item.getQuantity())
+                    () -> userCart.addLine(item.getProductId(), item.getQuantity(), item.getSnapshotPrice())
                 );
         }
     }

@@ -58,7 +58,8 @@ class Cart {
     public Map<String, CartItem> getItems() { return items; }
     public long getLastUpdated() { return lastUpdated; }
 
-    public void addItem(String productId, int qty, double price) {
+    // synchronized on the cart itself, the same monitor merge holds, so an add never lands mid-merge
+    public synchronized void addItem(String productId, int qty, double price) {
         items.merge(productId, new CartItem(productId, qty, price), (oldVal, newVal) -> {
             oldVal.setQuantity(oldVal.getQuantity() + qty);
             return oldVal;
@@ -66,7 +67,7 @@ class Cart {
         lastUpdated = System.currentTimeMillis();
     }
 
-    public void clear() {
+    public synchronized void clear() {
         items.clear();
         lastUpdated = System.currentTimeMillis();
     }
@@ -124,55 +125,78 @@ class CartMergeService {
             return new MergeResult(userCart, notifications);
         }
 
-        // Apply merge logic, serialized per user cart
+        // Serialized per user cart, the same monitor Cart.addItem uses
         synchronized (userCart) {
-        for (CartItem guestItem : guestCart.getItems().values()) {
-            String prodId = guestItem.getProductId();
-            CartItem userItem = userCart.getItems().get(prodId);
+            // Phase 1: plan every line using reads only, so a failure changes nothing
+            Map<String, Integer> plannedQty = new LinkedHashMap<>(); // 0 means remove the line
+            List<String> pendingNotes = new ArrayList<>();
+            try {
+                for (CartItem guestItem : guestCart.getItems().values()) {
+                    String prodId = guestItem.getProductId();
+                    CartItem userItem = userCart.getItems().get(prodId);
 
-            int targetQty = 0;
-            if (userItem == null) {
-                targetQty = guestItem.getQuantity();
-            } else {
-                switch (policy) {
-                    case KEEP_GUEST:
+                    int targetQty = 0;
+                    if (userItem == null) {
                         targetQty = guestItem.getQuantity();
-                        break;
-                    case KEEP_USER:
-                        targetQty = userItem.getQuantity();
-                        break;
-                    case SUM_QUANTITIES:
-                        targetQty = userItem.getQuantity() + guestItem.getQuantity();
-                        break;
-                    case PREFER_HIGHER_QTY:
-                        targetQty = Math.max(userItem.getQuantity(), guestItem.getQuantity());
-                        break;
+                    } else {
+                        switch (policy) {
+                            case KEEP_GUEST:
+                                targetQty = guestItem.getQuantity();
+                                break;
+                            case KEEP_USER:
+                                targetQty = userItem.getQuantity();
+                                break;
+                            case SUM_QUANTITIES:
+                                targetQty = userItem.getQuantity() + guestItem.getQuantity();
+                                break;
+                            case PREFER_HIGHER_QTY:
+                                targetQty = Math.max(userItem.getQuantity(), guestItem.getQuantity());
+                                break;
+                        }
+                    }
+
+                    // Inventory Validation Check
+                    int availableStock = inventoryService.getAvailableStock(prodId);
+                    if (availableStock <= 0) {
+                        pendingNotes.add("Removed product: " + prodId + " (Out of Stock)");
+                        plannedQty.put(prodId, 0);
+                    } else if (targetQty > availableStock) {
+                        pendingNotes.add("Reduced qty of: " + prodId + " from " + targetQty + " to " + availableStock + " due to limited stock.");
+                        plannedQty.put(prodId, availableStock);
+                    } else {
+                        plannedQty.put(prodId, targetQty);
+                    }
                 }
+            } catch (RuntimeException e) {
+                guestCarts.putIfAbsent(sessionId, guestCart); // nothing was applied, so the guest can log in again
+                throw e;
             }
 
-            // Inventory Validation Check
-            int availableStock = inventoryService.getAvailableStock(prodId);
-            if (availableStock <= 0) {
-                notifications.add("Removed product: " + prodId + " (Out of Stock)");
-                userCart.getItems().remove(prodId);
-            } else if (targetQty > availableStock) {
-                notifications.add("Reduced qty of: " + prodId + " from " + targetQty + " to " + availableStock + " due to limited stock.");
-                if (userItem != null) {
-                    userItem.setQuantity(availableStock);
+            // Phase 2: apply the plan with plain writes that cannot fail
+            for (Map.Entry<String, Integer> entry : plannedQty.entrySet()) {
+                String prodId = entry.getKey();
+                int qty = entry.getValue();
+                CartItem userItem = userCart.getItems().get(prodId);
+                if (qty == 0) {
+                    userCart.getItems().remove(prodId);
+                } else if (userItem != null) {
+                    userItem.setQuantity(qty);
                 } else {
-                    userCart.addItem(prodId, availableStock, guestItem.getUnitPrice());
-                }
-            } else {
-                if (userItem != null) {
-                    userItem.setQuantity(targetQty);
-                } else {
-                    userCart.addItem(prodId, targetQty, guestItem.getUnitPrice());
+                    userCart.addItem(prodId, qty, guestCart.getItems().get(prodId).getUnitPrice());
                 }
             }
-        }
+            notifications.addAll(pendingNotes);
         }
 
         return new MergeResult(userCart, notifications);
+    }
+}
+
+class FlakyInventory extends InventoryService {
+    @Override
+    public int getAvailableStock(String productId) {
+        if (productId.equals("keyboard")) throw new RuntimeException("inventory unavailable");
+        return super.getAvailableStock(productId);
     }
 }
 
@@ -214,6 +238,23 @@ public class Main {
         for (CartItem item : result.getMergedCart().getItems().values()) {
             System.out.println("Product: " + item.getProductId() + ", Qty: " + item.getQuantity() + ", Price: $" + item.getUnitPrice());
         }
+
+        // A failure partway through leaves both carts untouched and keeps the guest cart
+        InventoryService flakyStock = new FlakyInventory();
+        flakyStock.setStock("laptop", 5);
+        flakyStock.setStock("keyboard", 5);
+        CartMergeService flaky = new CartMergeService(flakyStock);
+        Cart g = flaky.getGuestCart("guest-2");
+        g.addItem("laptop", 2, 1200.0);
+        g.addItem("keyboard", 1, 150.0);
+        flaky.getUserCart("user-bob").addItem("laptop", 1, 1200.0);
+        try {
+            flaky.merge("guest-2", "user-bob", MergePolicy.SUM_QUANTITIES);
+        } catch (RuntimeException e) {
+            System.out.println("Merge failed: " + e.getMessage());
+        }
+        System.out.println("Guest cart kept with " + flaky.getGuestCart("guest-2").getItems().size() + " lines, user laptop qty still "
+                + flaky.getUserCart("user-bob").getItems().get("laptop").getQuantity());
         System.out.println("=== END OF JAVA SIMULATION ===");
     }
 }
@@ -307,52 +348,72 @@ export class CartMergeService {
       return { mergedCart: userCart, notifications };
     }
 
-    for (const guestItem of guestCart.items.values()) {
-      const prodId = guestItem.productId;
-      const userItem = userCart.items.get(prodId);
+    // Phase 1: plan every line using reads only, so a failure changes nothing
+    const plannedQty = new Map<string, number>(); // 0 means remove the line
+    const pendingNotes: string[] = [];
+    try {
+      for (const guestItem of guestCart.items.values()) {
+        const prodId = guestItem.productId;
+        const userItem = userCart.items.get(prodId);
 
-      let targetQty = 0;
-      if (!userItem) {
-        targetQty = guestItem.quantity;
-      } else {
-        switch (policy) {
-          case MergePolicy.KEEP_GUEST:
-            targetQty = guestItem.quantity;
-            break;
-          case MergePolicy.KEEP_USER:
-            targetQty = userItem.quantity;
-            break;
-          case MergePolicy.SUM_QUANTITIES:
-            targetQty = userItem.quantity + guestItem.quantity;
-            break;
-          case MergePolicy.PREFER_HIGHER_QTY:
-            targetQty = Math.max(userItem.quantity, guestItem.quantity);
-            break;
+        let targetQty = 0;
+        if (!userItem) {
+          targetQty = guestItem.quantity;
+        } else {
+          switch (policy) {
+            case MergePolicy.KEEP_GUEST:
+              targetQty = guestItem.quantity;
+              break;
+            case MergePolicy.KEEP_USER:
+              targetQty = userItem.quantity;
+              break;
+            case MergePolicy.SUM_QUANTITIES:
+              targetQty = userItem.quantity + guestItem.quantity;
+              break;
+            case MergePolicy.PREFER_HIGHER_QTY:
+              targetQty = Math.max(userItem.quantity, guestItem.quantity);
+              break;
+          }
+        }
+
+        // Stock Check
+        const availableStock = this.inventoryService.getAvailableStock(prodId);
+        if (availableStock <= 0) {
+          pendingNotes.push("Removed product: " + prodId + " (Out of Stock)");
+          plannedQty.set(prodId, 0);
+        } else if (targetQty > availableStock) {
+          pendingNotes.push("Reduced qty of: " + prodId + " from " + targetQty + " to " + availableStock + " due to limited stock.");
+          plannedQty.set(prodId, availableStock);
+        } else {
+          plannedQty.set(prodId, targetQty);
         }
       }
-
-      // Stock Check
-      const availableStock = this.inventoryService.getAvailableStock(prodId);
-      if (availableStock <= 0) {
-        notifications.push("Removed product: " + prodId + " (Out of Stock)");
-        userCart.items.delete(prodId);
-      } else if (targetQty > availableStock) {
-        notifications.push("Reduced qty of: " + prodId + " from " + targetQty + " to " + availableStock + " due to limited stock.");
-        if (userItem) {
-          userItem.quantity = availableStock;
-        } else {
-          userCart.addItem(prodId, availableStock, guestItem.unitPrice);
-        }
-      } else {
-        if (userItem) {
-          userItem.quantity = targetQty;
-        } else {
-          userCart.addItem(prodId, targetQty, guestItem.unitPrice);
-        }
-      }
+    } catch (e) {
+      if (!this.guestCarts.has(sessionId)) this.guestCarts.set(sessionId, guestCart); // nothing was applied
+      throw e;
     }
 
+    // Phase 2: apply the plan with plain writes that cannot fail
+    for (const [prodId, qty] of plannedQty) {
+      const userItem = userCart.items.get(prodId);
+      if (qty === 0) {
+        userCart.items.delete(prodId);
+      } else if (userItem) {
+        userItem.quantity = qty;
+      } else {
+        userCart.addItem(prodId, qty, guestCart.items.get(prodId)!.unitPrice);
+      }
+    }
+    notifications.push(...pendingNotes);
+
     return { mergedCart: userCart, notifications };
+  }
+}
+
+class FlakyInventory extends InventoryService {
+  public getAvailableStock(productId: string): number {
+    if (productId === "keyboard") throw new Error("inventory unavailable");
+    return super.getAvailableStock(productId);
   }
 }
 
@@ -389,6 +450,23 @@ async function runDemo() {
   for (const item of result.mergedCart.items.values()) {
     console.log("Product: " + item.productId + ", Qty: " + item.quantity + ", Price: $" + item.unitPrice);
   }
+
+  // A failure partway through leaves both carts untouched and keeps the guest cart
+  const flakyStock = new FlakyInventory();
+  flakyStock.setStock("laptop", 5);
+  flakyStock.setStock("keyboard", 5);
+  const flaky = new CartMergeService(flakyStock);
+  const g = flaky.getGuestCart("guest-2");
+  g.addItem("laptop", 2, 1200.0);
+  g.addItem("keyboard", 1, 150.0);
+  flaky.getUserCart("user-bob").addItem("laptop", 1, 1200.0);
+  try {
+    flaky.merge("guest-2", "user-bob", MergePolicy.SUM_QUANTITIES);
+  } catch (e: any) {
+    console.log("Merge failed: " + e.message);
+  }
+  console.log("Guest cart kept with " + flaky.getGuestCart("guest-2").items.size + " lines, user laptop qty still "
+    + flaky.getUserCart("user-bob").items.get("laptop")?.quantity);
   console.log("=== END OF TS DEMO ===");
 }
 runDemo();
@@ -480,42 +558,59 @@ class CartMergeService:
                 if not guest_items:
                     return user_cart, notifications
 
-                for guest_item in guest_items:
-                    prod_id = guest_item.product_id
-                    user_item = user_cart.items.get(prod_id)
+                # Phase 1: plan every line using reads only, so a failure changes nothing
+                planned_qty: Dict[str, int] = {}  # 0 means remove the line
+                pending_notes: List[str] = []
+                try:
+                    for guest_item in guest_items:
+                        prod_id = guest_item.product_id
+                        user_item = user_cart.items.get(prod_id)
 
-                    target_qty = 0
-                    if not user_item:
-                        target_qty = guest_item.quantity
-                    else:
-                        if policy == MergePolicy.KEEP_GUEST:
+                        target_qty = 0
+                        if not user_item:
                             target_qty = guest_item.quantity
-                        elif policy == MergePolicy.KEEP_USER:
-                            target_qty = user_item.quantity
-                        elif policy == MergePolicy.SUM_QUANTITIES:
-                            target_qty = user_item.quantity + guest_item.quantity
-                        elif policy == MergePolicy.PREFER_HIGHER_QTY:
-                            target_qty = max(user_item.quantity, guest_item.quantity)
+                        else:
+                            if policy == MergePolicy.KEEP_GUEST:
+                                target_qty = guest_item.quantity
+                            elif policy == MergePolicy.KEEP_USER:
+                                target_qty = user_item.quantity
+                            elif policy == MergePolicy.SUM_QUANTITIES:
+                                target_qty = user_item.quantity + guest_item.quantity
+                            elif policy == MergePolicy.PREFER_HIGHER_QTY:
+                                target_qty = max(user_item.quantity, guest_item.quantity)
 
-                    # Available stock checks
-                    available_stock = self.inventory_service.get_available_stock(prod_id)
-                    if available_stock <= 0:
-                        notifications.append("Removed product: " + prod_id + " (Out of Stock)")
-                        if prod_id in user_cart.items:
-                            del user_cart.items[prod_id]
-                    elif target_qty > available_stock:
-                        notifications.append("Reduced qty of: " + prod_id + " from " + str(target_qty) + " to " + str(available_stock) + " due to limited stock.")
-                        if user_item:
-                            user_item.quantity = available_stock
+                        # Available stock checks
+                        available_stock = self.inventory_service.get_available_stock(prod_id)
+                        if available_stock <= 0:
+                            pending_notes.append("Removed product: " + prod_id + " (Out of Stock)")
+                            planned_qty[prod_id] = 0
+                        elif target_qty > available_stock:
+                            pending_notes.append("Reduced qty of: " + prod_id + " from " + str(target_qty) + " to " + str(available_stock) + " due to limited stock.")
+                            planned_qty[prod_id] = available_stock
                         else:
-                            user_cart.add_item(prod_id, available_stock, guest_item.unit_price)
+                            planned_qty[prod_id] = target_qty
+                except Exception:
+                    self.guest_carts.setdefault(session_id, guest_cart)  # nothing was applied
+                    raise
+
+                # Phase 2: apply the plan with plain writes that cannot fail
+                for prod_id, qty in planned_qty.items():
+                    user_item = user_cart.items.get(prod_id)
+                    if qty == 0:
+                        user_cart.items.pop(prod_id, None)
+                    elif user_item:
+                        user_item.quantity = qty
                     else:
-                        if user_item:
-                            user_item.quantity = target_qty
-                        else:
-                            user_cart.add_item(prod_id, target_qty, guest_item.unit_price)
+                        user_cart.add_item(prod_id, qty, guest_cart.items[prod_id].unit_price)
+                notifications.extend(pending_notes)
 
             return user_cart, notifications
+
+class FlakyInventory(InventoryService):
+    def get_available_stock(self, product_id: str) -> int:
+        if product_id == "keyboard":
+            raise RuntimeError("inventory unavailable")
+        return super().get_available_stock(product_id)
 
 # ─── PYTHON RUNNER / TEST DRIVER ─────────────────────────────────────────────
 if __name__ == "__main__":
@@ -553,6 +648,22 @@ if __name__ == "__main__":
     for item in merged_cart.items.values():
         print("Product: " + item.product_id + ", Qty: " + str(item.quantity) + ", Price: $" + str(item.unit_price))
 
+
+    # A failure partway through leaves both carts untouched and keeps the guest cart
+    flaky_stock = FlakyInventory()
+    flaky_stock.set_stock("laptop", 5)
+    flaky_stock.set_stock("keyboard", 5)
+    flaky = CartMergeService(flaky_stock)
+    g = flaky.get_guest_cart("guest-2")
+    g.add_item("laptop", 2, 1200.0)
+    g.add_item("keyboard", 1, 150.0)
+    flaky.get_user_cart("user-bob").add_item("laptop", 1, 1200.0)
+    try:
+        flaky.merge("guest-2", "user-bob", MergePolicy.SUM_QUANTITIES)
+    except RuntimeError as e:
+        print("Merge failed: " + str(e))
+    print("Guest cart kept with " + str(len(flaky.get_guest_cart("guest-2").items)) + " lines, user laptop qty still "
+          + str(flaky.get_user_cart("user-bob").items["laptop"].quantity))
     print("=== END OF PYTHON SIMULATION ===")
 `;
 
@@ -610,7 +721,7 @@ export const content: ProblemContent = {
       },
       {
         question: "InventoryService starts throwing in the middle of merge. What state are the carts left in?",
-        answer: "Bad state. merge calls guestCarts.remove(sessionId) first, so the guest cart is gone from the map, while userCart has already been changed for the items processed before the failure. The remaining guest items are lost for good. I would resolve all lines into a plan first, using only reads, and apply it at the end. If anything throws before that, put the guest cart back with guestCarts.putIfAbsent so the shopper can log in again.",
+        answer: "Unchanged. merge first resolves every line into plannedQty using reads only, and the inventory call happens in that phase. If it throws, the catch puts the guest cart back with guestCarts.putIfAbsent and rethrows, so the user cart was never touched and the shopper can log in again. Only after planning succeeds does merge apply plain writes that cannot fail. What remains is that stock can change between planning and applying, since stock is read and never reserved.",
         level: "senior",
       },
       {
@@ -620,7 +731,7 @@ export const content: ProblemContent = {
       },
       {
         question: "The user adds a keyboard from their phone while a login merge runs on the web. Is any update lost?",
-        answer: "It can be. synchronized (userCart) only wraps the loop in merge. Cart.addItem does not take that monitor, and CartItem.quantity is a plain int. Merge reads userItem.getQuantity(), computes targetQty, then calls setQuantity, so an addItem that lands between the read and the write is overwritten. The fix is to give Cart one lock that addItem, clear and merge all use, or to make the merge step a single update through the same monitor.",
+        answer: "Not in the cart itself. Cart.addItem and Cart.clear are synchronized methods, so they take the same monitor as synchronized (userCart) in merge, and an add waits until the merge finishes. The merge reads quantities and writes the plan under that one monitor. What remains is that CartItem.quantity is a plain int read by getters outside the lock, so a display read can be slightly stale, and the TypeScript version relies on the event loop instead.",
         level: "senior",
       },
       {
@@ -758,12 +869,13 @@ Shopping Cart (Guest Merge)  ·  UML Class Diagram
           <p>Both carts are maps keyed by product id, which turns merge into a single pass over the guest items. For a product that exists only on the guest side, it moves over unchanged. For a product in both carts, the chosen policy decides the quantity: keep the guest value, keep the user value, sum them, or take the higher of the two. The aha moment is that keying by product reduces an apparent cross-join to one linear scan, and the policy is just a switch on the enum at the decision point.</p>
           <h3>Inventory Clamping And Notifications</h3>
           <p>A resolved quantity is only a request and stock has the final say. After resolving each item, the service reads live availability and clamps: zero stock removes the line and records an out-of-stock notice, a shortfall trims the quantity to what remains and records a reduction notice, and sufficient stock passes through untouched. Every adjustment is reported so the shopper understands why their cart changed, rather than silently losing items.</p>
-          <h3>Idempotent Session Cleanup</h3>
-          <p>The guest session cart is removed from the guest map before any item is processed, so logging in twice cannot double-apply the same guest items. The merge is effectively a move, not a copy, which keeps the result stable under retries.</p>
+          <h3>Idempotent Session Cleanup And All-Or-Nothing Apply</h3>
+          <p>The guest session cart is removed from the guest map before any item is processed, so logging in twice cannot double-apply the same guest items. The merge is effectively a move, not a copy, which keeps the result stable under retries. Every line is first resolved into a plan using reads only, and the plan is applied only if all lines resolved. If a stock lookup fails, the guest cart is put back and the user cart is untouched, so a failure never loses the rest of the guest cart.</p>
           <ol>
             <li>Iterate guest items against the product-keyed user cart.</li>
             <li>Resolve each conflict with the selected merge policy.</li>
-            <li>Clamp the resolved quantity to live stock and record adjustments.</li>
+            <li>Clamp the resolved quantity to live stock and record adjustments in a plan.</li>
+            <li>Apply the plan only when every line resolved, otherwise restore the guest cart.</li>
             <li>Discard the guest session so repeated logins stay idempotent.</li>
           </ol>
         </div>
@@ -791,9 +903,10 @@ Shopping Cart (Guest Merge)  ·  UML Class Diagram
             </li>
             <li><strong>Real-time Stock Constraints</strong>:
               <ol type="a">
-                <li>Query available stock. If stock is 0, delete item from cart and add a notification: &ldquo;Removed item (Out of Stock)&rdquo;.</li>
-                <li>If stock is less than resolved quantity, reduce the quantity to the available stock and add a warning notification.</li>
-                <li>The guest cart has already been removed from the guest map, and the merged lines now live in the user cart.</li>
+                <li>Query available stock. If stock is 0, plan to delete the item from the cart and add a notification: &ldquo;Removed item (Out of Stock)&rdquo;.</li>
+                <li>If stock is less than resolved quantity, plan to reduce the quantity to the available stock and add a warning notification.</li>
+                <li>Once every line is planned, apply the plan to the user cart. If any lookup failed, put the guest cart back and leave the user cart untouched.</li>
+                <li>On success the guest cart stays removed from the guest map, and the merged lines now live in the user cart.</li>
               </ol>
             </li>
           </ol>
@@ -811,7 +924,7 @@ Shopping Cart (Guest Merge)  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Atomic Guest Claim</strong>: The guest and user maps are <code>ConcurrentHashMap</code> instances in Java, and <code>merge</code> removes the guest cart with <code>remove</code> before doing any work. Only one concurrent merge receives it, so a <code>SUM_QUANTITIES</code> merge cannot count the same guest items twice.</li>
-            <li><strong>Per-Cart Serialization</strong>: Java wraps the reconcile loop in <code>synchronized (userCart)</code> so the read-then-set of each quantity is not interleaved. Python holds the service lock plus both cart locks for the whole merge. TypeScript runs on one event loop thread, so the merge never interleaves.</li>
+            <li><strong>Per-Cart Serialization</strong>: Java wraps the plan and apply phases in <code>synchronized (userCart)</code>, and <code>Cart.addItem</code> and <code>Cart.clear</code> are synchronized methods on the same monitor, so an add cannot land between the read and the write of a quantity. Python holds the service lock plus both cart locks for the whole merge. TypeScript runs on one event loop thread, so the merge never interleaves.</li>
             <li><strong>Known Limitation</strong>: Stock is only read and never reserved, so two merges for different users can both see the same last units as available. A production system would reserve stock, which this blueprint leaves out on purpose.</li>
           </ul>
         </div>

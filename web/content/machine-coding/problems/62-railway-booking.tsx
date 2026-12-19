@@ -69,7 +69,7 @@ class PNR {
     private final List<Seat> assignedSeats;
     private PNRStatus status;
     private double farePaid;
-    private final QuotaType bookedUnderQuota;
+    private QuotaType bookedUnderQuota;
 
     public PNR(String pnrNumber, String trainId, String travelDate, List<Passenger> passengers, QuotaType bookedUnderQuota) {
         this.pnrNumber = pnrNumber;
@@ -90,7 +90,8 @@ class PNR {
     public synchronized void setStatus(PNRStatus status) { this.status = status; }
     public synchronized double getFarePaid() { return farePaid; }
     public synchronized void setFarePaid(double farePaid) { this.farePaid = farePaid; }
-    public QuotaType getBookedUnderQuota() { return bookedUnderQuota; }
+    public synchronized QuotaType getBookedUnderQuota() { return bookedUnderQuota; }
+    public synchronized void setBookedUnderQuota(QuotaType quota) { this.bookedUnderQuota = quota; }
 }
 
 class RailwayBookingSystem {
@@ -115,6 +116,10 @@ class RailwayBookingSystem {
     }
 
     public void initializeTrainRoute(String trainId, String date, List<Seat> totalSeats, Map<QuotaType, Integer> quotaDistribution) {
+        int quotaTotal = quotaDistribution.values().stream().mapToInt(Integer::intValue).sum();
+        if (quotaTotal != totalSeats.size()) {
+            throw new IllegalArgumentException("Quotas total " + quotaTotal + " but the route has " + totalSeats.size() + " seats.");
+        }
         ConcurrentHashMap<String, ConcurrentHashMap<QuotaType, AtomicInteger>> dateMap = quotaInventory.computeIfAbsent(trainId, k -> new ConcurrentHashMap<>());
         ConcurrentHashMap<QuotaType, AtomicInteger> quotaMap = dateMap.computeIfAbsent(date, k -> new ConcurrentHashMap<>());
         
@@ -228,11 +233,25 @@ class RailwayBookingSystem {
         while (iterator.hasNext() && !freeSeats.isEmpty()) {
             PNR waitlistedPNR = iterator.next();
             int requiredSeats = waitlistedPNR.getPassengers().size();
-            AtomicInteger quotaCounter = quotas.get(waitlistedPNR.getBookedUnderQuota());
+            QuotaType ownQuota = waitlistedPNR.getBookedUnderQuota();
+            AtomicInteger quotaCounter = quotas.get(ownQuota);
+            AtomicInteger generalCounter = quotas.get(QuotaType.GENERAL);
 
+            // Same two step check as bookTicket: own quota first, then the General pool
+            QuotaType grantedQuota = null;
             if (quotaCounter != null && quotaCounter.get() >= requiredSeats) {
+                grantedQuota = ownQuota;
+            } else if (ownQuota != QuotaType.GENERAL && generalCounter != null && generalCounter.get() >= requiredSeats) {
+                grantedQuota = QuotaType.GENERAL;
+            }
+
+            if (grantedQuota != null) {
                 // Confirmed!
-                quotaCounter.addAndGet(-requiredSeats);
+                quotas.get(grantedQuota).addAndGet(-requiredSeats);
+                if (grantedQuota != ownQuota) {
+                    waitlistedPNR.setBookedUnderQuota(grantedQuota);
+                    waitlistedPNR.setFarePaid(calculateFare(grantedQuota, requiredSeats));
+                }
                 waitlistedPNR.setStatus(PNRStatus.CONFIRMED);
 
                 for (int i = 0; i < requiredSeats; i++) {
@@ -312,6 +331,23 @@ public class Main {
         double refund = system.cancelTicket(confirmedPNR, departure, cancelTime);
         System.out.println("  Refund processed: $" + refund);
 
+        System.out.println("\\n--- Waitlisted Tatkal PNR promoted from the General pool ---");
+        List<Seat> seats2 = new ArrayList<>();
+        seats2.add(new Seat("T1", "B1", 1, "LOWER"));
+        seats2.add(new Seat("T2", "B1", 2, "UPPER"));
+        Map<QuotaType, Integer> quotas2 = new HashMap<>();
+        quotas2.put(QuotaType.GENERAL, 1);
+        quotas2.put(QuotaType.TATKAL, 1);
+        system.initializeTrainRoute("express-202", "2026-06-05", seats2, quotas2);
+
+        List<Passenger> asha = List.of(new Passenger("Asha", 29, "F"));
+        system.bookTicket("PNR-A", "express-202", "2026-06-05", asha, QuotaType.TATKAL);
+        system.bookTicket("PNR-B", "express-202", "2026-06-05", asha, QuotaType.TATKAL); // falls back to General
+        PNR waitlisted = system.bookTicket("PNR-C", "express-202", "2026-06-05", asha, QuotaType.TATKAL);
+        System.out.println("  PNR-C before: " + waitlisted.getStatus());
+        system.cancelTicket("PNR-B", departure, cancelTime);
+        System.out.println("  PNR-C after: " + waitlisted.getStatus() + " under " + waitlisted.getBookedUnderQuota());
+
         System.out.println("=== RAILWAY RESERVATION SYSTEM SIMULATION COMPLETE ===");
     }
 }
@@ -354,7 +390,7 @@ export class PNR {
     public readonly trainId: string,
     public readonly travelDate: string,
     public readonly passengers: Passenger[],
-    public readonly bookedUnderQuota: QuotaType
+    public bookedUnderQuota: QuotaType
   ) {}
 }
 
@@ -371,6 +407,10 @@ export class RailwayBookingSystem {
     totalSeats: Seat[],
     quotaDistribution: Map<QuotaType, number>
   ): void {
+    const quotaTotal = Array.from(quotaDistribution.values()).reduce((a, b) => a + b, 0);
+    if (quotaTotal !== totalSeats.length) {
+      throw new Error("Quotas total " + quotaTotal + " but the route has " + totalSeats.length + " seats.");
+    }
     if (!this.quotaInventory.has(trainId)) {
       this.quotaInventory.set(trainId, new Map());
     }
@@ -473,11 +513,25 @@ export class RailwayBookingSystem {
     while (idx < waitlist.length && freeSeats.length > 0) {
       const nextPnr = waitlist[idx];
       const count = nextPnr.passengers.length;
-      const targetQuota = trainQuotas.get(nextPnr.bookedUnderQuota) || 0;
+      const ownQuota = nextPnr.bookedUnderQuota;
+      const ownStock = trainQuotas.get(ownQuota) || 0;
+      const generalStock = trainQuotas.get(QuotaType.GENERAL) || 0;
 
-      if (targetQuota >= count) {
+      // Same two step check as bookTicket: own quota first, then the General pool
+      let grantedQuota: QuotaType | null = null;
+      if (ownStock >= count) {
+        grantedQuota = ownQuota;
+      } else if (ownQuota !== QuotaType.GENERAL && generalStock >= count) {
+        grantedQuota = QuotaType.GENERAL;
+      }
+
+      if (grantedQuota !== null) {
         waitlist.splice(idx, 1);
-        trainQuotas.set(nextPnr.bookedUnderQuota, targetQuota - count);
+        trainQuotas.set(grantedQuota, (trainQuotas.get(grantedQuota) || 0) - count);
+        if (grantedQuota !== ownQuota) {
+          nextPnr.bookedUnderQuota = grantedQuota;
+          nextPnr.farePaid = this.calculateFare(grantedQuota, count);
+        }
         nextPnr.status = PNRStatus.CONFIRMED;
 
         for (let i = 0; i < count; i++) {
@@ -526,7 +580,12 @@ export function runDemoSimulation(): void {
   console.log("PNR555 Status: " + pnr1.status);
 
   const pnr2 = system.bookTicket("PNR-777", "express-5", "2026-10-10", [passenger], QuotaType.TATKAL);
-  console.log("PNR777 Status (Expected WAITLISTED): " + pnr2.status);
+  console.log("PNR777 Status (Expected CONFIRMED via General fallback): " + pnr2.status);
+
+  const pnr3 = system.bookTicket("PNR-888", "express-5", "2026-10-10", [passenger], QuotaType.TATKAL);
+  console.log("PNR888 Status before (Expected WAITLISTED): " + pnr3.status);
+  system.cancelTicket("PNR-777", 100 * 3600000, 0);
+  console.log("PNR888 Status after (Expected CONFIRMED from General pool): " + pnr3.status + " under " + pnr3.bookedUnderQuota);
 
   console.log("=== TS RAILWAY SIMULATION COMPLETE ===");
 }
@@ -595,6 +654,9 @@ class RailwayBookingSystem:
             return self.segment_locks[key]
 
     def initialize_train_route(self, train_id: str, date_str: str, total_seats: List[Seat], quota_distribution: Dict[QuotaType, int]) -> None:
+        quota_total = sum(quota_distribution.values())
+        if quota_total != len(total_seats):
+            raise ValueError(f"Quotas total {quota_total} but the route has {len(total_seats)} seats.")
         self.quota_inventory.setdefault(train_id, {}).setdefault(date_str, {})
         for quota, count in quota_distribution.items():
             self.quota_inventory[train_id][date_str][quota] = count
@@ -671,11 +733,23 @@ class RailwayBookingSystem:
         while idx < len(waitlist) and free_seats:
             next_pnr = waitlist[idx]
             count = len(next_pnr.passengers)
-            target_quota = train_quotas.get(next_pnr.booked_under_quota, 0)
+            own_quota = next_pnr.booked_under_quota
+            own_stock = train_quotas.get(own_quota, 0)
+            general_stock = train_quotas.get(QuotaType.GENERAL, 0)
 
-            if target_quota >= count:
+            # Same two step check as book_ticket: own quota first, then the General pool
+            granted = None
+            if own_stock >= count:
+                granted = own_quota
+            elif own_quota != QuotaType.GENERAL and general_stock >= count:
+                granted = QuotaType.GENERAL
+
+            if granted is not None:
                 waitlist.pop(idx)
-                train_quotas[next_pnr.booked_under_quota] -= count
+                train_quotas[granted] -= count
+                if granted != own_quota:
+                    next_pnr.booked_under_quota = granted
+                    next_pnr.fare_paid = self._calculate_fare(granted, count)
                 next_pnr.status = PNRStatus.CONFIRMED
 
                 for _ in range(count):
@@ -722,6 +796,15 @@ if __name__ == "__main__":
     res2 = system.book_ticket("PNR-200", "exp-1", "2026-06-05", [p1], QuotaType.GENERAL)
     print(f"PNR-200 Status: {res2.status.name} (Waiting list expected)")
 
+    print("--- Waitlisted Tatkal PNR promoted from the General pool ---")
+    system.initialize_train_route("exp-2", "2026-06-05", [Seat("T1", "B1", 1, "LOWER"), Seat("T2", "B1", 2, "UPPER")], {QuotaType.GENERAL: 1, QuotaType.TATKAL: 1})
+    system.book_ticket("PNR-A", "exp-2", "2026-06-05", [p1], QuotaType.TATKAL)
+    system.book_ticket("PNR-B", "exp-2", "2026-06-05", [p1], QuotaType.TATKAL)  # falls back to General
+    res_c = system.book_ticket("PNR-C", "exp-2", "2026-06-05", [p1], QuotaType.TATKAL)
+    print(f"PNR-C before: {res_c.status.name}")
+    system.cancel_ticket("PNR-B", datetime(2026, 6, 5, 20, 0), datetime(2026, 6, 4, 20, 0))
+    print(f"PNR-C after: {res_c.status.name} under {res_c.booked_under_quota.name}")
+
     print("=== PYTHON RAILWAY SIMULATION COMPLETE ===")
 `;
 
@@ -741,7 +824,7 @@ export const content: ProblemContent = {
       { pattern: "Per-Segment Locking", where: "One `ReentrantLock` per train and date serializes booking and cancellation, so unrelated trains never contend." },
       { pattern: "Iterator", where: "Java's `processWaitlistPromotions` walks a `CopyOnWriteArrayList` snapshot iterator, so removing a confirmed PNR mid-loop is safe." },
     ],
-    keyIdea: "Quotas are separate counters over one physical seat pool. A request tries its preferred quota, then the shared General pool, else it waitlists. Promotion is event-driven and runs only on cancellation, walking the waitlist in queue order.",
+    keyIdea: "Quotas are separate counters over one physical seat pool. A request tries its preferred quota, then the shared General pool, else it waitlists. Promotion is event-driven and runs only on cancellation, walking the waitlist in queue order and trying the same General fallback.",
     hazard: "Two bookings racing for the last seats of one train and date. `bookTicket()` and `cancelTicket()` hold one `ReentrantLock` per train and date while they check quota, deduct, assign seats and promote.",
     extensions: [
       "Add an RAC status between waitlist and confirmed as one more `PNRStatus` transition.",
@@ -758,7 +841,7 @@ export const content: ProblemContent = {
       },
       {
         question: "A Tatkal PNR is waitlisted and a General ticket for the same train is cancelled. Does the Tatkal PNR get promoted?",
-        answer: "No. A waitlisted PNR keeps bookedUnderQuota as the preferred quota, and processWaitlistPromotions only reads quotas.get(waitlistedPNR.getBookedUnderQuota()). The General fallback exists only in bookTicket. So the freed General quota sits unused while the Tatkal PNR keeps waiting, and a later direct General booking could even take that seat first. If the policy says fallback applies to promotion too, the promotion loop must repeat the same two step check. The cost is that the fare was charged at the Tatkal rate and needs a refund of the difference.",
+        answer: "Yes. processWaitlistPromotions repeats the two step check from bookTicket. It tries the PNR's own quota first, then the General pool when the own quota is short. When General supplies the seats, the PNR gets setBookedUnderQuota(GENERAL) so a later cancel restores the right counter, and the fare is recalculated at the General rate as bookTicket does. The cost is that no refund of the difference is modelled, and whether a waitlisted Tatkal buyer should accept a General seat at all is a policy question.",
         level: "senior",
       },
       {
@@ -772,8 +855,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "initializeTrainRoute is given quotas that add up to more than the seat list. What goes wrong?",
-        answer: "The design assumes the quota counters always add up to the free seat count. If quotas total 6 and only 5 Seat objects exist, the sixth booking passes the quota check, deducts the AtomicInteger, and then freeSeats.remove(0) throws IndexOutOfBoundsException, leaving the quota decremented with no PNR stored. Validate in initializeTrainRoute that the sum equals totalSeats.size(). Also deduct after seats are taken, or restore the count in a catch, so a failure never leaves the two structures out of step.",
+        question: "initializeTrainRoute is given quotas that add up to more than the seat list. What happens now?",
+        answer: "The design assumes the quota counters always add up to the free seat count, so initializeTrainRoute throws IllegalArgumentException when the quota sum differs from totalSeats.size(). Without that check, a sixth booking against 5 Seat objects would pass the quota check, deduct the AtomicInteger, and then fail in freeSeats.remove(0). What remains is that bookTicket still deducts before it takes seats, so deduct after seats are taken or restore the count in a catch for defence in depth.",
         level: "senior",
       },
       {
@@ -900,15 +983,16 @@ Railway Booking System  ·  UML Class Diagram
         <div className="stack-md">
           <p>Railway booking is a constrained allocation problem with a queue attached. Three rules define its behavior: how a request falls back across quotas, how cancellations promote the waitlist, and how time to departure scales the refund.</p>
           <h3>Quota Allocation With General Fallback</h3>
-          <p>A request names a preferred quota such as Tatkal or Ladies. If that pool has room, it is deducted and seats are assigned. If not, the engine attempts the shared General pool before giving up. Only when both are exhausted does the request join the waitlist. The aha moment is that quotas are separate counters over one physical seat pool, so the fallback order encodes railway policy directly, and the General pool acts as the overflow buffer for every specialized quota.</p>
+          <p>A request names a preferred quota such as Tatkal or Ladies. If that pool has room, it is deducted and seats are assigned. If not, the engine attempts the shared General pool before giving up. Only when both are exhausted does the request join the waitlist. The aha moment is that quotas are separate counters over one physical seat pool, so the fallback order encodes railway policy directly, and the General pool acts as the overflow buffer for every specialized quota. Route setup rejects quota counts that do not sum to the seat count, so the counters and the seat list cannot drift apart.</p>
           <h3>Waitlist Promotion Is Event-Driven</h3>
-          <p>Nothing scans the waitlist on a timer. Promotion is triggered by the only event that frees capacity, a cancellation. When a confirmed ticket is cancelled, its seats return to the pool and its quota counter is restored, then the engine walks the waitlist in order and confirms the first entries that now fit. Processing in queue order preserves fairness, and checking group size against freed capacity means a party of four is skipped until four seats actually exist rather than being split.</p>
+          <p>Nothing scans the waitlist on a timer. Promotion is triggered by the only event that frees capacity, a cancellation. When a confirmed ticket is cancelled, its seats return to the pool and its quota counter is restored, then the engine walks the waitlist in order and confirms the first entries that now fit, trying each entry&rsquo;s own quota and then the General pool. Processing in queue order preserves fairness, and checking group size against freed capacity means a party of four is skipped until four seats actually exist rather than being split.</p>
           <h3>Refund Slabs By Time To Departure</h3>
           <p>The refund is a step function of hours between cancellation and departure: the earlier you cancel the more you recover, dropping to nothing inside the final window. Modeling it as explicit slabs rather than a formula matches how real carriers publish their policy and makes the rule trivial to audit or change.</p>
           <ol>
+            <li>Reject a route whose quota counts do not add up to its seat count.</li>
             <li>Try the preferred quota, then fall back to the General pool.</li>
             <li>If both are full, append the PNR to the waitlist queue.</li>
-            <li>On cancellation, restore seats and quota, then promote in queue order.</li>
+            <li>On cancellation, restore seats and quota, then promote in queue order using the same preferred then General check.</li>
             <li>Compute the refund from the hours-to-departure slab.</li>
           </ol>
         </div>
@@ -933,7 +1017,7 @@ Railway Booking System  ·  UML Class Diagram
               <ol type="a">
                 <li>Release seats and restore quota stock on cancel requests.</li>
                 <li>Evaluate first PNR waiting in the queue.</li>
-                <li>If the released slot capacity satisfies the waiting group size, dequeue, allocate seats, and set PNR status to CONFIRMED.</li>
+                <li>If the PNR&rsquo;s own quota, or else the General pool, satisfies the waiting group size, dequeue, allocate seats, and set PNR status to CONFIRMED. A PNR served from General is recorded under General.</li>
               </ol>
             </li>
           </ol>

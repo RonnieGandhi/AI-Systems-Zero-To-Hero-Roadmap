@@ -57,23 +57,27 @@ class Board {
 
     public void addSnake(int head, int tail) {
         if (head <= tail) throw new IllegalArgumentException("Snake head must be above tail.");
+        if (specialCells.containsKey(head)) throw new IllegalArgumentException("Cell " + head + " already has a snake or ladder.");
         specialCells.put(head, tail);
     }
 
     public void addLadder(int start, int end) {
         if (start >= end) throw new IllegalArgumentException("Ladder start must be below end.");
+        if (specialCells.containsKey(start)) throw new IllegalArgumentException("Cell " + start + " already has a snake or ladder.");
         specialCells.put(start, end);
     }
 
+    // Follows chained jumps, such as a ladder top on a snake head. The visited set stops a loop of jumps.
     public int getNextPosition(int position) {
-        if (specialCells.containsKey(position)) {
+        Set<Integer> visited = new HashSet<>();
+        while (specialCells.containsKey(position) && visited.add(position)) {
             int destination = specialCells.get(position);
             if (destination < position) {
                 System.out.println("[Board] Swallowed by Snake at " + position + " -> slid down to " + destination);
             } else {
                 System.out.println("[Board] Climbed Ladder at " + position + " -> went up to " + destination);
             }
-            return destination;
+            position = destination;
         }
         return position;
     }
@@ -143,6 +147,17 @@ public class Main {
         board.addLadder(40, 59);
         board.addLadder(75, 95);
 
+        Board chain = new Board(100);
+        chain.addSnake(30, 5);
+        chain.addLadder(3, 30);
+        System.out.println("Ladder top on snake head resolves to: " + chain.getNextPosition(3));
+        try {
+            chain.addSnake(30, 8);
+            System.out.println("Duplicate cell rejected: false");
+        } catch (IllegalArgumentException e) {
+            System.out.println("Duplicate cell rejected: true");
+        }
+
         DiceStrategy standardDice = new StandardDice(6);
         List<Player> players = Arrays.asList(
             new Player("Alice"),
@@ -196,23 +211,28 @@ export class Board {
 
   public addSnake(head: number, tail: number): void {
     if (head <= tail) throw new Error("Snake head must be above tail.");
+    if (this.specialCells.has(head)) throw new Error("Cell " + head + " already has a snake or ladder.");
     this.specialCells.set(head, tail);
   }
 
   public addLadder(start: number, end: number): void {
     if (start >= end) throw new Error("Ladder start must be below end.");
+    if (this.specialCells.has(start)) throw new Error("Cell " + start + " already has a snake or ladder.");
     this.specialCells.set(start, end);
   }
 
+  // Follows chained jumps, such as a ladder top on a snake head. The visited set stops a loop of jumps.
   public getNextPosition(position: number): number {
-    if (this.specialCells.has(position)) {
+    const visited = new Set<number>();
+    while (this.specialCells.has(position) && !visited.has(position)) {
+      visited.add(position);
       const destination = this.specialCells.get(position)!;
       if (destination < position) {
         console.log("[Board] Snake at " + position + " -> slid to " + destination);
       } else {
         console.log("[Board] Ladder at " + position + " -> climbed to " + destination);
       }
-      return destination;
+      position = destination;
     }
     return position;
   }
@@ -282,6 +302,17 @@ export function runDriver(): void {
   board.addLadder(40, 59);
   board.addLadder(75, 95);
 
+  const chain = new Board(100);
+  chain.addSnake(30, 5);
+  chain.addLadder(3, 30);
+  console.log("Ladder top on snake head resolves to: " + chain.getNextPosition(3));
+  try {
+    chain.addSnake(30, 8);
+    console.log("Duplicate cell rejected: false");
+  } catch (e) {
+    console.log("Duplicate cell rejected: true");
+  }
+
   const dice = new StandardDice(6);
   const players = [
     new Player("Alice"),
@@ -331,21 +362,28 @@ class Board:
     def add_snake(self, head: int, tail: int):
         if head <= tail:
             raise ValueError("Snake head must be above tail.")
+        if head in self.special_cells:
+            raise ValueError(f"Cell {head} already has a snake or ladder.")
         self.special_cells[head] = tail
 
     def add_ladder(self, start: int, end: int):
         if start >= end:
             raise ValueError("Ladder start must be below end.")
+        if start in self.special_cells:
+            raise ValueError(f"Cell {start} already has a snake or ladder.")
         self.special_cells[start] = end
 
+    # Follows chained jumps, such as a ladder top on a snake head. The visited set stops a loop of jumps.
     def get_next_position(self, position: int) -> int:
-        if position in self.special_cells:
+        visited = set()
+        while position in self.special_cells and position not in visited:
+            visited.add(position)
             destination = self.special_cells[position]
             if destination < position:
                 print(f"[Board] Snake at {position} -> slid to {destination}")
             else:
                 print(f"[Board] Ladder at {position} -> climbed to {destination}")
-            return destination
+            position = destination
         return position
 
 class GameManager:
@@ -398,6 +436,16 @@ if __name__ == "__main__":
     board.add_ladder(40, 59)
     board.add_ladder(75, 95)
 
+    chain = Board(100)
+    chain.add_snake(30, 5)
+    chain.add_ladder(3, 30)
+    print(f"Ladder top on snake head resolves to: {chain.get_next_position(3)}")
+    try:
+        chain.add_snake(30, 8)
+        print("Duplicate cell rejected: false")
+    except ValueError:
+        print("Duplicate cell rejected: true")
+
     dice = StandardDice(6)
     players = [
         Player("Alice"),
@@ -429,7 +477,7 @@ export const content: ProblemContent = {
       { pattern: "Strategy", where: "`DiceStrategy` lets `StandardDice` be swapped for a loaded or scripted die so tests are deterministic and the game loop never changes." },
       { pattern: "Single Responsibility", where: "The dice only generates values, `Board` only resolves cell jumps, and `GameManager` only runs the turn loop." },
     ],
-    keyIdea: "A snake and a ladder are the same move, a jump to another cell. One `specialCells` map from head or base to destination models both, so `Board.getNextPosition()` is a single lookup and no snake or ladder classes are needed.",
+    keyIdea: "A snake and a ladder are the same move, a jump to another cell. One `specialCells` map from head or base to destination models both, so `Board.getNextPosition()` is one lookup, repeated while the destination is also a jump, and no snake or ladder classes are needed.",
     hazard: "Overshooting the last cell. `GameManager.takeTurn()` rejects a roll past the final cell, leaves the position unchanged and re-queues the player. A win counts only on exact landing, checked after the jump resolves.",
     extensions: [
       "Fewest throws to win: BFS from cell 1 over the six faces, rewriting landings through `specialCells`, in O(N) time.",
@@ -445,17 +493,17 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "A ladder top lands exactly on a snake head. Does the current code handle it?",
-        answer: "No. takeTurn calls Board.getNextPosition once, which does a single map lookup, so the player stops on the ladder top and the snake does not fire. That is a deliberate simple rule but it should be stated. To chain jumps I would loop in getNextPosition while specialCells contains the position. The cost is a cycle risk, so addSnake and addLadder must reject setups that form a loop, otherwise the loop never ends.",
+        question: "A ladder top lands exactly on a snake head. How does the code handle it, and what about a loop of jumps?",
+        answer: "Board.getNextPosition loops while specialCells contains the current cell, so a ladder top on a snake head slides on to the snake tail and takeTurn still makes one call. Each hop goes into a visited set, which is what stops a setup like a snake from 50 to 10 and a ladder from 10 to 50, where the player would otherwise bounce forever. The loop then ends on the repeated cell. Rejecting such loops inside addSnake and addLadder would be stricter but needs a graph walk.",
         level: "senior",
       },
       {
-        question: "Two entries map to the same cell, or a snake sits on the final cell. What goes wrong?",
-        answer: "addSnake and addLadder both call specialCells.put, so a second call silently overwrites the first, and a ladder can replace a snake with no error. A snake head on cell size means the win check in takeTurn can never be reached by that landing, since the player is moved down first. I would validate in Board that the key is not already present and that no jump starts at the last cell, and throw IllegalArgumentException like the existing checks.",
+        question: "A snake is added on the final cell. What goes wrong, and what does the duplicate check cover?",
+        answer: "addSnake and addLadder now throw IllegalArgumentException when the head or start cell is already in specialCells, so a ladder can no longer silently replace a snake. What is still not checked is a snake head on cell size. The player is moved down first, so the win check in takeTurn can never fire for that landing. I would add a guard in Board that no jump starts at the last cell, and the same guard fits next to the existing head and tail checks.",
         level: "staff",
       },
       {
-        question: "Requirements mention several dice per turn. What changes in the design?",
+        question: "Product now wants two dice per turn. What changes in the design?",
         answer: "The seam is DiceStrategy. Today StandardDice rolls one die. I would add a CompositeDice that holds several DiceStrategy objects and returns the sum from roll, so GameManager.takeTurn stays untouched. If a rule like another turn on a double is needed, roll returning an int is not enough. Then I would return a small Roll value with total and isDouble, and takeTurn would decide whether to re-queue the Player at the front. That is an API change.",
         level: "staff",
       },
@@ -485,7 +533,7 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Dynamic Board Config</strong>: The board must accept customizable size and configurable head-to-tail Snakes and base-to-top Ladders.</li>
               <li><strong>Turn-Based Flow</strong>: Support N sequential players managed in a round-robin turn order.</li>
-              <li><strong>Modular Dice Control</strong>: Allow rolling M concurrent dice of configurable sides (default single 6-sided die).</li>
+              <li><strong>Modular Dice Control</strong>: Roll one die with a configurable number of sides through <code>DiceStrategy</code>, defaulting to a 6-sided die. Several dice are an extension that plugs in as another <code>DiceStrategy</code>.</li>
               <li><strong>Strict Win Condition</strong>: Win occurs only on exact landing on cell 100. Overshoots are rejected, leaving player position unchanged.</li>
             </ul>
           </section>
@@ -588,7 +636,7 @@ Snake & Ladder  ·  UML Class Diagram
           <ol>
             <li>Start a BFS queue with cell <code>1</code> at distance <code>0</code> and mark it visited.</li>
             <li>Pop a cell, then for each die face <code>1..6</code> compute the raw landing cell.</li>
-            <li>If that cell is a snake head or ladder base, follow <code>specialCells</code> to its destination before enqueuing.</li>
+            <li>If that cell is a snake head or ladder base, follow <code>specialCells</code> to its destination before enqueuing, resolving a chain of jumps the same way <code>getNextPosition()</code> does.</li>
             <li>The first time the search reaches the final cell, its recorded distance is the fewest throws.</li>
             <li>Skip any landing cell beyond the board so an overshoot never enters the queue.</li>
           </ol>
@@ -616,7 +664,7 @@ Snake & Ladder  ·  UML Class Diagram
             </li>
             <li>If <code>nextPosition</code> matches a key in <code>Board.specialCells</code>:
               <ol type="a">
-                <li>Resolve target location dynamically (slide down snake tail or climb up ladder base).</li>
+                <li>Resolve target location dynamically (slide down snake tail or climb up ladder base), repeating while the destination is itself a jump cell.</li>
               </ol>
             </li>
             <li>Check victory: If resolved location matches Board limit, terminate simulation and declare winner.</li>

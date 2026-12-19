@@ -57,7 +57,9 @@ class FeedCandidate implements Comparable<FeedCandidate> {
 
     @Override
     public int compareTo(FeedCandidate o) {
-        return Double.compare(o.score, this.score); // Descending score sorting
+        int byScore = Double.compare(o.score, this.score); // Descending score sorting
+        if (byScore != 0) return byScore;
+        return this.post.getId().compareTo(o.post.getId()); // Ties break by post id, so order never depends on hash iteration
     }
 }
 
@@ -110,9 +112,13 @@ class FeedService {
     }
 
     public List<Post> getFeed(String userId, int page, int pageSize, int diversityCap, double decayRate) {
+        return getFeed(userId, page, pageSize, diversityCap, decayRate, System.currentTimeMillis());
+    }
+
+    // The clock is a parameter, so a test can pass a fixed now and get a reproducible ranking
+    public List<Post> getFeed(String userId, int page, int pageSize, int diversityCap, double decayRate, long currentMillis) {
         lock.readLock().lock();
         try {
-            long currentMillis = System.currentTimeMillis();
             Set<String> followed = userFollows.getOrDefault(userId, Collections.emptySet());
             Map<String, Double> affinities = userAffinities.getOrDefault(userId, Collections.emptyMap());
 
@@ -193,6 +199,18 @@ public class Main {
             Post post = feedPage2.get(i);
             System.out.println((i + 3) + ". [" + post.getAuthorId() + "] " + post.getContent());
         }
+
+        System.out.println("\\n=== 3. TIE BREAK BY POST ID (FIXED CLOCK) ===");
+        long fixedNow = 1_700_000_000_000L;
+        feedService.followUser("Dana", "Eve");
+        feedService.followUser("Dana", "Frank");
+        feedService.addPost(new Post("t2", "Eve", "Tied post two", fixedNow - 3600000, 4, 0, 0));
+        feedService.addPost(new Post("t1", "Frank", "Tied post one", fixedNow - 3600000, 4, 0, 0));
+        StringBuilder order = new StringBuilder();
+        for (Post post : feedService.getFeed("Dana", 1, 10, 2, 0.5, fixedNow)) {
+            order.append(post.getId()).append(" ");
+        }
+        System.out.println("Tied order: " + order.toString().trim());
     }
 }
 `;
@@ -259,9 +277,9 @@ export class FeedService {
     page: number,
     pageSize: number,
     diversityCap: number,
-    decayRate: number
+    decayRate: number,
+    currentMillis: number = Date.now() // pass a fixed now for a reproducible ranking
   ): Post[] {
-    const currentMillis = Date.now();
     const followed = this.userFollows.get(userId) || new Set<string>();
     const affinities = this.userAffinities.get(userId) || {};
 
@@ -278,7 +296,8 @@ export class FeedService {
       }
     }
 
-    candidates.sort((a, b) => b.score - a.score);
+    // Ties break by post id, so order never depends on set iteration or insertion order
+    candidates.sort((a, b) => (b.score - a.score) || (a.post.id < b.post.id ? -1 : a.post.id > b.post.id ? 1 : 0));
 
     const filteredResult: Post[] = [];
     const authorCounts: Record<string, number> = {};
@@ -315,6 +334,15 @@ export class Main {
     const feed = service.getFeed("UserA", 1, 10, 2, 0.5);
     console.log("Feed Results:");
     feed.forEach(post => console.log(\`  - [\${post.authorId}] \${post.content}\`));
+
+    console.log("Tie break by post id (fixed clock):");
+    const fixedNow = 1700000000000;
+    service.followUser("UserD", "UserE");
+    service.followUser("UserD", "UserF");
+    service.addPost({ id: "t2", authorId: "UserE", content: "Tied post two", timestamp: fixedNow - 3600000, likes: 4, comments: 0, shares: 0 });
+    service.addPost({ id: "t1", authorId: "UserF", content: "Tied post one", timestamp: fixedNow - 3600000, likes: 4, comments: 0, shares: 0 });
+    const tied = service.getFeed("UserD", 1, 10, 2, 0.5, fixedNow);
+    console.log("Tied order: " + tied.map(post => post.id).join(" "));
   }
 }
 
@@ -327,7 +355,7 @@ const pythonCode = `# ─── PYTHON BLUEPRINT ──────────�
 import math
 import time
 from threading import RLock
-from typing import List, Dict, Set
+from typing import List, Dict, Set, Optional
 
 class Post:
     def __init__(self, post_id: str, author_id: str, content: str, timestamp: int, likes: int, comments: int, shares: int):
@@ -345,7 +373,9 @@ class FeedCandidate:
         self.score = score
 
     def __lt__(self, other: 'FeedCandidate') -> bool:
-        return self.score > other.score
+        if self.score != other.score:
+            return self.score > other.score
+        return self.post.id < other.post.id  # Ties break by post id, so order never depends on set iteration
 
 class SignalExtractor:
     @staticmethod
@@ -386,9 +416,10 @@ class FeedService:
                 self.user_affinities[user_id] = {}
             self.user_affinities[user_id][author_id] = score
 
-    def get_feed(self, user_id: str, page: int, page_size: int, diversity_cap: int, decay_rate: float) -> List[Post]:
+    def get_feed(self, user_id: str, page: int, page_size: int, diversity_cap: int, decay_rate: float, now_millis: Optional[int] = None) -> List[Post]:
         with self.lock:
-            current_millis = int(time.time() * 1000)
+            # The clock is a parameter, so a test can pass a fixed now and get a reproducible ranking
+            current_millis = now_millis if now_millis is not None else int(time.time() * 1000)
             followed = self.user_follows.get(user_id, set())
             affinities = self.user_affinities.get(user_id, {})
 
@@ -427,6 +458,15 @@ if __name__ == '__main__':
     
     feed = fs.get_feed("U1", 1, 5, 2, 0.5)
     print(f"Generated {len(feed)} posts for feed.")
+
+    print("Tie break by post id (fixed clock):")
+    fixed_now = 1700000000000
+    fs.follow_user("U3", "U4")
+    fs.follow_user("U3", "U5")
+    fs.add_post(Post("t2", "U4", "Tied post two", fixed_now - 3600000, 4, 0, 0))
+    fs.add_post(Post("t1", "U5", "Tied post one", fixed_now - 3600000, 4, 0, 0))
+    tied = fs.get_feed("U3", 1, 10, 2, 0.5, fixed_now)
+    print("Tied order: " + " ".join(p.id for p in tied))
 `;
 
 export const content: ProblemContent = {
@@ -459,8 +499,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "getFeed calls System.currentTimeMillis inside. How do you test ranking deterministically?",
-        answer: "The recency decay depends on now, so tests would flake. computeRecencyDecay already takes currentMillis as a parameter, so I can test it directly, for example age zero gives one. For the full path I would give FeedService a LongSupplier or Clock through the constructor and pass a fixed value in tests. Then I build posts with chosen ages and assert the exact order, and that diversityCap of 2 drops a third post from the same author.",
+        question: "getFeed takes now as a parameter. How do you test ranking deterministically?",
+        answer: "The recency decay depends on now, so getFeed has an overload that takes currentMillis, and the five argument version just passes System.currentTimeMillis to it. A test passes a fixed value, builds posts with chosen ages and asserts the exact order, and that diversityCap of 2 drops a third post from the same author. The remaining wall clock read sits at the edge, so a Clock or LongSupplier injected through the constructor would be the next step if many methods needed time.",
         level: "senior",
       },
       {
@@ -484,8 +524,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "Two posts end up with the same score. Is the order stable?",
-        answer: "FeedCandidate.compareTo compares only the score, and Collections.sort is stable, so ties keep insertion order. That order comes from iterating the followed set, a concurrent hash set with no defined order, and then each author list. The same request can therefore return ties differently across runs, which makes tests flaky and pages unstable. I would add tie breakers on newest timestamp and then post id inside compareTo.",
+        question: "Two posts end up with the same score. Is the order stable, and what could still vary?",
+        answer: "Yes. FeedCandidate.compareTo compares the score first and then the post id, so equal scores sort the same way on every run no matter how the followed set iterates. What can still vary is the score itself, because it uses a double and a changing now, so two posts that tie at one moment may separate later. Ties on id cannot happen if ids are unique. A newest first tie breaker on timestamp would fit before the id if product prefers it.",
         level: "senior",
       },
     ],
@@ -578,7 +618,7 @@ News Feed Ranker  ·  UML Class Diagram
           <ul>
             <li><strong>Single Responsibility Principle (SRP)</strong>: Scoring maths lives in <code>SignalExtractor</code> and graph queries live in <code>FeedService</code>, so a new signal is a new pure function and does not touch retrieval.</li>
             <li><strong>Read-Write Lock</strong>: <code>getFeed()</code> takes the shared read lock so many feed requests run together, while the mutators take the exclusive write lock.</li>
-            <li><strong>Natural ordering</strong>: <code>FeedCandidate</code> implements <code>Comparable</code> in descending score order, so sorting needs no extra comparator.</li>
+            <li><strong>Natural ordering</strong>: <code>FeedCandidate</code> implements <code>Comparable</code> in descending score order and breaks ties by post id, so sorting needs no extra comparator and equal scores always land in the same order.</li>
           </ul>
         </div>
       ),
@@ -613,11 +653,11 @@ News Feed Ranker  ·  UML Class Diagram
         <div className="stack-md">
           <h3>News Feed Generation Lifecycle</h3>
           <ol>
-            <li>Client invokes <code>getFeed(userId, page, pageSize, diversityCap, decayRate)</code>.</li>
+            <li>Client invokes <code>getFeed(userId, page, pageSize, diversityCap, decayRate)</code>, optionally with an explicit now so the ranking is reproducible.</li>
             <li>Fetch the IDs of the users being followed.</li>
             <li>Load every post from those followed authors.</li>
             <li>For each post, compute recency decay, baseline engagement score, and author affinity edge weight.</li>
-            <li>Calculate final score, sort candidate array descending.</li>
+            <li>Calculate final score, sort candidate array descending with post id as the tie-break.</li>
             <li>Traverse sorted candidates and filter out items violating the diversity cap limits.</li>
             <li>Slice and return the resulting array matching page offsets.</li>
           </ol>

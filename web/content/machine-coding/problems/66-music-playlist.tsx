@@ -317,10 +317,10 @@ class PlaylistManager {
         shuffleOrder.addAll(nodeMap.keySet());
         Collections.shuffle(shuffleOrder);
 
+        shuffleIndex = 0;
         if (current != null) {
-            shuffleIndex = shuffleOrder.indexOf(current.song.getId());
-        } else {
-            shuffleIndex = 0;
+            // Current song leads the order so every other song stays ahead of the cursor
+            Collections.swap(shuffleOrder, 0, shuffleOrder.indexOf(current.song.getId()));
         }
     }
 
@@ -377,6 +377,16 @@ public class Main {
         System.out.println("Removing Stairway to Heaven (s3)...");
         manager.removeSong("3");
         System.out.println("New Playlist Order: " + manager.getOrderedPlaylist());
+
+        PlaylistManager mid = new PlaylistManager();
+        mid.addSong(new Song("a", "A", "X", 100));
+        mid.addSong(new Song("b", "B", "X", 100));
+        mid.addSong(new Song("c", "C", "X", 100));
+        mid.next();
+        mid.toggleShuffle();
+        int reachable = 0;
+        while (mid.next() != null) reachable++;
+        System.out.println("Reachable after shuffle from the middle: " + reachable);
         System.out.println("=== END OF DEMO ===");
     }
 }`;
@@ -690,10 +700,11 @@ export class PlaylistManager {
       [this.shuffleOrder[i], this.shuffleOrder[j]] = [this.shuffleOrder[j], this.shuffleOrder[i]];
     }
 
+    this.shuffleIndex = 0;
     if (this.current) {
-      this.shuffleIndex = this.shuffleOrder.indexOf(this.current.song.id);
-    } else {
-      this.shuffleIndex = 0;
+      // Current song leads the order so every other song stays ahead of the cursor
+      const at = this.shuffleOrder.indexOf(this.current.song.id);
+      [this.shuffleOrder[0], this.shuffleOrder[at]] = [this.shuffleOrder[at], this.shuffleOrder[0]];
     }
   }
 
@@ -723,6 +734,16 @@ async function runDemo() {
 
   const songs = await manager.getOrderedPlaylist();
   console.log(\`Songs: \${songs.map(s => s.title).join(", ")}\`);
+
+  const mid = new PlaylistManager();
+  await mid.addSong({ id: "a", title: "A", artist: "X", durationSeconds: 100 });
+  await mid.addSong({ id: "b", title: "B", artist: "X", durationSeconds: 100 });
+  await mid.addSong({ id: "c", title: "C", artist: "X", durationSeconds: 100 });
+  await mid.next();
+  await mid.toggleShuffle();
+  let reachable = 0;
+  while ((await mid.next()) !== null) reachable++;
+  console.log(\`Reachable after shuffle from the middle: \${reachable}\`);
   console.log("=== END OF TS PLAYLIST DEMO ===");
 }
 runDemo();
@@ -953,10 +974,11 @@ class PlaylistManager:
         self.shuffle_order = list(self.node_map.keys())
         random.shuffle(self.shuffle_order)
 
+        self.shuffle_index = 0
         if self.current:
-            self.shuffle_index = self.shuffle_order.index(self.current.song.id)
-        else:
-            self.shuffle_index = 0
+            # Current song leads the order so every other song stays ahead of the cursor
+            at = self.shuffle_order.index(self.current.song.id)
+            self.shuffle_order[0], self.shuffle_order[at] = self.shuffle_order[at], self.shuffle_order[0]
 
     def get_ordered_playlist(self) -> List[Song]:
         with self.lock:
@@ -976,6 +998,16 @@ if __name__ == '__main__':
     manager.add_song(Song("2", "Time", "Pink Floyd", 401))
     
     print(f"Ordered playlist: {manager.get_ordered_playlist()}")
+
+    mid = PlaylistManager()
+    for sid in ("a", "b", "c"):
+        mid.add_song(Song(sid, sid.upper(), "X", 100))
+    mid.next()
+    mid.toggle_shuffle()
+    reachable = 0
+    while mid.next() is not None:
+        reachable += 1
+    print(f"Reachable after shuffle from the middle: {reachable}")
     print("=== END OF PYTHON PLAYLIST DEMO ===")
 `;
 
@@ -1007,7 +1039,7 @@ export const content: ProblemContent = {
     probes: [
       {
         question: "A user turns shuffle on in the middle of a playlist. Will every song still be played?",
-        answer: "Not without repeat all. toggleShuffle calls generateShuffleOrder, which shuffles all ids and then sets shuffleIndex to wherever the current song landed in that permutation. next() only walks forward from that index, so songs earlier in the permutation are never reached, and with repeat NONE the playlist stops early. The fix is to swap the current id to position zero after Collections.shuffle and set shuffleIndex to zero. Then the rest of the permutation is the full remaining queue.",
+        answer: "Yes, because generateShuffleOrder now moves the current song to position zero after the shuffle and sets shuffleIndex to zero. Every other id sits ahead of the cursor, so next() reaches all of them even with repeat NONE. The cost is that songs played before shuffle was turned on are not reachable through prev() until the order wraps with repeat ALL. Keeping a played history list would let prev() step back through them.",
         level: "senior",
       },
       {

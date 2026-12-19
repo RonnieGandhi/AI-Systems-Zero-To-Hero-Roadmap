@@ -75,6 +75,11 @@ class Vehicle {
         return status.compareAndSet(VehicleStatus.RENTED,
                 needsMaintenance ? VehicleStatus.UNDER_MAINTENANCE : VehicleStatus.AVAILABLE);
     }
+
+    // Only a vehicle under maintenance can come back, so an available or rented car is never overwritten.
+    public boolean completeMaintenance() {
+        return status.compareAndSet(VehicleStatus.UNDER_MAINTENANCE, VehicleStatus.AVAILABLE);
+    }
 }
 
 class Reservation {
@@ -183,6 +188,13 @@ class CarRentalService {
         return inv;
     }
 
+    public boolean completeMaintenance(String vehicleId) {
+        Vehicle v = fleet.get(vehicleId);
+        if (v == null || !v.completeMaintenance()) return false;
+        notifyStatusChange(v.getId(), VehicleStatus.UNDER_MAINTENANCE, VehicleStatus.AVAILABLE);
+        return true;
+    }
+
     private void notifyStatusChange(String id, VehicleStatus oldS, VehicleStatus newS) {
         for (FleetObserver obs : observers) obs.onVehicleStatusChanged(id, oldS, newS);
     }
@@ -228,6 +240,14 @@ public class Main {
         System.out.println("\\n--- Returning SUV ---");
         Invoice invoice = service.returnVehicle(res.getId(), 3, 2, 50.0, 150.0);
         System.out.println(invoice);
+
+        System.out.println("\\n--- Severe damage sends a sedan to maintenance, then back ---");
+        Reservation res2 = service.reserveVehicle("User-B", VehicleType.SEDAN, 2);
+        service.pickupVehicle(res2.getId());
+        service.returnVehicle(res2.getId(), 2, 0, 0.0, 1500.0);
+        String carId = res2.getVehicle().getId();
+        System.out.println("Maintenance complete " + carId + ": " + (service.completeMaintenance(carId) ? "RESTORED" : "REJECTED"));
+        System.out.println("Maintenance complete " + carId + " again: " + (service.completeMaintenance(carId) ? "RESTORED" : "REJECTED"));
     }
 }
 `;
@@ -288,6 +308,13 @@ export class Vehicle {
   public release(needsMaintenance: boolean): boolean {
     if (this.status !== VehicleStatus.RENTED) return false;
     this.status = needsMaintenance ? VehicleStatus.MAINTENANCE : VehicleStatus.AVAILABLE;
+    return true;
+  }
+
+  // Only a vehicle under maintenance can come back, so an available or rented car is never overwritten.
+  public completeMaintenance(): boolean {
+    if (this.status !== VehicleStatus.MAINTENANCE) return false;
+    this.status = VehicleStatus.AVAILABLE;
     return true;
   }
 }
@@ -371,6 +398,13 @@ export class CarRentalService {
     return inv;
   }
 
+  public completeMaintenance(vehicleId: string): boolean {
+    const v = this.fleet.get(vehicleId);
+    if (!v || !v.completeMaintenance()) return false;
+    this.notifyStatusChange(v.id, VehicleStatus.MAINTENANCE, VehicleStatus.AVAILABLE);
+    return true;
+  }
+
   private notifyStatusChange(id: string, oldS: VehicleStatus, newS: VehicleStatus): void {
     this.observers.forEach((obs) => obs.onVehicleStatusChanged(id, oldS, newS));
   }
@@ -424,6 +458,14 @@ export function runDriver(): void {
       " damage=" + invoice.damageFee + " => total=" + invoice.totalCost
     );
   }
+
+  console.log("\\n--- Severe damage sends a sedan to maintenance, then back ---");
+  const res2 = service.reserveVehicle("User-B", VehicleType.SEDAN, 2)!;
+  service.pickupVehicle(res2.id);
+  service.returnVehicle(res2.id, 2, 0, 0.0, 1500.0);
+  const carId = res2.vehicle.id;
+  console.log("Maintenance complete " + carId + ": " + (service.completeMaintenance(carId) ? "RESTORED" : "REJECTED"));
+  console.log("Maintenance complete " + carId + " again: " + (service.completeMaintenance(carId) ? "RESTORED" : "REJECTED"));
 }
 
 runDriver();
@@ -493,6 +535,14 @@ class Vehicle:
             if self.status != VehicleStatus.RENTED:
                 return False
             self.status = VehicleStatus.MAINTENANCE if needs_maintenance else VehicleStatus.AVAILABLE
+            return True
+
+    # Only a vehicle under maintenance can come back, so an available or rented car is never overwritten.
+    def complete_maintenance(self) -> bool:
+        with self._lock:
+            if self.status != VehicleStatus.MAINTENANCE:
+                return False
+            self.status = VehicleStatus.AVAILABLE
             return True
 
 class Reservation:
@@ -571,6 +621,13 @@ class CarRentalService:
         self.reservations.pop(res_id, None)
         return inv
 
+    def complete_maintenance(self, vehicle_id: str) -> bool:
+        v = self.fleet.get(vehicle_id)
+        if v is None or not v.complete_maintenance():
+            return False
+        self._notify_status_change(v.id, VehicleStatus.MAINTENANCE, VehicleStatus.AVAILABLE)
+        return True
+
     def _notify_status_change(self, v_id: str, old_s: VehicleStatus, new_s: VehicleStatus):
         for obs in self.observers:
             obs.on_vehicle_status_changed(v_id, old_s, new_s)
@@ -614,6 +671,14 @@ if __name__ == "__main__":
     print("\\n--- Returning SUV ---")
     invoice = service.return_vehicle(res1.id, actual_days=3, late_hours=2, extra_miles=50.0, damage_fee=150.0)
     print(invoice)
+
+    print("\\n--- Severe damage sends a sedan to maintenance, then back ---")
+    res2 = service.reserve_vehicle("User-B", VehicleType.SEDAN, planned_days=2)
+    service.pickup_vehicle(res2.id)
+    service.return_vehicle(res2.id, actual_days=2, late_hours=0, extra_miles=0.0, damage_fee=1500.0)
+    car_id = res2.vehicle.id
+    print(f"Maintenance complete {car_id}: {'RESTORED' if service.complete_maintenance(car_id) else 'REJECTED'}")
+    print(f"Maintenance complete {car_id} again: {'RESTORED' if service.complete_maintenance(car_id) else 'REJECTED'}")
 `;
 
 export const content: ProblemContent = {
@@ -634,7 +699,7 @@ export const content: ProblemContent = {
       { pattern: "Atomic state machine", where: "`VehicleStatus` moves available, reserved, rented, maintenance only through compare-and-set methods on `Vehicle`, not State classes." },
       { pattern: "Observer", where: "`FleetObserver` receives status changes and low availability alerts, leaving the booking flow untouched." },
     ],
-    keyIdea: "The vehicle's status is its own guard. `reserve()`, `rent()` and `release()` are compare-and-set transitions on an `AtomicReference`, so each state change is one atomic step. The bill sums strategy calls plus a damage fee.",
+    keyIdea: "The vehicle's status is its own guard. `reserve()`, `rent()`, `release()` and `completeMaintenance()` are compare-and-set transitions on an `AtomicReference`, so each state change is one atomic step. The bill sums strategy calls plus a damage fee.",
     hazard: "Two customers see the same car as available. `reserve()` runs `compareAndSet(AVAILABLE, RESERVED)`, so one thread wins. A second return of one rental is also rejected, because `release()` only succeeds from RENTED.",
     extensions: [
       "Date-range bookings: keep a reservation calendar per `Vehicle` so one car serves non-overlapping windows.",
@@ -676,7 +741,7 @@ export const content: ProblemContent = {
       },
       {
         question: "Why is the damage fee threshold in returnVehicle and not in the pricing strategy?",
-        answer: "The pricing strategy answers only fee questions, which are base, late and mileage. Sending a car to maintenance is a lifecycle decision, so it lives where release is called. The weakness is the hardcoded 1000.0 in returnVehicle. I would pull it into a small MaintenancePolicy interface so tests and each fleet can change it. Also note that nothing moves a car out of UNDER_MAINTENANCE today, so a repair step needs its own guarded transition.",
+        answer: "The pricing strategy answers only fee questions, which are base, late and mileage. Sending a car to maintenance is a lifecycle decision, so it lives where release is called. The weakness is the hardcoded 1000.0 in returnVehicle. I would pull it into a small MaintenancePolicy interface so tests and each fleet can change it. The way back out is Vehicle.completeMaintenance, a compare-and-set from UNDER_MAINTENANCE to AVAILABLE that CarRentalService.completeMaintenance wraps and announces to observers. It rejects any other status, so an available or rented car is never overwritten.",
         level: "senior",
       },
       {
@@ -752,6 +817,7 @@ Car Rental System  ·  UML Class Diagram
   │ + reserve(): boolean  «CAS avail->reserved»  │
   │ + rent(): boolean  «CAS reserved->rented»    │
   │ + release(needsMaint): boolean  «CAS rented» │
+  │ + completeMaintenance(): boolean             │
   └───────────────────────┬──────────────────────┘
                           │
                           │ priced-by
@@ -774,7 +840,7 @@ Car Rental System  ·  UML Class Diagram
   │ + calculate*(..)     │        │ + calculate*(..)   │
   └──────────────────────┘        └────────────────────┘
 
-  AHA: the vehicle's status field guards each transition. reserve(), rent() and release()
+  AHA: the vehicle's status field guards each transition. reserve(), rent(), release() and completeMaintenance()
   are atomic compare-and-set steps, so exactly one racing thread wins any single change.
 
   Legend:   ◆── owns    ──▶ tracks/issues/alerts    △── implements interface
@@ -823,6 +889,7 @@ Car Rental System  ·  UML Class Diagram
             <li>Ask the pricing strategy for base, late, and mileage amounts.</li>
             <li>Release the vehicle from RENTED to maintenance if damage is severe, otherwise to available. If the vehicle is not RENTED (never picked up, or already returned) the return is rejected and no invoice is issued.</li>
             <li>Build an invoice from base, late, mileage, and damage, and drop the reservation.</li>
+            <li>When repairs finish, <code>completeMaintenance(vehicleId)</code> moves the vehicle from maintenance back to available and notifies observers.</li>
           </ol>
           <p>Because each fee lives behind the strategy, adding a premium tier or a new fee type never touches the return workflow.</p>
         </div>

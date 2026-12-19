@@ -156,14 +156,16 @@ class EntityMatcher {
 }
 
 class PriceIndex {
-    private final Map<String, List<RetailerPrice>> prices = new ConcurrentHashMap<>();
+    // canonical id -> retailer id -> latest price, so a retailer has one row per product
+    private final Map<String, Map<String, RetailerPrice>> prices = new ConcurrentHashMap<>();
 
     public void addPrice(String canonicalId, RetailerPrice price) {
-        prices.computeIfAbsent(canonicalId, k -> new CopyOnWriteArrayList<>()).add(price);
+        prices.computeIfAbsent(canonicalId, k -> new ConcurrentHashMap<>()).put(price.getRetailerId(), price);
     }
 
     public List<RetailerPrice> getPrices(String canonicalId) {
-        return prices.getOrDefault(canonicalId, Collections.emptyList());
+        Map<String, RetailerPrice> byRetailer = prices.get(canonicalId);
+        return byRetailer == null ? Collections.emptyList() : new ArrayList<>(byRetailer.values());
     }
 }
 
@@ -225,6 +227,18 @@ public class Main {
         for (RetailerPrice rp : bestPrices) {
             System.out.println(" - " + rp.getRetailerId() + ": $" + rp.getPrice() + " (URL: " + rp.getUrl() + ")");
         }
+
+        // A repeat feed from Walmart replaces its old row instead of sitting beside it
+        priceIndex.addPrice("CAN-IPHONE15", new RetailerPrice("Walmart", 949.99, "USD", "http://walmart.com/iphone15"));
+        int walmartRows = 0;
+        double walmartPrice = 0.0;
+        for (RetailerPrice rp : priceIndex.getPrices("CAN-IPHONE15")) {
+            if (rp.getRetailerId().equals("Walmart")) {
+                walmartRows++;
+                walmartPrice = rp.getPrice();
+            }
+        }
+        System.out.println("Walmart rows after reprice: " + walmartRows + " | latest $" + walmartPrice);
 
         System.out.println("=== END OF JAVA SIMULATION ===");
     }
@@ -329,17 +343,18 @@ export class EntityMatcher {
 }
 
 export class PriceIndex {
-  private prices: Map<string, RetailerPrice[]> = new Map();
+  // canonical id -> retailer id -> latest price, so a retailer has one row per product
+  private prices: Map<string, Map<string, RetailerPrice>> = new Map();
 
   public addPrice(canonicalId: string, price: RetailerPrice): void {
     if (!this.prices.has(canonicalId)) {
-      this.prices.set(canonicalId, []);
+      this.prices.set(canonicalId, new Map());
     }
-    this.prices.get(canonicalId)!.push(price);
+    this.prices.get(canonicalId)!.set(price.retailerId, price);
   }
 
   public getPrices(canonicalId: string): RetailerPrice[] {
-    return this.prices.get(canonicalId) || [];
+    return Array.from(this.prices.get(canonicalId)?.values() ?? []);
   }
 }
 
@@ -518,15 +533,14 @@ class EntityMatcher:
 
 class PriceIndex:
     def __init__(self):
+        # canonical id -> retailer id -> latest price, so a retailer has one row per product
         self._prices = {}
 
     def add_price(self, canonical_id: str, price: RetailerPrice):
-        if canonical_id not in self._prices:
-            self._prices[canonical_id] = []
-        self._prices[canonical_id].append(price)
+        self._prices.setdefault(canonical_id, {})[price.retailer_id] = price
 
     def get_prices(self, canonical_id: str) -> List[RetailerPrice]:
-        return self._prices.get(canonical_id, [])
+        return list(self._prices.get(canonical_id, {}).values())
 
 
 class BestPriceService:
@@ -577,6 +591,11 @@ if __name__ == "__main__":
     for rp in best_prices:
         print(" - " + rp.retailer_id + ": $" + str(rp.price) + " (URL: " + rp.url + ")")
         
+    # A repeat feed from Walmart replaces its old row instead of sitting beside it
+    price_index.add_price("CAN-IPHONE15", RetailerPrice("Walmart", 949.99, "USD", "http://walmart.com/iphone15"))
+    walmart_rows = [rp for rp in price_index.get_prices("CAN-IPHONE15") if rp.retailer_id == "Walmart"]
+    print("Walmart rows after reprice: " + str(len(walmart_rows)) + " | latest $" + str(walmart_rows[0].price))
+
     print("=== END OF PYTHON SIMULATION ===")
 `;
 
@@ -609,7 +628,7 @@ export const content: ProblemContent = {
     probes: [
       {
         question: "Walmart lowers its price and feeds the same product again. What does getBestPrices return?",
-        answer: "Both entries. PriceIndex.addPrice only appends a new RetailerPrice to the CopyOnWriteArrayList for that canonical id and never replaces the earlier row from the same retailer. So the old and new Walmart rows both appear, and a raised price can keep showing the old lower row until it passes maxAgeMs. The fix is to store one latest RetailerPrice per retailer id under each canonical id, using a ConcurrentHashMap and put. The cost is losing history, which then needs its own append only store.",
+        answer: "One Walmart row with the new price. PriceIndex keeps a ConcurrentHashMap per canonical id keyed by retailer id, and addPrice does a put, so the earlier row is replaced and a raised price no longer hides behind an old lower one. getPrices copies the values into a new list. The cost is losing history, which then needs its own append only store. A late feed with an older timestamp would also overwrite a newer row, so put should compare lastUpdated.",
         level: "senior",
       },
       {
@@ -698,7 +717,7 @@ Price Comparison Engine  ·  UML Class Diagram
   ┌────────────────────────────────────────────────┐      ┌─────────────────────────────────────────────────────────┐      ┌─────────────────────────────────────────────┐
   │                   Normalizer                   │      │                      EntityMatcher                      │      │                 PriceIndex                  │
   ├────────────────────────────────────────────────┤      ├─────────────────────────────────────────────────────────┤      ├─────────────────────────────────────────────┤
-  │ + normalize(rawTitle, barcode)  «strip noise»  │      │ + match(rawProduct, catalog)  «AHA barcode -> Jaccard»  │      │ - prices: Map<String, List<RetailerPrice>>  │
+  │ + normalize(rawTitle, barcode)  «strip noise»  │      │ + match(rawProduct, catalog)  «AHA barcode -> Jaccard»  │      │ - prices: Map<String, Map<retailer, Price>> │
   └────────────────────────────────────────────────┘      │ + calculateJaccard(s1, s2)                              │      ├─────────────────────────────────────────────┤
                                                           └─────────────────────────────────────────────────────────┘      │ + addPrice(id, price)  getPrices(id)        │
                                                                                                                            └─────────────────────────────────────────────┘
@@ -800,7 +819,7 @@ Price Comparison Engine  ·  UML Class Diagram
             Feeds write prices while shoppers query them, so the price index is the only shared mutable state.
           </p>
           <ul>
-            <li><strong>Java</strong>: <code>PriceIndex</code> holds a <code>ConcurrentHashMap</code> from canonical id to a <code>CopyOnWriteArrayList</code>, so feeds can add prices while a query iterates a stable snapshot. <code>RetailerPrice</code> is immutable, and the demo catalog is a <code>CopyOnWriteArrayList</code> so matching never sees a half-updated list.</li>
+            <li><strong>Java</strong>: <code>PriceIndex</code> holds a <code>ConcurrentHashMap</code> from canonical id to a per-retailer <code>ConcurrentHashMap</code>, so a new feed replaces that retailer&rsquo;s row, and <code>getPrices</code> hands a query a copied list that stays stable while feeds keep writing. <code>RetailerPrice</code> is immutable, and the demo catalog is a <code>CopyOnWriteArrayList</code> so matching never sees a half-updated list.</li>
             <li><strong>TypeScript and Python</strong>: Plain maps and lists with no locking. TypeScript is single-threaded, and Python would need a lock around <code>add_price</code> if feeds ran on threads. This limitation is deliberate to keep the blueprint short.</li>
             <li><strong>At scale</strong>: Sort prices in a concurrent skip list map and shard the catalog by brand so unrelated products match in parallel. The blueprints do not implement either.</li>
           </ul>

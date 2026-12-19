@@ -193,12 +193,35 @@ class Table {
     public void restoreRows(List<Map<String, Object>> backup) {
         rwLock.writeLock().lock();
         try {
-            rows.clear();
-            for (Map<Object, List<Map<String, Object>>> indexMap : indexes.values()) {
-                indexMap.clear();
+            // Build the restored state off to the side first. A bad row throws before anything live changes.
+            List<Map<String, Object>> newRows = new ArrayList<>();
+            Map<String, Map<Object, List<Map<String, Object>>>> newIndexes = new HashMap<>();
+            for (String indexCol : indexes.keySet()) {
+                newIndexes.put(indexCol, new HashMap<>());
             }
             for (Map<String, Object> r : backup) {
-                insert(r);
+                validateRow(r);
+                Map<String, Object> rowCopy = new HashMap<>(r);
+                if (primaryKeyColumn != null) {
+                    Object pkVal = rowCopy.get(primaryKeyColumn);
+                    if (newIndexes.get(primaryKeyColumn).containsKey(pkVal)) {
+                        throw new IllegalArgumentException("Duplicate Primary Key exception for value: " + pkVal);
+                    }
+                }
+                newRows.add(rowCopy);
+                for (Map.Entry<String, Map<Object, List<Map<String, Object>>>> e : newIndexes.entrySet()) {
+                    Object val = rowCopy.get(e.getKey());
+                    if (val != null) {
+                        e.getValue().computeIfAbsent(val, k -> new CopyOnWriteArrayList<>()).add(rowCopy);
+                    }
+                }
+            }
+            // Swap the finished state in. Nothing below can fail.
+            rows.clear();
+            rows.addAll(newRows);
+            for (Map.Entry<String, Map<Object, List<Map<String, Object>>>> e : indexes.entrySet()) {
+                e.getValue().clear();
+                e.getValue().putAll(newIndexes.get(e.getKey()));
             }
         } finally {
             rwLock.writeLock().unlock();
@@ -330,6 +353,21 @@ public class Main {
         r3Again.put("id", 3); r3Again.put("name", "Charlie"); r3Again.put("age", 22);
         users.insert(r3Again);
         System.out.println("Count after re-inserting id 3: " + users.getRawRows().size());
+
+        // 6. A restore with one bad row must leave the table untouched
+        List<Map<String, Object>> badBackup = new ArrayList<>();
+        Map<String, Object> good = new HashMap<>();
+        good.put("id", 9); good.put("name", "Zed"); good.put("age", 20);
+        Map<String, Object> bad = new HashMap<>();
+        bad.put("id", 10); bad.put("name", 5); bad.put("age", 20);
+        badBackup.add(good);
+        badBackup.add(bad);
+        try {
+            users.restoreRows(badBackup);
+        } catch (IllegalArgumentException e) {
+            System.out.println("Restore rejected: " + e.getMessage());
+        }
+        System.out.println("Count after failed restore: " + users.getRawRows().size());
     }
 }
 `;
@@ -460,9 +498,31 @@ export class Table {
   }
 
   public restoreRows(backup: Record<string, any>[]): void {
+    // Build the restored state off to the side first. A bad row throws before anything live changes.
+    const newRows: Record<string, any>[] = [];
+    const newIndexes = new Map<string, Map<any, Record<string, any>[]>>();
+    this.indexes.forEach((_idx, colName) => newIndexes.set(colName, new Map()));
+    backup.forEach(r => {
+      this.validateRow(r);
+      const rowCopy = { ...r };
+      if (this.primaryKeyColumn && newIndexes.get(this.primaryKeyColumn)!.has(rowCopy[this.primaryKeyColumn])) {
+        throw new Error(\`Duplicate Primary Key Exception: \${rowCopy[this.primaryKeyColumn]}\`);
+      }
+      newRows.push(rowCopy);
+      newIndexes.forEach((idxMap, colName) => {
+        const val = rowCopy[colName];
+        if (val === undefined || val === null) return;
+        if (!idxMap.has(val)) idxMap.set(val, []);
+        idxMap.get(val)!.push(rowCopy);
+      });
+    });
+    // Swap the finished state in. Nothing below can fail.
     this.rows.length = 0;
-    this.indexes.forEach(idxMap => idxMap.clear());
-    backup.forEach(r => this.insert(r));
+    this.rows.push(...newRows);
+    this.indexes.forEach((idxMap, colName) => {
+      idxMap.clear();
+      newIndexes.get(colName)!.forEach((v, k) => idxMap.set(k, v));
+    });
   }
 }
 
@@ -561,6 +621,17 @@ export function runDriver(): void {
   console.log("Count after delete (age < 25): " + users.getRawRows().length);
   users.insert({ id: 3, name: "Charlie", age: 22 });
   console.log("Count after re-inserting id 3: " + users.getRawRows().length);
+
+  // A restore with one bad row must leave the table untouched
+  try {
+    users.restoreRows([
+      { id: 9, name: "Zed", age: 20 },
+      { id: 10, name: 5, age: 20 },
+    ]);
+  } catch (e: any) {
+    console.log("Restore rejected: " + e.message);
+  }
+  console.log("Count after failed restore: " + users.getRawRows().length);
 }
 
 runDriver();
@@ -675,11 +746,24 @@ class Table:
 
     def restore_rows(self, backup: List[Dict[str, Any]]):
         with self._lock:
-            self.rows.clear()
-            for idx_map in self.indexes.values():
-                idx_map.clear()
+            # Build the restored state off to the side first. A bad row raises before anything live changes.
+            new_rows = []
+            new_indexes = {col_name: {} for col_name in self.indexes}
             for r in backup:
-                self.insert(r)
+                self._validate_row(r)
+                row_copy = r.copy()
+                if self.primary_key_column and row_copy.get(self.primary_key_column) in new_indexes[self.primary_key_column]:
+                    raise ValueError(f"Duplicate Primary Key exception: {row_copy.get(self.primary_key_column)}")
+                new_rows.append(row_copy)
+                for col_name, idx_map in new_indexes.items():
+                    val = row_copy.get(col_name)
+                    if val is not None:
+                        idx_map.setdefault(val, []).append(row_copy)
+            # Swap the finished state in. Nothing below can fail.
+            self.rows[:] = new_rows
+            for col_name, idx_map in self.indexes.items():
+                idx_map.clear()
+                idx_map.update(new_indexes[col_name])
 
 class Transaction:
     def __init__(self, db):
@@ -783,6 +867,13 @@ if __name__ == "__main__":
     print(f"Count after delete (age < 25): {len(users.get_raw_rows())}")
     users.insert({"id": 3, "name": "Charlie", "age": 22})
     print(f"Count after re-inserting id 3: {len(users.get_raw_rows())}")
+
+    # A restore with one bad row must leave the table untouched
+    try:
+        users.restore_rows([{"id": 9, "name": "Zed", "age": 20}, {"id": 10, "name": 5, "age": 20}])
+    except (TypeError, ValueError) as e:
+        print(f"Restore rejected: {e}")
+    print(f"Count after failed restore: {len(users.get_raw_rows())}")
 `;
 
 export const content: ProblemContent = {
@@ -821,8 +912,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "Rollback calls restoreRows. What can go wrong if the restore fails halfway?",
-        answer: "restoreRows clears rows and every index, then calls insert for each backup row. If one insert throws, for example a type check, the table stays half filled and the remaining rows are lost, because the old state is already cleared. Build new rows and index maps in local variables first, then swap them in under the write lock. The cost is double memory during the swap.",
+        question: "Rollback calls restoreRows. What happens if one snapshot row is invalid, and what does the approach cost?",
+        answer: "restoreRows validates each backup row and builds a new rows list and new index maps in local variables, all under the write lock. A bad row, such as a wrong type, throws before any live state is touched, so the table keeps its current rows. Only after the whole build succeeds does it clear and refill rows and indexes. The cost is double memory during the swap, and a rollback that fails still leaves the transaction's later tables unrestored.",
         level: "senior",
       },
       {
@@ -837,12 +928,12 @@ export const content: ProblemContent = {
       },
       {
         question: "How would you test the duplicate primary key race and the rollback deterministically?",
-        answer: "For the race, start many threads with a CountDownLatch gate that each insert id 1 into Users, and assert exactly one succeeds and getRawRows has one row. For rollback, begin a Transaction, insert id 4, call rollback, and assert the count is back to 3 and that id 4 can be inserted again, which proves the index was cleared too. A failing restore test can use a snapshot with a wrong typed value.",
+        answer: "For the race, start many threads with a CountDownLatch gate that each insert id 1 into Users, and assert exactly one succeeds and getRawRows has one row. For rollback, begin a Transaction, insert id 4, call rollback, and assert the count is back to 3 and that id 4 can be inserted again, which proves the index was cleared too. A failing restore test passes a snapshot with a wrong typed value and asserts the row count is unchanged.",
         level: "senior",
       },
       {
         question: "Why a read write lock on Table rather than one synchronized block?",
-        answer: "select and getRawRows only read, so many queries can run together under the read lock, while insert, delete and restoreRows take the exclusive write lock. A single synchronized block would serialize all readers. The cost is write starvation risk and more code. The lock also being reentrant is essential, since restoreRows calls insert while it already holds the write lock.",
+        answer: "select and getRawRows only read, so many queries can run together under the read lock, while insert, delete and restoreRows take the exclusive write lock. A single synchronized block would serialize all readers. The cost is write starvation risk and more code. The write lock also makes the swap at the end of restoreRows invisible to readers.",
         level: "senior",
       },
     ],
@@ -950,7 +1041,7 @@ In-Memory SQL Database  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/memento" className="content-internal-link">Memento Pattern</Link> (Transaction Snapshots)</strong>:
-              <code>Transaction.begin()</code> asks every table for a copy of its rows through <code>getRawRows()</code>, and <code>rollback()</code> hands each copy back to <code>restoreRows()</code>, which also rebuilds the indexes. There are no command objects and no undo log, so commit simply discards the copies.
+              <code>Transaction.begin()</code> asks every table for a copy of its rows through <code>getRawRows()</code>, and <code>rollback()</code> hands each copy back to <code>restoreRows()</code>, which builds the restored rows and indexes first and swaps them in only if every row is valid. There are no command objects and no undo log, so commit simply discards the copies.
             </li>
             <li><strong><Link prefetch={false} href="/machine-coding/design-patterns/iterator" className="content-internal-link">Iterator Pattern</Link> (Row Deletion)</strong>:
               In the Java blueprint, <code>Table.delete</code> walks the row list with an explicit <code>Iterator</code> and calls <code>iterator.remove()</code> on each row that matches the predicate, then drops that row from every index. Removing through the iterator keeps the traversal safe while the list shrinks. The TypeScript and Python blueprints implement the same <code>delete</code> by scanning the rows (backwards in TypeScript, with a survivors list in Python), so the removal is equally safe while the list shrinks.
@@ -1003,8 +1094,8 @@ In-Memory SQL Database  ·  UML Class Diagram
             <li>If the caller executes <code>commit()</code>: discard the snapshots and mark the transaction inactive.</li>
             <li>If the caller executes <code>rollback()</code>:
               <ol type="a">
-                <li>For each table, <code>restoreRows(snapshot)</code> clears the rows and the indexes.</li>
-                <li>Re-insert the snapshot rows, which removes the rows added during the transaction and rebuilds every index.</li>
+                <li>For each table, <code>restoreRows(snapshot)</code> validates the snapshot rows and builds a fresh row list and fresh indexes on the side.</li>
+                <li>Only when the build succeeds, swap them in, which removes the rows added during the transaction and rebuilds every index. A bad row aborts before the live table changes.</li>
               </ol>
             </li>
           </ol>
@@ -1021,7 +1112,7 @@ In-Memory SQL Database  ·  UML Class Diagram
             When multiple threads insert, select, and delete rows in parallel:
           </p>
           <ul>
-            <li><strong>Read-Write Locking</strong>: The Java <code>Table</code> guards its rows, schema and indexes with a <Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link>. <code>select</code> and <code>getRawRows</code> take the read lock so queries run in parallel, while <code>addColumn</code>, <code>insert</code>, <code>delete</code> and <code>restoreRows</code> take the write lock, so a delete never interleaves with an insert or a select. <code>restoreRows</code> calls <code>insert</code> while it holds the write lock, which works because the lock is reentrant. The Python <code>Table</code> uses one reentrant mutex for reads, inserts and deletes, and the TypeScript blueprint has no lock because it runs on a single thread.</li>
+            <li><strong>Read-Write Locking</strong>: The Java <code>Table</code> guards its rows, schema and indexes with a <Link prefetch={false} href="/machine-coding/design-patterns/readwritelock" className="content-internal-link">Read-Write Lock</Link>. <code>select</code> and <code>getRawRows</code> take the read lock so queries run in parallel, while <code>addColumn</code>, <code>insert</code>, <code>delete</code> and <code>restoreRows</code> take the write lock, so a delete never interleaves with an insert or a select. <code>restoreRows</code> builds the restored state and swaps it in while it holds the write lock, so readers never see a half filled table. The Python <code>Table</code> uses one reentrant mutex for reads, inserts and deletes, and the TypeScript blueprint has no lock because it runs on a single thread.</li>
             <li><strong>Snapshots Are For Rollback, Not Isolation</strong>: A transaction writes straight to the live tables and keeps its snapshot only to undo those writes. Another thread can therefore read uncommitted rows, and a rollback also overwrites whatever other threads changed after <code>begin</code>. Real isolation would need versioned rows or a lock held for the whole transaction.</li>
           </ul>
         </div>

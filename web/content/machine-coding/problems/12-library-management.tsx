@@ -128,7 +128,16 @@ class Member {
     public String getId() { return id; }
     public synchronized List<Loan> getActiveLoans() { return new ArrayList<>(activeLoans); }
     public synchronized void addLoan(Loan loan) { activeLoans.add(loan); }
-    public synchronized void removeLoan(Loan loan) { activeLoans.remove(loan); }
+    // Finds and removes the loan in one atomic step. Returns null if already taken.
+    public synchronized Loan takeLoan(String isbn) {
+        for (Loan l : activeLoans) {
+            if (l.getBookIsbn().equals(isbn)) {
+                activeLoans.remove(l);
+                return l;
+            }
+        }
+        return null;
+    }
     public synchronized double getUnpaidFines() { return unpaidFines; }
     public synchronized void addFine(double amount) { unpaidFines += amount; }
 }
@@ -191,15 +200,8 @@ class LibraryService {
         Member member = members.get(memberId);
         if (book == null || member == null) return;
 
-        Loan targetLoan = null;
-        for (Loan l : member.getActiveLoans()) {
-            if (l.getBookIsbn().equals(isbn)) {
-                targetLoan = l;
-                break;
-            }
-        }
-
-        if (targetLoan == null) return;
+        Loan targetLoan = member.takeLoan(isbn);
+        if (targetLoan == null) return; // second return is a no-op
 
         targetLoan.setReturnDate(returnTimeOverride);
         double fine = targetLoan.calculateFine(returnTimeOverride, penaltyStrategy);
@@ -209,8 +211,6 @@ class LibraryService {
         } else {
             System.out.println("Book returned in time. No fine.");
         }
-
-        member.removeLoan(targetLoan);
 
         synchronized (book) {
             if (book.hasReservations()) {
@@ -246,7 +246,8 @@ public class LibraryDriver {
         long now = System.currentTimeMillis();
         long eightDaysLater = now + (22L * 24 * 60 * 60 * 1000); // 14 days due + 8 days late
         library.returnBook("MEM-1", "ISBN-11", eightDaysLater);
-        System.out.println("Alice unpaid fines: $" + m1.getUnpaidFines()); // 5 * 2 + 3 * 4 = $22.0
+        library.returnBook("MEM-1", "ISBN-11", eightDaysLater); // duplicate return is a no-op
+        System.out.println("Alice unpaid fines: $" + m1.getUnpaidFines()); // 5 * 2 + 3 * 4 = $22.0, charged once
     }
 }`;
 
@@ -335,8 +336,11 @@ export class Member {
   constructor(public readonly id: string, public readonly name: string) {}
 
   public addLoan(loan: Loan): void { this.activeLoans.push(loan); }
-  public removeLoan(loan: Loan): void {
-    this.activeLoans = this.activeLoans.filter((l) => l.bookIsbn !== loan.bookIsbn);
+  // Finds and removes the loan in one step. Returns undefined if already taken.
+  public takeLoan(isbn: string): Loan | undefined {
+    const idx = this.activeLoans.findIndex((l) => l.bookIsbn === isbn);
+    if (idx < 0) return undefined;
+    return this.activeLoans.splice(idx, 1)[0];
   }
 }
 
@@ -393,14 +397,12 @@ export class LibraryService {
     const member = this.members.get(memberId);
     if (!book || !member) return;
 
-    const loan = member.activeLoans.find((l) => l.bookIsbn === isbn);
-    if (!loan) return;
+    const loan = member.takeLoan(isbn);
+    if (!loan) return; // second return is a no-op
 
     loan.returnDate = returnTimeOverride;
     const fine = loan.calculateFine(returnTimeOverride, this.penaltyStrategy);
     member.unpaidFines += fine;
-
-    member.removeLoan(loan);
 
     if (book.hasReservations()) {
       book.status = BookStatus.RESERVED;
@@ -431,6 +433,8 @@ export function runDriver(): void {
 
   const overdueTime = Date.now() + 22 * 24 * 60 * 60 * 1000; // 8 days overdue
   service.returnBook("M-101", "978-0134494166", overdueTime);
+  service.returnBook("M-101", "978-0134494166", overdueTime); // duplicate return is a no-op
+  console.log("Alice fines charged once: $" + member.unpaidFines);
 }
 
 
@@ -535,9 +539,14 @@ class Member:
         with self._lock:
             self.unpaid_fines += amount
 
-    def remove_loan(self, loan: Loan):
+    def take_loan(self, isbn: str):
+        # Finds and removes the loan atomically. Returns None if already taken.
         with self._lock:
-            self.active_loans = [l for l in self.active_loans if l.book_isbn != loan.book_isbn]
+            for l in self.active_loans:
+                if l.book_isbn == isbn:
+                    self.active_loans.remove(l)
+                    return l
+            return None
 
 class LibraryService:
     def __init__(self, penalty_strategy: PenaltyStrategy):
@@ -593,19 +602,13 @@ class LibraryService:
         if not book or not member:
             return
 
-        target_loan = None
-        for l in member.active_loans:
-            if l.book_isbn == isbn:
-                target_loan = l
-                break
-
+        target_loan = member.take_loan(isbn)
         if not target_loan:
-            return
+            return  # second return is a no-op
 
         target_loan.return_date = return_time_override
         fine = target_loan.calculate_fine(return_time_override, self.penalty_strategy)
         member.add_fine(fine)
-        member.remove_loan(target_loan)
 
         with book._lock:
             if book.has_reservations():
@@ -634,6 +637,7 @@ if __name__ == "__main__":
     eight_days_late = now_ms + (22 * 24 * 60 * 60 * 1000)
 
     library.return_book("MEM-1", "ISBN-11", eight_days_late)
+    library.return_book("MEM-1", "ISBN-11", eight_days_late)  # duplicate return is a no-op
     print(f"Alice fine outstanding: \${m1.unpaid_fines}")
 `;
 
@@ -681,8 +685,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "Spot a race in returnBook(). What happens if the same return is submitted twice at once?",
-        answer: "returnBook() takes a snapshot from member.getActiveLoans() and finds the loan outside any lock, so two concurrent calls can both find the same Loan. Both then call member.addFine(), so the fine is charged twice, and removeLoan() runs twice. Fix it by making the find and removeLoan() one atomic step on Member that returns the Loan or null, and only the caller that gets it continues to the fine and the book status update.",
+        question: "The same return is submitted twice at once. Why is the fine charged only once, and what is still not covered?",
+        answer: "returnBook() calls member.takeLoan(isbn), a synchronized method that finds and removes the Loan in one atomic step. Only the caller that gets the Loan continues to addFine() and the book status update. The second caller gets null and returns, so it is a no-op. What remains is that the take and the fine are two steps, so a crash between them would lose the fine.",
         level: "staff",
       },
       {
@@ -765,7 +769,7 @@ Library Management System  ·  UML Class Diagram
   │ - status: BookStatus                 │          │ - unpaidFines: double      │                            ┊
   │ - reservationQueue: Queue<String>    │          ├────────────────────────────┤                            ┊
   ├──────────────────────────────────────┤          │ + addLoan(l): void         │                            ┊
-  │ + reserveMember(id): void  «sync»    │          │ + addFine(amt): void       │                            ┊
+  │ + reserveMember(id): void  «sync»    │          │ + takeLoan(isbn): Loan     │                            ┊
   │ + claimReservation(id): bool «sync»  │          └──────────────┬─────────────┘                            ┊
   └──────────────────────────────────────┘                         │                                          ┊
                                                                    │                                          ┊
@@ -857,7 +861,7 @@ Library Management System  ·  UML Class Diagram
             When a loaned book is wanted by others, each requester joins a first-in-first-out queue on that book. On return, if anyone is waiting, the book moves to RESERVED and the head of the queue gets the right to check it out next, which prevents a popular title from being grabbed by whoever arrives first. A member who is not at the head cannot check the book out and the queue is left untouched. Only when the queue is empty does the book fall back to AVAILABLE.
           </p>
           <ol>
-            <li>On return, set the loan&rsquo;s return date and ask its strategy for the fine, then add it to the member&rsquo;s balance.</li>
+            <li>On return, atomically take the loan from the member, so a duplicate return finds nothing and does nothing. Then set the return date, ask the strategy for the fine, and add it to the member&rsquo;s balance.</li>
             <li>If the book has reservations, mark it RESERVED and hold it for the queue head, otherwise mark it AVAILABLE.</li>
             <li>Block a member&rsquo;s new checkouts while unpaid fines exceed the configured limit.</li>
           </ol>
@@ -896,6 +900,7 @@ Library Management System  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Fine-Grained Monitor Locks</strong>: Wrap the status check and the reservation claim in a synchronized block (Java) or a per-book lock (Python) so operations on different books run in parallel. The TypeScript version relies on the single-threaded event loop, and the Python <code>RLock</code> mirrors Java&rsquo;s reentrant monitor.</li>
+            <li><strong>Atomic Loan Removal</strong>: <code>Member.takeLoan</code> finds and removes the loan under the member lock, so a double return charges the fine once and the second call is a no-op.</li>
             <li><strong>Concurrent Collections</strong>: House system directories in thread-safe <code>ConcurrentHashMap</code> so concurrent registrations are safe.</li>
           </ul>
         </div>

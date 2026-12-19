@@ -250,13 +250,18 @@ class NotificationService {
                     continue;
                 }
 
-                ChannelType targeted = routingStrategy.route(n);
-                NotificationChannel channel = ChannelFactory.getChannel(targeted);
-                
-                boolean success = channel.send(n);
+                boolean success = false;
+                try {
+                    ChannelType targeted = routingStrategy.route(n);
+                    NotificationChannel channel = ChannelFactory.getChannel(targeted);
+                    success = channel != null && channel.send(n);
+                } catch (RuntimeException e) {
+                    System.out.println("[Service] Delivery error for " + n.getId() + ": " + e.getMessage());
+                }
                 if (!success) {
                     System.out.println("[Service] Delivery failed for: " + n.getId() + ". Sending to DLQ.");
                     deadLetterQueue.add(n);
+                    idempotencyStore.remove(n.getId()); // allow a resubmit of a message that was never delivered
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -264,6 +269,8 @@ class NotificationService {
             }
         }
     }
+
+    public int deadLetterCount() { return deadLetterQueue.size(); }
 
     public void shutdown() {
         running = false;
@@ -294,6 +301,16 @@ public class Main {
 
         Thread.sleep(1000);
         service.shutdown();
+
+        // A routing failure goes to the DLQ without killing the worker, and the id is cleared for a resubmit.
+        NotificationService flaky = new NotificationService(n -> { throw new IllegalStateException("no route"); });
+        SendableNotification bad = new SimpleNotification("MSG-BAD", "+15550100", "Will fail", ChannelType.SMS, Priority.NORMAL);
+        flaky.submitNotification(bad);
+        Thread.sleep(300);
+        System.out.println("Resubmit after DLQ accepted: " + flaky.submitNotification(bad));
+        Thread.sleep(300);
+        System.out.println("Worker alive, DLQ size: " + flaky.deadLetterCount());
+        flaky.shutdown();
     }
 }
 `;
@@ -473,6 +490,8 @@ export class NotificationService {
     return true;
   }
 
+  public deadLetterCount(): number { return this.deadLetterQueue.length; }
+
   // Graceful shutdown stops the background worker so the service can be torn down cleanly.
   public shutdown(): void {
     this.running = false;
@@ -484,12 +503,18 @@ export class NotificationService {
         const n = this.queue[0];
         if (this.rateLimiter.tryAcquire()) {
           this.queue.shift();
-          const targetChannel = this.routingStrategy.route(n);
-          const channel = ChannelFactory.getChannel(targetChannel);
-          const success = channel.send(n);
+          let success = false;
+          try {
+            const targetChannel = this.routingStrategy.route(n);
+            const channel = ChannelFactory.getChannel(targetChannel);
+            success = !!channel && channel.send(n);
+          } catch (e) {
+            console.log(\`[Service] Delivery error for \${n.id}: \${(e as Error).message}\`);
+          }
           if (!success) {
             console.log(\`[Service] Dispatch failed for \${n.id}, sending to DLQ\`);
             this.deadLetterQueue.push(n);
+            this.idempotencyStore.delete(n.id); // allow a resubmit of a message that was never delivered
           }
         } else {
           await new Promise((resolve) => setTimeout(resolve, 100));
@@ -522,6 +547,18 @@ export function runDriver(): void {
 
   // Let the worker drain the queue, then stop it so the process exits cleanly.
   setTimeout(() => service.shutdown(), 300);
+
+  // A routing failure goes to the DLQ without killing the worker, and the id is cleared for a resubmit.
+  const flaky = new NotificationService({ route: () => { throw new Error("no route"); } });
+  const bad = new SimpleNotification("TS-MSG-BAD", "+18880100", "Will fail", ChannelType.SMS, Priority.NORMAL);
+  flaky.submitNotification(bad);
+  setTimeout(() => {
+    console.log("Resubmit after DLQ accepted: " + flaky.submitNotification(bad));
+    setTimeout(() => {
+      console.log("Worker alive, DLQ size: " + flaky.deadLetterCount());
+      flaky.shutdown();
+    }, 300);
+  }, 300);
 }
 
 
@@ -714,18 +751,31 @@ class NotificationService:
                     if self.rate_limiter.try_acquire():
                         n = self.queue.pop(0)
             if n:
-                target_channel = self.routing_strategy.route(n)
-                channel = ChannelFactory.get_channel(target_channel)
-                success = channel.send(n)
+                success = False
+                try:
+                    target_channel = self.routing_strategy.route(n)
+                    channel = ChannelFactory.get_channel(target_channel)
+                    success = channel.send(n)
+                except Exception as e:
+                    print(f"[Service] Delivery error for {n.get_id()}: {e}")
                 if not success:
                     print(f"[Service] Delivery failed for {n.get_id()}. Sending to DLQ.")
                     with self._lock:
                         self.dlq.append(n)
+                        self.idempotency_store.discard(n.get_id())  # allow a resubmit of a message that was never delivered
             else:
                 time.sleep(0.05)
 
+    def dead_letter_count(self) -> int:
+        with self._lock:
+            return len(self.dlq)
+
     def shutdown(self):
         self.running = False
+
+class FlakyRouting(RoutingStrategy):
+    def route(self, n: SendableNotification) -> ChannelType:
+        raise RuntimeError("no route")
 
 if __name__ == "__main__":
     # Each adapter wraps one vendor SDK behind the common NotificationChannel interface.
@@ -742,6 +792,16 @@ if __name__ == "__main__":
     service.submit_notification(enriched)
     time.sleep(1)
     service.shutdown()
+
+    # A routing failure goes to the DLQ without killing the worker, and the id is cleared for a resubmit.
+    flaky = NotificationService(FlakyRouting())
+    bad = SimpleNotification("PY-MSG-BAD", "+14440100", "Will fail", ChannelType.SMS, Priority.NORMAL)
+    flaky.submit_notification(bad)
+    time.sleep(0.3)
+    print(f"Resubmit after DLQ accepted: {flaky.submit_notification(bad)}")
+    time.sleep(0.3)
+    print(f"Worker alive, DLQ size: {flaky.dead_letter_count()}")
+    flaky.shutdown()
 `;
 
 export const content: ProblemContent = {
@@ -776,12 +836,12 @@ export const content: ProblemContent = {
     probes: [
       {
         question: "Product wants a WhatsApp channel. What do you add and what stays untouched?",
-        answer: "Add WHATSAPP to ChannelType, write a WhatsAppAdapter that implements NotificationChannel and wraps the vendor client, and call ChannelFactory.register once at startup. NotificationService, TokenBucketRateLimiter and the decorators stay as they are, and a routing strategy only changes if it should pick the new channel. The failure mode is forgetting the register call, because ChannelFactory.getChannel then returns null and the worker hits a NullPointerException.",
+        answer: "Add WHATSAPP to ChannelType, write a WhatsAppAdapter that implements NotificationChannel and wraps the vendor client, and call ChannelFactory.register once at startup. NotificationService, TokenBucketRateLimiter and the decorators stay as they are, and a routing strategy only changes if it should pick the new channel. The failure mode is forgetting the register call, because ChannelFactory.getChannel then returns null, and processQueue treats that as a failed delivery and parks the message on the dead letter queue.",
         level: "senior",
       },
       {
-        question: "What happens to a worker thread when a vendor client throws or a channel is missing?",
-        answer: "processQueue only catches InterruptedException. An unchecked exception from channel.send, or a null channel from ChannelFactory, escapes the loop and ends that worker, and the executor does not restart it. The notification in hand is lost, not sent to the dead letter queue. Wrap the send in a try catch that treats exceptions as failures and adds to deadLetterQueue, and check for a null channel explicitly.",
+        question: "What happens to a worker thread when a vendor client throws or a channel is missing, and what is still imperfect?",
+        answer: "processQueue wraps the routing, the ChannelFactory lookup and channel.send in a try catch for RuntimeException, and checks for a null channel. Either problem counts as a failed delivery, so the message goes to deadLetterQueue and the worker keeps polling. Before that fix the exception escaped the loop and ended the worker. The remaining gap is that a retryable vendor timeout and a permanent error land in the same queue.",
         level: "senior",
       },
       {
@@ -796,7 +856,7 @@ export const content: ProblemContent = {
       },
       {
         question: "A send fails and goes to the dead letter queue. Can the caller resubmit it?",
-        answer: "Not as written. submitNotification calls idempotencyStore.add on the id before delivery, and nothing ever removes the id, so a resubmit of the same id is rejected as a duplicate even though delivery never happened. Remove the id when the message lands on deadLetterQueue, or store a state per id such as QUEUED, SENT or FAILED and only reject QUEUED and SENT. The set also grows without bound, so it needs a TTL.",
+        answer: "Yes. submitNotification calls idempotencyStore.add on the id before delivery, and processQueue now removes that id when the message lands on deadLetterQueue, so a resubmit is accepted. The cost is that a duplicate submitted while the first copy is still on the dead letter queue is also accepted. A state per id such as QUEUED, SENT or FAILED would reject QUEUED and SENT only. Successful ids are never removed, so the set grows without bound and needs a TTL.",
         level: "staff",
       },
       {
@@ -1021,7 +1081,7 @@ Notification Service  ·  UML Class Diagram
                 <li>Check gateway Rate Limiter. If exhausted, push notification back to queue with transient delay.</li>
                 <li>Evaluate <code>RoutingStrategy</code> to pick target channel.</li>
                 <li>Acquire the registered channel adapter using <code>ChannelFactory</code>.</li>
-                <li>Deliver the message through the adapter, which calls its vendor client. If the adapter returns false, log and append to Dead Letter Queue (DLQ).</li>
+                <li>Deliver the message through the adapter, which calls its vendor client. If the adapter returns false, throws, or the channel is missing, log, append to the Dead Letter Queue (DLQ) and remove the id from the idempotency store so a resubmit is accepted.</li>
               </ol>
             </li>
           </ol>

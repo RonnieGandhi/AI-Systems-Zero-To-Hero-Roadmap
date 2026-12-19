@@ -103,8 +103,10 @@ class Trip {
     public void addObserver(TripObserver observer) { observers.add(observer); }
 
     public synchronized boolean transitionTo(TripStatus next) {
-        // Enforce basic trip flow constraints
-        if (this.status == TripStatus.COMPLETED || this.status == TripStatus.CANCELLED) {
+        // Only the legal edges: REQUESTED to ONGOING or CANCELLED, ONGOING to COMPLETED or CANCELLED
+        boolean legal = (status == TripStatus.REQUESTED && (next == TripStatus.ONGOING || next == TripStatus.CANCELLED))
+                || (status == TripStatus.ONGOING && (next == TripStatus.COMPLETED || next == TripStatus.CANCELLED));
+        if (!legal) {
             return false;
         }
         this.status = next;
@@ -200,9 +202,23 @@ class CabSharingService {
         Trip trip = activeTrips.get(tripId);
         if (trip != null && trip.transitionTo(TripStatus.COMPLETED)) {
             trip.getDriver().compareAndSetStatus(DriverStatus.ON_TRIP, DriverStatus.AVAILABLE);
+            activeTrips.remove(tripId); // prune finished trips
             System.out.println("[Service] Trip " + tripId + " successfully completed.");
         }
     }
+
+    public boolean cancelTrip(String tripId) {
+        Trip trip = activeTrips.get(tripId);
+        if (trip != null && trip.transitionTo(TripStatus.CANCELLED)) {
+            trip.getDriver().compareAndSetStatus(DriverStatus.ON_TRIP, DriverStatus.AVAILABLE);
+            activeTrips.remove(tripId);
+            System.out.println("[Service] Trip " + tripId + " cancelled, driver released.");
+            return true;
+        }
+        return false;
+    }
+
+    public int getActiveTripCount() { return activeTrips.size(); }
 }
 
 public class Main {
@@ -228,6 +244,11 @@ public class Main {
         System.out.println("\\n--- Requesting Ride under Low Demand (Standard Mode) ---");
         service.setPricingStrategy(new StandardPricingStrategy());
         Trip trip2 = service.requestRide("RIDER-B", riderPickup, riderDrop, 1);
+
+        System.out.println("\\n--- Cancel prunes the trip and frees the driver ---");
+        System.out.println("Cancelled: " + service.cancelTrip(trip2.getId()));
+        System.out.println("Cancel again: " + service.cancelTrip(trip2.getId())); // false, already pruned
+        System.out.println("Active trips: " + service.getActiveTripCount() + ", available drivers: " + service.getAvailableDriversCount());
     }
 }
 `;
@@ -300,7 +321,11 @@ export class Trip {
   }
 
   public transitionTo(next: TripStatus): boolean {
-    if (this.status === TripStatus.COMPLETED || this.status === TripStatus.CANCELLED) {
+    // Only the legal edges: REQUESTED to ONGOING or CANCELLED, ONGOING to COMPLETED or CANCELLED
+    const legal =
+      (this.status === TripStatus.REQUESTED && (next === TripStatus.ONGOING || next === TripStatus.CANCELLED)) ||
+      (this.status === TripStatus.ONGOING && (next === TripStatus.COMPLETED || next === TripStatus.CANCELLED));
+    if (!legal) {
       return false;
     }
     this.status = next;
@@ -381,7 +406,22 @@ export class CabSharingService {
     const trip = this.activeTrips.get(tripId);
     if (trip && trip.transitionTo(TripStatus.COMPLETED)) {
       trip.driver.release();
+      this.activeTrips.delete(tripId); // prune finished trips
     }
+  }
+
+  public cancelTrip(tripId: string): boolean {
+    const trip = this.activeTrips.get(tripId);
+    if (trip && trip.transitionTo(TripStatus.CANCELLED)) {
+      trip.driver.release();
+      this.activeTrips.delete(tripId);
+      return true;
+    }
+    return false;
+  }
+
+  public getActiveTripCount(): number {
+    return this.activeTrips.size;
   }
 }
 
@@ -396,6 +436,13 @@ export function runDriver(): void {
   if (trip) {
     service.completeTrip(trip.id);
   }
+
+  const trip2 = service.requestRide("RIDER-TS2", new Location(1.2, 1.2), new Location(8.0, 8.0), 1);
+  if (trip2) {
+    console.log("Cancelled: " + service.cancelTrip(trip2.id));
+    console.log("Cancel again: " + service.cancelTrip(trip2.id)); // false, already pruned
+  }
+  console.log("Active trips: " + service.getActiveTripCount());
 }
 
 
@@ -475,7 +522,12 @@ class Trip:
 
     def transition_to(self, next_status: TripStatus) -> bool:
         with self._lock:
-            if self.status in (TripStatus.COMPLETED, TripStatus.CANCELLED):
+            # Only the legal edges: REQUESTED to ONGOING or CANCELLED, ONGOING to COMPLETED or CANCELLED
+            legal = (
+                (self.status == TripStatus.REQUESTED and next_status in (TripStatus.ONGOING, TripStatus.CANCELLED))
+                or (self.status == TripStatus.ONGOING and next_status in (TripStatus.COMPLETED, TripStatus.CANCELLED))
+            )
+            if not legal:
                 return False
             self.status = next_status
             for obs in self.observers:
@@ -545,6 +597,22 @@ class CabSharingService:
             trip = self.active_trips.get(trip_id)
         if trip and trip.transition_to(TripStatus.COMPLETED):
             trip.driver.release()
+            with self._lock:
+                self.active_trips.pop(trip_id, None)  # prune finished trips
+
+    def cancel_trip(self, trip_id: str) -> bool:
+        with self._lock:
+            trip = self.active_trips.get(trip_id)
+        if trip and trip.transition_to(TripStatus.CANCELLED):
+            trip.driver.release()
+            with self._lock:
+                self.active_trips.pop(trip_id, None)
+            return True
+        return False
+
+    def active_trip_count(self) -> int:
+        with self._lock:
+            return len(self.active_trips)
 
 if __name__ == "__main__":
     service = CabSharingService(SurgePricingStrategy())
@@ -553,6 +621,12 @@ if __name__ == "__main__":
     trip = service.request_ride("RIDER-A", Location(1.2, 1.2), Location(8.0, 8.0), 10)
     if trip:
         service.complete_trip(trip.id)
+
+    trip2 = service.request_ride("RIDER-B", Location(1.2, 1.2), Location(8.0, 8.0), 1)
+    if trip2:
+        print("Cancelled:", service.cancel_trip(trip2.id))
+        print("Cancel again:", service.cancel_trip(trip2.id))  # False, already pruned
+    print("Active trips:", service.active_trip_count())
 `;
 
 export const content: ProblemContent = {
@@ -594,13 +668,13 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "Add a cancel path. Which classes change and what can leak?",
-        answer: "Add CabSharingService.cancelTrip that calls Trip.transitionTo(CANCELLED). If that returns true it runs compareAndSetStatus(ON_TRIP, AVAILABLE) on the Driver, the same way completeTrip does. The leak risk is cancelling through Trip directly, since transitionTo alone never frees the driver, who then stays ON_TRIP forever. Also activeTrips is never pruned on complete or cancel, so remove the entry in both paths.",
+        question: "CabSharingService.cancelTrip exists now. What can still leak, and what stops a double cancel?",
+        answer: "cancelTrip calls Trip.transitionTo(CANCELLED) and, only when that returns true, runs compareAndSetStatus(ON_TRIP, AVAILABLE) on the Driver and removes the entry from activeTrips. A second cancel finds no trip and returns false. The leak risk is calling Trip.transitionTo directly from outside, because transitionTo alone never frees the driver, who then stays ON_TRIP. Keep Trip mutation behind the service, or have the Trip notify the service on a terminal move.",
         level: "senior",
       },
       {
-        question: "Trip.transitionTo only blocks moves out of COMPLETED or CANCELLED. What is wrong with that?",
-        answer: "It allows REQUESTED straight to COMPLETED, or ONGOING back to REQUESTED, because any non terminal state accepts any next value. The synchronized keyword makes each call atomic, and a double completeTrip is safe since the second call sees COMPLETED and returns false, so the driver is released once. But the legal graph is not enforced. Move the rules into a small allowed next table or state classes, as TaskState does in the task planner.",
+        question: "Trip.transitionTo now checks the legal edges inline. When would you move that into a table or state classes?",
+        answer: "transitionTo accepts REQUESTED to ONGOING or CANCELLED and ONGOING to COMPLETED or CANCELLED, so REQUESTED straight to COMPLETED and any move back are rejected. The synchronized keyword makes each call atomic, so a double completeTrip is safe and the driver is released once. An inline boolean is fine for four statuses. Once a status like ARRIVED or PAUSED joins, move the edges into an allowed next table or state classes, as TaskState does in the task planner.",
         level: "senior",
       },
       {
@@ -636,7 +710,7 @@ export const content: ProblemContent = {
               <li><strong>Dynamic Pricing Models (Strategy Pattern)</strong>: Implement surge factors or standard pricing calculated dynamically from supply/demand levels.</li>
               <li><strong>Observer Trip Lifecycle Notifications</strong>: Publish live state changes to both Rider client apps and Driver terminals.</li>
               <li><strong>Atomic Driver Status CAS flips</strong>: Flip driver availability flags atomically using compare-and-swap logic.</li>
-              <li><strong>Trip Lifecycle tracking</strong>: Manage ride workflows with the Requested, Ongoing, Completed and Cancelled statuses. The blueprint drives a trip through Ongoing and Completed, and terminal trips reject further transitions. A cancel path is an extension.</li>
+              <li><strong>Trip Lifecycle tracking</strong>: Manage ride workflows with the Requested, Ongoing, Completed and Cancelled statuses. The blueprint drives a trip through Ongoing and Completed, and a trip can be cancelled from Requested or Ongoing. Only the legal edges are accepted, so terminal trips reject further transitions.</li>
             </ul>
           </section>
           <section>
@@ -669,6 +743,7 @@ Cab Sharing (Uber-lite)  ·  UML Class Diagram
                                                      ├─────────────────────────────────────────────────────┤
                                                      │ + requestRide(riderId, pickup, drop, demand): Trip  │
                                                      │ + completeTrip(tripId): void                        │
+                                                     │ + cancelTrip(tripId): boolean                       │
                                                      │ + setPricingStrategy(s): void                       │
                                                      └──────────────────────────┬──────────────────────────┘
                                                                                 │
@@ -791,7 +866,8 @@ Cab Sharing (Uber-lite)  ·  UML Class Diagram
             </li>
             <li>Calculate the fare with the active pricing strategy, passing the demand and the available driver count.</li>
             <li>Create the <code>Trip</code>, subscribe the notifier observers, move it to ONGOING and return it to the rider.</li>
-            <li><code>completeTrip(tripId)</code> moves the trip to COMPLETED and swaps the driver from ON_TRIP back to AVAILABLE.</li>
+            <li><code>completeTrip(tripId)</code> moves the trip to COMPLETED, swaps the driver from ON_TRIP back to AVAILABLE and removes the trip from <code>activeTrips</code>.</li>
+            <li><code>cancelTrip(tripId)</code> does the same through CANCELLED, so a second cancel or complete finds no trip and does nothing.</li>
           </ol>
         </div>
       ),
@@ -808,7 +884,7 @@ Cab Sharing (Uber-lite)  ·  UML Class Diagram
           <ul>
             <li><strong>Atomic driver status</strong>: In Java, <code>Driver.status</code> is an <code>AtomicReference</code> and <code>compareAndSetStatus(AVAILABLE, ON_TRIP)</code> succeeds for exactly one caller, so no lock guards the driver list. The driver list is a <code>CopyOnWriteArrayList</code> and active trips live in a <code>ConcurrentHashMap</code>.</li>
             <li><strong>Visible locations</strong>: Driver location is <code>volatile</code>, so updates are seen immediately by the matching scan.</li>
-            <li><strong>Per-trip transitions</strong>: <code>Trip.transitionTo</code> is <code>synchronized</code> in Java and lock-guarded in Python, so a trip cannot be completed twice and release the driver twice.</li>
+            <li><strong>Per-trip transitions</strong>: <code>Trip.transitionTo</code> is <code>synchronized</code> in Java and lock-guarded in Python, so a trip cannot be completed twice and release the driver twice. Both finish paths prune <code>activeTrips</code>, so the map only holds live trips.</li>
             <li><strong>Other blueprints</strong>: Python guards the driver claim with a per-driver lock and also holds one service lock across the whole <code>request_ride</code> scan and claim, which serialises requests. TypeScript is single-threaded and needs no lock.</li>
           </ul>
         </div>

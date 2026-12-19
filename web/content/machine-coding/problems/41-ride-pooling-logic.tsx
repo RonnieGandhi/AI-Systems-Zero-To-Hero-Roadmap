@@ -166,6 +166,13 @@ class PooledRoute {
         return false;
     }
 
+    // Drops both stops of a rider. Removing stops can only shorten the others' trips, so no detour limit is broken.
+    public boolean cancelRider(String riderId) {
+        if (riderRequests.remove(riderId) == null) return false;
+        stops.removeIf(stop -> stop.getRiderId().equals(riderId));
+        return true;
+    }
+
     private boolean isValidRoute(List<Stop> routeStops, RideRequest newReq) {
         int currentRiders = 0;
         // Verify capacity is never violated
@@ -248,6 +255,18 @@ class RideMatchingManager {
         }
     }
 
+    public boolean cancelRider(String riderId) {
+        lock.lock();
+        try {
+            for (PooledRoute route : activeRoutes) {
+                if (route.cancelRider(riderId)) return true;
+            }
+            return false;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     public List<PooledRoute> getActiveRoutes() {
         return activeRoutes;
     }
@@ -280,6 +299,10 @@ public class Main {
         for (Map.Entry<String, Double> entry : splits.entrySet()) {
             System.out.println("Rider " + entry.getKey() + " Fare: $" + String.format("%.2f", entry.getValue()));
         }
+
+        // 4. Cancel a rider: both of their stops leave the route.
+        System.out.println("\\n--- Cancelling rider R-2 ---");
+        System.out.println("Cancel R-2: " + (manager.cancelRider("R-2") ? "CANCELLED" : "NOT FOUND") + ", stops left: " + route.getStops().size());
     }
 }
 `;
@@ -415,6 +438,15 @@ export class PooledRoute {
     return false;
   }
 
+  // Drops both stops of a rider. Removing stops can only shorten the others' trips, so no detour limit is broken.
+  public cancelRider(riderId: string): boolean {
+    if (!this.riderRequests.delete(riderId)) return false;
+    for (let i = this.stops.length - 1; i >= 0; i--) {
+      if (this.stops[i].riderId === riderId) this.stops.splice(i, 1);
+    }
+    return true;
+  }
+
   private isValidRoute(routeStops: Stop[], newReq: RideRequest): boolean {
     let currentRiders = 0;
     for (const stop of routeStops) {
@@ -492,6 +524,9 @@ export function runDriver(): void {
   splits.forEach((fare, riderId) => {
     console.log("Rider " + riderId + " Fare: $" + fare.toFixed(2));
   });
+
+  console.log("\\n--- Cancelling rider R-2 ---");
+  console.log("Cancel R-2: " + (route.cancelRider("R-2") ? "CANCELLED" : "NOT FOUND") + ", stops left: " + route.getStops().length);
 }
 
 runDriver();
@@ -608,6 +643,14 @@ class PooledRoute:
                 return True
             return False
 
+    def cancel_rider(self, rider_id: str) -> bool:
+        # Drops both stops of a rider. Removing stops can only shorten the others' trips, so no detour limit is broken.
+        with self._lock:
+            if self.rider_requests.pop(rider_id, None) is None:
+                return False
+            self.stops = [stop for stop in self.stops if stop.rider_id != rider_id]
+            return True
+
     def _is_valid_route(self, route_stops: List[Stop], new_req: RideRequest) -> bool:
         current_riders = 0
         for stop in route_stops:
@@ -674,6 +717,10 @@ class RideMatchingManager:
                     return True
             return False
 
+    def cancel_rider(self, rider_id: str) -> bool:
+        with self._lock:
+            return any(route.cancel_rider(rider_id) for route in self.active_routes)
+
     def get_active_routes(self) -> List[PooledRoute]:
         with self._lock:
             return list(self.active_routes)
@@ -701,6 +748,11 @@ if __name__ == "__main__":
     splits = split_strategy.calculate_fare_splits(route, 2.5) # $2.5 per unit distance
     for rider_id, fare in splits.items():
         print(f"Rider {rider_id} Fare: \${fare:.2f}")
+
+    # 4. Cancel a rider: both of their stops leave the route.
+    print("\\n--- Cancelling rider R-2 ---")
+    cancelled = manager.cancel_rider("R-2")
+    print(f"Cancel R-2: {'CANCELLED' if cancelled else 'NOT FOUND'}, stops left: {len(route.get_stops())}")
 `;
 
 export const content: ProblemContent = {
@@ -766,8 +818,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "A rider cancels after matching, or the route runs live. What breaks in this model?",
-        answer: "PooledRoute only grows. There is no remove method, so a cancel needs to delete both Stop objects and the entry in riderRequests, then re check nothing else. Removing stops only shortens other riders' trips, so detour limits still hold. But a route in progress needs a cursor for the stops already served, otherwise tryInsertRider could insert a pickup behind the car. I would add a current index and start the loops there.",
+        question: "A rider cancels after matching, or the route runs live. What does cancelRider cover and what breaks?",
+        answer: "PooledRoute.cancelRider deletes both Stop objects and the entry in riderRequests, and RideMatchingManager.cancelRider calls it under the manager lock. Removing stops only shortens other riders' trips, so detour limits still hold with no re check. It cannot tell a rider already on board, and a route in progress needs a cursor for the stops already served, otherwise tryInsertRider could insert a pickup behind the car. I would add a current index and start the loops there.",
         level: "staff",
       },
     ],
@@ -831,6 +883,7 @@ Ride Pooling Logic  ·  UML Class Diagram
   │ - riderRequests: Map<String, RideRequest>                │
   ├──────────────────────────────────────────────────────────┤
   │ + tryInsertRider(req): boolean  «AHA optimal insertion»  │
+  │ + cancelRider(riderId): boolean                          │
   │ - isValidRoute(stops, req): boolean  «capacity+detour»   │
   │ - calculateTravelDistances(stops)                        │
   └─────────────────────────────┬────────────────────────────┘

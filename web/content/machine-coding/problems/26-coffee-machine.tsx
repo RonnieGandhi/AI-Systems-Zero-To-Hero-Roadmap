@@ -71,6 +71,7 @@ interface CoffeeMachineState {
     void selectBeverage(CoffeeMachine machine, Beverage beverage);
     void insertCoin(CoffeeMachine machine, double amount);
     void brew(CoffeeMachine machine);
+    void cancel(CoffeeMachine machine);
 }
 
 class IdleState implements CoffeeMachineState {
@@ -87,6 +88,10 @@ class IdleState implements CoffeeMachineState {
     @Override
     public void brew(CoffeeMachine machine) {
         System.out.println("Select a beverage and insert coins first.");
+    }
+    @Override
+    public void cancel(CoffeeMachine machine) {
+        System.out.println("Nothing to cancel.");
     }
 }
 
@@ -108,6 +113,13 @@ class PaymentPendingState implements CoffeeMachineState {
     @Override
     public void brew(CoffeeMachine machine) {
         System.out.println("Payment incomplete.");
+    }
+    @Override
+    public void cancel(CoffeeMachine machine) {
+        System.out.println(String.format("Cancelled. Refunding: $%.2f", machine.getInsertedCash()));
+        machine.resetCash();
+        machine.setSelectedBeverage(null);
+        machine.setState(new IdleState());
     }
 }
 
@@ -134,10 +146,15 @@ class BrewingState implements CoffeeMachineState {
             machine.setState(new IdleState());
             System.out.println("Enjoy your premium coffee!");
         } else {
-            System.out.println("Insufficient ingredients! Refunding cash...");
+            System.out.println(String.format("Insufficient ingredients! Refunding: $%.2f", machine.getInsertedCash()));
             machine.resetCash();
+            machine.setSelectedBeverage(null);
             machine.setState(new IdleState());
         }
+    }
+    @Override
+    public void cancel(CoffeeMachine machine) {
+        System.out.println("Cannot cancel while brewing.");
     }
 }
 
@@ -184,6 +201,7 @@ class CoffeeMachine {
     public void selectBeverage(Beverage beverage) { state.selectBeverage(this, beverage); }
     public void insertCoin(double amount) { state.insertCoin(this, amount); }
     public void brew() { state.brew(this); }
+    public void cancel() { state.cancel(this); }
 }
 
 public class Main {
@@ -205,6 +223,13 @@ public class Main {
         machine.selectBeverage(caramelAmericano);
         machine.insertCoin(3.10);
         machine.brew();
+
+        // Customer changes their mind after paying part of the price
+        System.out.println("--- Order 3: Cancel after a partial payment ---");
+        machine.selectBeverage(new Espresso());
+        machine.insertCoin(1.00);
+        machine.cancel(); // refunds $1.00 and returns to idle
+        machine.cancel(); // nothing to cancel
     }
 }
 `;
@@ -251,6 +276,7 @@ export interface CoffeeMachineState {
   selectBeverage(machine: CoffeeMachine, beverage: Beverage): void;
   insertCoin(machine: CoffeeMachine, amount: number): void;
   brew(machine: CoffeeMachine): void;
+  cancel(machine: CoffeeMachine): void;
 }
 
 export class IdleState implements CoffeeMachineState {
@@ -264,6 +290,9 @@ export class IdleState implements CoffeeMachineState {
   }
   public brew(machine: CoffeeMachine): void {
     console.log("Select a beverage and insert coins first.");
+  }
+  public cancel(machine: CoffeeMachine): void {
+    console.log("Nothing to cancel.");
   }
 }
 
@@ -281,6 +310,12 @@ export class PaymentPendingState implements CoffeeMachineState {
   }
   public brew(machine: CoffeeMachine): void {
     console.log("Payment incomplete.");
+  }
+  public cancel(machine: CoffeeMachine): void {
+    console.log(\`Cancelled. Refunding: $\${machine.getInsertedCash().toFixed(2)}\`);
+    machine.resetCash();
+    machine.setSelectedBeverage(null);
+    machine.setState(new IdleState());
   }
 }
 
@@ -304,10 +339,14 @@ export class BrewingState implements CoffeeMachineState {
       machine.setState(new IdleState());
       console.log("Enjoy your premium coffee!");
     } else {
-      console.log("Out of ingredients! Refunding cash...");
+      console.log(\`Out of ingredients! Refunding: $\${machine.getInsertedCash().toFixed(2)}\`);
       machine.resetCash();
+      machine.setSelectedBeverage(null);
       machine.setState(new IdleState());
     }
+  }
+  public cancel(machine: CoffeeMachine): void {
+    console.log("Cannot cancel while brewing.");
   }
 }
 
@@ -336,6 +375,7 @@ export class CoffeeMachine {
   public selectBeverage(bev: Beverage): void { this.state.selectBeverage(this, bev); }
   public insertCoin(amount: number): void { this.state.insertCoin(this, amount); }
   public brew(): void { this.state.brew(this); }
+  public cancel(): void { this.state.cancel(this); }
 }
 
 export function runDriver(): void {
@@ -345,6 +385,11 @@ export function runDriver(): void {
   machine.selectBeverage(customEspresso);
   machine.insertCoin(3.00);
   machine.brew();
+
+  machine.selectBeverage(new Espresso());
+  machine.insertCoin(1.00);
+  machine.cancel(); // refunds $1.00 and returns to idle
+  machine.cancel(); // nothing to cancel
 }
 
 
@@ -387,6 +432,7 @@ class CoffeeMachineState:
     def select_beverage(self, machine, beverage: Beverage): pass
     def insert_coin(self, machine, amount: float): pass
     def brew(self, machine): pass
+    def cancel(self, machine): pass
 
 class IdleState(CoffeeMachineState):
     def select_beverage(self, machine, beverage: Beverage):
@@ -397,6 +443,8 @@ class IdleState(CoffeeMachineState):
         print("Select a beverage first before paying.")
     def brew(self, machine):
         print("Select a beverage and insert coins first.")
+    def cancel(self, machine):
+        print("Nothing to cancel.")
 
 class PaymentPendingState(CoffeeMachineState):
     def select_beverage(self, machine, beverage: Beverage):
@@ -409,6 +457,11 @@ class PaymentPendingState(CoffeeMachineState):
             machine.state = BrewingState()
     def brew(self, machine):
         print("Payment incomplete.")
+    def cancel(self, machine):
+        print(f"Cancelled. Refunding: \${machine.inserted_cash:.2f}")
+        machine.reset_cash()
+        machine.selected_beverage = None
+        machine.state = IdleState()
 
 class BrewingState(CoffeeMachineState):
     def select_beverage(self, machine, beverage: Beverage):
@@ -427,9 +480,12 @@ class BrewingState(CoffeeMachineState):
             machine.state = IdleState()
             print("Enjoy your premium coffee!")
         else:
-            print("Out of ingredients! Refunding cash...")
+            print(f"Out of ingredients! Refunding: \${machine.inserted_cash:.2f}")
             machine.reset_cash()
+            machine.selected_beverage = None
             machine.state = IdleState()
+    def cancel(self, machine):
+        print("Cannot cancel while brewing.")
 
 class CoffeeMachine:
     def __init__(self):
@@ -453,6 +509,7 @@ class CoffeeMachine:
     def select_beverage(self, bev: Beverage): self.state.select_beverage(self, bev)
     def insert_coin(self, amount: float): self.state.insert_coin(self, amount)
     def brew(self): self.state.brew(self)
+    def cancel(self): self.state.cancel(self)
 if __name__ == "__main__":
     print("=== Advanced Coffee Machine ===")
     machine = CoffeeMachine()
@@ -471,6 +528,13 @@ if __name__ == "__main__":
     machine.select_beverage(caramel_americano)
     machine.insert_coin(3.10)
     machine.brew()
+
+    # Customer changes their mind after paying part of the price
+    print("--- Order 3: Cancel after a partial payment ---")
+    machine.select_beverage(Espresso())
+    machine.insert_coin(1.00)
+    machine.cancel()  # refunds $1.00 and returns to idle
+    machine.cancel()  # nothing to cancel
 `;
 
 export const content: ProblemContent = {
@@ -491,7 +555,7 @@ export const content: ProblemContent = {
       { pattern: "Decorator", where: "`MilkDecorator`, `SugarDecorator` and `SyrupDecorator` wrap a `Beverage`, so no `EspressoWithMilkAndSugar` class per combination." },
       { pattern: "State", where: "`IdleState`, `PaymentPendingState` and `BrewingState` each allow only the actions valid in that phase." },
     ],
-    keyIdea: "Each condiment is a decorator with a fixed cost delta, so `getCost()` recurses down the wrapper chain and the chain sums itself. The machine delegates every call to its current state, so out-of-order actions are rejected by the state.",
+    keyIdea: "Each condiment is a decorator with a fixed cost delta, so `getCost()` recurses down the wrapper chain and the chain sums itself. The machine delegates every call to its current state, so out-of-order actions are rejected by the state, and `cancel()` refunds a partial payment.",
     hazard: "Two brews both taking the last bean. `tryConsumeIngredients()` checks and decrements under the machine lock, so one wins and the other refunds. State, drink and cash are unsynchronised, so serve one customer at a time.",
     extensions: [
       "Add a new drink or condiment as one more `Beverage` or `BeverageDecorator` class with its own cost delta.",
@@ -507,8 +571,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "A customer inserts coins and wants to cancel. What does the current design do?",
-        answer: "Nothing, because CoffeeMachineState has only selectBeverage, insertCoin and brew, and PaymentPendingState prints a message that says complete it or cancel. Add a cancel method to the interface. IdleState and BrewingState reject it, and PaymentPendingState refunds getInsertedCash, calls resetCash, clears the selected beverage and moves to IdleState. Every existing state class must implement the new method, which is the cost of a wider interface.",
+        question: "A customer inserts coins and wants to cancel. Where does that live and what does each state do?",
+        answer: "CoffeeMachineState has a cancel method and CoffeeMachine proxies it like the other three. PaymentPendingState refunds getInsertedCash, calls resetCash, clears the selected beverage and moves to IdleState. IdleState prints nothing to cancel and BrewingState rejects it, since the ingredients are already committed. Every state class must implement the method, which is the cost of a wider interface. Refunds are printed, not returned, so a real machine needs a payout call.",
         level: "senior",
       },
       {
@@ -523,7 +587,7 @@ export const content: ProblemContent = {
       },
       {
         question: "Brewing fails on ingredients. Walk through what the customer gets.",
-        answer: "BrewingState.brew calls tryConsumeIngredients. If it returns false, the machine prints the refund message, calls resetCash and moves to IdleState. Note that selectedBeverage is not cleared on that branch, unlike the success branch, and nothing returns the money as an amount, since the cash is only zeroed. A fix is to print or return the refunded amount and clear the beverage in both branches.",
+        answer: "BrewingState.brew calls tryConsumeIngredients. If it returns false, the machine prints the refunded amount, calls resetCash, clears selectedBeverage and moves to IdleState, the same cleanup as the success branch. The next customer therefore starts from a clean machine. What remains is that the refund is only printed, since the cash is just zeroed, so a real device needs a payout interface that can itself fail.",
         level: "senior",
       },
       {
@@ -589,6 +653,7 @@ Coffee Machine  ·  UML Class Diagram
                          │ + selectBeverage(b): void                   │
                          │ + insertCoin(amt): void                     │
                          │ + brew(): void                              │
+                         │ + cancel(): void                            │
                          │ + tryConsumeIngredients(): boolean          │
                          │ + restock(): void                           │
                          │ + setState(s): void  ·· delegates to state  │
@@ -604,6 +669,7 @@ Coffee Machine  ·  UML Class Diagram
   │ + selectBeverage(machine, b): void  │                    │ + getCost(): double         │
   │ + insertCoin(machine, amt): void    │                    │ + getDescription(): String  │
   │ + brew(machine): void               │                    └────────────────△────────────┘
+  │ + cancel(machine): void             │                                     ┊
   └─────────────────────────────────────┘                                     ┊
                   △                                                           ┊
                   ┊ implements                                                ┊
@@ -679,8 +745,8 @@ Coffee Machine  ·  UML Class Diagram
           <h3>State-Enforced Operating Sequence</h3>
           <ol>
             <li>In the idle state only selecting a drink is meaningful; it records the selection and advances to payment-pending.</li>
-            <li>In payment-pending, inserted coins accumulate and the machine advances to brewing only once the running total meets or exceeds the drink&rsquo;s cost.</li>
-            <li>In brewing, the machine checks ingredients, dispenses the drink and any change, resets state, and returns to idle. If ingredients are short, it refunds and returns to idle.</li>
+            <li>In payment-pending, inserted coins accumulate and the machine advances to brewing only once the running total meets or exceeds the drink&rsquo;s cost. A cancel here refunds the coins, clears the selection and returns to idle.</li>
+            <li>In brewing, the machine checks ingredients, dispenses the drink and any change, resets state, and returns to idle. If ingredients are short, it refunds, clears the selected drink and returns to idle.</li>
           </ol>
           <p>Because every out-of-order action (paying before selecting, brewing before paying) is handled by the current state rejecting it, the machine can never reach an inconsistent condition, and adding a new phase is just one more state class.</p>
         </div>
@@ -701,9 +767,10 @@ Coffee Machine  ·  UML Class Diagram
             <li>Invoke brewing task: <code>brew()</code>. The machine calls <code>tryConsumeIngredients()</code>, which checks the bean count and takes one bean in a single step:
               <ol type="a">
                 <li>If a bean was available, dispense coffee, dispense change, reset cash registers, and revert back to <code>IdleState</code>.</li>
-                <li>Otherwise, eject refund and transition back to <code>IdleState</code>.</li>
+                <li>Otherwise, eject refund, clear the selected drink and transition back to <code>IdleState</code>.</li>
               </ol>
             </li>
+            <li>At any point in <code>PaymentPendingState</code> the customer can call <code>cancel()</code>, which refunds the inserted cash, clears the selection and returns to <code>IdleState</code>.</li>
           </ol>
         </div>
       ),

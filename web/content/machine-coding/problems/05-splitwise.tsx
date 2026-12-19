@@ -233,6 +233,12 @@ class SplitwiseService {
         balances.put(userB, balances.getOrDefault(userB, 0.0) + amount);
     }
 
+    // The debtor pays the creditor, so the debtor's negative position and the creditor's positive one both move toward zero.
+    private void recordSettlement(String debtorId, String creditorId, double amount) {
+        updateBalance(creditorId, debtorId, -amount);
+        updateBalance(debtorId, creditorId, amount);
+    }
+
     public List<String> settleUp() {
         lock.lock();
         try {
@@ -275,6 +281,7 @@ class SplitwiseService {
                 User creditorUser = users.get(creditor.getKey());
 
                 transactions.add(debtorUser.getName() + " pays " + creditorUser.getName() + " $" + String.format("%.2f", settledValue));
+                recordSettlement(debtor.getKey(), creditor.getKey(), settledValue);
 
                 double remainingDebtor = debtor.getValue() + settledValue;
                 double remainingCreditor = creditor.getValue() - settledValue;
@@ -340,6 +347,7 @@ public class Main {
         for (String plan : plans) {
             System.out.println("  -> " + plan);
         }
+        System.out.println("Open transfers after settling: " + service.settleUp().size());
 
         System.out.println("\\n--- Simulating Concurrent Expense Additions ---");
         ExecutorService executor = Executors.newFixedThreadPool(3);
@@ -547,6 +555,12 @@ export class SplitwiseService {
     balances.set(userB, (balances.get(userB) ?? 0) + amount);
   }
 
+  // The debtor pays the creditor, so the debtor's negative position and the creditor's positive one both move toward zero.
+  private recordSettlement(debtorId: string, creditorId: string, amount: number): void {
+    this.updateBalance(creditorId, debtorId, -amount);
+    this.updateBalance(debtorId, creditorId, amount);
+  }
+
   public async settleUp(): Promise<string[]> {
     const unlock = await this.mutex.lock();
     try {
@@ -584,6 +598,7 @@ export class SplitwiseService {
         const creditorUser = this.users.get(c.id)!;
 
         transactions.push(debtorUser.name + " pays " + creditorUser.name + " $" + settled.toFixed(2));
+        this.recordSettlement(d.id, c.id, settled);
 
         d.balance += settled;
         c.balance -= settled;
@@ -636,6 +651,7 @@ export async function runDriver(): Promise<void> {
   for (const plan of plans) {
     console.log("  -> " + plan);
   }
+  console.log("Open transfers after settling: " + (await service.settleUp()).length);
 
   console.log("\\n--- Simulating Parallel Expense Additions ---");
   await Promise.all([
@@ -796,6 +812,11 @@ class SplitwiseService:
             self.balance_sheet[user_a] = {}
         self.balance_sheet[user_a][user_b] = self.balance_sheet[user_a].get(user_b, 0.0) + amount
 
+    def _record_settlement(self, debtor_id: str, creditor_id: str, amount: float):
+        # The debtor pays the creditor, so the debtor's negative position and the creditor's positive one both move toward zero.
+        self._update_balance(creditor_id, debtor_id, -amount)
+        self._update_balance(debtor_id, creditor_id, amount)
+
     def settle_up(self) -> List[str]:
         with self._lock:
             net_balances: Dict[str, float] = {}
@@ -825,6 +846,7 @@ class SplitwiseService:
                 creditor_user = self.users.get(creditor[0])
                 
                 transactions.append(f"{debtor_user.name} pays {creditor_user.name} \\\${settled_value:.2f}")
+                self._record_settlement(debtor[0], creditor[0], settled_value)
                 
                 debtor[1] += settled_value
                 creditor[1] -= settled_value
@@ -872,6 +894,7 @@ if __name__ == "__main__":
     plans = service.settle_up()
     for plan in plans:
         print(f"  -> {plan}")
+    print(f"Open transfers after settling: {len(service.settle_up())}")
         
     print("\\n--- Simulating Parallel Expense Additions ---")
     t1 = threading.Thread(target=service.add_expense, args=("Coffee", 15.0, "U1", [EqualSplit(alice), EqualSplit(bob)], "EQUAL"))
@@ -905,11 +928,11 @@ export const content: ProblemContent = {
       { pattern: "Factory", where: "`ExpenseSplitStrategyFactory` resolves one strategy per `SplitType` and hands it to `SplitwiseService`." },
       { pattern: "Greedy settle solver", where: "`settleUp()` pairs the largest debtor with the largest creditor using two heaps, at most N minus 1 transfers." },
     ],
-    keyIdea: "Keep one consolidated `balanceSheet` of who owes whom instead of a row per expense. `settleUp()` nets each person to a single figure, which sums to zero across everyone, then greedily settles `min(debt, credit)` each round.",
+    keyIdea: "Keep one consolidated `balanceSheet` of who owes whom instead of a row per expense. `settleUp()` nets each person to a single figure, which sums to zero across everyone, then greedily settles `min(debt, credit)` each round and records it in the sheet.",
     hazard: "Rounding drift. Ten dollars split three ways leaves one cent, so the equal and percent strategies floor shares to cents and push the remainder onto the first participant. Comparisons use an epsilon so no phantom one-cent debt survives.",
     extensions: [
       "A new split type such as shares-based is one strategy class plus one `SplitType` entry in the factory.",
-      "Run `settleUp()` on a point-in-time copy of the balance graph so a long settlement no longer holds up new expenses.",
+      "Match on a point-in-time copy and lock only to apply transfers, so settling no longer blocks new expenses.",
       "Provably minimum transfers is NP-hard, so offer brute-force subset search only for tiny groups.",
     ],
   },
@@ -942,12 +965,12 @@ export const content: ProblemContent = {
       },
       {
         question: "settleUp() holds the one service lock for the whole heap pass. What breaks at 10x group size and what do you do?",
-        answer: "addExpense() calls queue behind settleUp(), which walks all of balanceSheet and runs a heap loop. At large scale that is a latency spike on every write. I would copy the balanceSheet under the lock into a plain map, release it, and run the greedy match on the copy. The plan may be a few expenses stale, which is acceptable for a suggestion. Per group locks would help more than per user locks, which need ordered acquisition.",
+        answer: "addExpense() calls queue behind settleUp(), which walks all of balanceSheet and runs a heap loop. At large scale that is a latency spike on every write. I would copy the balanceSheet under the lock into a plain map, release it, and run the greedy match on the copy, then take the lock again only to apply the transfers through recordSettlement(). Those are additive deltas, so a few newer expenses do not conflict with them. Per group locks would help more than per user locks, which need ordered acquisition.",
         level: "staff",
       },
       {
-        question: "A user pays a settlement transfer in cash. How does the model record it?",
-        answer: "It does not today. settleUp() only returns strings and never changes balanceSheet, so there is no settled state. I would add a recordPayment(from, to, amount) method that takes the same lock and calls updateBalance() in both directions with the opposite sign, and stores a Settlement entry beside the Expense list for audit. A stale plan then needs recomputing, so settleUp() stays a pure function of current balances.",
+        question: "settleUp() now records each transfer it plans. What does that change and what is still missing?",
+        answer: "Each planned transfer calls recordSettlement, which applies updateBalance() in both directions with the opposite sign under the same lock. A second settleUp() therefore returns no transfers until a new expense arrives. Two gaps remain. The plan is applied as soon as it is computed, so a transfer the user never actually pays still clears the debt. There is also no Settlement entry for audit beside the Expense list. I would split plan from confirm.",
         level: "staff",
       },
       {
@@ -1043,7 +1066,7 @@ Splitwise  ·  UML Class Diagram
 
   AHA: settleUp() nets every pairwise debt into one balance per person,
   then greedily pays the largest debtor to the largest creditor (heaps),
-  giving <= N-1 transfers; shares floor to cents and dump the remainder on split[0].
+  giving <= N-1 transfers, each recorded back into the sheet; shares floor to cents and dump the remainder on split[0].
 
   Legend:   ◆── composition / owns    ┄▶ uses (factory+strategy)    △── implements / extends
 
@@ -1074,7 +1097,7 @@ Splitwise  ·  UML Class Diagram
               <code>addExpense()</code> calls <code>calculateAndValidate()</code> through the <code>ExpenseSplitStrategy</code> interface without asking which strategy it holds. The substitution is not perfect, because <code>PercentSplitStrategy</code> throws unless every element is a <code>PercentSplit</code>, which is a stronger precondition than the interface states. The caller must therefore pair each <code>SplitType</code> with the matching split class.
             </li>
             <li><strong>Greedy Settle Solver (Not a GoF Pattern)</strong>:
-              <code>settleUp()</code> runs the two-heap greedy matching inside <code>SplitwiseService</code>. It reads <code>balanceSheet</code> to build a separate net-position map and never changes the balance maps, so the solver could be extracted into its own class and upgraded to a smarter algorithm without touching how balances are stored.
+              <code>settleUp()</code> runs the two-heap greedy matching inside <code>SplitwiseService</code>. It reads <code>balanceSheet</code> to build a separate net-position map, and each matched transfer is written back through <code>recordSettlement()</code>. The matching itself touches only that map, so the solver could be extracted into its own class and upgraded to a smarter algorithm without touching how balances are stored.
             </li>
           </ul>
         </div>
@@ -1096,7 +1119,7 @@ Splitwise  ·  UML Class Diagram
           </p>
           <ol>
             <li>Aggregate net balances, then split people into debtors and creditors.</li>
-            <li>Pull the largest debtor and largest creditor, settle <code>min(debt, credit)</code>, and record the payment.</li>
+            <li>Pull the largest debtor and largest creditor, settle <code>min(debt, credit)</code>, and record the payment in the balance sheet so the next call starts from the reduced balances.</li>
             <li>Re-insert whoever still has a non-zero balance, and repeat until both heaps drain.</li>
           </ol>
           <p>
@@ -1136,7 +1159,7 @@ Splitwise  ·  UML Class Diagram
             <li>Execute greedy match:
               <ol type="a">
                 <li>Resolve transaction value: <code>settled = min(-debtorAmount, creditorAmount)</code>.</li>
-                <li>Log payment transaction.</li>
+                <li>Log the payment and record it in <code>balanceSheet</code> through <code>recordSettlement()</code>.</li>
                 <li>Update remaining balances and re-sort lists.</li>
               </ol>
             </li>
@@ -1157,7 +1180,7 @@ Splitwise  ·  UML Class Diagram
           <ul>
             <li><strong>One Service-Wide Lock</strong>: <code>SplitwiseService</code> owns a single <code>ReentrantLock</code> (a <code>Mutex</code> in TypeScript and a <code>threading.Lock</code> in Python). <code>addExpense()</code> holds it while it records the expense and updates both mirrored entries, <code>balance[payer][user]</code> and <code>balance[user][payer]</code>, so no reader ever sees half of a transfer.</li>
             <li><strong>No Lock Ordering Needed</strong>: With one lock there is nothing to acquire in the wrong order, so two expenses can never deadlock each other. The price is that independent expenses queue behind one another, which is the single coarse lock choice described in <Link prefetch={false} href="/machine-coding/design-patterns/deadlockavoidance" className="content-internal-link">Deadlock Prevention and Lock Ordering</Link>. A design with one lock per user would need a global order, such as sorting user ids, before it could take two locks together.</li>
-            <li><strong>Settle Under the Same Lock</strong>: <code>settleUp()</code> takes the same lock for the whole aggregation and matching pass, so the plan is computed from one consistent state. Running it on a point-in-time copy of the balance graph would stop it from blocking new expenses, but the blueprint does not do that.</li>
+            <li><strong>Settle Under the Same Lock</strong>: <code>settleUp()</code> takes the same lock for the whole aggregation and matching pass, so the plan is computed and applied from one consistent state. Running the matching on a point-in-time copy of the balance graph and taking the lock again only to apply the transfers would stop it from blocking new expenses, but the blueprint does not do that.</li>
             <li><strong>Outside the Lock</strong>: The strategy runs before the lock is taken and writes shares into the split objects the caller passed in, so concurrent calls must not share one split list.</li>
           </ul>
         </div>

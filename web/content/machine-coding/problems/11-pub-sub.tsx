@@ -74,8 +74,14 @@ class Topic {
 class ConsumerGroup {
     private final String id;
     private final Map<Integer, Long> partitionOffsets = new ConcurrentHashMap<>();
+    private final Map<Integer, String> partitionOwners = new ConcurrentHashMap<>();
 
     public ConsumerGroup(String id) { this.id = id; }
+
+    // The first consumer to touch a partition owns it for the whole group.
+    public boolean claim(int partitionId, String consumerId) {
+        return partitionOwners.computeIfAbsent(partitionId, k -> consumerId).equals(consumerId);
+    }
     public String getId() { return id; }
 
     public long getOffset(int partitionId) {
@@ -107,23 +113,29 @@ class PubSubBroker {
         return topic.getPartitions().get(partitionId).append(payload);
     }
 
-    public List<Message> poll(String topicName, int partitionId, String groupId) {
+    // Read only: the committed offset does not move until commit() is called.
+    public List<Message> poll(String topicName, int partitionId, String groupId, String consumerId) {
         Topic topic = topics.get(topicName);
         ConsumerGroup group = groups.get(groupId);
         if (topic == null || group == null || partitionId >= topic.getPartitions().size()) {
             return Collections.emptyList();
         }
-
-        Partition partition = topic.getPartitions().get(partitionId);
-        long nextOffset = group.getOffset(partitionId);
-        List<Message> newMessages = partition.getMessagesFrom(nextOffset);
-
-        if (!newMessages.isEmpty()) {
-            long lastOffset = newMessages.get(newMessages.size() - 1).getOffset();
-            group.commit(partitionId, lastOffset + 1);
+        if (!group.claim(partitionId, consumerId)) {
+            return Collections.emptyList(); // another member owns this partition
         }
 
-        return newMessages;
+        Partition partition = topic.getPartitions().get(partitionId);
+        return partition.getMessagesFrom(group.getOffset(partitionId));
+    }
+
+    // Called after processing: the next offset to read is last processed offset + 1.
+    public boolean commit(String groupId, int partitionId, String consumerId, long nextOffset) {
+        ConsumerGroup group = groups.get(groupId);
+        if (group == null || !group.claim(partitionId, consumerId)) {
+            return false;
+        }
+        group.commit(partitionId, nextOffset);
+        return true;
     }
 }
 
@@ -152,20 +164,26 @@ public class PubSubDriver {
 
         // Billing Service Polls
         System.out.println("\\n--- Billing Service Polls Partition 0 ---");
-        List<Message> billingP0 = broker.poll("orders", 0, "billing-service");
+        List<Message> billingP0 = broker.poll("orders", 0, "billing-service", "billing-1");
         for (Message m : billingP0) {
             System.out.println("Billing got: " + m.getPayload() + " (Offset: " + m.getOffset() + ")");
         }
 
+        // At-least-once: no commit yet, so the same batch comes back. A second member gets nothing.
+        System.out.println("Re-poll before commit: " + broker.poll("orders", 0, "billing-service", "billing-1").size() + " messages");
+        System.out.println("Other member billing-2 on P0: " + broker.poll("orders", 0, "billing-service", "billing-2").size() + " messages");
+        broker.commit("billing-service", 0, "billing-1", billingP0.get(billingP0.size() - 1).getOffset() + 1);
+        System.out.println("Re-poll after commit: " + broker.poll("orders", 0, "billing-service", "billing-1").size() + " messages");
+
         System.out.println("\\n--- Billing Service Polls Partition 1 ---");
-        List<Message> billingP1 = broker.poll("orders", 1, "billing-service");
+        List<Message> billingP1 = broker.poll("orders", 1, "billing-service", "billing-2");
         for (Message m : billingP1) {
             System.out.println("Billing got: " + m.getPayload() + " (Offset: " + m.getOffset() + ")");
         }
 
         // Analytics Service Polls
         System.out.println("\\n--- Analytics Service Polls Partition 0 (Independent offsets) ---");
-        List<Message> analyticsP0 = broker.poll("orders", 0, "analytics-service");
+        List<Message> analyticsP0 = broker.poll("orders", 0, "analytics-service", "analytics-1");
         for (Message m : analyticsP0) {
             System.out.println("Analytics got: " + m.getPayload() + " (Offset: " + m.getOffset() + ")");
         }
@@ -210,7 +228,16 @@ export class Topic {
 
 export class ConsumerGroup {
   private partitionOffsets: Map<number, number> = new Map();
+  private partitionOwners: Map<number, string> = new Map();
   constructor(public readonly id: string) {}
+
+  // The first consumer to touch a partition owns it for the whole group.
+  public claim(partitionId: number, consumerId: string): boolean {
+    if (!this.partitionOwners.has(partitionId)) {
+      this.partitionOwners.set(partitionId, consumerId);
+    }
+    return this.partitionOwners.get(partitionId) === consumerId;
+  }
 
   public getOffset(partitionId: number): number {
     return this.partitionOffsets.get(partitionId) ?? 0;
@@ -241,22 +268,29 @@ export class PubSubBroker {
     return topic.partitions[partitionId].append(payload);
   }
 
-  public poll(topicName: string, partitionId: number, groupId: string): Message[] {
+  // Read only: the committed offset does not move until commit() is called.
+  public poll(topicName: string, partitionId: number, groupId: string, consumerId: string): Message[] {
     const topic = this.topics.get(topicName);
     const group = this.groups.get(groupId);
     if (!topic || !group || partitionId >= topic.partitions.length) {
       return [];
     }
+    if (!group.claim(partitionId, consumerId)) {
+      return []; // another member owns this partition
+    }
 
     const partition = topic.partitions[partitionId];
-    const nextOffset = group.getOffset(partitionId);
-    const messages = partition.getMessagesFrom(nextOffset);
+    return partition.getMessagesFrom(group.getOffset(partitionId));
+  }
 
-    if (messages.length > 0) {
-      const lastOffset = messages[messages.length - 1].offset;
-      group.commit(partitionId, lastOffset + 1);
+  // Called after processing: the next offset to read is last processed offset + 1.
+  public commit(groupId: string, partitionId: number, consumerId: string, nextOffset: number): boolean {
+    const group = this.groups.get(groupId);
+    if (!group || !group.claim(partitionId, consumerId)) {
+      return false;
     }
-    return messages;
+    group.commit(partitionId, nextOffset);
+    return true;
   }
 }
 
@@ -271,12 +305,18 @@ export function runDriver(): void {
   broker.publish("transactions", 0, "Txn-1000-USD");
   broker.publish("transactions", 1, "Txn-1001-EUR");
 
-  const fraudGroupP0 = broker.poll("transactions", 0, "fraud-alert");
+  const fraudGroupP0 = broker.poll("transactions", 0, "fraud-alert", "fraud-1");
   fraudGroupP0.forEach((m) => {
     console.log("Fraud Alert Group read: " + m.payload + " (Offset: " + m.offset + ")");
   });
 
-  const fraudGroupP1 = broker.poll("transactions", 1, "fraud-alert");
+  // At-least-once: no commit yet, so the same batch comes back. A second member gets nothing.
+  console.log("Re-poll before commit: " + broker.poll("transactions", 0, "fraud-alert", "fraud-1").length + " messages");
+  console.log("Other member fraud-2 on P0: " + broker.poll("transactions", 0, "fraud-alert", "fraud-2").length + " messages");
+  broker.commit("fraud-alert", 0, "fraud-1", fraudGroupP0[fraudGroupP0.length - 1].offset + 1);
+  console.log("Re-poll after commit: " + broker.poll("transactions", 0, "fraud-alert", "fraud-1").length + " messages");
+
+  const fraudGroupP1 = broker.poll("transactions", 1, "fraud-alert", "fraud-2");
   fraudGroupP1.forEach((m) => {
     console.log("Fraud Alert Group read: " + m.payload + " (Offset: " + m.offset + ")");
   });
@@ -325,7 +365,13 @@ class ConsumerGroup:
     def __init__(self, group_id: str):
         self.id = group_id
         self.partition_offsets = {}
+        self.partition_owners = {}
         self._lock = Lock()
+
+    def claim(self, partition_id: int, consumer_id: str) -> bool:
+        # The first consumer to touch a partition owns it for the whole group.
+        with self._lock:
+            return self.partition_owners.setdefault(partition_id, consumer_id) == consumer_id
 
     def get_offset(self, partition_id: int) -> int:
         with self._lock:
@@ -355,21 +401,25 @@ class PubSubBroker:
             raise ValueError("Invalid topic/partition")
         return topic.partitions[partition_id].append(payload)
 
-    def poll(self, topic_name: str, partition_id: int, group_id: str) -> list[Message]:
+    # Read only: the committed offset does not move until commit() is called.
+    def poll(self, topic_name: str, partition_id: int, group_id: str, consumer_id: str) -> list[Message]:
         topic = self.topics.get(topic_name)
         group = self.groups.get(group_id)
         if not topic or not group or partition_id >= len(topic.partitions):
             return []
+        if not group.claim(partition_id, consumer_id):
+            return []  # another member owns this partition
 
         partition = topic.partitions[partition_id]
-        next_offset = group.get_offset(partition_id)
-        messages = partition.get_messages_from(next_offset)
+        return partition.get_messages_from(group.get_offset(partition_id))
 
-        if messages:
-            last_offset = messages[-1].offset
-            group.commit(partition_id, last_offset + 1)
-
-        return messages
+    # Called after processing: the next offset to read is last processed offset + 1.
+    def commit(self, group_id: str, partition_id: int, consumer_id: str, next_offset: int) -> bool:
+        group = self.groups.get(group_id)
+        if not group or not group.claim(partition_id, consumer_id):
+            return False
+        group.commit(partition_id, next_offset)
+        return True
 
 if __name__ == "__main__":
     print("=== RUNNING KAFKA-LITE PYTHON DRIVER ===")
@@ -381,11 +431,17 @@ if __name__ == "__main__":
     broker.publish("clicks", 0, "click_pricing_page")
     broker.publish("clicks", 1, "click_signup_page")
 
-    dashboard_p0 = broker.poll("clicks", 0, "dashboard-aggregator")
+    dashboard_p0 = broker.poll("clicks", 0, "dashboard-aggregator", "dash-1")
     for m in dashboard_p0:
         print(f"Dashboard got click: {m.payload} on Partition 0")
 
-    dashboard_p1 = broker.poll("clicks", 1, "dashboard-aggregator")
+    # At-least-once: no commit yet, so the same batch comes back. A second member gets nothing.
+    print(f"Re-poll before commit: {len(broker.poll('clicks', 0, 'dashboard-aggregator', 'dash-1'))} messages")
+    print(f"Other member dash-2 on P0: {len(broker.poll('clicks', 0, 'dashboard-aggregator', 'dash-2'))} messages")
+    broker.commit("dashboard-aggregator", 0, "dash-1", dashboard_p0[-1].offset + 1)
+    print(f"Re-poll after commit: {len(broker.poll('clicks', 0, 'dashboard-aggregator', 'dash-1'))} messages")
+
+    dashboard_p1 = broker.poll("clicks", 1, "dashboard-aggregator", "dash-2")
     for m in dashboard_p1:
         print(f"Dashboard got click: {m.payload} on Partition 1")
 `;
@@ -406,10 +462,10 @@ export const content: ProblemContent = {
       { pattern: "Copy-on-write snapshot", where: "`Partition` stores messages in a `CopyOnWriteArrayList`, so readers iterate a snapshot without blocking writers." },
     ],
     keyIdea: "Separate storage from consumption. A `Partition` is an append-only log with monotonic offsets and nothing is deleted on read. Each `ConsumerGroup` stores one next-offset per partition, so many groups share one log and a rewind is just writing a smaller offset.",
-    hazard: "Concurrent producers creating duplicate or skipped offsets. `Partition.append` is `synchronized` and draws from an `AtomicInteger`, so offsets stay gap-free. Delivery is at-least-once, so consumers must be idempotent.",
+    hazard: "Duplicate or skipped offsets. `Partition.append` is `synchronized` over an `AtomicInteger`, so offsets stay gap-free. Only `commit` moves the offset, so delivery is at-least-once and consumers must be idempotent.",
     extensions: [
       "Route by key: hash a message key to a partition so one entity's events stay ordered.",
-      "Split a partition's work inside a group by assigning each partition to exactly one consumer member.",
+      "Add rebalancing so a partition owned by a dead member moves to a live one in the group.",
       "Add retention by trimming messages once every group has committed past them, keeping offsets stable.",
     ],
   },
@@ -421,18 +477,18 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "Walk through what delivery guarantee poll() actually gives, and what happens if the consumer crashes right after it returns.",
-        answer: "poll() reads getMessagesFrom(nextOffset), then calls group.commit(partitionId, lastOffset + 1) before returning the list. So the offset moves ahead before the consumer has processed anything. If the consumer crashes after the call, those messages are never redelivered, which is at most once. To get at least once, return the batch and commit in a separate call after processing, accepting that a crash causes duplicates and consumers must be idempotent.",
+        question: "Walk through what delivery guarantee poll() gives, and what happens if the consumer crashes after it returns but before commit().",
+        answer: "poll() only reads getMessagesFrom(group.getOffset(partitionId)) and leaves the committed offset alone. The consumer processes the batch and then calls PubSubBroker.commit() with lastOffset + 1. A crash before that call means the next poll returns the same batch, so delivery is at least once and duplicates are possible. Consumers must be idempotent, and committing before processing would flip this to at most once.",
         level: "senior",
       },
       {
-        question: "Two consumers in the same group poll the same partition at the same time. What goes wrong?",
-        answer: "poll() reads group.getOffset() and later calls commit() with no lock between them, so both threads can read the same offset and both get the same messages. Both then put their own last offset plus one, so one write may overwrite the other. Fix it by assigning each partition to one member of the group, or by making the read and commit one atomic step per group and partition, for example with a lock or a compare and set on the offset.",
+        question: "Two consumers in the same group poll the same partition at the same time. What stops them reading the same offset, and what is still missing?",
+        answer: "ConsumerGroup.claim() uses ConcurrentHashMap.computeIfAbsent so the first consumerId to touch a partition becomes its only owner, and poll() and commit() return nothing or false for any other member. Within a group each partition is read by one consumer. What remains is rebalancing: if the owner dies, the partition stays stuck, so you need heartbeats and a reassignment that bumps an epoch to fence the old owner.",
         level: "staff",
       },
       {
         question: "How would you test that two groups consume independently and that a rewind works?",
-        answer: "Publish messages to a partition, then poll with billing-service and assert it gets all of them. Poll with analytics-service and assert it also gets all, because each ConsumerGroup has its own partitionOffsets map. Poll billing again and assert an empty list. Then call commit(partitionId, 0) on the group and poll again to see replay. No clock is involved, so the test is fully deterministic, apart from the producer threads which can be joined first.",
+        answer: "Publish messages to a partition, then poll with billing-service and assert it gets all of them. Poll with analytics-service and assert it also gets all, because each ConsumerGroup has its own partitionOffsets map. Poll billing again and assert the same batch, then commit and assert an empty list. Then commit offset 0 and poll again to see replay. No clock is involved, so the test is fully deterministic, apart from the producer threads which can be joined first.",
         level: "senior",
       },
       {
@@ -466,7 +522,8 @@ export const content: ProblemContent = {
             <ul>
               <li><strong>Topic Partitions</strong>: Support multi-partition message topic distribution to enable balanced load levels.</li>
               <li><strong>Dynamic Consumer Groups</strong>: Allow multiple consumer groups to pull the same topic message logs independently.</li>
-              <li><strong>At-Least-Once Delivery</strong>: Offset is advanced only after polling commits successfully, enabling reliable log replays.</li>
+              <li><strong>At-Least-Once Delivery</strong>: Polling never moves the offset. It advances only when the consumer calls commit after processing, enabling reliable log replays.</li>
+              <li><strong>Single Owner per Partition</strong>: Within one consumer group, each partition is read by exactly one member.</li>
               <li><strong>Explicit Offset Rewinds</strong>: Let consumer groups rewind offsets to replay previous partition historical logs.</li>
             </ul>
           </section>
@@ -500,7 +557,8 @@ Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
                        │ + createTopic(name, parts): void           │
                        │ + registerConsumerGroup(id): void          │
                        │ + publish(topic, part, payload): Message   │
-                       │ + poll(topic, part, group): List<Message>  │
+                       │ + poll(topic, part, group, consumer): List │
+                       │ + commit(group, part, consumer, off): bool │
                        └──────────────────────┬─────────────────────┘
                                               │
                    ┌──────────────────────────┴──────────────────────────┐
@@ -511,7 +569,9 @@ Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
   ├────────────────────────────────┤                ├─────────────────────────────────────────┤
   │ - name: String                 │                │ - id: String                            │
   │ - partitions: List<Partition>  │                │ - partitionOffsets: Map<Integer, Long>  │
-  └────────────────┬───────────────┘                ├─────────────────────────────────────────┤
+  └────────────────┬───────────────┘                │ - partitionOwners: Map<Integer, String> │
+                   │                                ├─────────────────────────────────────────┤
+                   │                                │ + claim(part, consumer): boolean        │
                    │                                │ + getOffset(part): long                 │
                    │                                │ + commit(part, offset): void            │
                    │                                └─────────────────────────────────────────┘
@@ -540,14 +600,14 @@ Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
 
   AHA: a Partition is an append-only log with monotonic offsets; the broker never
   deletes on read. Each ConsumerGroup stores its own next-offset per partition, so
-  many readers share one log. Offset commits AFTER delivery  =>  at-least-once.
+  many readers share one log. poll() does not move the offset, commit() does  =>  at-least-once.
 
   Legend:   ◆── owns / contains    ┄▶ reads via offset
 `} />
           <ul>
             <li><strong>Partition as an append-only log</strong>: each <code>Partition</code> assigns a monotonically increasing offset on append, which is what makes replay and ordered reads possible.</li>
             <li><strong>Independent group offsets</strong>: a <code>ConsumerGroup</code> stores a per-partition offset, so billing and analytics read the same log at their own pace without interfering.</li>
-            <li><strong>At-least-once commit</strong>: the broker advances a group&rsquo;s offset only after messages are handed out, so a crash mid-poll re-delivers rather than drops.</li>
+            <li><strong>At-least-once commit</strong>: <code>poll</code> leaves the group&rsquo;s offset alone and only an explicit <code>commit</code> advances it, so a crash before commit re-delivers rather than drops.</li>
           </ul>
         </div>
       ),
@@ -581,12 +641,12 @@ Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
           </p>
           <ol>
             <li>Publish appends the payload and stamps it with the next offset for that partition.</li>
-            <li>Poll reads the group&rsquo;s stored offset, returns every message at or after it, and advances the stored offset past the last one handed out.</li>
+            <li>Poll reads the group&rsquo;s stored offset and returns every message at or after it without changing the offset. After processing, the consumer commits the offset past the last message it handled.</li>
             <li>Rewinding is just writing a smaller offset back, which replays history for free.</li>
           </ol>
           <h3>At-least-once versus at-most-once</h3>
           <p>
-            When the offset is committed decides the delivery guarantee. Committing after the consumer has processed the batch gives at-least-once: if the consumer crashes before committing, the same messages come back on the next poll, so nothing is lost but a duplicate is possible. Committing before processing would instead give at-most-once, where a crash loses the in-flight batch. This design commits after delivery, so downstream handlers must be idempotent to absorb the occasional repeat.
+            When the offset is committed decides the delivery guarantee. Committing after the consumer has processed the batch gives at-least-once: if the consumer crashes before committing, the same messages come back on the next poll, so nothing is lost but a duplicate is possible. Committing before processing would instead give at-most-once, where a crash loses the in-flight batch. This design commits only on an explicit call after processing, so downstream handlers must be idempotent to absorb the occasional repeat.
           </p>
           <h3>Why partitions exist</h3>
           <p>
@@ -614,11 +674,11 @@ Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
             <li>Consumer invokes <code>poll(topic, partitionId, groupId)</code>:
               <ol type="a">
                 <li>Retrieve consumer group&apos;s current committed offset for partition: <code>nextOffset = group.getOffset(partitionId)</code>.</li>
-                <li>Fetch all partition messages starting from <code>nextOffset</code>.</li>
-                <li>If records are fetched, update committed offset to <code>lastFetchedOffset + 1</code>.</li>
-                <li>Return messages list to client.</li>
+                <li>Claim the partition for the calling consumer. If another member of the group owns it, return an empty list.</li>
+                <li>Fetch all partition messages starting from <code>nextOffset</code> and return them without moving the offset.</li>
               </ol>
             </li>
+            <li>After processing, consumer invokes <code>commit(groupId, partitionId, consumerId, lastOffset + 1)</code>, which only the owning member may do.</li>
           </ol>
         </div>
       ),
@@ -634,6 +694,7 @@ Pub-Sub System (Kafka-lite)  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Concurrent Collections</strong>: Store topic registers and offset values inside high-performance thread-safe classes (<code>ConcurrentHashMap</code>).</li>
+            <li><strong>Single Owner per Partition</strong>: <code>ConsumerGroup.claim</code> uses <code>computeIfAbsent</code> so only the first consumer to touch a partition owns it, and two members of one group never read the same offset.</li>
             <li><strong>Atomic Offset Generators</strong>: Coordinate sequential partition index allocations using hardware atomic counters (<code>AtomicInteger</code>) to eliminate sequence gaps.</li>
           </ul>
         </div>

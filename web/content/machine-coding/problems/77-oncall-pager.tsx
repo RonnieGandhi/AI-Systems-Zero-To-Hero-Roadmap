@@ -128,11 +128,18 @@ class EscalationManager {
     private final ConcurrentHashMap<String, Long> lastAlertTimeMap = new ConcurrentHashMap<>(); // serviceId:signature -> timestamp
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4);
     private final NotificationDispatcher dispatcher;
-    private final long deduplicationWindowMs = 60000; // 1-minute alert suppression
+    private final long deduplicationWindowMs; // alert suppression window
 
     public EscalationManager(NotificationDispatcher dispatcher) {
-        this.dispatcher = dispatcher;
+        this(dispatcher, 60000); // 1-minute alert suppression
     }
+
+    public EscalationManager(NotificationDispatcher dispatcher, long deduplicationWindowMs) {
+        this.dispatcher = dispatcher;
+        this.deduplicationWindowMs = deduplicationWindowMs;
+    }
+
+    public int getDedupEntryCount() { return lastAlertTimeMap.size(); }
 
     public void addPolicy(EscalationPolicy policy) {
         policies.put(policy.getServiceId(), policy);
@@ -146,6 +153,9 @@ class EscalationManager {
         String dedupKey = serviceId + ":" + signature;
         long now = System.currentTimeMillis();
         
+        // Drop entries whose window has passed so the map cannot grow with every signature
+        lastAlertTimeMap.values().removeIf(last -> now - last >= deduplicationWindowMs);
+
         // 1. Deduplication validation check
         // compute() makes check-and-stamp one atomic step, so two racing triggers cannot both pass
         boolean[] suppressed = {false};
@@ -197,8 +207,12 @@ class EscalationManager {
             responder = schedule.resolveOnCall(System.currentTimeMillis());
         }
 
-        // Notify responder
-        dispatcher.dispatch(responder, alertId, "Failing Service: " + alert.getServiceId() + " - " + alert.getTitle() + " (Tier: " + (currentLvlIdx + 1) + ")");
+        // Notify responder, a failing dispatcher must not stop the escalation chain
+        try {
+            dispatcher.dispatch(responder, alertId, "Failing Service: " + alert.getServiceId() + " - " + alert.getTitle() + " (Tier: " + (currentLvlIdx + 1) + ")");
+        } catch (RuntimeException e) {
+            System.out.println("DISPATCH FAILED -> Alert: " + alertId + " | " + e.getMessage());
+        }
 
         // Schedule next tier escalation task if not acknowledged in time
         ScheduledFuture<?> future = scheduler.schedule(() -> {
@@ -269,6 +283,23 @@ public class Main {
         }
 
         manager.shutdown();
+
+        // A throwing dispatcher must not stop escalation, and expired dedup keys are purged
+        NotificationDispatcher flaky = (name, id, msg) -> {
+            if (msg.endsWith("(Tier: 1)")) throw new IllegalStateException("pager gateway down");
+            System.out.println("Escalated to " + name + " after the tier 1 dispatch failed");
+        };
+        EscalationManager flakyManager = new EscalationManager(flaky, 200);
+        flakyManager.addPolicy(new EscalationPolicy("policy-2", "service-b", Arrays.asList(
+            new EscalationLevel(1, "TEAM_A", 1),
+            new EscalationLevel(2, "TEAM_B", 5)
+        )));
+        String flakyId = flakyManager.triggerAlert("service-b", "sig-1", "Queue Backlog");
+        Thread.sleep(1500);
+        flakyManager.acknowledgeAlert(flakyId, "Carol");
+        flakyManager.triggerAlert("service-z", "sig-2", "Unrouted");
+        System.out.println("Dedup entries after the window passed: " + flakyManager.getDedupEntryCount());
+        flakyManager.shutdown();
         System.out.println("=== END OF JAVA SIMULATION ===");
     }
 }
@@ -338,9 +369,12 @@ export class EscalationManager {
   private schedules = new Map<string, OnCallSchedule>();
   private pendingTasks = new Map<string, any>();
   private lastAlertTimeMap = new Map<string, number>(); // serviceId:signature -> timestamp
-  private readonly deduplicationWindowMs = 60000;
 
-  constructor(private dispatcher: NotificationDispatcher) {}
+  constructor(private dispatcher: NotificationDispatcher, private readonly deduplicationWindowMs = 60000) {}
+
+  public getDedupEntryCount(): number {
+    return this.lastAlertTimeMap.size;
+  }
 
   public addPolicy(policy: EscalationPolicy): void {
     this.policies.set(policy.serviceId, policy);
@@ -353,6 +387,11 @@ export class EscalationManager {
   public triggerAlert(serviceId: string, signature: string, title: string): string | null {
     const dedupKey = serviceId + ":" + signature;
     const now = Date.now();
+
+    // Drop entries whose window has passed so the map cannot grow with every signature
+    for (const [key, last] of this.lastAlertTimeMap) {
+      if (now - last >= this.deduplicationWindowMs) this.lastAlertTimeMap.delete(key);
+    }
 
     const lastTriggered = this.lastAlertTimeMap.get(dedupKey);
     if (lastTriggered && (now - lastTriggered < this.deduplicationWindowMs)) {
@@ -403,7 +442,12 @@ export class EscalationManager {
       responder = schedule.resolveOnCall(Date.now());
     }
 
-    this.dispatcher.dispatch(responder, alertId, "Failing Service: " + alert.serviceId + " - " + alert.title + " (Tier: " + (currentLvlIdx + 1) + ")");
+    // A failing dispatcher must not stop the escalation chain
+    try {
+      this.dispatcher.dispatch(responder, alertId, "Failing Service: " + alert.serviceId + " - " + alert.title + " (Tier: " + (currentLvlIdx + 1) + ")");
+    } catch (err) {
+      console.log("DISPATCH FAILED -> Alert: " + alertId + " | " + (err as Error).message);
+    }
 
     const timeoutTaskId = setTimeout(() => {
       alert.currentLevelIndex++;
@@ -468,6 +512,28 @@ async function runDemo() {
   if (secondAlertId) {
     manager.acknowledgeAlert(secondAlertId, "Bob");
   }
+
+  // A throwing dispatcher must not stop escalation, and expired dedup keys are purged
+  const flaky: NotificationDispatcher = {
+    dispatch(name: string, _id: string, msg: string): void {
+      if (msg.endsWith("(Tier: 1)")) throw new Error("pager gateway down");
+      console.log("Escalated to " + name + " after the tier 1 dispatch failed");
+    }
+  };
+  const flakyManager = new EscalationManager(flaky, 200);
+  flakyManager.addPolicy({
+    policyId: "policy-2",
+    serviceId: "service-b",
+    levels: [
+      { level: 1, targetRoleOrTeam: "TEAM_A", timeoutSeconds: 1 },
+      { level: 2, targetRoleOrTeam: "TEAM_B", timeoutSeconds: 5 }
+    ]
+  });
+  const flakyId = flakyManager.triggerAlert("service-b", "sig-1", "Queue Backlog");
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  if (flakyId) flakyManager.acknowledgeAlert(flakyId, "Carol");
+  flakyManager.triggerAlert("service-z", "sig-2", "Unrouted");
+  console.log(\`Dedup entries after the window passed: \${flakyManager.getDedupEntryCount()}\`);
   console.log("=== END OF TS DEMO ===");
 }
 runDemo();
@@ -535,15 +601,19 @@ class ConsoleNotificationDispatcher(NotificationDispatcher):
         print("PAGE SENT -> Engineer: " + engineer_name + " | Alert: " + alert_id + " | Message: " + message)
 
 class EscalationManager:
-    def __init__(self, dispatcher: NotificationDispatcher):
+    def __init__(self, dispatcher: NotificationDispatcher, deduplication_window_ms: int = 60000):
         self.dispatcher = dispatcher
         self.active_alerts: Dict[str, Alert] = {}
         self.policies: Dict[str, EscalationPolicy] = {}
         self.schedules: Dict[str, OnCallSchedule] = {}
         self.pending_tasks: Dict[str, threading.Timer] = {}
         self.last_alert_time_map: Dict[str, int] = {}
-        self.deduplication_window_ms = 60000
+        self.deduplication_window_ms = deduplication_window_ms
         self.lock = threading.Lock()
+
+    def get_dedup_entry_count(self) -> int:
+        with self.lock:
+            return len(self.last_alert_time_map)
 
     def add_policy(self, policy: EscalationPolicy) -> None:
         with self.lock:
@@ -558,6 +628,11 @@ class EscalationManager:
         now = int(time.time() * 1000)
 
         with self.lock:
+            # Drop entries whose window has passed so the map cannot grow with every signature
+            expired = [k for k, last in self.last_alert_time_map.items() if now - last >= self.deduplication_window_ms]
+            for k in expired:
+                del self.last_alert_time_map[k]
+
             last_triggered = self.last_alert_time_map.get(dedup_key)
             if last_triggered and (now - last_triggered < self.deduplication_window_ms):
                 print("DEDUPLICATED -> Suppressed redundant alert for service: " + service_id + " (" + title + ")")
@@ -601,7 +676,11 @@ class EscalationManager:
             if schedule:
                 responder = schedule.resolve_on_call(int(time.time() * 1000))
 
-            self.dispatcher.dispatch(responder, alert_id, "Failing Service: " + alert.service_id + " - " + alert.title + " (Tier: " + str(current_lvl_idx + 1) + ")")
+            # A failing dispatcher must not stop the escalation chain
+            try:
+                self.dispatcher.dispatch(responder, alert_id, "Failing Service: " + alert.service_id + " - " + alert.title + " (Tier: " + str(current_lvl_idx + 1) + ")")
+            except Exception as exc:
+                print("DISPATCH FAILED -> Alert: " + alert_id + " | " + str(exc))
 
             # Setup scheduled escalation path timer
             def advance_escalation():
@@ -666,6 +745,29 @@ if __name__ == '__main__':
 
     if second_alert_id:
         manager.acknowledge_alert(second_alert_id, "Bob")
+
+    # A throwing dispatcher must not stop escalation, and expired dedup keys are purged
+    class FlakyDispatcher(NotificationDispatcher):
+        def dispatch(self, engineer_name: str, alert_id: str, message: str) -> None:
+            if message.endswith("(Tier: 1)"):
+                raise RuntimeError("pager gateway down")
+            print("Escalated to " + engineer_name + " after the tier 1 dispatch failed")
+
+    flaky_manager = EscalationManager(FlakyDispatcher(), 200)
+    flaky_manager.add_policy(EscalationPolicy(
+        policy_id="policy-2",
+        service_id="service-b",
+        levels=[
+            EscalationLevel(1, "TEAM_A", 1),
+            EscalationLevel(2, "TEAM_B", 5)
+        ]
+    ))
+    flaky_id = flaky_manager.trigger_alert("service-b", "sig-1", "Queue Backlog")
+    time.sleep(1.5)
+    if flaky_id:
+        flaky_manager.acknowledge_alert(flaky_id, "Carol")
+    flaky_manager.trigger_alert("service-z", "sig-2", "Unrouted")
+    print(f"Dedup entries after the window passed: {flaky_manager.get_dedup_entry_count()}")
     print("=== END OF PYTHON DEMO ===")
 `;
 
@@ -710,7 +812,7 @@ export const content: ProblemContent = {
       },
       {
         question: "The dispatcher throws while paging tier two. What happens today and what would you change?",
-        answer: "Inside a scheduled task the exception is captured by the executor and nobody sees it. dispatch runs before scheduler.schedule, so no next timer is created and the alert silently stops escalating while still FIRING. That is the worst failure for a pager. I would wrap dispatch in try and catch inside executeEscalationLevel, log it, and still schedule the next tier so the chain survives. A retry belongs inside the dispatcher implementation.",
+        answer: "executeEscalationLevel now wraps dispatch in try and catch, logs a DISPATCH FAILED line and still schedules the next tier, so the chain survives. Before this, the executor captured the exception inside the scheduled task and no next timer was created, leaving the alert silently FIRING. What remains is that a failed page counts as sent. A retry with backoff belongs inside the dispatcher implementation, and a persistent failure should page a backup channel instead of waiting for the full tier timeout.",
         level: "senior",
       },
       {
@@ -725,7 +827,7 @@ export const content: ProblemContent = {
       },
       {
         question: "The same signature fires again after 61 seconds while the first alert is still FIRING. Is that correct, and how would you fix it?",
-        answer: "It creates a second alert and pages tier one again, since the dedup check in triggerAlert only looks at lastAlertTimeMap and a 60 second window. Also that map is never cleaned, so it grows with every signature. A better key points at the active alert. Map serviceId and signature to the open alertId and suppress while that alert is not RESOLVED. This needs a real resolve transition, because RESOLVED is declared but never reached, and it must free the key on resolve.",
+        answer: "It creates a second alert and pages tier one again, since the dedup check in triggerAlert only looks at lastAlertTimeMap and a 60 second window. Each trigger now purges expired keys, so that map no longer grows forever, though the purge scans every entry. A better key points at the active alert. Map serviceId and signature to the open alertId and suppress while that alert is not RESOLVED. This needs a real resolve transition, because RESOLVED is declared but never reached, and it must free the key on resolve.",
         level: "staff",
       },
       {
@@ -877,14 +979,14 @@ On-Call Pager / Escalation System  ·  UML Class Diagram
             <li><strong>Alert Deduplication</strong>:
               <ol type="a">
                 <li>Upon ingestion, combine <code>{"serviceId:signature"}</code> to evaluate recent history.</li>
-                <li>If the signature was received within the 1-minute window, discard it. Otherwise, initialize a fresh escalation.</li>
+                <li>Purge keys older than the window. If the signature was received within the 1-minute window, discard it. Otherwise, initialize a fresh escalation.</li>
               </ol>
             </li>
             <li><strong>State Escalation Steps</strong>:
               <ol type="a">
                 <li>Check policy parameters to extract levels and resolve targets.</li>
                 <li>Translate roles to engineers: <code>{"index = floor(timeSinceEpoch / shiftMs) % listLength"}</code>.</li>
-                <li>Dispatch the notification page and schedule the next escalation tier timer.</li>
+                <li>Dispatch the notification page, catching any dispatcher failure, and schedule the next escalation tier timer.</li>
               </ol>
             </li>
             <li><strong>Active Acknowledgments</strong>:

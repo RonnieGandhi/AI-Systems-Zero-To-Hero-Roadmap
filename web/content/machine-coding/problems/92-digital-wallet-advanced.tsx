@@ -112,6 +112,7 @@ class WalletService {
 
         if (from == null || to == null) return false;
         if (fromId.equals(toId)) return false; // a self transfer would debit again on every retry
+        if (!(amount > 0)) return false; // a negative amount would reverse the direction, and NaN fails this test too
         if (from.getStatus() != WalletStatus.ACTIVE || to.getStatus() != WalletStatus.ACTIVE) return false;
 
         // Resource ordering to prevent deadlock
@@ -128,7 +129,7 @@ class WalletService {
             int toVersion = to.getVersion();
 
             if (fromBalance - fromHold < amount) {
-                throw new IllegalArgumentException("Insufficient active funds for debit");
+                return false; // insufficient active funds, rejected like every other failure
             }
 
             double newFromBalance = fromBalance - amount;
@@ -234,6 +235,11 @@ public class Main {
         System.out.println("Self Transfer Success: " + selfTransfer);
         System.out.println("Alice Balance: $" + alice.getBalance() + " (v" + alice.getVersion() + ")");
 
+        System.out.println("\\n--- Rejecting Negative Transfer and Overdraft ---");
+        System.out.println("Negative Transfer Success: " + walletService.transfer("W_ALICE", "W_BOB", -50.0, "TX_103"));
+        System.out.println("Overdraft Transfer Success: " + walletService.transfer("W_BOB", "W_ALICE", 9999.0, "TX_104"));
+        System.out.println("Bob Balance: $" + bob.getBalance() + " (v" + bob.getVersion() + ")");
+
         System.out.println("\\n--- Placing Fraud Hold of $50 on Bob ---");
         boolean h1 = fraudHoldService.placeHold(bob, 50.0);
         System.out.println("Hold Placed: " + h1);
@@ -317,6 +323,7 @@ export class WalletService {
 
     if (!from || !to) return false;
     if (fromId === toId) return false; // a self transfer would debit again on every retry
+    if (!(amount > 0)) return false; // a negative amount would reverse the direction, and NaN fails this test too
     if (from.status !== WalletStatus.ACTIVE || to.status !== WalletStatus.ACTIVE) return false;
 
     let retry = 0;
@@ -329,7 +336,7 @@ export class WalletService {
       const toVer = to.version;
 
       if (fromBal - fromHold < amount) {
-        throw new Error("Insufficient active funds for debit");
+        return false; // insufficient active funds, rejected like every other failure
       }
 
       const newFromBal = fromBal - amount;
@@ -434,6 +441,11 @@ export function runDemo(): void {
   console.log("Self Transfer Success: " + selfTransfer);
   console.log("Alice Balance: " + alice.balance + " (v" + alice.version + ")");
 
+  console.log("\\nRejecting Negative Transfer and Overdraft");
+  console.log("Negative Transfer Success: " + walletService.transfer("W_ALICE", "W_BOB", -50.0, "TX_103"));
+  console.log("Overdraft Transfer Success: " + walletService.transfer("W_BOB", "W_ALICE", 9999.0, "TX_104"));
+  console.log("Bob Balance: " + bob.balance + " (v" + bob.version + ")");
+
   console.log("\\nPlacing Fraud Hold of $50 on Bob");
   const h1 = fraudHoldService.placeHold(bob, 50.0);
   console.log("Hold Placed: " + h1);
@@ -519,6 +531,9 @@ class WalletService:
         if from_id == to_id:
             return False  # a self transfer would debit again on every retry
 
+        if not amount > 0:
+            return False  # a negative amount would reverse the direction, and NaN fails this test too
+
         if from_wallet.status != WalletStatus.ACTIVE or to_wallet.status != WalletStatus.ACTIVE:
             return False
 
@@ -532,7 +547,7 @@ class WalletService:
             to_ver = to_wallet.version
 
             if from_bal - from_hold < amount:
-                raise ValueError("Insufficient active funds for debit")
+                return False  # insufficient active funds, rejected like every other failure
 
             new_from_bal = from_bal - amount
             new_to_bal = to_bal + amount
@@ -607,6 +622,11 @@ if __name__ == '__main__':
     print("Self Transfer Success: " + str(self_transfer))
     print("Alice Balance: " + str(alice.balance) + " (v" + str(alice.version) + ")")
 
+    print("\\nRejecting Negative Transfer and Overdraft")
+    print("Negative Transfer Success: " + str(wallet_service.transfer("W_ALICE", "W_BOB", -50.0, "TX_103")))
+    print("Overdraft Transfer Success: " + str(wallet_service.transfer("W_BOB", "W_ALICE", 9999.0, "TX_104")))
+    print("Bob Balance: " + str(bob.balance) + " (v" + str(bob.version) + ")")
+
     print("\\nPlacing Fraud Hold of 50 on Bob")
     h1 = fraud_service.place_hold(bob, 50.0)
     print("Hold Placed: " + str(h1))
@@ -661,8 +681,8 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "What input does transfer accept that it should not?",
-        answer: "It never validates the amount. A negative amount passes the check that available funds are at least the amount, and the swaps then move money from the receiver to the sender, with no permission from the receiver. A zero amount adds a ledger entry for nothing. Reject amounts at or below zero at the top of transfer. Also note that insufficient funds throws IllegalArgumentException while every other rejection returns false, so callers must handle both signals unless you unify them.",
+        question: "transfer now returns false for a bad amount or low funds. What does the caller lose, and what input is still unchecked?",
+        answer: "WalletService.transfer rejects amounts at or below zero and NaN, and returns false for insufficient active funds, so every rejection uses one signal. The cost is that the caller cannot tell an overdraft from a suspended wallet or an exhausted OCC retry loop, since all of them are false. Return a result enum with a reason if clients must react differently. Still unchecked are fractional cents, because balances are doubles, and a repeated referenceId, which posts a second transfer.",
         level: "senior",
       },
       {

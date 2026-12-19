@@ -82,32 +82,26 @@ class FXQuote {
 }
 
 class FXRateService {
-    private final Map<String, BigDecimal> exchangeRates = new ConcurrentHashMap<>();
+    // One stored rate per currency, in units of that currency per 1 USD. Every pair rate is derived from these,
+    // so a reverse rate is always the exact inverse of the forward one, up to one rounding.
+    private final Map<String, BigDecimal> unitsPerUsd = new ConcurrentHashMap<>();
     private final double spreadMarkup = 0.015; // 1.5% transaction spread fee
 
     public FXRateService() {
-        exchangeRates.put("USD_EUR", new BigDecimal("0.9250"));
-        exchangeRates.put("USD_GBP", new BigDecimal("0.7880"));
-        exchangeRates.put("USD_JPY", new BigDecimal("155.60"));
-        
-        exchangeRates.put("EUR_USD", new BigDecimal("1.0810"));
-        exchangeRates.put("GBP_USD", new BigDecimal("1.2690"));
-        exchangeRates.put("JPY_USD", new BigDecimal("0.0064"));
+        unitsPerUsd.put("USD", BigDecimal.ONE);
+        unitsPerUsd.put("EUR", new BigDecimal("0.9250"));
+        unitsPerUsd.put("GBP", new BigDecimal("0.7880"));
+        unitsPerUsd.put("JPY", new BigDecimal("155.60"));
     }
 
     public BigDecimal getMidMarketRate(CurrencyCode from, CurrencyCode to) {
         if (from == to) return BigDecimal.ONE;
-        String pair = from.name() + "_" + to.name();
-        BigDecimal rate = exchangeRates.get(pair);
-        if (rate == null) {
-            BigDecimal fromUSD = exchangeRates.get(from.name() + "_USD");
-            BigDecimal toUSD = exchangeRates.get("USD_" + to.name());
-            if (fromUSD != null && toUSD != null) {
-                return fromUSD.multiply(toUSD).setScale(6, RoundingMode.HALF_EVEN);
-            }
-            throw new IllegalArgumentException("Unsupported currency pair: " + pair);
+        BigDecimal fromUnits = unitsPerUsd.get(from.name());
+        BigDecimal toUnits = unitsPerUsd.get(to.name());
+        if (fromUnits == null || toUnits == null) {
+            throw new IllegalArgumentException("Unsupported currency pair: " + from + "_" + to);
         }
-        return rate;
+        return toUnits.divide(fromUnits, 6, RoundingMode.HALF_EVEN);
     }
 
     public FXQuote generateQuote(CurrencyCode from, CurrencyCode to, long ttlMs) {
@@ -202,6 +196,12 @@ public class Main {
         // Rounding proof: 0.0100 * 1 * 0.985 is exactly 0.00985, a tie at four places, so half-even gives 0.0098.
         FXQuote tieQuote = fxRateService.generateQuote(CurrencyCode.USD, CurrencyCode.USD, 10000);
         System.out.println("Half-even tie check (0.0100 USD to USD): " + conversionService.convert(new BigDecimal("0.0100"), tieQuote));
+
+        // Round trip proof: the reverse rate is derived from the same stored rate, so the product stays within rounding of 1.
+        BigDecimal roundTrip = fxRateService.getMidMarketRate(CurrencyCode.USD, CurrencyCode.JPY)
+                .multiply(fxRateService.getMidMarketRate(CurrencyCode.JPY, CurrencyCode.USD))
+                .setScale(4, RoundingMode.HALF_EVEN);
+        System.out.println("Round trip rate product (USD to JPY to USD): " + roundTrip);
     }
 }
 `;
@@ -309,30 +309,26 @@ export class FXQuote {
 }
 
 export class FXRateService {
-  private exchangeRates = new Map<string, bigint>();
+  // One stored rate per currency, in units of that currency per 1 USD (bigint counts of 1/1,000,000).
+  // Every pair rate is derived from these, so a reverse rate is the exact inverse up to one rounding.
+  private unitsPerUsd = new Map<string, bigint>();
   private spreadMarkup = parseDecimal("0.015", RATE_SCALE);
 
   constructor() {
-    this.exchangeRates.set("USD_EUR", parseDecimal("0.9250", RATE_SCALE));
-    this.exchangeRates.set("USD_GBP", parseDecimal("0.7880", RATE_SCALE));
-    this.exchangeRates.set("USD_JPY", parseDecimal("155.60", RATE_SCALE));
-    this.exchangeRates.set("EUR_USD", parseDecimal("1.0810", RATE_SCALE));
-    this.exchangeRates.set("GBP_USD", parseDecimal("1.2690", RATE_SCALE));
-    this.exchangeRates.set("JPY_USD", parseDecimal("0.0064", RATE_SCALE));
+    this.unitsPerUsd.set("USD", pow10(RATE_SCALE));
+    this.unitsPerUsd.set("EUR", parseDecimal("0.9250", RATE_SCALE));
+    this.unitsPerUsd.set("GBP", parseDecimal("0.7880", RATE_SCALE));
+    this.unitsPerUsd.set("JPY", parseDecimal("155.60", RATE_SCALE));
   }
 
   public getMidMarketRate(from: CurrencyCode, to: CurrencyCode): bigint {
     if (from === to) return pow10(RATE_SCALE);
-    const pair = from + "_" + to;
-    const rate = this.exchangeRates.get(pair);
-    if (rate !== undefined) return rate;
-
-    const fromUSD = this.exchangeRates.get(from + "_USD");
-    const toUSD = this.exchangeRates.get("USD_" + to);
-    if (fromUSD !== undefined && toUSD !== undefined) {
-      return divRoundHalfEven(fromUSD * toUSD, pow10(RATE_SCALE));
+    const fromUnits = this.unitsPerUsd.get(from);
+    const toUnits = this.unitsPerUsd.get(to);
+    if (fromUnits === undefined || toUnits === undefined) {
+      throw new Error("Unsupported currency pair: " + from + "_" + to);
     }
-    throw new Error("Unsupported currency pair: " + pair);
+    return divRoundHalfEven(toUnits * pow10(RATE_SCALE), fromUnits);
   }
 
   public generateQuote(from: CurrencyCode, to: CurrencyCode, ttlMs: number): FXQuote {
@@ -408,6 +404,12 @@ export function runDemo(): void {
   // Rounding proof: 0.0100 * 1.000000 * 0.985 is exactly 0.00985, a tie at four places, so half-to-even gives 0.0098 (half-up would give 0.0099).
   const tieQuote = fxRateService.generateQuote(CurrencyCode.USD, CurrencyCode.USD, 10000);
   console.log("Half-even tie check (0.0100 USD to USD): " + formatMoney(conversionService.convert(money("0.0100"), tieQuote)));
+
+  // Round trip proof: the reverse rate is derived from the same stored rate, so the product stays within rounding of 1.
+  const forward = fxRateService.getMidMarketRate(CurrencyCode.USD, CurrencyCode.JPY);
+  const backward = fxRateService.getMidMarketRate(CurrencyCode.JPY, CurrencyCode.USD);
+  const roundTrip = divRoundHalfEven(forward * backward, pow10(RATE_SCALE * 2 - MONEY_SCALE));
+  console.log("Round trip rate product (USD to JPY to USD): " + formatDecimal(roundTrip, MONEY_SCALE));
 }
 
 
@@ -459,30 +461,24 @@ class FXQuote:
 
 class FXRateService:
     def __init__(self):
-        self.exchange_rates: Dict[str, Decimal] = {
-            "USD_EUR": Decimal("0.9250"),
-            "USD_GBP": Decimal("0.7880"),
-            "USD_JPY": Decimal("155.60"),
-            "EUR_USD": Decimal("1.0810"),
-            "GBP_USD": Decimal("1.2690"),
-            "JPY_USD": Decimal("0.0064")
+        # One stored rate per currency, in units of that currency per 1 USD. Every pair rate is derived from these,
+        # so a reverse rate is always the exact inverse of the forward one, up to one rounding.
+        self.units_per_usd: Dict[str, Decimal] = {
+            "USD": Decimal("1"),
+            "EUR": Decimal("0.9250"),
+            "GBP": Decimal("0.7880"),
+            "JPY": Decimal("155.60")
         }
         self.spread_markup = Decimal("0.015")
 
     def get_mid_market_rate(self, from_cur: str, to_cur: str) -> Decimal:
         if from_cur == to_cur:
             return Decimal("1.0000")
-        pair = from_cur + "_" + to_cur
-        rate = self.exchange_rates.get(pair)
-        if rate is not None:
-            return rate
-
-        from_usd = self.exchange_rates.get(from_cur + "_USD")
-        to_usd = self.exchange_rates.get("USD_" + to_cur)
-        if from_usd is not None and to_usd is not None:
-            return (from_usd * to_usd).quantize(Decimal("0.000001"), rounding=ROUND_HALF_EVEN)
-
-        raise ValueError("Unsupported currency pair: " + pair)
+        from_units = self.units_per_usd.get(from_cur)
+        to_units = self.units_per_usd.get(to_cur)
+        if from_units is None or to_units is None:
+            raise ValueError("Unsupported currency pair: " + from_cur + "_" + to_cur)
+        return (to_units / from_units).quantize(Decimal("0.000001"), rounding=ROUND_HALF_EVEN)
 
     def generate_quote(self, from_cur: str, to_cur: str, ttl_ms: int) -> FXQuote:
         mid_rate = self.get_mid_market_rate(from_cur, to_cur)
@@ -543,6 +539,10 @@ if __name__ == '__main__':
     # Rounding proof: 0.0100 * 1 * 0.985 is exactly 0.00985, a tie at four places, so half-even gives 0.0098.
     tie_quote = fx_service.generate_quote("USD", "USD", 10000)
     print("Half-even tie check (0.0100 USD to USD): " + str(conversion_service.convert(Decimal("0.0100"), tie_quote)))
+
+    # Round trip proof: the reverse rate is derived from the same stored rate, so the product stays within rounding of 1.
+    round_trip = fx_service.get_mid_market_rate("USD", "JPY") * fx_service.get_mid_market_rate("JPY", "USD")
+    print("Round trip rate product (USD to JPY to USD): " + str(round_trip.quantize(Decimal("0.0001"), rounding=ROUND_HALF_EVEN)))
 `;
 
 export const content: ProblemContent = {
@@ -562,10 +562,10 @@ export const content: ProblemContent = {
       { pattern: "Value object", where: "Java `BigDecimal` and Python `Decimal` hold money at four places. TypeScript holds a `bigint` count of 1/10,000 units." },
       { pattern: "Single responsibility", where: "Rate lookup, conversion and transfer are three separate classes." },
     ],
-    keyIdea: "Keep the rate table sparse and anchored on USD. A missing pair is derived as (from to USD) times (USD to target). A quote locks the rate plus spread for a TTL, and conversion rounds half-to-even so rounding bias cancels out.",
+    keyIdea: "Store one rate per currency against USD. Any pair is derived as the target units divided by the source units, so a reverse rate is always the inverse of the forward one. A quote locks the rate plus spread for a TTL, and conversion rounds half-to-even so rounding bias cancels out.",
     hazard: "Confirming at a rate that already moved. `convert()` refuses an expired `FXQuote`. All three languages round half-to-even exactly, and a driver tie check prints 0.0098 in each.",
     extensions: [
-      "Add CHF by adding one USD leg to the rate table. Cross rates then work with no other change.",
+      "Add CHF by adding one units per USD entry to the rate table. Every pair with CHF then works with no other change.",
       "Make debit and credit atomic, with a compensating reversal if the credit side fails.",
       "Apply a tiered spread so large transfers or premium users pay a lower fee.",
     ],
@@ -604,7 +604,7 @@ export const content: ProblemContent = {
       },
       {
         question: "Rates will now refresh from a feed every second. What changes in FXRateService?",
-        answer: "getMidMarketRate reads two keys separately for a cross rate, so a refresh between the reads can pair legs from different moments. I would hold the table as an immutable snapshot behind an AtomicReference, replace it whole, and store the snapshot version on FXQuote so an audit can reproduce the rate. The blueprint also lists JPY_USD as 0.0064 next to USD_JPY at 155.60, which are not inverses, so a round trip loses about 0.4 percent. Storing one direction and deriving the other removes that drift. The cost is a division and a rounding rule.",
+        answer: "getMidMarketRate reads two keys separately for a cross rate, so a refresh between the reads can pair legs from different moments. I would hold the table as an immutable snapshot behind an AtomicReference, replace it whole, and store the snapshot version on FXQuote so an audit can reproduce the rate. The blueprint stores one units per USD rate for each currency and derives every pair with one division, so USD to JPY and JPY to USD are inverses and a round trip loses only rounding. The cost is that rounding rule at six places, and a quoted pair such as JPY to USD cannot carry its own feed price.",
         level: "staff",
       },
       {
@@ -661,10 +661,10 @@ Multi-Currency Wallet  ·  UML Class Diagram
   ┌────────────────────────────────────────────────┐      ┌─────────────────────────────────────────────────────┐      ┌──────────────────────────────────────────────┐
   │                 FXRateService                  │      │                  ConversionService                  │      │               CurrencyBalance                │
   ├────────────────────────────────────────────────┤      ├─────────────────────────────────────────────────────┤      ├──────────────────────────────────────────────┤
-  │ - exchangeRates: Map<String, BigDecimal>       │      │ + convert(sourceAmount, quote)  «AHA banker round»  │      │ - walletId: String                           │
+  │ - unitsPerUsd: Map<String, BigDecimal>         │      │ + convert(sourceAmount, quote)  «AHA banker round»  │      │ - walletId: String                           │
   │ - spreadMarkup: double                         │      └─────────────────────────────────────────────────────┘      │ - balances: Map<CurrencyCode, BigDecimal>    │
   ├────────────────────────────────────────────────┤                                                                   ├──────────────────────────────────────────────┤
-  │ + getMidMarketRate(from, to)  «AHA USD cross»  │                                                                   │ + credit(code, amount)  debit(code, amount)  │
+  │ + getMidMarketRate(from, to)  «AHA USD anchor» │                                                                   │ + credit(code, amount)  debit(code, amount)  │
   │ + generateQuote(from, to, ttlMs)               │                                                                   └──────────────────────────────────────────────┘
   └────────────────────────────────────────────────┘
                                                                                      rate service mints quote, balances keyed by currency code
@@ -680,14 +680,14 @@ Multi-Currency Wallet  ·  UML Class Diagram
                                         │ + isExpired()  «TTL guard»                 │
                                         └────────────────────────────────────────────┘
 
-  AHA: sparse rate table still covers EVERY pair. Missing direct pair? derive via USD cross: rate = (from->USD) × (USD->to).
+  AHA: one units-per-USD rate per currency covers EVERY pair, and the reverse is the exact inverse: rate = unitsPerUsd(to) / unitsPerUsd(from).
   Quotes LOCK a rate + spread for a short TTL; convert() refuses an expired quote so users can't settle at a moved rate.
   BANKER'S ROUNDING (half-to-even) cancels bias across millions of txns. All balances quantized to 4 dp on every credit/debit.
 
   Legend:   ──▶ association    TTL = quote lifetime    spread = markup fee    «enum» = value set
 `} />
           <ul>
-            <li><strong>FXRateService and FXQuote</strong>: Resolve mid-market rates (directly or via a USD cross) and seal them into an expiring quote with a spread fee.</li>
+            <li><strong>FXRateService and FXQuote</strong>: Resolve mid-market rates (derived from one USD anchored rate per currency) and seal them into an expiring quote with a spread fee.</li>
             <li><strong>ConversionService</strong>: Apply the quoted rate and fee, then round half-to-even to avoid floating-point drift.</li>
             <li><strong>CrossCurrencyTransfer and CurrencyBalance</strong>: Debit the sender in the source currency and credit the receiver in the target currency held in a per-code map.</li>
           </ul>
@@ -702,13 +702,13 @@ Multi-Currency Wallet  ·  UML Class Diagram
         <div className="stack-md">
           <p>Money math is unforgiving: a wrong rate path, a stale quote, or naive rounding all leak value over millions of transactions. This design pins down three things: how a rate is found, how long it is valid, and how the final amount is rounded.</p>
           <h3>Cross-Rate Derivation</h3>
-          <p>Not every currency pair has a direct quote. The rate service first looks for the exact pair. If it is missing, it derives the rate through a USD cross by multiplying the source-to-USD and USD-to-target legs. The aha moment is that a sparse rate table still covers every pair as long as each currency has a USD anchor, so the table stays small while coverage stays complete.</p>
+          <p>The rate service stores a single number per currency, the units of that currency per one USD. Any pair rate is the target units divided by the source units, rounded half to even at six places. The aha moment is that one anchored rate per currency covers every pair, and a reverse rate is always the inverse of the forward one, so a round trip loses only rounding instead of the drift two independently typed rates would cause.</p>
           <h3>Quote Locking With TTL</h3>
           <p>Rates move continuously, so the price a user sees must be the price they get for a short window. The service mints a quote carrying the rate, the spread fee, and an expiry timestamp. Conversion refuses to execute against an expired quote, which eliminates the race where a user confirms at a rate that has already moved against the platform.</p>
           <h3>Banker's Rounding</h3>
           <p>Converting then truncating with ordinary rounding biases totals upward over time because exact halves always round up. Round-half-to-even sends exact halves to the nearest even digit, so rounding errors cancel across many transactions and the books stay balanced. All balances are held at four decimal places and every credit and debit is quantized the same way. Java does this with <code>BigDecimal</code> and Python with <code>Decimal</code>, so the stored values are exact decimals. TypeScript stores each balance as a <code>bigint</code> count of 1/10,000 units and each rate and fee as a <code>bigint</code> count of 1/1,000,000. The conversion multiplies amount, rate and one minus the fee as integers and calls <code>divRoundHalfEven()</code> once at the end, so it produces the same digits as Java and Python. The driver ends with a tie check where 0.0100 times 0.985 is exactly 0.00985, which all three languages round to 0.0098 where half-up rounding would give 0.0099.</p>
           <ol>
-            <li>Look up the direct pair, else derive it through the USD cross.</li>
+            <li>Divide the target units per USD by the source units per USD.</li>
             <li>Apply the spread fee and seal rate plus expiry into a quote.</li>
             <li>Reject conversion if the quote has expired.</li>
             <li>Convert and round half-to-even at four decimals before crediting.</li>
@@ -774,7 +774,7 @@ Multi-Currency Wallet  ·  UML Class Diagram
             <li><strong>Debit then credit is not atomic</strong>: if the credit step failed after the debit, the sender's money would be gone and the catch block would only return false, with no compensating reversal. Nothing in the blueprint makes <code>credit</code> fail today, but the gap is real.</li>
             <li><strong>Expiry is one time check</strong>: <code>convert</code> tests <code>isExpired()</code> once, before the debit. Inside <code>executeTransfer</code> the quote is minted just before that call, so the check almost never fires there. It matters for a caller who keeps a quote and converts after a user confirms. An expired quote also fails differently from a short balance, because <code>convert</code> runs outside the <code>try</code> and throws to the caller while insufficient funds returns false. The clock is the wall clock, which can step, so a monotonic clock is safer for a TTL inside one process.</li>
             <li><strong>Quotes are reusable</strong>: <code>quoteId</code> is generated but never stored or checked, so one live quote can be converted repeatedly until it expires.</li>
-            <li><strong>Cross rates read two keys</strong>: a derived rate looks up the source leg and the target leg separately. If a feed later updates the table, a refresh between the two reads could pair rates from different moments. A quote that was already minted is unaffected because it copied the rate.</li>
+            <li><strong>Rates read two keys</strong>: every rate looks up the source units and the target units separately. If a feed later updates the table, a refresh between the two reads could pair rates from different moments. A quote that was already minted is unaffected because it copied the rate.</li>
           </ul>
           <h3>Hardening for Production</h3>
           <p>A production wallet moves this logic into the database. The transfer becomes one transaction that debits with a conditional update such as <code>UPDATE balance SET amount = amount - :x WHERE amount &gt;= :x</code>, checks that exactly one row changed, and credits in the same commit, so a failure rolls back both sides. Rows are locked in a fixed order, for example by wallet id, so two opposite transfers cannot deadlock. A unique idempotency key on each transfer makes a client retry safe, as explained in <Link prefetch={false} href="/system-design/core-concepts/34-idempotency-and-exactly-once-effects" className="content-internal-link">Idempotency and Exactly-Once Effects</Link>. Quotes are stored with a status and marked consumed inside that same transaction, and their expiry is compared against the database clock so one trusted clock decides. When the two wallets live in different services, a saga with a compensating reversal replaces the single transaction, as framed in <Link prefetch={false} href="/system-design/core-concepts/11-distributed-transactions-2pc-vs-saga" className="content-internal-link">Distributed Transactions</Link>.</p>

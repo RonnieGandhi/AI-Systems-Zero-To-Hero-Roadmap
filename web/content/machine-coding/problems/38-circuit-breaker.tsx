@@ -14,6 +14,7 @@ const javaCode = `// ─── JAVA BLUEPRINT ───────────�
 import java.util.*;
 import java.util.concurrent.atomic.*;
 import java.util.concurrent.locks.*;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 enum StateName { CLOSED, OPEN, HALF_OPEN }
@@ -71,7 +72,8 @@ class SlidingWindowCounter {
 
 // State Pattern Interfaces
 interface CircuitBreakerState {
-    boolean allowCall(CircuitBreaker cb);
+    // Returns the state that admitted the call (it receives the outcome), or null when blocked
+    CircuitBreakerState tryAdmit(CircuitBreaker cb);
     void recordSuccess(CircuitBreaker cb);
     void recordFailure(CircuitBreaker cb);
     StateName getName();
@@ -85,8 +87,8 @@ class ClosedState implements CircuitBreakerState {
     }
 
     @Override
-    public boolean allowCall(CircuitBreaker cb) {
-        return true;
+    public CircuitBreakerState tryAdmit(CircuitBreaker cb) {
+        return this;
     }
 
     @Override
@@ -108,7 +110,7 @@ class ClosedState implements CircuitBreakerState {
             if (rate >= config.failureRateThreshold) {
                 System.out.println("[CB State Transition] Failure rate of " + String.format("%.1f", rate) 
                                    + "% >= threshold of " + config.failureRateThreshold + "%. Tripping circuit to OPEN.");
-                cb.changeState(new OpenState());
+                cb.changeState(new OpenState(cb.now()));
             }
         }
     }
@@ -120,19 +122,18 @@ class ClosedState implements CircuitBreakerState {
 class OpenState implements CircuitBreakerState {
     private final long openTimeMs;
 
-    public OpenState() {
-        this.openTimeMs = System.currentTimeMillis();
+    public OpenState(long openTimeMs) {
+        this.openTimeMs = openTimeMs;
     }
 
     @Override
-    public boolean allowCall(CircuitBreaker cb) {
-        long elapsed = System.currentTimeMillis() - openTimeMs;
+    public CircuitBreakerState tryAdmit(CircuitBreaker cb) {
+        long elapsed = cb.now() - openTimeMs;
         if (elapsed >= cb.getConfig().waitDurationMs) {
-            System.out.println("[CB State Transition] Wait duration expired. Transitioning to HALF_OPEN to probe.");
-            cb.changeState(new HalfOpenState());
-            return true;
+            // Only one thread performs the swap, everyone else is routed to the new state
+            return cb.probeFromOpen(this);
         }
-        return false;
+        return null;
     }
 
     @Override
@@ -147,10 +148,19 @@ class OpenState implements CircuitBreakerState {
 
 class HalfOpenState implements CircuitBreakerState {
     private final AtomicInteger successes = new AtomicInteger(0);
+    private final AtomicInteger permits;
+
+    public HalfOpenState(int maxProbes) {
+        this.permits = new AtomicInteger(maxProbes);
+    }
 
     @Override
-    public boolean allowCall(CircuitBreaker cb) {
-        return true;
+    public CircuitBreakerState tryAdmit(CircuitBreaker cb) {
+        while (true) {
+            int left = permits.get();
+            if (left <= 0) return null;
+            if (permits.compareAndSet(left, left - 1)) return this;
+        }
     }
 
     @Override
@@ -165,7 +175,7 @@ class HalfOpenState implements CircuitBreakerState {
     @Override
     public void recordFailure(CircuitBreaker cb) {
         System.out.println("[CB State Transition] Probe call failed during HALF_OPEN. Tripping back to OPEN.");
-        cb.changeState(new OpenState());
+        cb.changeState(new OpenState(cb.now()));
     }
 
     @Override
@@ -175,11 +185,21 @@ class HalfOpenState implements CircuitBreakerState {
 class CircuitBreaker {
     private final CircuitBreakerConfig config;
     private final ReentrantLock lock = new ReentrantLock();
+    private final LongSupplier clock;
     private volatile CircuitBreakerState state;
 
     public CircuitBreaker(CircuitBreakerConfig config) {
+        this(config, System::currentTimeMillis);
+    }
+
+    public CircuitBreaker(CircuitBreakerConfig config, LongSupplier clock) {
         this.config = config;
+        this.clock = clock;
         this.state = new ClosedState(config.slidingWindowSize);
+    }
+
+    public long now() {
+        return clock.getAsLong();
     }
 
     public CircuitBreakerConfig getConfig() {
@@ -199,10 +219,24 @@ class CircuitBreaker {
         }
     }
 
+    // Atomic OPEN to HALF_OPEN swap: the first caller creates the state, later callers use the new one
+    public CircuitBreakerState probeFromOpen(OpenState expected) {
+        lock.lock();
+        try {
+            if (state == expected) {
+                System.out.println("[CB State Transition] Wait duration expired. Transitioning to HALF_OPEN to probe.");
+                state = new HalfOpenState(config.halfOpenMaxSuccesses);
+            }
+            return state.tryAdmit(this);
+        } finally {
+            lock.unlock();
+        }
+    }
+
     public <T> T execute(Supplier<T> supplier, Supplier<T> fallback) {
-        CircuitBreakerState current = state; // one snapshot per call, so the outcome lands on the state that admitted it
-        if (!current.allowCall(this)) {
-            System.out.println("[CB Exec] Call blocked by CircuitBreaker (State: " + current.getName() + "). Executing fallback.");
+        CircuitBreakerState current = state.tryAdmit(this); // the admitting state receives the outcome
+        if (current == null) {
+            System.out.println("[CB Exec] Call blocked by CircuitBreaker (State: " + getStateName() + "). Executing fallback.");
             return fallback.get();
         }
 
@@ -264,6 +298,21 @@ public class Main {
         System.out.println("Result: " + cb.execute(successCall, fallback)); // Probe 2 success
 
         System.out.println("Final Circuit State: " + cb.getStateName());
+
+        // 5. Injected clock: after cooldown only the allowed probes get through
+        AtomicLong fakeNow = new AtomicLong(0);
+        CircuitBreaker timed = new CircuitBreaker(config, fakeNow::get);
+        for (int i = 0; i < 4; i++) timed.execute(failedCall, fallback);
+        fakeNow.addAndGet(1100);
+        int[] admitted = {0};
+        Supplier<String> probe = () -> { admitted[0]++; return "probe"; };
+        timed.execute(() -> {
+            admitted[0]++;
+            timed.execute(probe, fallback);  // second caller arrives while probe 1 is in flight
+            timed.execute(probe, fallback);  // third caller must be blocked
+            return "probe";
+        }, fallback);
+        System.out.println("Callers after cooldown: 3 | admitted as probes: " + admitted[0] + " | State: " + timed.getStateName());
     }
 }
 `;
@@ -318,7 +367,8 @@ export class SlidingWindowCounter {
 }
 
 export interface CircuitBreakerState {
-  allowCall(cb: CircuitBreaker): boolean;
+  // Returns the state that admitted the call (it receives the outcome), or null when blocked
+  tryAdmit(cb: CircuitBreaker): CircuitBreakerState | null;
   recordSuccess(cb: CircuitBreaker): void;
   recordFailure(cb: CircuitBreaker): void;
   getName(): StateName;
@@ -331,8 +381,8 @@ export class ClosedState implements CircuitBreakerState {
     this.counter = new SlidingWindowCounter(windowSize);
   }
 
-  public allowCall(cb: CircuitBreaker): boolean {
-    return true;
+  public tryAdmit(cb: CircuitBreaker): CircuitBreakerState | null {
+    return this;
   }
 
   public recordSuccess(cb: CircuitBreaker): void {
@@ -351,7 +401,7 @@ export class ClosedState implements CircuitBreakerState {
       const rate = this.counter.getFailureRate();
       if (rate >= config.failureRateThreshold) {
         console.log(\`[CB State Transition] Failure rate of \${rate.toFixed(1)}% >= threshold \${config.failureRateThreshold}%. Tripping to OPEN.\`);
-        cb.changeState(new OpenState());
+        cb.changeState(new OpenState(cb.now()));
       }
     }
   }
@@ -364,18 +414,17 @@ export class ClosedState implements CircuitBreakerState {
 export class OpenState implements CircuitBreakerState {
   private readonly openTimeMs: number;
 
-  constructor() {
-    this.openTimeMs = Date.now();
+  constructor(openTimeMs: number) {
+    this.openTimeMs = openTimeMs;
   }
 
-  public allowCall(cb: CircuitBreaker): boolean {
-    const elapsed = Date.now() - this.openTimeMs;
+  public tryAdmit(cb: CircuitBreaker): CircuitBreakerState | null {
+    const elapsed = cb.now() - this.openTimeMs;
     if (elapsed >= cb.getConfig().waitDurationMs) {
-      console.log("[CB State Transition] Wait duration expired. Transitioning to HALF_OPEN.");
-      cb.changeState(new HalfOpenState());
-      return true;
+      // Only the first caller performs the swap, everyone else is routed to the new state
+      return cb.probeFromOpen(this);
     }
-    return false;
+    return null;
   }
 
   public recordSuccess(cb: CircuitBreaker): void {}
@@ -388,9 +437,16 @@ export class OpenState implements CircuitBreakerState {
 
 export class HalfOpenState implements CircuitBreakerState {
   private successes = 0;
+  private permits: number;
 
-  public allowCall(cb: CircuitBreaker): boolean {
-    return true;
+  constructor(maxProbes: number) {
+    this.permits = maxProbes;
+  }
+
+  public tryAdmit(cb: CircuitBreaker): CircuitBreakerState | null {
+    if (this.permits <= 0) return null;
+    this.permits--;
+    return this;
   }
 
   public recordSuccess(cb: CircuitBreaker): void {
@@ -403,7 +459,7 @@ export class HalfOpenState implements CircuitBreakerState {
 
   public recordFailure(cb: CircuitBreaker): void {
     console.log("[CB State Transition] Probe call failed during HALF_OPEN. Tripping back to OPEN.");
-    cb.changeState(new OpenState());
+    cb.changeState(new OpenState(cb.now()));
   }
 
   public getName(): StateName {
@@ -414,8 +470,15 @@ export class HalfOpenState implements CircuitBreakerState {
 export class CircuitBreaker {
   private state: CircuitBreakerState;
 
-  constructor(private readonly config: CircuitBreakerConfig) {
+  constructor(
+    private readonly config: CircuitBreakerConfig,
+    private readonly clock: () => number = () => Date.now()
+  ) {
     this.state = new ClosedState(config.slidingWindowSize);
+  }
+
+  public now(): number {
+    return this.clock();
   }
 
   public getConfig(): CircuitBreakerConfig {
@@ -430,10 +493,19 @@ export class CircuitBreaker {
     this.state = newState;
   }
 
+  // Atomic OPEN to HALF_OPEN swap: the first caller creates the state, later callers use the new one
+  public probeFromOpen(expected: OpenState): CircuitBreakerState | null {
+    if (this.state === expected) {
+      console.log("[CB State Transition] Wait duration expired. Transitioning to HALF_OPEN.");
+      this.state = new HalfOpenState(this.config.halfOpenMaxSuccesses);
+    }
+    return this.state.tryAdmit(this);
+  }
+
   public execute<T>(supplier: () => T, fallback: () => T): T {
-    const current = this.state; // one snapshot per call, so the outcome lands on the state that admitted it
-    if (!current.allowCall(this)) {
-      console.log(\`[CB Exec] Call blocked by CircuitBreaker (State: \${current.getName()}). Running fallback.\`);
+    const current = this.state.tryAdmit(this); // the admitting state receives the outcome
+    if (current === null) {
+      console.log(\`[CB Exec] Call blocked by CircuitBreaker (State: \${this.getStateName()}). Running fallback.\`);
       return fallback();
     }
 
@@ -486,6 +558,21 @@ export async function runDriver(): Promise<void> {
   console.log("Result: " + cb.execute(successCall, fallback));
 
   console.log("Final Circuit State: " + cb.getStateName());
+
+  // Injected clock: after cooldown only the allowed probes get through
+  let fakeNow = 0;
+  const timed = new CircuitBreaker(config, () => fakeNow);
+  for (let i = 0; i < 4; i++) timed.execute(failedCall, fallback);
+  fakeNow += 1100;
+  let admitted = 0;
+  const probe = (): string => { admitted++; return "probe"; };
+  timed.execute(() => {
+    admitted++;
+    timed.execute(probe, fallback);  // second caller arrives while probe 1 is in flight
+    timed.execute(probe, fallback);  // third caller must be blocked
+    return "probe";
+  }, fallback);
+  console.log("Callers after cooldown: 3 | admitted as probes: " + admitted + " | State: " + timed.getStateName());
 }
 
 runDriver();
@@ -540,7 +627,8 @@ class SlidingWindowCounter:
             return (failures * 100.0) / len(self.outcomes)
 
 class CircuitBreakerState:
-    def allow_call(self, cb) -> bool:
+    # Returns the state that admitted the call (it receives the outcome), or None when blocked
+    def try_admit(self, cb):
         pass
     def record_success(self, cb):
         pass
@@ -553,8 +641,8 @@ class ClosedState(CircuitBreakerState):
     def __init__(self, window_size: int):
         self.counter = SlidingWindowCounter(window_size)
 
-    def allow_call(self, cb) -> bool:
-        return True
+    def try_admit(self, cb):
+        return self
 
     def record_success(self, cb):
         self.counter.record(CallOutcome.SUCCESS)
@@ -570,22 +658,21 @@ class ClosedState(CircuitBreakerState):
             rate = self.counter.get_failure_rate()
             if rate >= config.failure_rate_threshold:
                 print(f"[CB State Transition] Failure rate of {rate:.1f}% >= threshold {config.failure_rate_threshold}%. Tripping circuit to OPEN.")
-                cb.change_state(OpenState())
+                cb.change_state(OpenState(cb.now()))
 
     def get_name(self) -> StateName:
         return StateName.CLOSED
 
 class OpenState(CircuitBreakerState):
-    def __init__(self):
-        self.open_time = time.time()
+    def __init__(self, open_time_ms: float):
+        self.open_time_ms = open_time_ms
 
-    def allow_call(self, cb) -> bool:
-        elapsed_ms = (time.time() - self.open_time) * 1000.0
+    def try_admit(self, cb):
+        elapsed_ms = cb.now() - self.open_time_ms
         if elapsed_ms >= cb.get_config().wait_duration_ms:
-            print("[CB State Transition] Wait duration expired. Transitioning to HALF_OPEN to probe.")
-            cb.change_state(HalfOpenState())
-            return True
-        return False
+            # Only the first caller performs the swap, everyone else is routed to the new state
+            return cb.probe_from_open(self)
+        return None
 
     def record_success(self, cb):
         pass
@@ -597,12 +684,17 @@ class OpenState(CircuitBreakerState):
         return StateName.OPEN
 
 class HalfOpenState(CircuitBreakerState):
-    def __init__(self):
+    def __init__(self, max_probes: int):
         self.successes = 0
+        self.permits = max_probes
         self._lock = threading.Lock()
 
-    def allow_call(self, cb) -> bool:
-        return True
+    def try_admit(self, cb):
+        with self._lock:
+            if self.permits <= 0:
+                return None
+            self.permits -= 1
+            return self
 
     def record_success(self, cb):
         with self._lock:
@@ -613,16 +705,20 @@ class HalfOpenState(CircuitBreakerState):
 
     def record_failure(self, cb):
         print("[CB State Transition] Probe call failed during HALF_OPEN. Tripping back to OPEN.")
-        cb.change_state(OpenState())
+        cb.change_state(OpenState(cb.now()))
 
     def get_name(self) -> StateName:
         return StateName.HALF_OPEN
 
 class CircuitBreaker:
-    def __init__(self, config: CircuitBreakerConfig):
+    def __init__(self, config: CircuitBreakerConfig, clock: Callable[[], float] = None):
         self.config = config
+        self.clock = clock or (lambda: time.time() * 1000.0)  # milliseconds
         self.state: CircuitBreakerState = ClosedState(config.sliding_window_size)
-        self._state_lock = threading.Lock()
+        self._state_lock = threading.RLock()
+
+    def now(self) -> float:
+        return self.clock()
 
     def get_config(self) -> CircuitBreakerConfig:
         return self.config
@@ -635,12 +731,21 @@ class CircuitBreaker:
         with self._state_lock:
             self.state = new_state
 
+    # Atomic OPEN to HALF_OPEN swap: the first caller creates the state, later callers use the new one
+    def probe_from_open(self, expected):
+        with self._state_lock:
+            if self.state is expected:
+                print("[CB State Transition] Wait duration expired. Transitioning to HALF_OPEN to probe.")
+                self.state = HalfOpenState(self.config.half_open_max_successes)
+            return self.state.try_admit(self)
+
     def execute(self, supplier: Callable, fallback: Callable):
         with self._state_lock:
-            current_state = self.state
+            snapshot = self.state
 
-        if not current_state.allow_call(self):
-            print(f"[CB Exec] Call blocked by CircuitBreaker (State: {current_state.get_name().name}). Running fallback.")
+        current_state = snapshot.try_admit(self)  # the admitting state receives the outcome
+        if current_state is None:
+            print(f"[CB Exec] Call blocked by CircuitBreaker (State: {self.get_state_name().name}). Running fallback.")
             return fallback()
 
         try:
@@ -696,6 +801,27 @@ if __name__ == "__main__":
     print(f"Result: {cb.execute(success_call, fallback)}") # Probe 2 success
 
     print(f"Final Circuit State: {cb.get_state_name().name}")
+
+    # 5. Injected clock: after cooldown only the allowed probes get through
+    fake_now = [0.0]
+    timed = CircuitBreaker(config, lambda: fake_now[0])
+    for _ in range(4):
+        timed.execute(failed_call, fallback)
+    fake_now[0] += 1100
+    admitted = [0]
+
+    def probe():
+        admitted[0] += 1
+        return "probe"
+
+    def first_probe():
+        admitted[0] += 1
+        timed.execute(probe, fallback)  # second caller arrives while probe 1 is in flight
+        timed.execute(probe, fallback)  # third caller must be blocked
+        return "probe"
+
+    timed.execute(first_probe, fallback)
+    print(f"Callers after cooldown: 3 | admitted as probes: {admitted[0]} | State: {timed.get_state_name().name}")
 `;
 
 export const content: ProblemContent = {
@@ -712,7 +838,7 @@ export const content: ProblemContent = {
       "CircuitBreakerConfig",
     ],
     patterns: [
-      { pattern: "State", where: "Each state class answers `allowCall`, `recordSuccess` and `recordFailure`, so `CircuitBreaker` holds no branching." },
+      { pattern: "State", where: "Each state class answers `tryAdmit`, `recordSuccess` and `recordFailure`, so `CircuitBreaker` holds no branching." },
       { pattern: "Strategy", where: "The caller injects the remote call and the fallback as `Supplier` functions, and the breaker runs the one the state allows." },
     ],
     keyIdea: "Trip on the failure rate over the last K outcomes in a `SlidingWindowCounter`, not on N consecutive failures, and only after `minCallsForEvaluation` calls. Old outcomes age out, so a recovered service stops tripping without a manual reset.",
@@ -731,13 +857,13 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "The wait time expires and 50 threads hit an OPEN breaker together. What happens?",
-        answer: "Each thread calls OpenState.allowCall, sees elapsed at or above waitDurationMs, creates its own new HalfOpenState through changeState and returns true. So all 50 calls reach the recovering service, and each swap replaces the previous probe counter. That defeats the idea of a trickle of probes. The fix is a compareAndSet on the state so only the winner moves to HALF_OPEN, plus a permit limit in HalfOpenState.allowCall. The other threads would get the fallback.",
+        question: "The wait time expires and 50 threads hit an OPEN breaker together. What happens now?",
+        answer: "Each thread calls OpenState.tryAdmit, which calls CircuitBreaker.probeFromOpen. That method takes the breaker lock, swaps in one HalfOpenState only if the state is still the expected OpenState, and then asks the state for a permit. HalfOpenState hands out halfOpenMaxSuccesses permits, so the other threads get the fallback. The cost is a short lock on the cooldown boundary, and a probe that hangs holds its permit until it reports.",
         level: "staff",
       },
       {
-        question: "How do you make the OPEN to HALF_OPEN transition testable without Thread.sleep?",
-        answer: "OpenState reads System.currentTimeMillis in its constructor and in allowCall, so a test has to sleep. I would inject a Clock or a LongSupplier into CircuitBreaker and pass it to OpenState. A test trips the breaker with failedCall, advances a fake clock past waitDurationMs, and asserts that the next execute runs the supplier and getStateName is HALF_OPEN. Then two successes assert CLOSED, and one failure asserts OPEN again.",
+        question: "How do you test the OPEN to HALF_OPEN transition without Thread.sleep?",
+        answer: "CircuitBreaker accepts a clock, a LongSupplier in Java, and OpenState asks cb.now() for both its start time and the elapsed check. A test trips the breaker with failedCall, advances a fake clock past waitDurationMs, and asserts that the next execute runs the supplier and getStateName is HALF_OPEN. Then two successes assert CLOSED, and one failure asserts OPEN again. The shipped driver also shows the permit limit this way.",
         level: "senior",
       },
       {
@@ -820,7 +946,7 @@ Circuit Breaker  ·  UML Class Diagram
   │        «interface»         │          │      CircuitBreakerConfig       │
   │    CircuitBreakerState     │          ├─────────────────────────────────┤
   ├────────────────────────────┤          │ - failureRateThreshold: double  │
-  │ + allowCall(cb): boolean   │          │ - waitDurationMs: long          │
+  │ + tryAdmit(cb): State|null │          │ - waitDurationMs: long          │
   │ + recordSuccess(cb): void  │          │ - minCallsForEvaluation: int    │
   │ + recordFailure(cb): void  │          │ - halfOpenMaxSuccesses: int     │
   │ + getName(): StateName     │          │ - slidingWindowSize: int        │
@@ -832,9 +958,9 @@ Circuit Breaker  ·  UML Class Diagram
   ┌──────────────────────┴─────────────────────┐     ┌───────────────────────┴───────────────────────┐     ┌──────────────────┴─────────────────┐
   │                ClosedState                 │     │                   OpenState                   │     │           HalfOpenState            │
   ├────────────────────────────────────────────┤     ├───────────────────────────────────────────────┤     ├────────────────────────────────────┤
-  │ - counter: SlidingWindowCounter            │     │ - openTimeMs: long                            │     │ - successes: AtomicInteger         │
+  │ - counter: SlidingWindowCounter            │     │ - openTimeMs: long                            │     │ - successes, permits: AtomicInt    │
   ├────────────────────────────────────────────┤     ├───────────────────────────────────────────────┤     ├────────────────────────────────────┤
-  │ + recordSuccess/Failure()  «trip if rate»  │     │ + allowCall()  «-> HALF_OPEN after cooldown»  │     │ + recordSuccess()/recordFailure()  │
+  │ + recordSuccess/Failure()  «trip if rate»  │     │ + tryAdmit()  «-> HALF_OPEN after cooldown»   │     │ + recordSuccess()/recordFailure()  │
   └──────────────────────┬─────────────────────┘     └───────────────────────────────────────────────┘     └────────────────────────────────────┘
                          │
                          │ owns
@@ -852,13 +978,13 @@ Circuit Breaker  ·  UML Class Diagram
   State cycle:  CLOSED ──(failure rate ≥ threshold)──▶ OPEN ──(cooldown elapsed)──▶ HALF_OPEN
                 HALF_OPEN ──(N probe successes)──▶ CLOSED   |   HALF_OPEN ──(any failure)──▶ OPEN
 
-  AHA: each state is its own class answering allowCall/recordSuccess/recordFailure; the breaker
+  AHA: each state is its own class answering tryAdmit/recordSuccess/recordFailure; the breaker
   holds NO branching and trips on a sliding-window failure RATE, not a raw consecutive count.
 
   Legend:   ◆── owns    ──▶ delegates/tuned    △── implements interface
 `} />
           <ul>
-            <li><strong>State drives behavior</strong>: <code>CircuitBreaker</code> forwards <code>allowCall</code>, <code>recordSuccess</code>, and <code>recordFailure</code> to the current <code>CircuitBreakerState</code>.</li>
+            <li><strong>State drives behavior</strong>: <code>CircuitBreaker</code> forwards <code>tryAdmit</code>, <code>recordSuccess</code>, and <code>recordFailure</code> to the current <code>CircuitBreakerState</code>.</li>
             <li><strong>Window inside closed</strong>: <code>ClosedState</code> owns a <code>SlidingWindowCounter</code> and trips to open when the recent failure rate crosses the threshold.</li>
             <li><strong>Tunable policy</strong>: <code>CircuitBreakerConfig</code> captures threshold, cooldown, probe count, and window size in one value object.</li>
           </ul>
@@ -911,9 +1037,10 @@ Circuit Breaker  ·  UML Class Diagram
           <h3>Execution & Recovery Sequence</h3>
           <ol>
             <li>Caller requests a downstream operation with <code>execute(supplier, fallback)</code>, and the breaker snapshots the current state once.</li>
-            <li>Check current circuit state: <code>allowCall()</code>:
+            <li>Check current circuit state: <code>tryAdmit()</code>:
               <ol type="a">
-                <li>If the state is OPEN and the wait duration has passed, transition to HALF_OPEN and let this call through as a probe.</li>
+                <li>If the state is OPEN and the wait duration has passed, <code>probeFromOpen()</code> swaps to HALF_OPEN under the breaker lock, so only the first caller creates it, and this call takes one of the limited probe permits.</li>
+                <li>If HALF_OPEN has no permits left, execute the fallback handler immediately.</li>
                 <li>If the state is OPEN and the wait duration has NOT passed, execute fallback handler immediately.</li>
               </ol>
             </li>
@@ -945,7 +1072,8 @@ Circuit Breaker  ·  UML Class Diagram
             <li><strong>State reference</strong>: In Java the current state is a <code>volatile</code> field, and <code>changeState</code> assigns it under a <code>ReentrantLock</code>. The lock guards only a single assignment, so it mainly documents intent. TypeScript is single threaded and Python guards the reference with a <code>threading.Lock</code>.</li>
             <li><strong>One snapshot per call</strong>: <code>execute</code> reads the state once and reports the outcome to that same object. A slow call that was admitted while CLOSED therefore cannot be counted as a half-open probe after the circuit has moved on.</li>
             <li><strong>Window and probe counters</strong>: <code>SlidingWindowCounter</code> methods are <code>synchronized</code> (a lock in Python), and half-open counts successes in an <code>AtomicInteger</code> (a lock in Python).</li>
-            <li><strong>Known limitation</strong>: The check of the window and the swap to a new state are separate steps. Two threads can both trip the circuit or both leave OPEN, and the later swap wins. Both outcomes are harmless here because each new state starts a fresh cooldown or probe count, but a compare-and-set on the state would make the transition exactly once.</li>
+            <li><strong>Atomic probe transition</strong>: Leaving OPEN goes through <code>probeFromOpen()</code>, which swaps under the breaker lock only if the state is still the expected one. <code>HalfOpenState</code> then hands out a limited number of probe permits, so a burst after the cooldown cannot all reach the recovering service.</li>
+            <li><strong>Known limitation</strong>: The check of the window and the swap to CLOSED or back to OPEN are still separate steps. Two threads can both trip the circuit and the later swap wins, which only restarts a cooldown.</li>
           </ul>
         </div>
       ),

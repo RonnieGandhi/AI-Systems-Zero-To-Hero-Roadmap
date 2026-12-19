@@ -169,7 +169,36 @@ class DAGScheduler {
         inDegree.computeIfAbsent(childId, k -> new AtomicInteger(0)).incrementAndGet();
     }
 
+    // Kahn's algorithm on a copy of the in-degrees. Steps that never reach zero are stuck behind a cycle.
+    private void validateAcyclic() {
+        Map<String, Integer> remaining = new HashMap<>();
+        for (Map.Entry<String, AtomicInteger> e : inDegree.entrySet()) {
+            remaining.put(e.getKey(), e.getValue().get());
+        }
+        Deque<String> ready = new ArrayDeque<>();
+        for (Map.Entry<String, Integer> e : remaining.entrySet()) {
+            if (e.getValue() == 0) ready.add(e.getKey());
+        }
+        int visited = 0;
+        while (!ready.isEmpty()) {
+            String id = ready.poll();
+            visited++;
+            for (String child : adjList.getOrDefault(id, Collections.emptyList())) {
+                if (remaining.merge(child, -1, Integer::sum) == 0) ready.add(child);
+            }
+        }
+        if (visited < remaining.size()) {
+            List<String> stuck = new ArrayList<>();
+            for (Map.Entry<String, Integer> e : remaining.entrySet()) {
+                if (e.getValue() > 0) stuck.add(e.getKey());
+            }
+            Collections.sort(stuck);
+            throw new IllegalStateException("Dependency cycle detected, steps blocked: " + stuck);
+        }
+    }
+
     public boolean executeWorkflow() {
+        validateAcyclic();
         System.out.println("=== Starting Workflow DAG Execution ===");
         Map<String, Object> context = new ConcurrentHashMap<>();
         
@@ -188,8 +217,11 @@ class DAGScheduler {
         }
 
         try {
-            // Wait for completion (or timeout)
-            latch.await(10, TimeUnit.SECONDS);
+            // Wait for completion. A timeout means some step never finished, so it counts as a failure.
+            if (!latch.await(10, TimeUnit.SECONDS)) {
+                System.out.println("Workflow timed out before every step finished.");
+                workflowFailed = true;
+            }
         } catch (InterruptedException e) {
             System.out.println("Workflow execution timed out or was interrupted.");
             workflowFailed = true;
@@ -333,6 +365,20 @@ public class Main {
         lateScheduler.addDependency("order", "inventory");
         boolean lateResult = lateScheduler.executeWorkflow();
         System.out.println("Scenario 3 workflow result: " + lateResult);
+
+        System.out.println("\\n--- Scenario 4: A dependency cycle is rejected before any step runs ---");
+        DAGScheduler cycleScheduler = new DAGScheduler();
+        cycleScheduler.addStep(new OrderStep("order", 0));
+        cycleScheduler.addStep(new OrderStep("a", 0));
+        cycleScheduler.addStep(new OrderStep("b", 0));
+        cycleScheduler.addDependency("order", "a");
+        cycleScheduler.addDependency("a", "b");
+        cycleScheduler.addDependency("b", "a");
+        try {
+            cycleScheduler.executeWorkflow();
+        } catch (IllegalStateException e) {
+            System.out.println("Scenario 4 rejected: " + e.getMessage());
+        }
     }
 }
 `;
@@ -447,7 +493,31 @@ export class DAGScheduler {
     this.inDegree.set(childId, (this.inDegree.get(childId) || 0) + 1);
   }
 
+  // Kahn's algorithm on a copy of the in-degrees. Steps that never reach zero are stuck behind a cycle.
+  private validateAcyclic(): void {
+    const remaining = new Map(this.inDegree);
+    const ready: string[] = [];
+    remaining.forEach((deg, id) => {
+      if (deg === 0) ready.push(id);
+    });
+    let visited = 0;
+    while (ready.length > 0) {
+      const id = ready.shift()!;
+      visited++;
+      for (const child of this.adjList.get(id) || []) {
+        const left = remaining.get(child)! - 1;
+        remaining.set(child, left);
+        if (left === 0) ready.push(child);
+      }
+    }
+    if (visited < remaining.size) {
+      const stuck = [...remaining.entries()].filter(([, deg]) => deg > 0).map(([id]) => id).sort();
+      throw new Error(\`Dependency cycle detected, steps blocked: [\${stuck.join(", ")}]\`);
+    }
+  }
+
   public async executeWorkflow(): Promise<boolean> {
+    this.validateAcyclic();
     console.log("=== Starting TS Workflow DAG Execution ===");
     const context = new Map<string, any>();
     
@@ -554,6 +624,20 @@ export async function runDriver(): Promise<void> {
   late.addDependency("order", "inventory");
   const lateResult = await late.executeWorkflow();
   console.log("Scenario 3 workflow result:", lateResult);
+
+  console.log("\\n--- Scenario 4: A dependency cycle is rejected before any step runs ---");
+  const cyclic = new DAGScheduler();
+  cyclic.addStep(new OrderStep("order", 0));
+  cyclic.addStep(new OrderStep("a", 0));
+  cyclic.addStep(new OrderStep("b", 0));
+  cyclic.addDependency("order", "a");
+  cyclic.addDependency("a", "b");
+  cyclic.addDependency("b", "a");
+  try {
+    await cyclic.executeWorkflow();
+  } catch (e: any) {
+    console.log("Scenario 4 rejected: " + e.message);
+  }
 }
 
 runDriver();
@@ -668,7 +752,24 @@ class DAGScheduler:
         self.adj_list.setdefault(parent_id, []).append(child_id)
         self.in_degree[child_id] = self.in_degree.get(child_id, 0) + 1
 
+    def _validate_acyclic(self):
+        # Kahn's algorithm on a copy of the in-degrees. Steps that never reach zero are stuck behind a cycle.
+        remaining = dict(self.in_degree)
+        ready = [step_id for step_id, deg in remaining.items() if deg == 0]
+        visited = 0
+        while ready:
+            step_id = ready.pop(0)
+            visited += 1
+            for child in self.adj_list.get(step_id, []):
+                remaining[child] -= 1
+                if remaining[child] == 0:
+                    ready.append(child)
+        if visited < len(remaining):
+            stuck = sorted(step_id for step_id, deg in remaining.items() if deg > 0)
+            raise ValueError(f"Dependency cycle detected, steps blocked: {stuck}")
+
     def execute_workflow(self) -> bool:
+        self._validate_acyclic()
         print("=== Starting Python Workflow DAG Execution ===")
         context = {}
         roots = [id for id, deg in self.in_degree.items() if deg == 0]
@@ -683,7 +784,11 @@ class DAGScheduler:
         # Wait until every step has completed or one has failed permanently,
         # like the CountDownLatch in the Java blueprint. Child steps are submitted
         # by worker threads, so waiting on the root futures alone would return early.
-        self.done.wait(timeout=10)
+        # A timeout means some step never finished, so it counts as a failure.
+        if not self.done.wait(timeout=10):
+            print("Workflow timed out before every step finished.")
+            with self.lock:
+                self.workflow_failed = True
 
         # Let in-flight steps settle first. A step that finishes after the failure is still
         # recorded in completed_steps, so it is compensated with the rest.
@@ -795,6 +900,19 @@ if __name__ == "__main__":
     late_scheduler.add_dependency("order", "inventory")
     late_result = late_scheduler.execute_workflow()
     print(f"Scenario 3 workflow result: {late_result}")
+
+    print("\\n--- Scenario 4: A dependency cycle is rejected before any step runs ---")
+    cycle_scheduler = DAGScheduler()
+    cycle_scheduler.add_step(OrderStep("order", 0))
+    cycle_scheduler.add_step(OrderStep("a", 0))
+    cycle_scheduler.add_step(OrderStep("b", 0))
+    cycle_scheduler.add_dependency("order", "a")
+    cycle_scheduler.add_dependency("a", "b")
+    cycle_scheduler.add_dependency("b", "a")
+    try:
+        cycle_scheduler.execute_workflow()
+    except ValueError as e:
+        print(f"Scenario 4 rejected: {e}")
 `;
 
 export const content: ProblemContent = {
@@ -820,7 +938,7 @@ export const content: ProblemContent = {
     extensions: [
       "Persist `StepStatus` per run so a crashed engine resumes after the last completed step instead of restarting.",
       "Add exponential backoff between retries and a per-step timeout alongside `maxRetries`.",
-      "Reject cycles in `addDependency()` by running Kahn's algorithm before execution starts.",
+      "Name the exact cycle path in the error by tracking parents during a depth first search instead of listing blocked steps.",
     ],
   },
   lldDepth: {
@@ -836,8 +954,8 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "A caller adds a dependency that forms a cycle. What does executeWorkflow do today?",
-        answer: "Nothing detects it. Steps in the cycle never reach in degree zero, so they are never submitted. The latch never reaches zero, latch.await times out after 10 seconds, and the return value is ignored. If no step flagged failure, the method prints success and returns true even though steps never ran. That is a defect. I would run Kahn's algorithm before starting, and treat a false latch.await as a failure.",
+        question: "A caller adds a dependency that forms a cycle. What does executeWorkflow do, and what is still weak about the check?",
+        answer: "executeWorkflow first calls validateAcyclic(), which runs Kahn's algorithm on a copy of inDegree. If fewer steps are visited than exist, it throws IllegalStateException listing the blocked steps, before any step runs. A false latch.await is also treated as a failure now. What remains weak is that the list includes steps merely downstream of the cycle, and a dependency on an unregistered step id is not reported separately.",
         level: "staff",
       },
       {
@@ -913,6 +1031,7 @@ Workflow Engine  ·  UML Class Diagram
                 │ - workflowFailed: boolean                             │
                 ├───────────────────────────────────────────────────────┤
                 │ + addStep(s)  + addDependency(p, c)                   │
+                │ - validateAcyclic(): void  «Kahn»                     │
                 │ + executeWorkflow(): boolean  «AHA in-degree + saga»  │
                 └───────────────────────────┬───────────────────────────┘
                                             │
@@ -984,6 +1103,7 @@ Workflow Engine  ·  UML Class Diagram
           <h3>The Saga Pattern Makes Failure Recoverable</h3>
           <p>In a distributed workflow you cannot wrap everything in one database transaction, so correctness comes from compensation. Every step defines both an execute action and a compensate action that undoes it. The scheduler records the order in which steps completed, and when any step fails permanently it walks that list in reverse, calling compensate on each. This unwinds side effects like charged payments or reserved inventory in the exact opposite order they were applied.</p>
           <ol>
+            <li>Validate the graph with Kahn's algorithm and fail clearly if a cycle blocks any step.</li>
             <li>Compute in-degrees and submit all zero-in-degree roots.</li>
             <li>On success, decrement children&rsquo;s in-degrees and submit those that reach zero.</li>
             <li>Retry a failing step up to its limit before marking the workflow failed.</li>

@@ -34,6 +34,7 @@ class Elevator {
     private Direction direction = Direction.IDLE;
     private final TreeSet<Integer> upRequests = new TreeSet<>();
     private final TreeSet<Integer> downRequests = new TreeSet<>();
+    private final Map<Integer, Direction> hallDirections = new HashMap<>();
 
     public Elevator(int id) {
         this.id = id;
@@ -44,19 +45,39 @@ class Elevator {
     public synchronized Direction getDirection() { return direction; }
 
     public synchronized void addRequest(int floor) {
+        addRequest(floor, Direction.IDLE);
+    }
+
+    public synchronized void addRequest(int floor, Direction hall) {
         if (floor > currentFloor) {
             upRequests.add(floor);
+            if (hall != Direction.IDLE) hallDirections.put(floor, hall);
             if (direction == Direction.IDLE) {
                 direction = Direction.UP;
             }
         } else if (floor < currentFloor) {
             downRequests.add(floor);
+            if (hall != Direction.IDLE) hallDirections.put(floor, hall);
             if (direction == Direction.IDLE) {
                 direction = Direction.DOWN;
             }
+        } else if (direction == Direction.UP) {
+            downRequests.add(floor);
+            if (hall != Direction.IDLE) hallDirections.put(floor, hall);
+            System.out.printf("[Elevator %d] Floor %d is behind the cabin. Queued for the return sweep.\\n", id, floor);
+        } else if (direction == Direction.DOWN) {
+            upRequests.add(floor);
+            if (hall != Direction.IDLE) hallDirections.put(floor, hall);
+            System.out.printf("[Elevator %d] Floor %d is behind the cabin. Queued for the return sweep.\\n", id, floor);
         } else {
             System.out.printf("[Elevator %d] Already at floor %d. Doors open.\\n", id, floor);
         }
+    }
+
+    private boolean shouldDefer(int floor, Direction travel) {
+        Direction hall = hallDirections.get(floor);
+        if (hall == null || hall == travel) return false;
+        return travel == Direction.UP ? upRequests.higher(floor) != null : downRequests.lower(floor) != null;
     }
 
     public synchronized void step() {
@@ -66,7 +87,13 @@ class Elevator {
                 System.out.printf("[Elevator %d] Moving UP: reached floor %d\\n", id, currentFloor);
                 if (upRequests.contains(currentFloor)) {
                     upRequests.remove(currentFloor);
-                    System.out.printf("[Elevator %d] STOPPED at floor %d. Doors open/close.\\n", id, currentFloor);
+                    if (shouldDefer(currentFloor, Direction.UP)) {
+                        downRequests.add(currentFloor);
+                        System.out.printf("[Elevator %d] Skipping floor %d. Hall call goes DOWN, served on the return sweep.\\n", id, currentFloor);
+                    } else {
+                        hallDirections.remove(currentFloor);
+                        System.out.printf("[Elevator %d] STOPPED at floor %d. Doors open/close.\\n", id, currentFloor);
+                    }
                 }
                 if (upRequests.isEmpty()) {
                     direction = downRequests.isEmpty() ? Direction.IDLE : Direction.DOWN;
@@ -80,7 +107,13 @@ class Elevator {
                 System.out.printf("[Elevator %d] Moving DOWN: reached floor %d\\n", id, currentFloor);
                 if (downRequests.contains(currentFloor)) {
                     downRequests.remove(currentFloor);
-                    System.out.printf("[Elevator %d] STOPPED at floor %d. Doors open/close.\\n", id, currentFloor);
+                    if (shouldDefer(currentFloor, Direction.DOWN)) {
+                        upRequests.add(currentFloor);
+                        System.out.printf("[Elevator %d] Skipping floor %d. Hall call goes UP, served on the return sweep.\\n", id, currentFloor);
+                    } else {
+                        hallDirections.remove(currentFloor);
+                        System.out.printf("[Elevator %d] STOPPED at floor %d. Doors open/close.\\n", id, currentFloor);
+                    }
                 }
                 if (downRequests.isEmpty()) {
                     direction = upRequests.isEmpty() ? Direction.IDLE : Direction.UP;
@@ -149,7 +182,7 @@ class ElevatorController {
         Request req = new Request(floor, direction);
         Elevator selected = strategy.selectElevator(elevators, req);
         System.out.printf("[Controller] Dispatched Elevator %d to floor %d (%s)\\n", selected.getId(), floor, direction);
-        selected.addRequest(floor);
+        selected.addRequest(floor, direction);
     }
 
     public void step() {
@@ -179,6 +212,26 @@ public class Main {
             System.out.printf("--- Tick %d ---\\n", ++ticks);
             controller.step();
         }
+
+        ElevatorController single = new ElevatorController(1, new OptimalDispatchStrategy());
+        single.requestElevator(4, Direction.DOWN);
+        single.requestElevator(6, Direction.UP);
+        ticks = 0;
+        while (single.hasActiveRequests() && ticks < 15) {
+            System.out.printf("--- Hall direction tick %d ---\\n", ++ticks);
+            single.step();
+        }
+
+        ElevatorController same = new ElevatorController(1, new OptimalDispatchStrategy());
+        same.requestElevator(3, Direction.UP);
+        same.step();
+        same.step();
+        same.requestElevator(2, Direction.DOWN);
+        ticks = 0;
+        while (same.hasActiveRequests() && ticks < 15) {
+            System.out.printf("--- Same floor tick %d ---\\n", ++ticks);
+            same.step();
+        }
     }
 }
 `;
@@ -193,6 +246,7 @@ export class Request {
 export class Elevator {
   private readonly upRequests = new Set<number>();
   private readonly downRequests = new Set<number>();
+  private readonly hallDirections = new Map<number, Direction>();
 
   constructor(
     public readonly id: number,
@@ -200,7 +254,13 @@ export class Elevator {
     public direction: Direction = Direction.IDLE
   ) {}
 
-  public addRequest(floor: number): void {
+  public addRequest(floor: number, hall: Direction = Direction.IDLE): void {
+    const moving = this.direction !== Direction.IDLE;
+    if (floor === this.currentFloor && !moving) {
+      console.log(\`[Elevator \${this.id}] Already at floor \${floor}. Doors open.\`);
+      return;
+    }
+    if (hall !== Direction.IDLE) this.hallDirections.set(floor, hall);
     if (floor > this.currentFloor) {
       this.upRequests.add(floor);
       if (this.direction === Direction.IDLE) {
@@ -212,8 +272,16 @@ export class Elevator {
         this.direction = Direction.DOWN;
       }
     } else {
-      console.log(\`[Elevator \${this.id}] Already at floor \${floor}. Doors open.\`);
+      (this.direction === Direction.UP ? this.downRequests : this.upRequests).add(floor);
+      console.log(\`[Elevator \${this.id}] Floor \${floor} is behind the cabin. Queued for the return sweep.\`);
     }
+  }
+
+  private shouldDefer(floor: number, travel: Direction): boolean {
+    const hall = this.hallDirections.get(floor);
+    if (hall === undefined || hall === travel) return false;
+    const ahead = travel === Direction.UP ? this.upRequests : this.downRequests;
+    return [...ahead].some(f => (travel === Direction.UP ? f > floor : f < floor));
   }
 
   public step(): void {
@@ -223,7 +291,13 @@ export class Elevator {
         console.log(\`[Elevator \${this.id}] Moving UP: reached floor \${this.currentFloor}\`);
         if (this.upRequests.has(this.currentFloor)) {
           this.upRequests.delete(this.currentFloor);
-          console.log(\`[Elevator \${this.id}] STOPPED at floor \${this.currentFloor}. Doors open/close.\`);
+          if (this.shouldDefer(this.currentFloor, Direction.UP)) {
+            this.downRequests.add(this.currentFloor);
+            console.log(\`[Elevator \${this.id}] Skipping floor \${this.currentFloor}. Hall call goes DOWN, served on the return sweep.\`);
+          } else {
+            this.hallDirections.delete(this.currentFloor);
+            console.log(\`[Elevator \${this.id}] STOPPED at floor \${this.currentFloor}. Doors open/close.\`);
+          }
         }
         if (this.upRequests.size === 0) {
           this.direction = this.downRequests.size > 0 ? Direction.DOWN : Direction.IDLE;
@@ -237,7 +311,13 @@ export class Elevator {
         console.log(\`[Elevator \${this.id}] Moving DOWN: reached floor \${this.currentFloor}\`);
         if (this.downRequests.has(this.currentFloor)) {
           this.downRequests.delete(this.currentFloor);
-          console.log(\`[Elevator \${this.id}] STOPPED at floor \${this.currentFloor}. Doors open/close.\`);
+          if (this.shouldDefer(this.currentFloor, Direction.DOWN)) {
+            this.upRequests.add(this.currentFloor);
+            console.log(\`[Elevator \${this.id}] Skipping floor \${this.currentFloor}. Hall call goes UP, served on the return sweep.\`);
+          } else {
+            this.hallDirections.delete(this.currentFloor);
+            console.log(\`[Elevator \${this.id}] STOPPED at floor \${this.currentFloor}. Doors open/close.\`);
+          }
         }
         if (this.downRequests.size === 0) {
           this.direction = this.upRequests.size > 0 ? Direction.UP : Direction.IDLE;
@@ -299,7 +379,7 @@ export class ElevatorController {
     const req = new Request(floor, direction);
     const selected = this.strategy.selectElevator(this.elevators, req);
     console.log(\`[Controller] Dispatched Elevator \${selected.id} to floor \${floor} (\${direction})\`);
-    selected.addRequest(floor);
+    selected.addRequest(floor, direction);
   }
 
   public stepAll(): void {
@@ -321,6 +401,28 @@ function runDriver() {
     ticks++;
     console.log(\`--- Tick \${ticks} ---\`);
     controller.stepAll();
+  }
+
+  const single = new ElevatorController(1, new OptimalDispatchStrategy());
+  single.requestElevator(4, Direction.DOWN);
+  single.requestElevator(6, Direction.UP);
+  ticks = 0;
+  while (single.hasActiveRequests() && ticks < 15) {
+    ticks++;
+    console.log(\`--- Hall direction tick \${ticks} ---\`);
+    single.stepAll();
+  }
+
+  const same = new ElevatorController(1, new OptimalDispatchStrategy());
+  same.requestElevator(3, Direction.UP);
+  same.stepAll();
+  same.stepAll();
+  same.requestElevator(2, Direction.DOWN);
+  ticks = 0;
+  while (same.hasActiveRequests() && ticks < 15) {
+    ticks++;
+    console.log(\`--- Same floor tick \${ticks} ---\`);
+    same.stepAll();
   }
 }
 runDriver();
@@ -348,10 +450,16 @@ class Elevator:
         self.direction = Direction.IDLE
         self.up_requests = set()
         self.down_requests = set()
+        self.hall_directions = {}
         self._lock = Lock()
 
-    def add_request(self, floor: int):
+    def add_request(self, floor: int, hall: Direction = Direction.IDLE):
         with self._lock:
+            if floor == self.current_floor and self.direction == Direction.IDLE:
+                print(f"[Elevator {self.id}] Already at floor {floor}. Doors open.")
+                return
+            if hall != Direction.IDLE:
+                self.hall_directions[floor] = hall
             if floor > self.current_floor:
                 self.up_requests.add(floor)
                 if self.direction == Direction.IDLE:
@@ -361,7 +469,16 @@ class Elevator:
                 if self.direction == Direction.IDLE:
                     self.direction = Direction.DOWN
             else:
-                print(f"[Elevator {self.id}] Already at floor {floor}. Doors open.")
+                (self.down_requests if self.direction == Direction.UP else self.up_requests).add(floor)
+                print(f"[Elevator {self.id}] Floor {floor} is behind the cabin. Queued for the return sweep.")
+
+    def _should_defer(self, floor: int, travel: Direction) -> bool:
+        hall = self.hall_directions.get(floor)
+        if hall is None or hall == travel:
+            return False
+        if travel == Direction.UP:
+            return any(f > floor for f in self.up_requests)
+        return any(f < floor for f in self.down_requests)
 
     def step(self):
         with self._lock:
@@ -371,7 +488,12 @@ class Elevator:
                     print(f"[Elevator {self.id}] Moving UP: reached floor {self.current_floor}")
                     if self.current_floor in self.up_requests:
                         self.up_requests.remove(self.current_floor)
-                        print(f"[Elevator {self.id}] STOPPED at floor {self.current_floor}. Doors open/close.")
+                        if self._should_defer(self.current_floor, Direction.UP):
+                            self.down_requests.add(self.current_floor)
+                            print(f"[Elevator {self.id}] Skipping floor {self.current_floor}. Hall call goes DOWN, served on the return sweep.")
+                        else:
+                            self.hall_directions.pop(self.current_floor, None)
+                            print(f"[Elevator {self.id}] STOPPED at floor {self.current_floor}. Doors open/close.")
                     if not self.up_requests:
                         self.direction = Direction.DOWN if self.down_requests else Direction.IDLE
                 else:
@@ -382,7 +504,12 @@ class Elevator:
                     print(f"[Elevator {self.id}] Moving DOWN: reached floor {self.current_floor}")
                     if self.current_floor in self.down_requests:
                         self.down_requests.remove(self.current_floor)
-                        print(f"[Elevator {self.id}] STOPPED at floor {self.current_floor}. Doors open/close.")
+                        if self._should_defer(self.current_floor, Direction.DOWN):
+                            self.up_requests.add(self.current_floor)
+                            print(f"[Elevator {self.id}] Skipping floor {self.current_floor}. Hall call goes UP, served on the return sweep.")
+                        else:
+                            self.hall_directions.pop(self.current_floor, None)
+                            print(f"[Elevator {self.id}] STOPPED at floor {self.current_floor}. Doors open/close.")
                     if not self.down_requests:
                         self.direction = Direction.UP if self.up_requests else Direction.IDLE
                 else:
@@ -428,7 +555,7 @@ class ElevatorController:
         req = Request(floor, direction)
         selected = self.strategy.select_elevator(self.elevators, req)
         print(f"[Controller] Dispatched Elevator {selected.id} to floor {floor} ({direction.name})")
-        selected.add_request(floor)
+        selected.add_request(floor, direction)
 
     def step_all(self):
         for e in self.elevators:
@@ -447,6 +574,26 @@ if __name__ == "__main__":
         ticks += 1
         print(f"--- Tick {ticks} ---")
         controller.step_all()
+
+    single = ElevatorController(1, OptimalDispatchStrategy())
+    single.request_elevator(4, Direction.DOWN)
+    single.request_elevator(6, Direction.UP)
+    ticks = 0
+    while single.has_active_requests() and ticks < 15:
+        ticks += 1
+        print(f"--- Hall direction tick {ticks} ---")
+        single.step_all()
+
+    same = ElevatorController(1, OptimalDispatchStrategy())
+    same.request_elevator(3, Direction.UP)
+    same.step_all()
+    same.step_all()
+    same.request_elevator(2, Direction.DOWN)
+    ticks = 0
+    while same.has_active_requests() and ticks < 15:
+        ticks += 1
+        print(f"--- Same floor tick {ticks} ---")
+        same.step_all()
 `;
 
 export const content: ProblemContent = {
@@ -496,8 +643,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "A cabin is moving UP and a passenger above it presses a DOWN hall call. What happens, and is it a problem?",
-        answer: "Elevator.addRequest() only receives a floor, not the hall call direction. So floor 8 goes into upRequests and the cabin stops there on the way up even though that passenger wants to go down. The cost function does see the direction and charges the penalty, so another cabin is preferred, but the stop is still served in the wrong sweep. I would pass the Request into the cabin and store hall direction per stop.",
+        question: "A cabin is moving UP and a passenger above it presses a DOWN hall call. What happens now?",
+        answer: "Elevator.addRequest(floor, hall) stores the hall direction per floor in hallDirections. When the up sweep reaches that floor and shouldDefer() sees more stops above, the cabin skips it and moves the floor into downRequests, so the passenger boards on the way down. If it is the highest stop the cabin stops and turns. What remains is that a deferred stop can be passed twice, so a cabin full of such calls does extra travel.",
         level: "staff",
       },
       {
@@ -511,8 +658,8 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "What happens to a request for the floor a cabin is already standing on?",
-        answer: "In Elevator.addRequest() the equal floor branch only prints Doors open and records nothing. If the cabin is IDLE that is fine. If it is moving, say currentFloor is 4 and direction is UP, a call for floor 4 is silently dropped and the passenger is never picked up on this sweep. I would either enqueue it for the return sweep or model door open as a state, so the stop is not lost.",
+        question: "What happens to a request for the floor a cabin is already standing on while it is moving?",
+        answer: "In Elevator.addRequest() an IDLE cabin just prints Doors open. A moving cabin has already left that floor, so with currentFloor 4 and direction UP the call goes into downRequests and is served on the return sweep. Nothing is dropped. The remaining gap is that the passenger waits a full up sweep plus the way back, and a door open state with a dwell time would let a cabin that is still at the floor take the call at once.",
         level: "staff",
       },
     ],
@@ -578,10 +725,12 @@ Elevator System  ·  UML Class Diagram
   │ - direction: Direction         │          └─────────────────△──────────────────┘          └─────────────────────────┘
   │ - upRequests: TreeSet<int>     │                            ┊
   │ - downRequests: TreeSet<int>   │                            ┊
+  │ - hallDirections: Map<int,Dir> │                            ┊
   ├────────────────────────────────┤               implements   ┊
-  │ + addRequest(f): void  «sync»  │                            ┊
+  │ + addRequest(f, hall): «sync»  │                            ┊
   │ + step(): void  «sync»         │                            ┊
   │ + hasRequests(): bool          │                            ┊
+  │ - shouldDefer(f, travel): bool │                            ┊
   └────────────────────────────────┘                            ┊
                                               ┌─────────────────┴──────────────────┐                 ┌───────────┐
                                               │      OptimalDispatchStrategy       │                 │  «enum»   │
@@ -641,7 +790,8 @@ Elevator System  ·  UML Class Diagram
           <ol>
             <li>While moving up, pop the smallest floor from <code>upRequests</code> that is at or above the current floor and stop there.</li>
             <li>When <code>upRequests</code> empties, switch to <code>downRequests</code> if any remain, otherwise go idle.</li>
-            <li>A new request simply drops into the matching set, so it is picked up automatically on the current or next sweep.</li>
+            <li>A new request simply drops into the matching set, so it is picked up automatically on the current or next sweep. A call for the floor the cabin has just left goes to the opposite set for the return sweep.</li>
+            <li>A hall call whose direction opposes the sweep is skipped when more stops lie ahead, and moves to the opposite set so the passenger boards while the cabin travels their way.</li>
           </ol>
           <h3>Cabin selection: the dispatch cost function</h3>
           <p>
@@ -669,7 +819,7 @@ Elevator System  ·  UML Class Diagram
             <li>Passenger presses UP on Floor 3.</li>
             <li>An external <code>Request</code> is generated and pushed to <code>ElevatorController</code>.</li>
             <li>Controller triggers <code>DispatchStrategy.selectElevator()</code> to resolve the optimal cabin.</li>
-            <li>The selected <code>Elevator</code> cabin appends Floor 3 to its internal sorted requests pool.</li>
+            <li>The selected <code>Elevator</code> cabin appends Floor 3 to its internal sorted requests pool and remembers the hall direction for that floor.</li>
             <li>If the cabin was IDLE, its direction becomes UP (or DOWN for a floor below), and it starts its travel ticks.</li>
           </ol>
 

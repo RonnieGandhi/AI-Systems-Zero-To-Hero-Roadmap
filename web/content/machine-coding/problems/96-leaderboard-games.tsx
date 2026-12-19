@@ -23,6 +23,8 @@ class ConcurrentLeaderboard {
     public synchronized void updateScore(String playerId, double score) {
         long now = System.currentTimeMillis();
         PlayerScore existing = playerMap.get(playerId);
+        // A repeat submit of the same score keeps the original timestamp, so the tie-break is not lost
+        if (existing != null && existing.getScore() == score) return;
         if (existing != null) {
             // Remove old key from sorted set
             sortedScores.remove(new ScoreKey(existing.getScore(), existing.getTimestamp(), playerId));
@@ -184,6 +186,9 @@ public class Main {
         
         System.out.println("\\nRank of CyberPunk: " + leaderboard.getRank("CyberPunk"));
         System.out.println("Rank of ShadowSlayer: " + leaderboard.getRank("ShadowSlayer"));
+        int rankBefore = leaderboard.getRank("ShadowSlayer");
+        leaderboard.updateScore("ShadowSlayer", 8600);
+        System.out.println("Repeat submit keeps ShadowSlayer rank: " + (leaderboard.getRank("ShadowSlayer") == rankBefore));
         
         System.out.println("\\nRetrieving window around ShadowSlayer (Radius 1):");
         for (ConcurrentLeaderboard.LeaderboardEntry entry : leaderboard.getWindow("ShadowSlayer", 1)) {
@@ -232,6 +237,8 @@ export class SkipListLeaderboard {
   public updateScore(playerId: string, score: number): void {
     const now = Date.now();
     const existing = this.playerMap.get(playerId);
+    // A repeat submit of the same score keeps the original timestamp, so the tie-break is not lost
+    if (existing && existing.score === score) return;
     
     if (existing) {
       // Remove old key
@@ -315,6 +322,9 @@ export function runDemo(): void {
   
   console.log("\\nRank of CyberPunk: " + leaderboard.getRank("CyberPunk"));
   console.log("Rank of ShadowSlayer: " + leaderboard.getRank("ShadowSlayer"));
+  const rankBefore = leaderboard.getRank("ShadowSlayer");
+  leaderboard.updateScore("ShadowSlayer", 8600);
+  console.log("Repeat submit keeps ShadowSlayer rank: " + (leaderboard.getRank("ShadowSlayer") === rankBefore));
   
   console.log("\\nRetrieving window around ShadowSlayer (Radius 1):");
   leaderboard.getWindow("ShadowSlayer", 1).forEach(entry => {
@@ -369,6 +379,9 @@ class Leaderboard:
         now = int(time.time() * 1000)
         if player_id in self.player_map:
             old_score, old_ts = self.player_map[player_id]
+            # A repeat submit of the same score keeps the original timestamp, so the tie-break is not lost
+            if old_score == score:
+                return
             old_key = ScoreKey(old_score, old_ts, player_id)
             # Remove old key
             for idx, k in enumerate(self.sorted_keys):
@@ -446,6 +459,9 @@ if __name__ == '__main__':
         
     print("\\nRank of CyberPunk: " + str(leaderboard.get_rank("CyberPunk")))
     print("Rank of ShadowSlayer: " + str(leaderboard.get_rank("ShadowSlayer")))
+    rank_before = leaderboard.get_rank("ShadowSlayer")
+    leaderboard.update_score("ShadowSlayer", 8600)
+    print("Repeat submit keeps ShadowSlayer rank: " + str(leaderboard.get_rank("ShadowSlayer") == rank_before).lower())
     
     print("\\nRetrieving window around ShadowSlayer (Radius 1):")
     for entry in leaderboard.get_window("ShadowSlayer", 1):
@@ -505,7 +521,7 @@ export const content: ProblemContent = {
       },
       {
         question: "A player posts the same score again. What happens to their rank?",
-        answer: "updateScore always reads a fresh System.currentTimeMillis and builds the new ScoreKey with it, even when the score has not changed. The player then loses the tie break against anyone who reached that score earlier than the new timestamp, which is surprising. The fix is an early return inside updateScore when existing.getScore equals the new score. Also, two updates in one millisecond tie on time and fall back to playerId, so a test needs an injected clock to make timestamps exact.",
+        answer: "Nothing changes. updateScore returns early when existing.getScore equals the new score, so the stored timestamp and the ScoreKey stay as they were and the player keeps the tie break they earned. A real change still takes a fresh timestamp, so a player who drops and later returns to a score queues behind others who reached it first. Two updates in one millisecond tie on time and fall back to playerId, so a test needs an injected clock to make timestamps exact.",
         level: "senior",
       },
       {
@@ -644,9 +660,9 @@ Game Leaderboard  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Score Update &amp; Re-indexing Workflow</h3>
           <ol>
-            <li><strong>Lookup Player</strong>: Query <code>PlayerMap</code> to verify if the player has an existing score record.</li>
+            <li><strong>Lookup Player</strong>: Query <code>PlayerMap</code> to verify if the player has an existing score record. If the stored score equals the new one, return without touching either index so the original timestamp survives.</li>
             <li><strong>Index Invalidation</strong>: If present, extract the previous composite key and remove the matching node from the <code>SkipListIndex</code>.</li>
-            <li><strong>Generate New Key</strong>: Record the new score and capture the current timestamp. Instantiated as the new composite key.</li>
+            <li><strong>Generate New Key</strong>: Record the changed score and capture the current timestamp. Instantiated as the new composite key.</li>
             <li><strong>Sorted Insertion</strong>: Traverse down skip list layers. Insert new node at random height and repair pointer tracks in <code>O(log n)</code>.</li>
             <li><strong>Rank Resolution</strong>: <code>getRank()</code> counts the keys that sort before the player's key. The blueprint walks them, so this step is <code>O(n)</code>. With subtree sizes stored in the nodes it would add up a few counts instead and take <code>O(log n)</code>.</li>
           </ol>

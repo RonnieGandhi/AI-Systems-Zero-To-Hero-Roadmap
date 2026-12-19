@@ -58,7 +58,8 @@ class EloUpdater {
 
         // Swiper gets rating bump if they choose to LIKE (1.0) vs PASS (0.0)
         double outcomeA = (result == SwipeResult.LIKE) ? 1.0 : 0.0;
-        double outcomeB = 1.0 - outcomeA; // Complementary score
+        // A received like counts as a win for the swipee and a received pass as a loss, so being liked never lowers Elo
+        double outcomeB = (result == SwipeResult.LIKE) ? 1.0 : 0.0;
 
         // High K-factor applied for cold-start new users
         double kSwiper = (swiper.getRatingDeviation() > 150.0) ? NEW_USER_K : DEFAULT_K;
@@ -220,6 +221,7 @@ public class Main {
 
         System.out.println("Alice Elo after swipe: " + service.getUserScore("alice").getEloRating());
         System.out.println("Bob Elo after swipe: " + service.getUserScore("bob").getEloRating());
+        System.out.println("Liked swipee not penalised: " + (service.getUserScore("bob").getEloRating() >= 1500.0));
 
         List<UserScore> recs = service.getRecommendations("alice", Arrays.asList("bob", "charlie"));
         System.out.println("Recommendations for Alice:");
@@ -266,7 +268,10 @@ export class EloUpdater {
     const kSwipee = swipee.ratingDeviation > 150.0 ? this.NEW_USER_K : this.DEFAULT_K;
 
     swiper.eloRating = ratingA + kSwiper * (outcomeA - expectedA);
-    swipee.eloRating = ratingB + kSwipee * ((1.0 - outcomeA) - (1.0 - expectedA));
+    // A received like counts as a win for the swipee and a received pass as a loss, so being liked never lowers Elo
+    const expectedB = 1.0 - expectedA;
+    const outcomeB = result === SwipeResult.LIKE ? 1.0 : 0.0;
+    swipee.eloRating = ratingB + kSwipee * (outcomeB - expectedB);
 
     swiper.lastActiveAt = Date.now();
     swipee.lastActiveAt = Date.now();
@@ -410,6 +415,7 @@ async function runDemo() {
 
   console.log("Alice Elo after swipe: " + service.getUserScore("alice")?.eloRating);
   console.log("Bob Elo after swipe: " + service.getUserScore("bob")?.eloRating);
+  console.log("Liked swipee not penalised: " + ((service.getUserScore("bob")?.eloRating ?? 0) >= 1500));
 
   const recs = service.getRecommendations("alice", ["bob", "charlie"]);
   console.log("Recommendations for Alice:");
@@ -458,7 +464,10 @@ class EloUpdater:
         k_swipee = cls.NEW_USER_K if swipee.rating_deviation > 150.0 else cls.DEFAULT_K
 
         swiper.elo_rating = rating_a + k_swiper * (outcome_a - expected_a)
-        swipee.elo_rating = rating_b + k_swipee * ((1.0 - outcome_a) - (1.0 - expected_a))
+        # A received like counts as a win for the swipee and a received pass as a loss, so being liked never lowers Elo
+        expected_b = 1.0 - expected_a
+        outcome_b = 1.0 if result == SwipeResult.LIKE else 0.0
+        swipee.elo_rating = rating_b + k_swipee * (outcome_b - expected_b)
 
         swiper.last_active_at = int(time.time() * 1000)
         swipee.last_active_at = int(time.time() * 1000)
@@ -592,6 +601,7 @@ if __name__ == "__main__":
 
     print("Alice Elo after swipe: " + str(service.user_scores["alice"].elo_rating))
     print("Bob Elo after swipe: " + str(service.user_scores["bob"].elo_rating))
+    print("Liked swipee not penalised: " + str(service.user_scores["bob"].elo_rating >= 1500.0).lower())
 
     recs = service.get_recommendations("alice", ["bob", "charlie"])
     print("Recommendations for Alice:")
@@ -629,8 +639,8 @@ export const content: ProblemContent = {
   lldDepth: {
     probes: [
       {
-        question: "Bob gets liked by Alice. Does Bob's Elo go up or down, and is that what an attractiveness score needs?",
-        answer: "It goes down. EloUpdater.updateRatings treats the swipe as a match where the swiper wins on LIKE, and it sets outcomeB to one minus outcomeA, so the swipee loses points when liked and gains when passed. With two fresh profiles Alice moves to 1532 and Bob to 1468. For a score meaning how desirable a profile is, I would give the swipee its own outcome, where a like counts as one, and let the swiper's rating change by a separate rule or not at all. The cost is that Elo is no longer zero sum.",
+        question: "Bob gets liked by Alice. Why does Bob's Elo rise, and what does that cost the rating system?",
+        answer: "EloUpdater.updateRatings now gives the swipee its own outcome, one for a received LIKE and zero for a received PASS, so being liked never lowers Bob. With two fresh profiles both end at 1532 after a like and both at 1468 after a pass. The cost is that updates are no longer zero sum, so a pool of mutual likers inflates together and ratings drift upward over time. I would periodically recentre the pool, or damp the swiper side so only the swipee score carries the signal.",
         level: "staff",
       },
       {
@@ -640,7 +650,7 @@ export const content: ProblemContent = {
       },
       {
         question: "How do you test the K factor and the decay without waiting a week?",
-        answer: "Elo needs no clock. Register two users, call recordSwipe with LIKE, and assert 1532 and 1468, then repeat with PASS and assert the reverse. For ScoreDecay, UserScore has public setters, so set ratingDeviation to 100 and lastActiveAt to ten days ago, call decayRatingDeviation, and assert about 100.1. The default 350 cannot widen because it is already the cap. Then call it again and assert no further change, since the checkpoint moved lastActiveAt. Injecting a clock into ScoreDecay would make this cleaner.",
+        answer: "Elo needs no clock. Register two users, call recordSwipe with LIKE, and assert 1532 for both, then repeat on fresh users with PASS and assert 1468 for both. For ScoreDecay, UserScore has public setters, so set ratingDeviation to 100 and lastActiveAt to ten days ago, call decayRatingDeviation, and assert about 100.1. The default 350 cannot widen because it is already the cap. Then call it again and assert no further change, since the checkpoint moved lastActiveAt. Injecting a clock into ScoreDecay would make this cleaner.",
         level: "senior",
       },
       {
@@ -762,7 +772,7 @@ Tinder Advanced (Elo / Glicko)  ·  UML Class Diagram
         <div className="stack-md">
           <p>The scoring core is three ideas borrowed from competitive rating systems: an expected-outcome formula, an uncertainty that grows and shrinks, and an exploration boost that gives new profiles a fair chance.</p>
           <h3>Elo As An Expectation Error</h3>
-          <p>Every swipe is treated like a match between two players. The expected probability that the swiper likes the swipee follows the logistic curve of the rating gap, and each rating moves by a K-factor times the gap between the actual outcome and that expectation. The aha moment is that an expected result barely moves anyone, such as a pass from a low-rated swiper on a high-rated swipee, while an upset such as that same swiper liking the high-rated profile shifts both ratings sharply. This self-correcting error term is what makes Elo converge.</p>
+          <p>Every swipe is treated like a match between two players. The expected probability that the swiper likes the swipee follows the logistic curve of the rating gap, and each rating moves by a K-factor times the gap between the actual outcome and that expectation. The aha moment is that an expected result barely moves anyone, such as a pass from a low-rated swiper on a high-rated swipee, while an upset such as that same swiper liking the high-rated profile shifts both ratings sharply. This self-correcting error term is what makes Elo converge. The swipee has its own outcome, one for a received like and zero for a received pass, so being liked never lowers a rating. Only Elo runs on the swipe path, and the Glicko batch update is not called from it.</p>
           <h3>Glicko Rating Deviation</h3>
           <p>A plain Elo number hides how confident the system is. Glicko attaches a rating deviation that represents uncertainty: a brand-new profile starts with a wide deviation so its rating can swing fast, and a frequently rated profile narrows toward a stable value. In this blueprint the narrowing comes from the Glicko batch update, which the swipe path does not call, so a profile keeps its high K until a periodic job runs it. The batch update folds every opponent in a rating period into one adjustment, weighting each by how certain that opponent's own rating is.</p>
           <h3>Inactivity Decay And Cold-Start Exploration</h3>

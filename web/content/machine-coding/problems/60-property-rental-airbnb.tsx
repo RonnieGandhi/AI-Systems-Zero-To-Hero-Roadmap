@@ -16,10 +16,12 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 
 enum BookingStatus {
-    PENDING_HOLD, CONFIRMED, CANCELLED
+    PENDING_HOLD, CONFIRMED, COMPLETED, CANCELLED
 }
 
 class DateRange {
@@ -80,11 +82,13 @@ class Booking {
     private final String guestId;
     private final DateRange dateRange;
     private final double totalAmount;
+    private final long expiresAt;
     private BookingStatus status;
     private String paymentHoldId;
 
-    public Booking(String id, String listingId, String guestId, DateRange dateRange, double totalAmount) {
+    public Booking(String id, String listingId, String guestId, DateRange dateRange, double totalAmount, long expiresAt) {
         this.id = id;
+        this.expiresAt = expiresAt;
         this.listingId = listingId;
         this.guestId = guestId;
         this.dateRange = dateRange;
@@ -97,6 +101,15 @@ class Booking {
     public String getGuestId() { return guestId; }
     public DateRange getDateRange() { return dateRange; }
     public double getTotalAmount() { return totalAmount; }
+    public long getExpiresAt() { return expiresAt; }
+
+    // A live hold or a confirmed or completed stay blocks its dates. Cancelled and lapsed holds do not.
+    public synchronized boolean blocksDates(long now) {
+        return status == BookingStatus.CONFIRMED
+                || status == BookingStatus.COMPLETED
+                || (status == BookingStatus.PENDING_HOLD && now < expiresAt);
+    }
+
     public synchronized BookingStatus getStatus() { return status; }
     public synchronized void setStatus(BookingStatus status) { this.status = status; }
     public synchronized String getPaymentHoldId() { return paymentHoldId; }
@@ -150,6 +163,8 @@ class DynamicPricingEngine {
 }
 
 class PropertyRentalService {
+    private static final long HOLD_MILLIS = 15L * 60 * 1000;
+    private final LongSupplier clock;
     private final ConcurrentHashMap<String, Listing> listings = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<Booking>> listingBookings = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, ReentrantLock> listingLocks = new ConcurrentHashMap<>();
@@ -158,6 +173,9 @@ class PropertyRentalService {
     // Mutual blind review repository: BookingID -> Map(AuthorID -> Review)
     private final ConcurrentHashMap<String, ConcurrentHashMap<String, Review>> blindReviews = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CopyOnWriteArrayList<Review>> activeReviews = new ConcurrentHashMap<>();
+
+    public PropertyRentalService() { this(System::currentTimeMillis); }
+    public PropertyRentalService(LongSupplier clock) { this.clock = clock; }
 
     private ReentrantLock getListingLock(String listingId) {
         return listingLocks.computeIfAbsent(listingId, k -> new ReentrantLock());
@@ -177,10 +195,11 @@ class PropertyRentalService {
         lock.lock();
         try {
             List<Booking> bookings = listingBookings.computeIfAbsent(listingId, k -> new ArrayList<>());
+            long now = clock.getAsLong();
 
-            // Check for date range overlap
+            // Check for date range overlap. Lapsed holds no longer block.
             for (Booking existing : bookings) {
-                if (existing.getStatus() != BookingStatus.CANCELLED) {
+                if (existing.blocksDates(now)) {
                     if (existing.getDateRange().overlaps(requestedRange)) {
                         throw new IllegalStateException("Requested dates overlap with existing booking.");
                     }
@@ -188,7 +207,7 @@ class PropertyRentalService {
             }
 
             double totalAmount = DynamicPricingEngine.calculatePrice(listing, requestedRange);
-            Booking newBooking = new Booking(bookingId, listingId, guestId, requestedRange, totalAmount);
+            Booking newBooking = new Booking(bookingId, listingId, guestId, requestedRange, totalAmount, now + HOLD_MILLIS);
             bookings.add(newBooking);
             bookingsById.put(bookingId, newBooking);
             return newBooking;
@@ -207,8 +226,29 @@ class PropertyRentalService {
             if (booking.getStatus() != BookingStatus.PENDING_HOLD) {
                 throw new IllegalStateException("Booking is not in PENDING_HOLD state.");
             }
+            if (clock.getAsLong() >= booking.getExpiresAt()) {
+                booking.setStatus(BookingStatus.CANCELLED); // expired hold frees its dates
+                throw new IllegalStateException("Payment hold expired.");
+            }
             booking.setPaymentHoldId(paymentHoldId);
             booking.setStatus(BookingStatus.CONFIRMED);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Called when the stay ends. Only a CONFIRMED booking can complete, and only then do reviews open.
+    public void completeBooking(String bookingId) {
+        Booking booking = findBooking(bookingId);
+        if (booking == null) throw new IllegalArgumentException("Booking not found");
+
+        ReentrantLock lock = getListingLock(booking.getListingId());
+        lock.lock();
+        try {
+            if (booking.getStatus() != BookingStatus.CONFIRMED) {
+                throw new IllegalStateException("Only a CONFIRMED booking can be completed.");
+            }
+            booking.setStatus(BookingStatus.COMPLETED);
         } finally {
             lock.unlock();
         }
@@ -233,6 +273,19 @@ class PropertyRentalService {
 
     // Double-blind review submission logic
     public synchronized void submitReview(String bookingId, String authorId, String targetId, int rating, String comment) {
+        Booking booking = findBooking(bookingId);
+        if (booking == null) throw new IllegalArgumentException("Booking not found");
+        if (booking.getStatus() != BookingStatus.COMPLETED) {
+            throw new IllegalStateException("Reviews open only after the stay is completed.");
+        }
+        String hostId = listings.get(booking.getListingId()).getHostId();
+        String guestId = booking.getGuestId();
+        boolean guestReviewsHost = authorId.equals(guestId) && targetId.equals(hostId);
+        boolean hostReviewsGuest = authorId.equals(hostId) && targetId.equals(guestId);
+        if (!guestReviewsHost && !hostReviewsGuest) {
+            throw new IllegalArgumentException("Author must be the guest or host of this booking and review the other party.");
+        }
+
         Review review = new Review(authorId, targetId, rating, comment);
         
         ConcurrentHashMap<String, Review> bookingMap = blindReviews.computeIfAbsent(bookingId, k -> new ConcurrentHashMap<>());
@@ -265,10 +318,11 @@ class PropertyRentalService {
             ReentrantLock lock = getListingLock(listing.getId());
             lock.lock();
             try {
+                long now = clock.getAsLong();
                 List<Booking> bookings = listingBookings.get(listing.getId());
                 if (bookings != null) {
                     for (Booking b : bookings) {
-                        if (b.getStatus() != BookingStatus.CANCELLED) {
+                        if (b.blocksDates(now)) {
                             if (b.getDateRange().overlaps(requestedRange)) {
                                 isAvailable = false;
                                 break;
@@ -361,16 +415,38 @@ public class Main {
 
         // 3. Double-blind review release test
         System.out.println("\\n--- Double-Blind Review Release Test ---");
-        System.out.println("Submitting Guest Review for stay book-100...");
-        service.submitReview("book-100", "guest-abc", "host-123", 5, "Amazing host and beautiful view!");
+        service.createBookingRequest("book-200", "listing-1", "guest-abc", LocalDate.of(2026, 7, 1), LocalDate.of(2026, 7, 4));
+        service.confirmBooking("book-200", "hold-token-200");
+        try {
+            service.submitReview("book-200", "guest-abc", "host-123", 5, "Too early");
+        } catch (IllegalStateException e) {
+            System.out.println("Review before completion rejected: " + e.getMessage());
+        }
+        service.completeBooking("book-200");
+        try {
+            service.submitReview("book-200", "stranger-1", "host-123", 1, "Never stayed here");
+        } catch (IllegalArgumentException e) {
+            System.out.println("Review from a stranger rejected: " + e.getMessage());
+        }
+        System.out.println("Submitting Guest Review for stay book-200...");
+        service.submitReview("book-200", "guest-abc", "host-123", 5, "Amazing host and beautiful view!");
         System.out.println("Checking public reviews for host-123: " + service.getPublicReviews("host-123").size() + " reviews.");
 
-        System.out.println("Submitting Host Review for stay book-100...");
-        service.submitReview("book-100", "host-123", "guest-abc", 5, "Very polite guest, left place clean.");
+        System.out.println("Submitting Host Review for stay book-200...");
+        service.submitReview("book-200", "host-123", "guest-abc", 5, "Very polite guest, left place clean.");
         System.out.println("Both submitted! Public reviews for host-123: " + service.getPublicReviews("host-123").size());
         for (Review r : service.getPublicReviews("host-123")) {
             System.out.println("  - Review: Rating " + r.getRating() + ", " + r.getComment());
         }
+
+        System.out.println("\\n--- Hold Expiry Test ---");
+        AtomicLong fakeNow = new AtomicLong(1_000_000L);
+        PropertyRentalService held = new PropertyRentalService(fakeNow::get);
+        held.addListing(cozyCabin);
+        held.createBookingRequest("hold-1", "listing-1", "guest-abc", LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 5));
+        fakeNow.addAndGet(16 * 60 * 1000L); // the unpaid hold lapses
+        Booking second = held.createBookingRequest("hold-2", "listing-1", "guest-def", LocalDate.of(2026, 6, 3), LocalDate.of(2026, 6, 8));
+        System.out.println("Expired hold released the dates: " + second.getId());
 
         System.out.println("=== AIRBNB PROPERTY RENTAL SYSTEM SIMULATION COMPLETE ===");
     }
@@ -381,6 +457,7 @@ const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────�
 export enum BookingStatus {
   PENDING_HOLD = "PENDING_HOLD",
   CONFIRMED = "CONFIRMED",
+  COMPLETED = "COMPLETED",
   CANCELLED = "CANCELLED"
 }
 
@@ -417,7 +494,15 @@ export interface Booking {
   dateRange: DateRange;
   totalAmount: number;
   status: BookingStatus;
+  expiresAt: number;
   paymentHoldId?: string;
+}
+
+// A live hold or a confirmed or completed stay blocks its dates. Cancelled and lapsed holds do not.
+function blocksDates(b: Booking, now: number): boolean {
+  return b.status === BookingStatus.CONFIRMED
+    || b.status === BookingStatus.COMPLETED
+    || (b.status === BookingStatus.PENDING_HOLD && now < b.expiresAt);
 }
 
 export interface Review {
@@ -461,11 +546,14 @@ export class DynamicPricingEngine {
 }
 
 export class PropertyRentalService {
+  private static readonly HOLD_MILLIS = 15 * 60 * 1000;
   private listings = new Map<string, Listing>();
   private listingBookings = new Map<string, Booking[]>();
   private bookingsById = new Map<string, Booking>();
   private blindReviews = new Map<string, Map<string, Review>>();
   private activeReviews = new Map<string, Review[]>();
+
+  constructor(private readonly clock: () => number = () => Date.now()) {}
 
   public addListing(listing: Listing): void {
     this.listings.set(listing.id, listing);
@@ -483,10 +571,11 @@ export class PropertyRentalService {
 
     const requestedRange = new DateRange(new Date(checkInStr), new Date(checkOutStr));
     const bookings = this.listingBookings.get(listingId) || [];
+    const now = this.clock();
 
-    // Overlap checks
+    // Overlap checks. Lapsed holds no longer block.
     for (const existing of bookings) {
-      if (existing.status !== BookingStatus.CANCELLED) {
+      if (blocksDates(existing, now)) {
         if (existing.dateRange.overlaps(requestedRange)) {
           throw new Error("Requested dates overlap with existing booking.");
         }
@@ -500,7 +589,8 @@ export class PropertyRentalService {
       guestId,
       dateRange: requestedRange,
       totalAmount,
-      status: BookingStatus.PENDING_HOLD
+      status: BookingStatus.PENDING_HOLD,
+      expiresAt: now + PropertyRentalService.HOLD_MILLIS
     };
 
     bookings.push(newBooking);
@@ -515,8 +605,22 @@ export class PropertyRentalService {
     if (booking.status !== BookingStatus.PENDING_HOLD) {
       throw new Error("Booking is not in PENDING_HOLD state.");
     }
+    if (this.clock() >= booking.expiresAt) {
+      booking.status = BookingStatus.CANCELLED; // expired hold frees its dates
+      throw new Error("Payment hold expired.");
+    }
     booking.paymentHoldId = paymentHoldId;
     booking.status = BookingStatus.CONFIRMED;
+  }
+
+  // Called when the stay ends. Only a CONFIRMED booking can complete, and only then do reviews open.
+  public completeBooking(bookingId: string): void {
+    const booking = this.findBooking(bookingId);
+    if (!booking) throw new Error("Booking not found.");
+    if (booking.status !== BookingStatus.CONFIRMED) {
+      throw new Error("Only a CONFIRMED booking can be completed.");
+    }
+    booking.status = BookingStatus.COMPLETED;
   }
 
   public cancelBooking(bookingId: string): void {
@@ -530,6 +634,18 @@ export class PropertyRentalService {
   }
 
   public submitReview(bookingId: string, authorId: string, targetId: string, rating: number, comment: string): void {
+    const booking = this.findBooking(bookingId);
+    if (!booking) throw new Error("Booking not found.");
+    if (booking.status !== BookingStatus.COMPLETED) {
+      throw new Error("Reviews open only after the stay is completed.");
+    }
+    const hostId = this.listings.get(booking.listingId)!.hostId;
+    const guestReviewsHost = authorId === booking.guestId && targetId === hostId;
+    const hostReviewsGuest = authorId === hostId && targetId === booking.guestId;
+    if (!guestReviewsHost && !hostReviewsGuest) {
+      throw new Error("Author must be the guest or host of this booking and review the other party.");
+    }
+
     const review: Review = { authorId, targetId, rating, comment };
     
     if (!this.blindReviews.has(bookingId)) {
@@ -563,6 +679,7 @@ export class PropertyRentalService {
   ): Listing[] {
     const matched: Listing[] = [];
     const requestedRange = new DateRange(new Date(checkInStr), new Date(checkOutStr));
+    const now = this.clock();
 
     for (const listing of Array.from(this.listings.values())) {
       if (listing.capacity < guestsCount) continue;
@@ -573,7 +690,7 @@ export class PropertyRentalService {
       let isAvailable = true;
       const bookings = this.listingBookings.get(listing.id) || [];
       for (const b of bookings) {
-        if (b.status !== BookingStatus.CANCELLED) {
+        if (blocksDates(b, now)) {
           if (b.dateRange.overlaps(requestedRange)) {
             isAvailable = false;
             break;
@@ -625,6 +742,29 @@ export function runDemoSimulation(): void {
     console.log("Collision correctly caught: " + e.message);
   }
 
+  try {
+    service.submitReview("b-200", "guest-1", "host-1", 5, "Too early");
+  } catch (e: any) {
+    console.log("Review before completion rejected: " + e.message);
+  }
+  service.completeBooking("b-200");
+  try {
+    service.submitReview("b-200", "stranger-1", "host-1", 1, "Never stayed here");
+  } catch (e: any) {
+    console.log("Review from a stranger rejected: " + e.message);
+  }
+  service.submitReview("b-200", "guest-1", "host-1", 5, "Great treehouse");
+  service.submitReview("b-200", "host-1", "guest-1", 5, "Polite guest");
+  console.log("Public reviews for host-1: " + service.getPublicReviews("host-1").length);
+
+  let fakeNow = 1_000_000;
+  const held = new PropertyRentalService(() => fakeNow);
+  held.addListing({ id: "l-2", hostId: "host-2", title: "City Loft", latitude: 34.05, longitude: -118.24, basePricePerNight: 100, capacity: 2 });
+  held.createBookingRequest("h-1", "l-2", "guest-1", "2026-08-01", "2026-08-05");
+  fakeNow += 16 * 60 * 1000; // the unpaid hold lapses
+  const second = held.createBookingRequest("h-2", "l-2", "guest-2", "2026-08-03", "2026-08-08");
+  console.log("Expired hold released the dates: " + second.id);
+
   console.log("=== TS AIRBNB SIMULATION COMPLETE ===");
 }
 
@@ -635,14 +775,16 @@ runDemoSimulation();
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
 import math
+import time
 from datetime import datetime, date, timedelta
 from enum import Enum
-from typing import List, Dict, Set, Optional
+from typing import Callable, List, Dict, Set, Optional
 import threading
 
 class BookingStatus(Enum):
     PENDING_HOLD = "PENDING_HOLD"
     CONFIRMED = "CONFIRMED"
+    COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
 
 class DateRange:
@@ -669,14 +811,20 @@ class Listing:
         self.capacity = capacity
 
 class Booking:
-    def __init__(self, booking_id: str, listing_id: str, guest_id: str, date_range: DateRange, total_amount: float):
+    def __init__(self, booking_id: str, listing_id: str, guest_id: str, date_range: DateRange, total_amount: float, expires_at: int):
         self.id = booking_id
+        self.expires_at = expires_at
         self.listing_id = listing_id
         self.guest_id = guest_id
         self.date_range = date_range
         self.total_amount = total_amount
         self.status = BookingStatus.PENDING_HOLD
         self.payment_hold_id: Optional[str] = None
+
+    def blocks_dates(self, now: int) -> bool:
+        # A live hold or a confirmed or completed stay blocks its dates. Cancelled and lapsed holds do not.
+        return (self.status in (BookingStatus.CONFIRMED, BookingStatus.COMPLETED)
+                or (self.status == BookingStatus.PENDING_HOLD and now < self.expires_at))
 
 class Review:
     def __init__(self, author_id: str, target_id: str, rating: int, comment: str):
@@ -708,7 +856,10 @@ class DynamicPricingEngine:
         return round(total, 2)
 
 class PropertyRentalService:
-    def __init__(self):
+    HOLD_MILLIS = 15 * 60 * 1000
+
+    def __init__(self, clock: Callable[[], int] = lambda: int(time.time() * 1000)):
+        self.clock = clock
         self.listings: Dict[str, Listing] = {}
         self.listing_bookings: Dict[str, List[Booking]] = {}
         self.listing_locks: Dict[str, threading.Lock] = {}
@@ -736,13 +887,15 @@ class PropertyRentalService:
 
         with lock:
             bookings = self.listing_bookings.setdefault(listing_id, [])
+            now = self.clock()
+            # Lapsed holds no longer block.
             for existing in bookings:
-                if existing.status != BookingStatus.CANCELLED:
+                if existing.blocks_dates(now):
                     if existing.date_range.overlaps(requested_range):
                         raise ValueError("Dates overlap with an existing booking.")
 
             total_amount = DynamicPricingEngine.calculate_price(listing, requested_range)
-            new_booking = Booking(booking_id, listing_id, guest_id, requested_range, total_amount)
+            new_booking = Booking(booking_id, listing_id, guest_id, requested_range, total_amount, now + self.HOLD_MILLIS)
             bookings.append(new_booking)
             self.bookings_by_id[booking_id] = new_booking
             return new_booking
@@ -756,8 +909,23 @@ class PropertyRentalService:
         with lock:
             if booking.status != BookingStatus.PENDING_HOLD:
                 raise ValueError("Booking not in PENDING_HOLD state.")
+            if self.clock() >= booking.expires_at:
+                booking.status = BookingStatus.CANCELLED  # expired hold frees its dates
+                raise ValueError("Payment hold expired.")
             booking.payment_hold_id = payment_hold_id
             booking.status = BookingStatus.CONFIRMED
+
+    def complete_booking(self, booking_id: str) -> None:
+        # Called when the stay ends. Only a CONFIRMED booking can complete, and only then do reviews open.
+        booking = self._find_booking(booking_id)
+        if not booking:
+            raise ValueError("Booking not found.")
+
+        lock = self._get_listing_lock(booking.listing_id)
+        with lock:
+            if booking.status != BookingStatus.CONFIRMED:
+                raise ValueError("Only a CONFIRMED booking can be completed.")
+            booking.status = BookingStatus.COMPLETED
 
     def cancel_booking(self, booking_id: str) -> None:
         booking = self._find_booking(booking_id)
@@ -772,6 +940,17 @@ class PropertyRentalService:
         return self.bookings_by_id.get(booking_id)
 
     def submit_review(self, booking_id: str, author_id: str, target_id: str, rating: int, comment: str) -> None:
+        booking = self._find_booking(booking_id)
+        if not booking:
+            raise ValueError("Booking not found.")
+        if booking.status != BookingStatus.COMPLETED:
+            raise ValueError("Reviews open only after the stay is completed.")
+        host_id = self.listings[booking.listing_id].host_id
+        guest_reviews_host = author_id == booking.guest_id and target_id == host_id
+        host_reviews_guest = author_id == host_id and target_id == booking.guest_id
+        if not guest_reviews_host and not host_reviews_guest:
+            raise ValueError("Author must be the guest or host of this booking and review the other party.")
+
         review = Review(author_id, target_id, rating, comment)
         
         with self._global_lock:
@@ -802,9 +981,10 @@ class PropertyRentalService:
             is_available = True
             lock = self._get_listing_lock(listing.id)
             with lock:
+                now = self.clock()
                 bookings = self.listing_bookings.get(listing.id, [])
                 for b in bookings:
-                    if b.status != BookingStatus.CANCELLED:
+                    if b.blocks_dates(now):
                         if b.date_range.overlaps(requested_range):
                             is_available = False
                             break
@@ -837,6 +1017,28 @@ if __name__ == "__main__":
     except ValueError as e:
         print(f"Correctly failed collision attempt: {e}")
 
+    service.confirm_booking("b-100", "hold-token-100")
+    try:
+        service.submit_review("b-100", "guest-7", "host-9", 5, "Too early")
+    except ValueError as e:
+        print(f"Review before completion rejected: {e}")
+    service.complete_booking("b-100")
+    try:
+        service.submit_review("b-100", "stranger-1", "host-9", 1, "Never stayed here")
+    except ValueError as e:
+        print(f"Review from a stranger rejected: {e}")
+    service.submit_review("b-100", "guest-7", "host-9", 5, "Lovely A-frame")
+    service.submit_review("b-100", "host-9", "guest-7", 5, "Polite guest")
+    print(f"Public reviews for host-9: {len(service.get_public_reviews('host-9'))}")
+
+    fake_now = [1_000_000]
+    held = PropertyRentalService(clock=lambda: fake_now[0])
+    held.add_listing(cabin)
+    held.create_booking_request("h-1", "l-10", "guest-7", date(2026, 8, 1), date(2026, 8, 5))
+    fake_now[0] += 16 * 60 * 1000  # the unpaid hold lapses
+    second = held.create_booking_request("h-2", "l-10", "guest-8", date(2026, 8, 3), date(2026, 8, 8))
+    print(f"Expired hold released the dates: {second.id}")
+
     print("=== PYTHON AIRBNB SIMULATION COMPLETE ===")
 `;
 
@@ -861,7 +1063,7 @@ export const content: ProblemContent = {
     keyIdea: "Two ranges conflict when `checkIn < other.checkOut` and `other.checkIn < checkOut`, one half-open test. Search pre-filters by capacity and haversine distance before touching any lock. Reviews stay in `blindReviews` until both parties submit, then publish together.",
     hazard: "Double booking under a thundering herd. `createBookingRequest()` runs the overlap check and the insert as one atomic step under the listing's `ReentrantLock`, so other properties still book in parallel.",
     extensions: [
-      "Expire `PENDING_HOLD` bookings automatically and free their dates.",
+      "Run a sweeper that cancels lapsed `PENDING_HOLD` bookings so the booking list stays small.",
       "Publish whatever reviews exist when the review window closes.",
       "Replace the full listing scan with a geohash grid so radius search touches only nearby cells.",
     ],
@@ -870,7 +1072,7 @@ export const content: ProblemContent = {
     probes: [
       {
         question: "A guest creates a booking request and never pays. What happens to those dates?",
-        answer: "They stay blocked forever. createBookingRequest leaves the Booking in PENDING_HOLD and the overlap loop skips only CANCELLED bookings, so the hold counts as taken. I would add an expiresAt to Booking using an injected clock, and have the overlap check ignore holds past that time. A sweeper can also call cancelBooking. The cost is a race where a guest confirms just as the hold expires, so confirmBooking must recheck expiry under the same listing lock.",
+        answer: "The hold lasts 15 minutes. createBookingRequest stamps expiresAt from the injected clock, and Booking.blocksDates stops counting a PENDING_HOLD once now reaches it, so the overlap check and search both ignore a lapsed hold. confirmBooking rechecks expiry under the same listing lock and cancels the booking if the hold has lapsed, which closes the race at the boundary. What remains is that lapsed bookings stay in the list until a sweeper removes them.",
         level: "senior",
       },
       {
@@ -894,8 +1096,8 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "What can go wrong in submitReview, and how would you tighten it?",
-        answer: "submitReview is synchronized on the whole service, so every booking's reviews serialize on one monitor. It also trusts the caller, so the same author submitting twice just overwrites the Review in bookingMap, and a stranger id can fill the second slot and trigger publishing. I would validate authorId against the Booking guest and the listing host, and use compute on blindReviews so the lock is per booking. A publish timer would cover one sided reviews.",
+        question: "What does submitReview check now, and what can still go wrong?",
+        answer: "It requires the Booking to be COMPLETED, which completeBooking sets from CONFIRMED. It then requires the author to be the guest or the listing host and the target to be the other party, so a stranger cannot fill the second slot. What remains is that the method is synchronized on the whole service, so all bookings serialize on one monitor, and the same author submitting twice still overwrites in bookingMap. Use compute on blindReviews for a per booking lock, and add a publish timer for one sided reviews.",
         level: "senior",
       },
       {
@@ -955,6 +1157,7 @@ Property Rental (Airbnb)  ·  UML Class Diagram
                                  ├──────────────────────────────────────────────────────────┤
                                  │ + createBookingRequest(..)  «AHA overlap + stripe lock»  │
                                  │ + searchProperties(lat, lon, km, in, out, guests)        │
+                                 │ + confirmBooking(..) + completeBooking(..)               │
                                  │ + submitReview(..)  «AHA blind release»                  │
                                  │ - haversineDistance(..)                                  │
                                  └─────────────────────────────┬────────────────────────────┘
@@ -968,7 +1171,7 @@ Property Rental (Airbnb)  ·  UML Class Diagram
   │ - id, hostId, title    │     │ - id, listingId, guestId  │     │ - authorId, targetId  │     ├───────────────────────────────────┤
   │ - latitude, longitude  │     │ - dateRange: DateRange    │     │ - rating: int         │     │ + calculatePrice(listing, range)  │
   │ - basePricePerNight    │     │ - totalAmount             │     │ - comment             │     └───────────────────────────────────┘
-  │ - capacity: int        │     │ - status: BookingStatus   │     └───────────────────────┘
+  │ - capacity: int        │     │ - status, expiresAt       │     └───────────────────────┘
   └────────────────────────┘     │ - paymentHoldId           │
                                  └─────────────┬─────────────┘
                                                │
@@ -1007,7 +1210,7 @@ Property Rental (Airbnb)  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Immutable Value Object</strong>: <code>DateRange</code> validates its dates once in the constructor and exposes only the overlap test and the duration.</li>
-            <li><strong>Guarded state transition</strong>: <code>BookingStatus</code> is a plain enum, and <code>confirmBooking()</code> checks the booking is still <code>PENDING_HOLD</code> under the listing lock. Cancellation is allowed from any state. This is a status guard and not a full State pattern.</li>
+            <li><strong>Guarded state transition</strong>: <code>BookingStatus</code> is a plain enum, and <code>confirmBooking()</code> checks the booking is still <code>PENDING_HOLD</code> and unexpired under the listing lock, and <code>completeBooking()</code> moves only <code>CONFIRMED</code> to <code>COMPLETED</code>. Cancellation is allowed from any state. This is a status guard and not a full State pattern.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: <code>DynamicPricingEngine</code> holds only pricing rules, <code>DateRange</code> holds only interval logic, and the service coordinates them. The pricing rules are fixed in code and are not a swappable Strategy.</li>
           </ul>
         </div>
@@ -1047,12 +1250,13 @@ Property Rental (Airbnb)  ·  UML Class Diagram
               <ol type="a">
                 <li>Validate the date range and check it against every active booking of the listing, under that listing's lock.</li>
                 <li>Insert the booking as <code>PENDING_HOLD</code> with its computed price, which reserves the dates.</li>
-                <li>Call <code>confirmBooking()</code> with a payment hold token to switch to <code>CONFIRMED</code>, or call <code>cancelBooking()</code> to free the dates. Automatic expiry of stale holds is not implemented.</li>
+                <li>Call <code>confirmBooking()</code> with a payment hold token to switch to <code>CONFIRMED</code>, or call <code>cancelBooking()</code> to free the dates. A hold carries a 15 minute <code>expiresAt</code>, and once it lapses it no longer blocks the dates, and <code>confirmBooking()</code> rejects it.</li>
+                <li>When the stay ends, <code>completeBooking()</code> moves <code>CONFIRMED</code> to <code>COMPLETED</code>. Only then does <code>submitReview()</code> accept reviews, and only from the guest or the host about each other.</li>
               </ol>
             </li>
             <li><strong>Double-Blind Review Release</strong>:
               <ol type="a">
-                <li>Register each guest or host review in the non-public <code>blindReviews</code> map, keyed by booking and author.</li>
+                <li>Check the booking is <code>COMPLETED</code> and the author and target are its guest and host, then register each review in the non-public <code>blindReviews</code> map, keyed by booking and author.</li>
                 <li>Hold visibility until both parties have submitted.</li>
                 <li>Move both reviews into <code>activeReviews</code> under their targets in one step.</li>
               </ol>
@@ -1073,6 +1277,7 @@ Property Rental (Airbnb)  ·  UML Class Diagram
           <ul>
             <li><strong>Per-listing locks</strong>: In Java and Python the overlap check and insert, <code>confirmBooking()</code>, <code>cancelBooking()</code> and the availability scan in search all take the same lock for that listing. A booking index (<code>bookingsById</code>) gives lock-free lookup by id, so no code iterates a list another thread is appending to.</li>
             <li><strong>Concurrent repositories</strong>: The Java maps are <code>ConcurrentHashMap</code> instances, and <code>submitReview()</code> is synchronized so the two-party check and the publish happen once. Python guards reviews with one global lock.</li>
+            <li><strong>Injected clock</strong>: The service takes a clock, so hold expiry is tested with a fake time. <code>confirmBooking()</code> rechecks expiry under the listing lock, so a confirm at the boundary cannot beat the expiry.</li>
             <li><strong>Documented limitation</strong>: The TypeScript blueprint has no locks and relies on the single-threaded event loop, which is safe because its booking path has no await points.</li>
           </ul>
         </div>

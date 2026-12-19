@@ -19,12 +19,24 @@ class PackageVersion implements Comparable<PackageVersion> {
     private final int major;
     private final int minor;
     private final int patch;
+    private final String prerelease;
 
     public PackageVersion(String versionStr) {
-        String[] parts = versionStr.split("\\\\.");
-        this.major = Integer.parseInt(parts[0]);
-        this.minor = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
-        this.patch = parts.length > 2 ? Integer.parseInt(parts[2]) : 0;
+        String core = versionStr;
+        int plus = core.indexOf('+');
+        if (plus >= 0) core = core.substring(0, plus);   // build metadata never affects ordering
+        int dash = core.indexOf('-');
+        this.prerelease = dash >= 0 ? core.substring(dash + 1) : "";
+        if (dash >= 0) core = core.substring(0, dash);
+
+        String[] parts = core.split("\\\\.");
+        try {
+            this.major = Integer.parseInt(parts[0]);
+            this.minor = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
+            this.patch = parts.length > 2 ? Integer.parseInt(parts[2]) : 0;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Invalid version: " + versionStr);
+        }
     }
 
     public int getMajor() { return major; }
@@ -35,7 +47,12 @@ class PackageVersion implements Comparable<PackageVersion> {
     public int compareTo(PackageVersion o) {
         if (this.major != o.major) return Integer.compare(this.major, o.major);
         if (this.minor != o.minor) return Integer.compare(this.minor, o.minor);
-        return Integer.compare(this.patch, o.patch);
+        if (this.patch != o.patch) return Integer.compare(this.patch, o.patch);
+        // A prerelease sorts before the release with the same numbers
+        if (this.prerelease.equals(o.prerelease)) return 0;
+        if (this.prerelease.isEmpty()) return 1;
+        if (o.prerelease.isEmpty()) return -1;
+        return this.prerelease.compareTo(o.prerelease);
     }
 
     @Override
@@ -43,17 +60,18 @@ class PackageVersion implements Comparable<PackageVersion> {
         if (this == o) return true;
         if (!(o instanceof PackageVersion)) return false;
         PackageVersion that = (PackageVersion) o;
-        return major == that.major && minor == that.minor && patch == that.patch;
+        return major == that.major && minor == that.minor && patch == that.patch
+            && prerelease.equals(that.prerelease);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(major, minor, patch);
+        return Objects.hash(major, minor, patch, prerelease);
     }
 
     @Override
     public String toString() {
-        return major + "." + minor + "." + patch;
+        return major + "." + minor + "." + patch + (prerelease.isEmpty() ? "" : "-" + prerelease);
     }
 }
 
@@ -222,6 +240,15 @@ public class Main {
         } catch (Exception e) {
             System.out.println("Circular Dependency: " + e.getMessage() + " (Expected)");
         }
+
+        System.out.println("\\\\n=== 4. PRERELEASE VERSIONS ===");
+        PackageVersion beta = new PackageVersion("1.0.0-beta");
+        System.out.println("Parsed " + beta + ", sorts before 1.0.0: " + (beta.compareTo(new PackageVersion("1.0.0")) < 0));
+        try {
+            new PackageVersion("1.x.0");
+        } catch (IllegalArgumentException e) {
+            System.out.println("Rejected: " + e.getMessage());
+        }
     }
 }
 `;
@@ -231,26 +258,42 @@ export class PackageVersion {
   public readonly major: number;
   public readonly minor: number;
   public readonly patch: number;
+  public readonly prerelease: string;
 
   constructor(versionStr: string) {
-    const parts = versionStr.split(".").map(Number);
-    this.major = parts[0] || 0;
-    this.minor = parts[1] || 0;
-    this.patch = parts[2] || 0;
+    let core = versionStr;
+    const plus = core.indexOf("+");
+    if (plus >= 0) core = core.substring(0, plus); // build metadata never affects ordering
+    const dash = core.indexOf("-");
+    this.prerelease = dash >= 0 ? core.substring(dash + 1) : "";
+    if (dash >= 0) core = core.substring(0, dash);
+
+    const parts = core.split(".").map(Number);
+    if (parts.some((p) => !Number.isInteger(p) || p < 0)) {
+      throw new Error("Invalid version: " + versionStr);
+    }
+    this.major = parts[0];
+    this.minor = parts[1] ?? 0;
+    this.patch = parts[2] ?? 0;
   }
 
   public compareTo(other: PackageVersion): number {
     if (this.major !== other.major) return this.major - other.major;
     if (this.minor !== other.minor) return this.minor - other.minor;
-    return this.patch - other.patch;
+    if (this.patch !== other.patch) return this.patch - other.patch;
+    // A prerelease sorts before the release with the same numbers
+    if (this.prerelease === other.prerelease) return 0;
+    if (this.prerelease === "") return 1;
+    if (other.prerelease === "") return -1;
+    return this.prerelease < other.prerelease ? -1 : 1;
   }
 
   public equals(other: PackageVersion): boolean {
-    return this.major === other.major && this.minor === other.minor && this.patch === other.patch;
+    return this.compareTo(other) === 0;
   }
 
   public toString(): string {
-    return this.major + "." + this.minor + "." + this.patch;
+    return this.major + "." + this.minor + "." + this.patch + (this.prerelease === "" ? "" : "-" + this.prerelease);
   }
 }
 
@@ -374,6 +417,15 @@ export class Main {
     } catch (e: any) {
       console.error("Resolution failed:", e.message);
     }
+
+    console.log("\\\\n=== 4. PRERELEASE VERSIONS ===");
+    const beta = new PackageVersion("1.0.0-beta");
+    console.log("Parsed " + beta + ", sorts before 1.0.0: " + (beta.compareTo(new PackageVersion("1.0.0")) < 0));
+    try {
+      new PackageVersion("1.x.0");
+    } catch (e: any) {
+      console.log("Rejected: " + e.message);
+    }
   }
 }
 
@@ -387,7 +439,12 @@ from typing import List, Dict, Set
 
 class PackageVersion:
     def __init__(self, version_str: str):
-        parts = [int(p) for p in version_str.split(".")]
+        core = version_str.split("+")[0]  # build metadata never affects ordering
+        core, _, self.prerelease = core.partition("-")
+        try:
+            parts = [int(p) for p in core.split(".")]
+        except ValueError:
+            raise ValueError(f"Invalid version: {version_str}")
         self.major = parts[0] if len(parts) > 0 else 0
         self.minor = parts[1] if len(parts) > 1 else 0
         self.patch = parts[2] if len(parts) > 2 else 0
@@ -395,7 +452,12 @@ class PackageVersion:
     def __lt__(self, other: 'PackageVersion') -> bool:
         if self.major != other.major: return self.major < other.major
         if self.minor != other.minor: return self.minor < other.minor
-        return self.patch < other.patch
+        if self.patch != other.patch: return self.patch < other.patch
+        # A prerelease sorts before the release with the same numbers
+        if self.prerelease == other.prerelease: return False
+        if self.prerelease == "": return False
+        if other.prerelease == "": return True
+        return self.prerelease < other.prerelease
 
     def __le__(self, other: 'PackageVersion') -> bool:
         return self < other or self == other
@@ -407,10 +469,12 @@ class PackageVersion:
         return not (self < other)
 
     def __eq__(self, other: 'PackageVersion') -> bool:
-        return self.major == other.major and self.minor == other.minor and self.patch == other.patch
+        return (self.major == other.major and self.minor == other.minor
+                and self.patch == other.patch and self.prerelease == other.prerelease)
 
     def __str__(self) -> str:
-        return f"{self.major}.{self.minor}.{self.patch}"
+        suffix = f"-{self.prerelease}" if self.prerelease else ""
+        return f"{self.major}.{self.minor}.{self.patch}{suffix}"
 
 class DependencyConstraint:
     def __init__(self, package_name: str, constraint: str):
@@ -505,6 +569,14 @@ if __name__ == '__main__':
         print("Success:", lockfile)
     except Exception as e:
         print("Failed:", e)
+
+    print("\\n=== 4. PRERELEASE VERSIONS ===")
+    beta = PackageVersion("1.0.0-beta")
+    print(f"Parsed {beta}, sorts before 1.0.0: {beta < PackageVersion('1.0.0')}")
+    try:
+        PackageVersion("1.x.0")
+    except ValueError as e:
+        print(f"Rejected: {e}")
 `;
 
 export const content: ProblemContent = {
@@ -520,7 +592,7 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Repository", where: "`Registry` hides storage behind `register()` and `getVersions()`, which returns candidates newest first." },
-      { pattern: "Immutable Value Object", where: "`PackageVersion` has only final fields and compares by major, minor and patch." },
+      { pattern: "Immutable Value Object", where: "`PackageVersion` has only final fields and compares by major, minor, patch and then prerelease." },
     ],
     keyIdea: "Resolve by depth-first search, pinning the highest version that satisfies each constraint. A shared package is pinned once, and every revisit must still satisfy the new constraint or resolution fails. The output is a flat name-to-version map, the lock file.",
     hazard: "A cycle recursing forever, or being mistaken for a diamond revisit. `visiting` holds the live DFS path and is checked before the pinned map, so a back edge aborts. It is local to each `resolve()` call.",
@@ -559,7 +631,7 @@ export const content: ProblemContent = {
       },
       {
         question: "How would you test the version rules and the resolve output deterministically?",
-        answer: "Everything is pure in memory logic, so no clock or threads are needed. I build a Registry with fixed packages and assert the LinkedHashMap from resolve, whose order is the depth first order, so the test pins it. A table test covers isSatisfiedBy for caret, tilde and exact at the edges, such as 1.9.9 against ^1.0.0 and 2.0.0 against it. A prerelease string like 1.0.0-beta currently throws NumberFormatException in PackageVersion, which a test would expose.",
+        answer: "Everything is pure in memory logic, so no clock or threads are needed. I build a Registry with fixed packages and assert the LinkedHashMap from resolve, whose order is the depth first order, so the test pins it. A table test covers isSatisfiedBy for caret, tilde and exact at the edges, such as 1.9.9 against ^1.0.0 and 2.0.0 against it. A prerelease string like 1.0.0-beta parses into a prerelease field and sorts before 1.0.0, while 1.x.0 throws IllegalArgumentException, and both belong in the table test.",
         level: "senior",
       },
       {
@@ -634,6 +706,7 @@ Package Manager  ·  UML Class Diagram
                                                                    │       PackageVersion        │
                                                                    ├─────────────────────────────┤
                                                                    │ - major, minor, patch: int  │
+                                                                   │ - prerelease: String        │
                                                                    ├─────────────────────────────┤
                                                                    │ + compareTo(o): int         │
                                                                    └─────────────────────────────┘
@@ -645,7 +718,7 @@ Package Manager  ·  UML Class Diagram
   Legend:   ◆── owns    ──▶ queries/reads/checks    ▼── versioned by
 `} />
           <ul>
-            <li><strong>Semantic versions</strong>: <code>PackageVersion</code> compares major, minor, and patch in order, which is what lets caret and tilde ranges select the highest compatible build.</li>
+            <li><strong>Semantic versions</strong>: <code>PackageVersion</code> compares major, minor, and patch in order, then puts a prerelease before its release, and it rejects malformed strings with a clear error, which is what lets caret and tilde ranges select the highest compatible build.</li>
             <li><strong>Constraint matching</strong>: <code>DependencyConstraint</code> encapsulates one range check, so new operators plug in without touching the resolver.</li>
             <li><strong>Flat lockfile</strong>: <code>DependencyResolver</code> flattens the whole graph into one name-to-version map, the deterministic lock file every install reuses.</li>
           </ul>
@@ -660,7 +733,7 @@ Package Manager  ·  UML Class Diagram
         <div className="stack-md">
           <ul>
             <li><strong>Repository</strong>: <code>Registry</code> hides how packages are stored behind <code>register()</code> and <code>getVersions()</code>, so the resolver never touches the underlying map.</li>
-            <li><strong>Immutable Value Object</strong>: <code>PackageVersion</code> has only final fields and compares by major, minor and patch, so it is safe to share and to sort.</li>
+            <li><strong>Immutable Value Object</strong>: <code>PackageVersion</code> has only final fields and compares by major, minor, patch and prerelease, so it is safe to share and to sort.</li>
             <li><strong>Single Responsibility Principle (SRP)</strong>: <code>DependencyConstraint</code> evaluates one range check while <code>DependencyResolver</code> only walks the graph and pins versions.</li>
           </ul>
         </div>

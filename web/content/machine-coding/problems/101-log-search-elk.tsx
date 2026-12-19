@@ -86,6 +86,7 @@ class LogSearchEngine {
     private final List<IndexSegment> segments = new CopyOnWriteArrayList<>();
     private IndexSegment currentHotSegment;
     private final long rotationIntervalMs;
+    private int segmentSeq = 0; // ids never repeat after purged segments leave the list
 
     public LogSearchEngine(long rotationIntervalMs) {
         this.rotationIntervalMs = rotationIntervalMs;
@@ -101,7 +102,7 @@ class LogSearchEngine {
 
     public synchronized void rotate() {
         long now = System.currentTimeMillis();
-        String nextId = "idx-" + (segments.size() + 1);
+        String nextId = "idx-" + (++segmentSeq);
         IndexSegment next = new IndexSegment(nextId, now, now + rotationIntervalMs);
         segments.add(next);
         currentHotSegment = next;
@@ -111,7 +112,10 @@ class LogSearchEngine {
     }
 
     public synchronized void manageTiers() {
-        long now = System.currentTimeMillis();
+        manageTiers(System.currentTimeMillis());
+    }
+
+    public synchronized void manageTiers(long now) {
         for (IndexSegment segment : segments) {
             if (segment == currentHotSegment) continue;
             long age = now - segment.getEndTime();
@@ -125,6 +129,8 @@ class LogSearchEngine {
                 segment.setTier(StorageTier.WARM);
             }
         }
+        // PURGED segments leave the list, so their memory can be reclaimed
+        segments.removeIf(segment -> segment.getTier() == StorageTier.PURGED);
     }
 
     public List<LogEvent> query(String keyword, long start, long end) {
@@ -134,7 +140,12 @@ class LogSearchEngine {
 
             // Target segment only if query range overlaps segment time
             if (segment.getStartTime() <= end && segment.getEndTime() >= start) {
-                results.addAll(segment.search(keyword));
+                // The segment overlaps the window, but its events may still fall outside it
+                for (LogEvent event : segment.search(keyword)) {
+                    if (event.getTimestamp() >= start && event.getTimestamp() <= end) {
+                        results.add(event);
+                    }
+                }
             }
         }
         return results;
@@ -188,6 +199,14 @@ public class Main {
             System.out.println("[" + log.getLevel() + "] " + log.getService() + ": " + log.getMessage());
         }
 
+        System.out.println("\\n--- Query window that only overlaps the segment, not the event ---");
+        List<LogEvent> narrow = engine.query("database", t1 + 500, t1 + 900);
+        System.out.println("'database' events in the narrow window: " + narrow.size());
+
+        System.out.println("\\n--- Purging segments that are past retention ---");
+        engine.manageTiers(t2 + 10000L);
+        System.out.println("Segments after purge: " + engine.getSegments().size());
+
         System.out.println("\\nSimulation completed successfully.");
     }
 }
@@ -240,8 +259,10 @@ export class LogSearchEngine {
   private segments: IndexSegment[] = [];
   private currentHotSegment!: IndexSegment;
 
-  constructor(private rotationIntervalMs: number) {
-    this.rotate();
+  private segmentSeq = 0; // ids never repeat after purged segments leave the list
+
+  constructor(private rotationIntervalMs: number, startTime?: number) {
+    this.rotate(startTime);
   }
 
   public ingest(level: "INFO" | "WARN" | "ERROR", message: string, service: string, customTime?: number): void {
@@ -262,7 +283,7 @@ export class LogSearchEngine {
 
   public rotate(customNow?: number): void {
     const now = customNow !== undefined ? customNow : Date.now();
-    const nextId = "idx-" + (this.segments.length + 1);
+    const nextId = "idx-" + ++this.segmentSeq;
     const next = new IndexSegment(nextId, now, now + this.rotationIntervalMs);
     this.segments.push(next);
     this.currentHotSegment = next;
@@ -283,6 +304,8 @@ export class LogSearchEngine {
         segment.tier = StorageTier.WARM;
       }
     }
+    // PURGED segments leave the list, so their memory can be reclaimed
+    this.segments = this.segments.filter(segment => segment.tier !== StorageTier.PURGED);
   }
 
   public query(keyword: string, start: number, end: number): LogEvent[] {
@@ -290,7 +313,8 @@ export class LogSearchEngine {
     for (const segment of this.segments) {
       if (segment.tier === StorageTier.PURGED) continue;
       if (segment.startTime <= end && segment.endTime >= start) {
-        results.push(...segment.search(keyword));
+        // The segment overlaps the window, but its events may still fall outside it
+        results.push(...segment.search(keyword).filter(event => event.timestamp >= start && event.timestamp <= end));
       }
     }
     return results;
@@ -303,10 +327,10 @@ export class LogSearchEngine {
 
 export function runDemo(): void {
   console.log("=== ELK-STYLE LOG SEARCH ENGINE RUNNER (TS) ===");
-  const engine = new LogSearchEngine(1000); // Quick rotation for demo
+  const t1 = 1000000;
+  const engine = new LogSearchEngine(1000, t1); // Quick rotation for demo
 
   console.log("Ingesting logs into hot segment...");
-  const t1 = 1000000;
   engine.ingest("INFO", "gateway server initialized successfully", "gateway", t1);
   engine.ingest("ERROR", "database connection timeout occurred", "auth-service", t1 + 100);
 
@@ -335,6 +359,14 @@ export function runDemo(): void {
   successfulLogs.forEach(log => {
     console.log("[" + log.level + "] " + log.service + ": " + log.message);
   });
+
+  console.log("\\n--- Query window that only overlaps the segment, not the event ---");
+  const narrow = engine.query("database", t1 + 500, t1 + 900);
+  console.log("'database' events in the narrow window: " + narrow.length);
+
+  console.log("\\n--- Purging segments that are past retention ---");
+  engine.manageTiers(t2 + 10000);
+  console.log("Segments after purge: " + engine.getSegments().length);
 }
 
 
@@ -383,11 +415,12 @@ class IndexSegment:
         return self.inverted_index.get(keyword.lower(), [])
 
 class LogSearchEngine:
-    def __init__(self, rotation_interval_ms: int):
+    def __init__(self, rotation_interval_ms: int, start_time: int = None):
         self.segments: List[IndexSegment] = []
         self.rotation_interval_ms = rotation_interval_ms
         self.current_hot_segment = None
-        self.rotate()
+        self.segment_seq = 0  # ids never repeat after purged segments leave the list
+        self.rotate(start_time)
 
     def ingest(self, level: str, message: str, service: str, custom_time: int = None):
         now = custom_time if custom_time is not None else int(time.time() * 1000)
@@ -398,7 +431,8 @@ class LogSearchEngine:
 
     def rotate(self, custom_now: int = None):
         now = custom_now if custom_now is not None else int(time.time() * 1000)
-        next_id = "idx-" + str(len(self.segments) + 1)
+        self.segment_seq += 1
+        next_id = "idx-" + str(self.segment_seq)
         next_seg = IndexSegment(next_id, now, now + self.rotation_interval_ms)
         self.segments.append(next_seg)
         self.current_hot_segment = next_seg
@@ -416,6 +450,8 @@ class LogSearchEngine:
                 seg.tier = StorageTier.COLD
             elif age > 1000:
                 seg.tier = StorageTier.WARM
+        # PURGED segments leave the list, so their memory can be reclaimed
+        self.segments = [seg for seg in self.segments if seg.tier != StorageTier.PURGED]
 
     def query(self, keyword: str, start: int, end: int) -> List[LogEvent]:
         results = []
@@ -423,14 +459,14 @@ class LogSearchEngine:
             if seg.tier == StorageTier.PURGED:
                 continue
             if seg.start_time <= end and seg.end_time >= start:
-                results.extend(seg.search(keyword))
+                # The segment overlaps the window, but its events may still fall outside it
+                results.extend(e for e in seg.search(keyword) if start <= e.timestamp <= end)
         return results
 
 if __name__ == '__main__':
     print("=== ELK-STYLE LOG SEARCH ENGINE RUNNER (PYTHON) ===")
-    engine = LogSearchEngine(rotation_interval_ms=1000)
-    
     t1 = 1000000000000
+    engine = LogSearchEngine(rotation_interval_ms=1000, start_time=t1)
     print("Ingesting logs into t1 hotspot...")
     engine.ingest("INFO", "gateway server initialized successfully", "gateway", custom_time=t1)
     engine.ingest("ERROR", "database connection timeout occurred", "auth-service", custom_time=t1 + 100)
@@ -456,6 +492,14 @@ if __name__ == '__main__':
     successful_logs = engine.query("successfully", t1 - 1000, t2 + 2000)
     for log in successful_logs:
         print("[{}] {}: {}".format(log.level, log.service, log.message))
+
+    print("\\n--- Query window that only overlaps the segment, not the event ---")
+    narrow = engine.query("database", t1 + 500, t1 + 900)
+    print("'database' events in the narrow window: {}".format(len(narrow)))
+
+    print("\\n--- Purging segments that are past retention ---")
+    engine.manage_tiers(t2 + 10000)
+    print("Segments after purge: {}".format(len(engine.segments)))
 `;
 
 export const content: ProblemContent = {
@@ -470,10 +514,10 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "Inverted index", where: "Each `IndexSegment` maps every lowercase token to the events containing it, so a keyword query reads one posting list." },
-      { pattern: "Time-partitioned segments", where: "`LogSearchEngine` seals the hot segment at a time boundary, and `query()` skips any segment whose time range does not overlap." },
-      { pattern: "Tier lifecycle enum", where: "`manageTiers()` advances `StorageTier` by segment age and `query()` skips PURGED ones. It is a flag, not a State class hierarchy." },
+      { pattern: "Time-partitioned segments", where: "`query()` skips segments whose time range misses the window, then keeps only events inside it." },
+      { pattern: "Tier lifecycle enum", where: "`manageTiers()` advances `StorageTier` by segment age and drops PURGED segments from the list. It is a flag, not a State class hierarchy." },
     ],
-    keyIdea: "Seal the hot segment when a log's timestamp crosses its end boundary, so an unbounded stream becomes immutable time-bounded shards. A query prunes by time overlap first, then runs the inverted index on survivors only.",
+    keyIdea: "Seal the hot segment when a log's timestamp crosses its end boundary, so an unbounded stream becomes immutable time-bounded shards. A query prunes by time overlap first, then runs the inverted index on survivors and keeps only events inside the window.",
     hazard: "Two threads crossing the boundary could both rotate. In Java, `ingest()` checks the boundary and calls `rotate()` inside one `synchronized` method and `query()` reads copy-on-write snapshots. Python has no lock.",
     extensions: [
       "Rotate on segment size as well as time, whichever limit is hit first.",
@@ -494,13 +538,13 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "query takes a time range, but does it really return only events inside that range?",
-        answer: "No. query checks the range only at segment level, using segment start and end, then returns every posting for the keyword in each overlapping segment. An event outside the range but in an overlapping segment is returned. To fix it, filter the results by LogEvent.getTimestamp inside query after segment.search. Better, keep postings sorted by timestamp so a binary search skips them. The filter costs a pass over each posting list.",
+        question: "query takes a time range. How does it keep events outside the range out of the result, and what is the cost?",
+        answer: "query first skips segments whose start and end do not overlap the window, then filters each posting list returned by IndexSegment.search by LogEvent.getTimestamp against start and end. So an event inside an overlapping segment but outside the window is dropped. The cost is a pass over each matching posting list. Better, keep postings sorted by timestamp so a binary search finds the window edges without scanning the whole list.",
         level: "staff",
       },
       {
-        question: "Segments are never removed. How do you make PURGED real, and what races appear?",
-        answer: "manageTiers only sets the tier to PURGED, and query skips it, but the segment and its memory stay in the segments list. I would remove purged segments from the CopyOnWriteArrayList inside manageTiers, which is already synchronized. A query holding an old snapshot may still read the segment, which is harmless as long as the segment is garbage collected only after it is released. If purge also deletes files, add a reference count so an in flight query finishes first.",
+        question: "manageTiers now removes PURGED segments from the list. What races and gaps remain?",
+        answer: "manageTiers marks old segments PURGED and then calls segments.removeIf inside the synchronized method, so the list no longer grows forever. A query holding an older snapshot may still read a removed segment, which is harmless while the segment is only garbage collected after release. Segment ids come from a counter, not the list size, so they never repeat. If purge also deletes files, add a reference count so an in flight query finishes first.",
         level: "staff",
       },
       {
@@ -547,7 +591,7 @@ export const content: ProblemContent = {
       icon: "◫",
       content: (
         <div className="stack-md">
-          <p>The engine appends logs to a current hot segment and, when the time boundary is crossed, seals it and opens a fresh one while migrating older segments across storage tiers. A query prunes to the segments whose time range overlaps the window, then hits each segment's inverted index. Field and method names mirror the code blueprint.</p>
+          <p>The engine appends logs to a current hot segment and, when the time boundary is crossed, seals it and opens a fresh one while migrating older segments across storage tiers. A query prunes to the segments whose time range overlaps the window, hits each segment's inverted index, and keeps only events whose own timestamp is in the window. Field and method names mirror the code blueprint.</p>
           <AsciiDiagram diagram={`
 Log Search (ELK-style)  ·  UML Class Diagram
 ========================================================================================================================
@@ -561,8 +605,8 @@ Log Search (ELK-style)  ·  UML Class Diagram
                                            ├───────────────────────────────────────────────┤
                                            │ + ingest(log)  «AHA rotate on boundary»       │
                                            │ + rotate()  seal + open new hot               │
-                                           │ + manageTiers()  ages hot/warm/cold/purged    │
-                                           │ + query(keyword, start, end)  «range-pruned»  │
+                                           │ + manageTiers(now)  ages, drops purged        │
+                                           │ + query(keyword, start, end) «prune + filter» │
                                            └───────────────────────┬───────────────────────┘
                                                                    │
                           ┌────────────────────────────────────────┴────────┬────────────────────────────────┐
@@ -610,7 +654,7 @@ Log Search (ELK-style)  ·  UML Class Diagram
           <ol>
             <li>Append each log to the hot segment, rotating when its time boundary is crossed.</li>
             <li>Age sealed segments hot to warm to cold, purging past retention.</li>
-            <li>On query, keep only segments overlapping the time window.</li>
+            <li>On query, keep only segments overlapping the time window, then keep only events whose own timestamp is inside it.</li>
             <li>Run each surviving segment's inverted index and merge the hits.</li>
           </ol>
         </div>
@@ -625,7 +669,7 @@ Log Search (ELK-style)  ·  UML Class Diagram
           <ul>
             <li><strong>Inverted Index (Posting Lists)</strong>: <code>IndexSegment.index()</code> adds each event to the posting list of every lowercase token in its message, and <code>search()</code> reads one list instead of scanning the segment.</li>
             <li><strong>Time-Partitioned Segments (Rotation)</strong>: <code>LogSearchEngine</code> seals the hot segment when a log passes its end time and opens a new one, and <code>query()</code> checks each segment's time range before it searches it.</li>
-            <li><strong>Tier Lifecycle (Enum, Not a State Hierarchy)</strong>: <code>manageTiers()</code> moves each sealed segment through <code>WARM</code>, <code>COLD</code> and <code>PURGED</code> by age, and <code>query()</code> skips purged ones. A State pattern with one class per tier would only pay off if each tier needed its own read and write behavior, and the blueprint only flips a flag.</li>
+            <li><strong>Tier Lifecycle (Enum, Not a State Hierarchy)</strong>: <code>manageTiers()</code> moves each sealed segment through <code>WARM</code>, <code>COLD</code> and <code>PURGED</code> by age, and removes purged segments from the list. A State pattern with one class per tier would only pay off if each tier needed its own read and write behavior, and the blueprint only flips a flag.</li>
           </ul>
         </div>
       ),
@@ -675,7 +719,7 @@ Log Search (ELK-style)  ·  UML Class Diagram
           </p>
           <h3>What the Blueprint Does Not Guard</h3>
           <p>
-            The Java <code>tier</code> field is <code>volatile</code>. It is written under the engine lock in <code>manageTiers()</code> but read without the lock in <code>query()</code>, so <code>volatile</code> is what makes a new tier visible to a reader right away. A query can still be running when a segment is demoted, so it may act on the older tier for one more pass. That is harmless here, because a segment marked <code>PURGED</code> still holds its data, since purging only flips the flag. A purge that really deletes segment files must first wait for in-flight queries to finish, usually with a reference count per segment.
+            The Java <code>tier</code> field is <code>volatile</code>. It is written under the engine lock in <code>manageTiers()</code> but read without the lock in <code>query()</code>, so <code>volatile</code> is what makes a new tier visible to a reader right away. A query can still be running when a segment is demoted, so it may act on the older tier for one more pass. That is harmless here, because a purged segment is only removed from the list and still holds its data for any reader that already has it. A purge that really deletes segment files must first wait for in-flight queries to finish, usually with a reference count per segment.
           </p>
           <p>
             A query is not a point-in-time view of an ingest. It can run after <code>logs.add()</code> but before the posting lists are updated and miss an event that is still being indexed, which matches the near-real-time visibility that real engines expose through a refresh interval. In Java, <code>getSegments()</code> and <code>getLogs()</code> return unmodifiable views, <code>getInvertedIndex()</code> returns a snapshot whose posting lists are read-only, and <code>search()</code> returns a read-only view, so a caller cannot change the collections outside the lock. The <code>IndexSegment</code> objects inside <code>getSegments()</code> are still the live ones, so a caller can reach <code>setTier()</code> and <code>index()</code> on them, and production code hides those behind a narrower read-only interface. The TypeScript <code>getSegments()</code> returns a copy of the array but its segments are live, and the Python blueprint exposes its attributes directly.

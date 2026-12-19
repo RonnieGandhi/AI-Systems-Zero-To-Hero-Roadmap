@@ -50,8 +50,8 @@ class MentionsTaggingService {
     private final ConcurrentLinkedQueue<String> notificationLog = new ConcurrentLinkedQueue<>();
     private final ReentrantReadWriteLock rwLock = new ReentrantReadWriteLock();
 
-    private static final Pattern MENTION_PATTERN = Pattern.compile("@([a-zA-Z0-9_]+)");
-    private static final Pattern HASHTAG_PATTERN = Pattern.compile("#([a-zA-Z0-9_]+)");
+    private static final Pattern MENTION_PATTERN = Pattern.compile("(?<![a-zA-Z0-9_])@([a-zA-Z0-9_]+)");
+    private static final Pattern HASHTAG_PATTERN = Pattern.compile("(?<![a-zA-Z0-9_])#([a-zA-Z0-9_]+)");
 
     public void registerUser(String username, String userId) {
         rwLock.writeLock().lock();
@@ -179,6 +179,11 @@ public class Main {
             System.out.println(" - Tag: #" + trend.getKey() + " | Count: " + trend.getValue());
         }
 
+        // An email address and a URL fragment must not count as a mention or a hashtag
+        service.registerUser("example", "user_104");
+        Post post3 = service.createPost("user_101", "Mail bob@example.com or see page#section");
+        System.out.println("\\nEmail post mentions: " + post3.getMentionedUserIds().size() + ", hashtags: " + post3.getHashtags().size());
+
         System.out.println("\\nNotification Logs:");
         System.out.println(service.getNotificationLog());
 
@@ -203,8 +208,8 @@ export class MentionsTaggingService {
   private hashtagIndex = new Map<string, string[]>(); // hashtag -> postIds
   private notificationLog: string[] = [];
 
-  private readonly MENTION_REGEX = /@([a-zA-Z0-9_]+)/g;
-  private readonly HASHTAG_REGEX = /#([a-zA-Z0-9_]+)/g;
+  private readonly MENTION_REGEX = /(?<![a-zA-Z0-9_])@([a-zA-Z0-9_]+)/g;
+  private readonly HASHTAG_REGEX = /(?<![a-zA-Z0-9_])#([a-zA-Z0-9_]+)/g;
 
   public registerUser(username: string, userId: string): void {
     this.userRegistry.set(username.toLowerCase(), userId);
@@ -317,6 +322,10 @@ async function runDemo() {
   console.log(\`Mentions resolved: \${Array.from(post.mentionedUserIds)}\`);
   console.log(\`Hashtags: \${Array.from(post.hashtags)}\`);
 
+  service.registerUser("example", "user_ex");
+  const emailPost = service.createPost("user_abc", "Mail bob@example.com or see page#section");
+  console.log(\`Email post mentions: \${emailPost.mentionedUserIds.size}, hashtags: \${emailPost.hashtags.size}\`);
+
   console.log("Trending Hashtags:");
   console.log(JSON.stringify(service.getTrendingHashtags(60000, 5)));
 
@@ -349,8 +358,8 @@ class MentionsTaggingService:
         self.notification_log: List[str] = []
         self.lock = threading.RLock()
 
-        self.MENTION_PATTERN = re.compile(r"@([a-zA-Z0-9_]+)")
-        self.HASHTAG_PATTERN = re.compile(r"#([a-zA-Z0-9_]+)")
+        self.MENTION_PATTERN = re.compile(r"(?<![a-zA-Z0-9_])@([a-zA-Z0-9_]+)")
+        self.HASHTAG_PATTERN = re.compile(r"(?<![a-zA-Z0-9_])#([a-zA-Z0-9_]+)")
 
     def register_user(self, username: str, user_id: str) -> None:
         with self.lock:
@@ -444,6 +453,10 @@ if __name__ == '__main__':
     print(f"Mentions: {post.mentioned_user_ids}")
     print(f"Hashtags: {post.hashtags}")
 
+    service.register_user("example", "user_ex")
+    email_post = service.create_post("user_1", "Mail bob@example.com or see page#section")
+    print(f"Email post mentions: {len(email_post.mentioned_user_ids)}, hashtags: {len(email_post.hashtags)}")
+
     print("Trending Hashtags:")
     print(service.get_trending_hashtags(60000, 5))
 
@@ -475,7 +488,7 @@ export const content: ProblemContent = {
     probes: [
       {
         question: "A post contains the text bob@example.com. Who gets notified?",
-        answer: "MENTION_PATTERN is @ followed by letters, digits or underscores, with nothing required before the at sign. So parseMentions finds the token example, and if a user named example is registered, that person is notified for an email address. The same problem hits hashtags inside URLs like page#section. I would require a boundary before the symbol with a negative lookbehind for a word character, in both patterns. Tests then cover emails, links and a mention at the start of the text.",
+        answer: "Nobody. Both patterns now start with a negative lookbehind for a word character, so the at sign in bob@example.com and the hash in page#section do not start a token, while a mention at the start of the text or after a space still does. What remains is a URL such as site.com/@bob, where a slash precedes the at sign and the pattern still matches. I would add a URL stripping pass or a lookbehind that also rejects slash. Tests cover emails, links, start of text and punctuation before the symbol.",
         level: "senior",
       },
       {

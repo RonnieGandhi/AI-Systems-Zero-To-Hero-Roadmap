@@ -132,6 +132,11 @@ class BackupManager {
         return System.currentTimeMillis() - backupRegistry.get(latestId).getTimestamp();
     }
 
+    // A source breaches its RPO when the newest backup is older than the threshold, or none exists
+    public boolean isRpoBreached(String sourceId) {
+        return getRpoStatusMs(sourceId) > rpoThresholdMs;
+    }
+
     private String getLatestBackupId(String sourceId) {
         BackupManifest latest = null;
         for (BackupManifest m : backupHistory) {
@@ -215,6 +220,8 @@ public class Main {
 
         // Check RPO Status
         System.out.println("\\nRPO Status (ms since last backup): " + manager.getRpoStatusMs("source-1"));
+        System.out.println("RPO breached for source-1: " + manager.isRpoBreached("source-1"));
+        System.out.println("RPO breached for a never backed up source: " + manager.isRpoBreached("source-9"));
 
         // Retention is per source: source-2's only backup must survive while source-1 is pruned.
         BackupManager.BackupManifest quiet = manager.performBackup("source-2", BackupType.FULL, filesState1);
@@ -265,7 +272,7 @@ export class BackupManagerService {
   private backupRegistry = new Map<string, BackupManifest>();
   private backupHistory: BackupManifest[] = [];
 
-  constructor(private rpoLimitMs: number) {}
+  constructor(private rpoThresholdMs: number) {}
 
   public performBackup(sourceId: string, type: BackupType, activeFiles: Map<string, FileMetadata>): BackupManifest {
     const latestId = this.getLatestBackupId(sourceId);
@@ -362,6 +369,17 @@ export class BackupManagerService {
     this.backupHistory = this.backupHistory.filter(m => activeIds.has(m.id));
   }
 
+  public getRpoStatusMs(sourceId: string): number {
+    const latestId = this.getLatestBackupId(sourceId);
+    if (!latestId) return Infinity;
+    return Date.now() - this.backupRegistry.get(latestId)!.timestamp;
+  }
+
+  // A source breaches its RPO when the newest backup is older than the threshold, or none exists
+  public isRpoBreached(sourceId: string): boolean {
+    return this.getRpoStatusMs(sourceId) > this.rpoThresholdMs;
+  }
+
   public getLatestBackupId(sourceId: string): string | undefined {
     const filtered = this.backupHistory.filter(m => m.sourceId === sourceId);
     return filtered[filtered.length - 1]?.id;
@@ -395,6 +413,9 @@ export function runDemo(): void {
   restored.forEach((hash, path) => {
     console.log("File: " + path + " -> Hash: " + hash);
   });
+
+  console.log("\\nRPO breached for source-1: " + manager.isRpoBreached("source-1"));
+  console.log("RPO breached for a never backed up source: " + manager.isRpoBreached("source-9"));
 
   // Retention is per source: source-2's only backup must survive while source-1 is pruned.
   const quiet = manager.performBackup("source-2", BackupType.FULL, filesState1);
@@ -443,10 +464,10 @@ class BackupManifest:
         self.files[file.path] = file
 
 class BackupManager:
-    def __init__(self, rpo_limit_seconds: int):
+    def __init__(self, rpo_threshold_ms: int):
         self.backup_registry: Dict[str, BackupManifest] = {}
         self.backup_history: List[BackupManifest] = []
-        self.rpo_limit_seconds = rpo_limit_seconds
+        self.rpo_threshold_ms = rpo_threshold_ms
 
     def perform_backup(self, source_id: str, backup_type: BackupType, active_files: Dict[str, FileMetadata]) -> BackupManifest:
         latest_id = self._get_latest_id(source_id)
@@ -521,13 +542,23 @@ class BackupManager:
                 print("Retention pruned " + m.type.value + " backup of " + m.source_id)
         self.backup_history = [m for m in self.backup_history if m.id in active_ids]
 
+    def get_rpo_status_ms(self, source_id: str) -> float:
+        latest_id = self._get_latest_id(source_id)
+        if latest_id is None:
+            return float("inf")
+        return int(time.time() * 1000) - self.backup_registry[latest_id].timestamp
+
+    # A source breaches its RPO when the newest backup is older than the threshold, or none exists
+    def is_rpo_breached(self, source_id: str) -> bool:
+        return self.get_rpo_status_ms(source_id) > self.rpo_threshold_ms
+
     def _get_latest_id(self, source_id: str) -> Optional[str]:
         filtered = [m for m in self.backup_history if m.source_id == source_id]
         return filtered[-1].id if filtered else None
 
 if __name__ == '__main__':
     print("=== BACKUP MANAGER DEMO (PYTHON) ===")
-    manager = BackupManager(300)
+    manager = BackupManager(300000)  # 5 min RPO limit
 
     files_state_1 = {
         "index.html": FileMetadata("index.html", "hash-index-1", int(time.time() * 1000)),
@@ -552,6 +583,9 @@ if __name__ == '__main__':
     restored = manager.resolve_state(inc_backup.id)
     for path, checksum in restored.items():
         print("File: " + path + " -> Hash: " + checksum)
+
+    print("\\nRPO breached for source-1: " + str(manager.is_rpo_breached("source-1")).lower())
+    print("RPO breached for a never backed up source: " + str(manager.is_rpo_breached("source-9")).lower())
 
     # Retention is per source: source-2's only backup must survive while source-1 is pruned.
     quiet = manager.perform_backup("source-2", BackupType.FULL, files_state_1)
@@ -585,7 +619,7 @@ export const content: ProblemContent = {
     extensions: [
       "Record deleted files as tombstones in an incremental so a restore does not bring them back.",
       "Force a new FULL after a set number of incrementals to bound the chain length and restore time.",
-      "Raise an alarm when `getRpoStatusMs()` passes `rpoThresholdMs` and trigger an incremental.",
+      "Run a scheduled job that calls `isRpoBreached()` for each source and triggers an incremental when it returns true.",
     ],
   },
   lldDepth: {
@@ -612,7 +646,7 @@ export const content: ProblemContent = {
       },
       {
         question: "How do you test the RPO alarm without waiting?",
-        answer: "getRpoStatusMs subtracts the manifest timestamp from System.currentTimeMillis, and performBackup stamps manifests the same way, so a test would have to sleep. I would inject a clock into BackupManager and into the manifest creation, then advance a fake clock past rpoThresholdMs and assert the alarm. One more fact helps the test. The field rpoThresholdMs is stored but nothing reads it today, and a source with no backup returns Long.MAX_VALUE, which would always breach the threshold and should be treated as its own state.",
+        answer: "getRpoStatusMs subtracts the manifest timestamp from System.currentTimeMillis, and performBackup stamps manifests the same way, so a test would have to sleep. I would inject a clock into BackupManager and into the manifest creation, then advance a fake clock past rpoThresholdMs and assert the alarm. isRpoBreached compares getRpoStatusMs with rpoThresholdMs, so a fake clock can step either side of the limit. A source with no backup returns Long.MAX_VALUE, which always counts as breached, so an alarm should treat that as its own state.",
         level: "senior",
       },
       {
@@ -670,6 +704,7 @@ Backup Manager  ·  UML Class Diagram
              │ + resolveState(backupId)  «chain replay»                   │
              │ + applyRetention(keepCount)  «dep-safe prune»              │
              │ + getRpoStatusMs(sourceId)                                 │
+             │ + isRpoBreached(sourceId)  «uses rpoThresholdMs»           │
              └──────────────────────────────┬─────────────────────────────┘
                                             │
                       ┌─────────────────────┴─────────────────────┐
@@ -718,7 +753,7 @@ Backup Manager  ·  UML Class Diagram
             <li>For an incremental, compare each file's checksum to the resolved parent state and keep only drifts.</li>
             <li>To restore, walk parents to the nearest full, then replay the chain forward.</li>
             <li>To prune, mark each source's last N backups plus all their ancestors and delete only the rest.</li>
-            <li>Track RPO as the time since the latest backup and alert past the threshold.</li>
+            <li>Track RPO as the time since the latest backup and report a breach once it passes <code>rpoThresholdMs</code>.</li>
           </ol>
         </div>
       ),

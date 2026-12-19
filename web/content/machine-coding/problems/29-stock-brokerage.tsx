@@ -29,6 +29,7 @@ class Order {
     private final OrderSide side;
     private int quantity;
     private final double limitPrice;
+    private final double matchPrice;
     private final long timestamp;
 
     public Order(String id, String userId, String symbol, OrderType type, OrderSide side, int quantity, double limitPrice) {
@@ -39,6 +40,9 @@ class Order {
         this.side = side;
         this.quantity = quantity;
         this.limitPrice = limitPrice;
+        // A market order crosses at any price: a buy is willing to pay anything, a sell to accept anything.
+        this.matchPrice = type == OrderType.LIMIT ? limitPrice
+                : (side == OrderSide.BUY ? Double.MAX_VALUE : 0.0);
         this.timestamp = SEQUENCE.incrementAndGet();
     }
 
@@ -49,6 +53,7 @@ class Order {
     public OrderSide getSide() { return side; }
     public int getQuantity() { return quantity; }
     public double getLimitPrice() { return limitPrice; }
+    public double getMatchPrice() { return matchPrice; }
     public long getTimestamp() { return timestamp; }
 
     public void deductQuantity(int qty) { this.quantity -= qty; }
@@ -98,13 +103,13 @@ class OrderBook {
     private final String symbol;
     // Bids sorted descending by limit price. For matching timestamps, earlier order has priority.
     private final PriorityQueue<Order> bids = new PriorityQueue<>((o1, o2) -> {
-        int priceCompare = Double.compare(o2.getLimitPrice(), o1.getLimitPrice());
+        int priceCompare = Double.compare(o2.getMatchPrice(), o1.getMatchPrice());
         if (priceCompare != 0) return priceCompare;
         return Long.compare(o1.getTimestamp(), o2.getTimestamp());
     });
     // Asks sorted ascending by limit price. For matching timestamps, earlier order has priority.
     private final PriorityQueue<Order> asks = new PriorityQueue<>((o1, o2) -> {
-        int priceCompare = Double.compare(o1.getLimitPrice(), o2.getLimitPrice());
+        int priceCompare = Double.compare(o1.getMatchPrice(), o2.getMatchPrice());
         if (priceCompare != 0) return priceCompare;
         return Long.compare(o1.getTimestamp(), o2.getTimestamp());
     });
@@ -127,16 +132,23 @@ class OrderBook {
                 asks.add(order);
             }
             matchOrders();
+            // A market order never rests: whatever could not match immediately is dropped.
+            if (order.getType() == OrderType.MARKET) {
+                bids.remove(order);
+                asks.remove(order);
+            }
         } finally {
             bookLock.unlock();
         }
     }
 
-    public void cancelOrder(String orderId) {
+    // Returns true only when a resting order was removed, false when it was already filled or unknown.
+    public boolean cancelOrder(String orderId) {
         bookLock.lock();
         try {
-            bids.removeIf(o -> o.getId().equals(orderId));
-            asks.removeIf(o -> o.getId().equals(orderId));
+            boolean removedBid = bids.removeIf(o -> o.getId().equals(orderId));
+            boolean removedAsk = asks.removeIf(o -> o.getId().equals(orderId));
+            return removedBid || removedAsk;
         } finally {
             bookLock.unlock();
         }
@@ -148,7 +160,7 @@ class OrderBook {
             Order ask = asks.peek();
 
             // Match limit overlapping pricing
-            if (bid.getLimitPrice() >= ask.getLimitPrice()) {
+            if (bid.getMatchPrice() >= ask.getMatchPrice()) {
                 int matchQty = Math.min(bid.getQuantity(), ask.getQuantity());
                 // The earlier (resting) order sets the price, so the incoming order gets any price improvement.
                 double executionPrice = bid.getTimestamp() < ask.getTimestamp() ? bid.getLimitPrice() : ask.getLimitPrice();
@@ -182,12 +194,12 @@ class BrokerageSystem {
         book.addOrder(order);
     }
 
-    public void cancelOrder(String symbol, String orderId) {
+    public boolean cancelOrder(String symbol, String orderId) {
         OrderBook book = orderBooks.get(symbol);
-        if (book != null) {
-            book.cancelOrder(orderId);
-            System.out.println("[Service] Order Canceled: " + orderId);
-        }
+        boolean canceled = book != null && book.cancelOrder(orderId);
+        System.out.println(canceled ? "[Service] Order Canceled: " + orderId
+                : "[Service] Cancel ignored (filled or unknown): " + orderId);
+        return canceled;
     }
 }
 
@@ -206,6 +218,12 @@ public class Main {
         Order sellOrder = new Order("ORD-2", "User-B", "AAPL", OrderType.LIMIT, OrderSide.SELL, 30, 149.50);
         OrderCommand cmd2 = new PlaceOrderCommand(system, sellOrder);
         cmd2.execute();
+
+        // A market sell sweeps the resting bid and never rests, then cancelling the filled bid is rejected.
+        System.out.println("\\n--- Market Sell sweeps the rest, then cancel of a filled order ---");
+        Order marketSell = new Order("ORD-3", "User-C", "AAPL", OrderType.MARKET, OrderSide.SELL, 40, 0);
+        new PlaceOrderCommand(system, marketSell).execute();
+        system.cancelOrder("AAPL", "ORD-1");
     }
 }
 `;
@@ -218,6 +236,8 @@ export class Order {
   private static sequence = 0;
   // Arrival sequence gives strict time priority even within the same millisecond.
   public readonly timestamp = ++Order.sequence;
+  // A market order crosses at any price: a buy pays anything, a sell accepts anything.
+  public readonly matchPrice: number;
   constructor(
     public readonly id: string,
     public readonly userId: string,
@@ -226,7 +246,9 @@ export class Order {
     public readonly side: OrderSide,
     public quantity: number,
     public readonly limitPrice: number
-  ) {}
+  ) {
+    this.matchPrice = type === OrderType.LIMIT ? limitPrice : (side === OrderSide.BUY ? Number.MAX_VALUE : 0);
+  }
 
   public deductQuantity(qty: number): void { this.quantity -= qty; }
   public isFilled(): boolean { return this.quantity === 0; }
@@ -270,17 +292,25 @@ export class OrderBook {
   public addOrder(order: Order): void {
     if (order.side === OrderSide.BUY) {
       this.bids.push(order);
-      this.bids.sort((a, b) => b.limitPrice - a.limitPrice || a.timestamp - b.timestamp);
+      this.bids.sort((a, b) => b.matchPrice - a.matchPrice || a.timestamp - b.timestamp);
     } else {
       this.asks.push(order);
-      this.asks.sort((a, b) => a.limitPrice - b.limitPrice || a.timestamp - b.timestamp);
+      this.asks.sort((a, b) => a.matchPrice - b.matchPrice || a.timestamp - b.timestamp);
     }
     this.matchOrders();
+    // A market order never rests: whatever could not match immediately is dropped.
+    if (order.type === OrderType.MARKET) {
+      this.bids = this.bids.filter((o) => o !== order);
+      this.asks = this.asks.filter((o) => o !== order);
+    }
   }
 
-  public cancelOrder(orderId: string): void {
+  // Returns true only when a resting order was removed, false when it was already filled or unknown.
+  public cancelOrder(orderId: string): boolean {
+    const before = this.bids.length + this.asks.length;
     this.bids = this.bids.filter((o) => o.id !== orderId);
     this.asks = this.asks.filter((o) => o.id !== orderId);
+    return this.bids.length + this.asks.length < before;
   }
 
   private matchOrders(): void {
@@ -288,7 +318,7 @@ export class OrderBook {
       const bid = this.bids[0];
       const ask = this.asks[0];
 
-      if (bid.limitPrice >= ask.limitPrice) {
+      if (bid.matchPrice >= ask.matchPrice) {
         const matchQty = Math.min(bid.quantity, ask.quantity);
         // The earlier (resting) order sets the price, so the incoming order gets any price improvement.
         const price = bid.timestamp < ask.timestamp ? bid.limitPrice : ask.limitPrice;
@@ -321,9 +351,11 @@ export class BrokerageSystem {
     book.addOrder(order);
   }
 
-  public cancelOrder(symbol: string, orderId: string): void {
+  public cancelOrder(symbol: string, orderId: string): boolean {
     const book = this.orderBooks.get(symbol);
-    if (book) book.cancelOrder(orderId);
+    const canceled = book !== undefined && book.cancelOrder(orderId);
+    console.log(canceled ? \`[Service] Order Canceled: \${orderId}\` : \`[Service] Cancel ignored (filled or unknown): \${orderId}\`);
+    return canceled;
   }
 }
 
@@ -337,6 +369,11 @@ export function runDriver(): void {
 
   cmd1.execute();
   cmd2.execute();
+
+  // A market sell sweeps the resting bid and never rests, then cancelling the filled bid is rejected.
+  const marketSell = new Order("O-3", "Sweeper", "MSFT", OrderType.MARKET, OrderSide.SELL, 40, 0);
+  new PlaceOrderCommand(system, marketSell).execute();
+  system.cancelOrder("MSFT", "O-1");
 }
 
 
@@ -370,6 +407,11 @@ class Order:
         self.quantity = quantity
         self.limit_price = limit_price
         self.timestamp = next(Order._sequence)
+        # A market order crosses at any price: a buy pays anything, a sell accepts anything.
+        if order_type == OrderType.LIMIT:
+            self.match_price = limit_price
+        else:
+            self.match_price = float("inf") if side == OrderSide.BUY else 0.0
 
     def deduct_quantity(self, qty: int):
         self.quantity -= qty
@@ -415,23 +457,30 @@ class OrderBook:
         with self._lock:
             if order.side == OrderSide.BUY:
                 self.bids.append(order)
-                self.bids.sort(key=lambda o: (-o.limit_price, o.timestamp))
+                self.bids.sort(key=lambda o: (-o.match_price, o.timestamp))
             else:
                 self.asks.append(order)
-                self.asks.sort(key=lambda o: (o.limit_price, o.timestamp))
+                self.asks.sort(key=lambda o: (o.match_price, o.timestamp))
             self._match_orders()
+            # A market order never rests: whatever could not match immediately is dropped.
+            if order.type == OrderType.MARKET:
+                self.bids = [o for o in self.bids if o is not order]
+                self.asks = [o for o in self.asks if o is not order]
 
-    def cancel_order(self, order_id: str):
+    def cancel_order(self, order_id: str) -> bool:
+        # Returns True only when a resting order was removed, False when it was already filled or unknown.
         with self._lock:
+            before = len(self.bids) + len(self.asks)
             self.bids = [o for o in self.bids if o.id != order_id]
             self.asks = [o for o in self.asks if o.id != order_id]
+            return len(self.bids) + len(self.asks) < before
 
     def _match_orders(self):
         while self.bids and self.asks:
             bid = self.bids[0]
             ask = self.asks[0]
 
-            if bid.limit_price >= ask.limit_price:
+            if bid.match_price >= ask.match_price:
                 match_qty = min(bid.quantity, ask.quantity)
                 # The earlier (resting) order sets the price, so the incoming order gets any price improvement.
                 price = bid.limit_price if bid.timestamp < ask.timestamp else ask.limit_price
@@ -462,10 +511,12 @@ class BrokerageSystem:
             book = self.order_books[order.symbol]
         book.add_order(order)
 
-    def cancel_order(self, symbol: str, order_id: str):
+    def cancel_order(self, symbol: str, order_id: str) -> bool:
         book = self.order_books.get(symbol)
-        if book:
-            book.cancel_order(order_id)
+        canceled = book is not None and book.cancel_order(order_id)
+        print(f"[Service] Order Canceled: {order_id}" if canceled else f"[Service] Cancel ignored (filled or unknown): {order_id}")
+        return canceled
+
 if __name__ == "__main__":
     print("=== Stock Brokerage Matching Engine ===")
     system = BrokerageSystem()
@@ -480,6 +531,12 @@ if __name__ == "__main__":
     sell_order = Order("ORD-2", "User-B", "AAPL", OrderType.LIMIT, OrderSide.SELL, 30, 149.50)
     cmd2 = PlaceOrderCommand(system, sell_order)
     cmd2.execute()
+
+    # A market sell sweeps the resting bid and never rests, then cancelling the filled bid is rejected.
+    print("\\n--- Market Sell sweeps the rest, then cancel of a filled order ---")
+    market_sell = Order("ORD-3", "User-C", "AAPL", OrderType.MARKET, OrderSide.SELL, 40, 0)
+    PlaceOrderCommand(system, market_sell).execute()
+    system.cancel_order("AAPL", "ORD-1")
 `;
 
 export const content: ProblemContent = {
@@ -502,7 +559,7 @@ export const content: ProblemContent = {
     keyIdea: "Each ticker owns an `OrderBook` with a max-priority queue of bids and a min-priority queue of asks, ties broken by timestamp. The sweep matches while best bid meets best ask and fills at the resting order's price, so the incoming order can only get price improvement.",
     hazard: "Threads placing, crossing and cancelling on one ticker corrupting the heaps. `OrderBook` holds `bookLock` across `addOrder`, `cancelOrder` and `matchOrders`, and the lock is per symbol so a busy ticker never blocks others.",
     extensions: [
-      "Support market orders by matching against the best opposite price until filled.",
+      "Add stop orders that rest outside the book until a trigger price trades, then enter as market orders.",
       "Add a `ModifyOrderCommand` that reuses the same audit trail as place and cancel.",
       "Add a `Portfolio` updated by a `TradeObserver` on each fill.",
     ],
@@ -511,7 +568,7 @@ export const content: ProblemContent = {
     probes: [
       {
         question: "Add real market order support. What do you touch and what is the trap?",
-        answer: "OrderType already has MARKET, but OrderBook.matchOrders ignores it and compares limitPrice only. Give a market order an infinite price for a buy and zero for a sell inside addOrder, or skip the price test for it. It then sweeps the best opposite price until filled. The trap is leftover quantity, since a market order must not rest in bids or asks, so after matching remove it from the queue. Otherwise it stays as a resting order at a fake price.",
+        answer: "Order computes a matchPrice, which is Double.MAX_VALUE for a market buy and zero for a market sell, and the heap comparators and matchOrders use it instead of limitPrice. A market order then sweeps the best opposite prices until filled. addOrder removes any leftover market quantity after matching so it never rests at a fake price. The remaining trap is an empty opposite side, where the order is silently dropped. A real engine would reject or report the unfilled remainder to the client.",
         level: "senior",
       },
       {
@@ -521,7 +578,7 @@ export const content: ProblemContent = {
       },
       {
         question: "A client cancels while their order is being matched. What can they observe?",
-        answer: "PlaceOrderCommand.undo calls BrokerageSystem.cancelOrder, which calls OrderBook.cancelOrder under the same bookLock as matching. So the cancel waits for the sweep to finish. If the order was fully filled, it is already polled and removeIf finds nothing, but the system still prints Order Canceled. A partly filled order loses only its remainder. Return a boolean from OrderBook.cancelOrder so the caller can tell cancelled from already filled.",
+        answer: "PlaceOrderCommand.undo calls BrokerageSystem.cancelOrder, which calls OrderBook.cancelOrder under the same bookLock as matching. So the cancel waits for the sweep to finish. If the order was fully filled, it is already polled and removeIf finds nothing. OrderBook.cancelOrder returns false in that case and BrokerageSystem prints a cancel ignored message instead of Order Canceled. A partly filled order loses only its remainder. The remaining gap is that PlaceOrderCommand.undo is void, so it discards that boolean and a caller cannot learn the outcome.",
         level: "senior",
       },
       {
@@ -592,7 +649,7 @@ Stock Brokerage  ·  UML Class Diagram
                       │ - logger: TransactionLogger           │
                       ├───────────────────────────────────────┤
                       │ + placeOrder(order): void             │
-                      │ + cancelOrder(symbol, orderId): void  │
+                      │ + cancelOrder(symbol, orderId): bool  │
                       └───────────────────┬───────────────────┘
                                           │ owns per symbol
                                           ▼
@@ -606,7 +663,7 @@ Stock Brokerage  ·  UML Class Diagram
                  │ - observers: List<TradeObserver>               │
                  ├────────────────────────────────────────────────┤
                  │ + addOrder(order): void  «sync»                │
-                 │ + cancelOrder(orderId): void                   │
+                 │ + cancelOrder(orderId): boolean                │
                  │ - matchOrders(): void  «AHA price-time cross»  │
                  └────────────────────────┬───────────────────────┘
                                           │
@@ -621,6 +678,7 @@ Stock Brokerage  ·  UML Class Diagram
   │ - side: OrderSide             │          └─────────────────────△─────────────────────┘
   │ - quantity: int               │                                ┊
   │ - limitPrice: double          │                                ┊
+  │ - matchPrice: double          │                                ┊
   │ - timestamp: long             │                                ┊
   ├───────────────────────────────┤                                ┊
   │ + deductQuantity(qty): void   │                                ┊
@@ -697,7 +755,7 @@ Stock Brokerage  ·  UML Class Diagram
         <div className="stack-md">
           <p>The heart of the system is the matching engine. It must pair buyers with sellers fairly and deterministically, which the exchange world formalises as price-time priority: the best price wins, and among equal prices the order that arrived first wins.</p>
           <h3>Two Ordered Books</h3>
-          <p>Bids are held in a max-priority queue keyed by limit price, so the highest buyer sits on top. Asks are held in a min-priority queue, so the cheapest seller sits on top. Both break ties on an arrival sequence number, which is what gives earlier orders their time priority.</p>
+          <p>Bids are held in a max-priority queue keyed by match price, which is the limit price for a limit order, so the highest buyer sits on top. Asks are held in a min-priority queue, so the cheapest seller sits on top. Both break ties on an arrival sequence number, which is what gives earlier orders their time priority.</p>
           <h3>The Matching Sweep</h3>
           <ol>
             <li>After inserting a new order, peek the top bid and the top ask.</li>
@@ -706,6 +764,7 @@ Stock Brokerage  ·  UML Class Diagram
             <li>Deduct the filled quantity from both, broadcast the trade to observers, and poll any order that reached zero.</li>
             <li>Repeat while the books still cross, and stop the instant the best bid falls below the best ask.</li>
           </ol>
+          <p>A market order has no limit, so its match price is the maximum value for a buy and zero for a sell. It therefore crosses any resting order, and once the sweep ends <code>addOrder</code> removes whatever is left of it so it never rests in the book.</p>
           <p>The aha moment is executing at the resting order&rsquo;s price rather than the incoming order&rsquo;s. An aggressive buyer willing to pay 150 that matches an ask resting at 149.50 fills at 149.50, and an incoming seller asking 149.50 against a bid resting at 150 fills at 150. Either way the incoming order never gets a worse price than it asked for.</p>
         </div>
       ),

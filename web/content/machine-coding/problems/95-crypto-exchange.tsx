@@ -185,20 +185,23 @@ class WithdrawalService {
         return true;
     }
 
-    public void approveManualWithdrawal(String requestId) {
+    // Returns true only when the payout was actually debited, otherwise the request stays pending for audit.
+    public boolean approveManualWithdrawal(String requestId) {
         for (WithdrawalRequest req : requests) {
             if (req.getId().equals(requestId) && req.getStatus() == TransactionStatus.PENDING_MANUAL_AUDIT) {
-                if (walletSystem.debitHotWallet(req.getAmount())) {
-                    req.setStatus(TransactionStatus.COMPLETED);
-                } else {
-                    // Replenish hot wallet from cold storage
+                boolean paid = walletSystem.debitHotWallet(req.getAmount());
+                if (!paid) {
+                    // Replenish hot wallet from cold storage, then try the debit again
                     walletSystem.withdrawFromCold(req.getAmount());
-                    walletSystem.debitHotWallet(req.getAmount());
+                    paid = walletSystem.debitHotWallet(req.getAmount());
+                }
+                if (paid) {
                     req.setStatus(TransactionStatus.COMPLETED);
                 }
-                break;
+                return paid;
             }
         }
+        return false;
     }
 
     public List<WithdrawalRequest> getRequests() { return requests; }
@@ -239,8 +242,8 @@ public class Main {
             System.out.println("Request: " + req.getId() + " | Amount: " + req.getAmount() + " | Status: " + req.getStatus());
             if (req.getStatus() == TransactionStatus.PENDING_MANUAL_AUDIT) {
                 System.out.println("Approving " + req.getId() + " manually...");
-                withdrawalService.approveManualWithdrawal(req.getId());
-                System.out.println("Request Status after audit: " + req.getStatus());
+                boolean paid = withdrawalService.approveManualWithdrawal(req.getId());
+                System.out.println("Request Status after audit: " + req.getStatus() + " | Paid: " + paid);
             }
         }
 
@@ -387,17 +390,20 @@ export class WithdrawalService {
     return true;
   }
 
-  public approveManualWithdrawal(requestId: string): void {
+  // Returns true only when the payout was actually debited, otherwise the request stays pending for audit.
+  public approveManualWithdrawal(requestId: string): boolean {
     const req = this.requests.find(r => r.id === requestId);
-    if (req && req.status === TransactionStatus.PENDING_MANUAL_AUDIT) {
-      if (this.walletSystem.debitHot(req.amount)) {
-        req.status = TransactionStatus.COMPLETED;
-      } else {
-        this.walletSystem.pullFromCold(req.amount);
-        this.walletSystem.debitHot(req.amount);
-        req.status = TransactionStatus.COMPLETED;
-      }
+    if (!req || req.status !== TransactionStatus.PENDING_MANUAL_AUDIT) return false;
+    let paid = this.walletSystem.debitHot(req.amount);
+    if (!paid) {
+      // Replenish hot wallet from cold storage, then try the debit again
+      this.walletSystem.pullFromCold(req.amount);
+      paid = this.walletSystem.debitHot(req.amount);
     }
+    if (paid) {
+      req.status = TransactionStatus.COMPLETED;
+    }
+    return paid;
   }
 
   public getRequests(): WithdrawalRequest[] {
@@ -441,7 +447,8 @@ export function runDemo(): void {
     console.log("Request: " + req.id + " | Amount: " + req.amount + " | Status: " + req.status);
     if (req.status === TransactionStatus.PENDING_MANUAL_AUDIT) {
       console.log("Approving " + req.id + "...");
-      withdrawalService.approveManualWithdrawal(req.id);
+      const paid = withdrawalService.approveManualWithdrawal(req.id);
+      console.log("Request Status after audit: " + req.status + " | Paid: " + paid);
     }
   });
 
@@ -570,14 +577,19 @@ class WithdrawalService:
                 req.status = TransactionStatus.PENDING_MANUAL_AUDIT
         return True
 
-    def approve_manual_withdrawal(self, request_id: str):
+    def approve_manual_withdrawal(self, request_id: str) -> bool:
+        # Returns True only when the payout was actually debited, otherwise the request stays pending for audit.
         for req in self.requests:
             if req.id == request_id and req.status == TransactionStatus.PENDING_MANUAL_AUDIT:
-                if not self.wallet_system.debit_hot(req.amount):
+                paid = self.wallet_system.debit_hot(req.amount)
+                if not paid:
+                    # Replenish hot wallet from cold storage, then try the debit again
                     self.wallet_system.pull_from_cold(req.amount)
-                    self.wallet_system.debit_hot(req.amount)
-                req.status = TransactionStatus.COMPLETED
-                break
+                    paid = self.wallet_system.debit_hot(req.amount)
+                if paid:
+                    req.status = TransactionStatus.COMPLETED
+                return paid
+        return False
 
 if __name__ == '__main__':
     wallet_system = ExchangeWalletSystem()
@@ -605,7 +617,8 @@ if __name__ == '__main__':
     
     for req in withdrawal_service.requests:
         if req.status == TransactionStatus.PENDING_MANUAL_AUDIT:
-            withdrawal_service.approve_manual_withdrawal(req.id)
+            paid = withdrawal_service.approve_manual_withdrawal(req.id)
+            print("Request Status after audit: " + req.status.value + " | Paid: " + str(paid))
 
     print("\\n=== FINAL STATE ===")
     print("Alice Balance: " + str(deposit_monitor.get_user_balance("alice")) + " BTC")
@@ -657,7 +670,7 @@ export const content: ProblemContent = {
       },
       {
         question: "approveManualWithdrawal pulls from cold when hot is short. What is wrong with that path?",
-        answer: "It runs three wallet calls in a row. debitHotWallet fails, withdrawFromCold moves funds, then debitHotWallet is called again and its result is ignored. Each call is atomic but the sequence is not, so another thread can spend the pulled liquidity first, and the request still ends COMPLETED without a payout. Two reviewers can also both pass the pending check. I would add one synchronized method on ExchangeWalletSystem that tops up and debits together, and check the returned boolean before setting COMPLETED.",
+        answer: "It runs three wallet calls in a row. debitHotWallet fails, withdrawFromCold moves funds, then debitHotWallet is called again. The method now checks that second result and sets COMPLETED only when it is true, otherwise the request stays PENDING_MANUAL_AUDIT, though the pulled funds remain in the hot wallet. Each call is atomic but the sequence is not, so another thread can spend the pulled liquidity first. Two reviewers can also both pass the pending check. I would add one synchronized method on ExchangeWalletSystem that tops up and debits together.",
         level: "senior",
       },
       {
@@ -734,7 +747,7 @@ Crypto Exchange  ·  UML Class Diagram
   │ - seenTxHashes: Set<String>                 │          │ - requests: List<WithdrawalRequest>                       │
   │ - userBalances: Map<String, Double>         │          ├───────────────────────────────────────────────────────────┤
   │ - TARGET_CONFIRMATIONS: final int           │          │ + requestWithdrawal(userId, amount, addr)  «debit first»  │
-  ├─────────────────────────────────────────────┤          │ + approveManualWithdrawal(reqId)  «AHA cold replenish»    │
+  ├─────────────────────────────────────────────┤          │ + approveManualWithdrawal(reqId): bool  «AHA»  │
   │ + registerDeposit(userId, amount, txHash)   │          └───────────────────────────────────────────────────────────┘
   │ + onNewBlockMined()  «AHA count confs»      │
   └─────────────────────────────────────────────┘
@@ -848,7 +861,7 @@ Crypto Exchange  ·  UML Class Diagram
           <ul>
             <li><strong>The debit first rule is an ordering rule, not a lock</strong>: <code>requestWithdrawal</code> reduces the user balance before any payout is queued, so a later sequential request sees less money. But the debit is a read, a check and a write on <code>userBalances</code>, and the method is not synchronized in any language, so the double spend and lost deposit races stay open. Closing them needs an atomic reserve, such as <code>compute</code> on the Java <code>ConcurrentHashMap</code> or a lock per user.</li>
             <li><strong>The deposit transition is unguarded</strong>: <code>confirmations</code> and <code>status</code> are plain fields and <code>onNewBlockMined</code> is not synchronized. In Java the check after <code>incrementConfirmations</code> asks whether the deposit is confirmed now, not whether this thread confirmed it, so a second thread arriving just after the flip also credits. The <code>txHash</code> check stops a repeated report from creating a second deposit, but it does not guard this transition. It also keys on the hash alone, where a real chain transaction can pay several outputs, and the seen set lives in memory and is never pruned, so a restart forgets every hash and the set grows without bound.</li>
-            <li><strong>Approval is three separate steps</strong>: <code>approveManualWithdrawal</code> checks the request is pending, debits the hot wallet, and if the float is short pulls from cold and debits again. Each wallet call is atomic but the sequence is not, so another thread can take the pulled liquidity first. The result of the second debit is ignored, so the request is still marked completed without being paid from the float. Two approvals of one request can also both pass the status check.</li>
+            <li><strong>Approval is three separate steps</strong>: <code>approveManualWithdrawal</code> checks the request is pending, debits the hot wallet, and if the float is short pulls from cold and debits again. Each wallet call is atomic but the sequence is not, so another thread can take the pulled liquidity first. The result of the second debit is now checked, so the request is marked completed only when the payout was debited, and it otherwise stays pending for audit. Two approvals of one request can also both pass the status check.</li>
             <li><strong>Updates that must agree are separate calls</strong>: on confirmation the user balance is credited and then the hot wallet is credited, and in <code>requestWithdrawal</code> the balance debit and the request insert are two steps. A crash between them leaves the books inconsistent. In the gap a user can hold funds the hot wallet does not yet have, so an instant withdrawal falls back to manual audit.</li>
             <li><strong>Plain reads</strong>: <code>getHotWalletBalance()</code> and <code>getColdWalletBalance()</code> are not synchronized and the fields are not volatile, so a reader can see a stale number. That is fine for display and wrong for a decision.</li>
           </ul>

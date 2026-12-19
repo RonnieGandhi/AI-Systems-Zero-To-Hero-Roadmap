@@ -49,6 +49,7 @@ class Product {
 class VendingMachine {
     private final Map<String, Product> inventory = new ConcurrentHashMap<>();
     private final Map<Coin, Integer> coinInventory = new ConcurrentHashMap<>();
+    private final Map<Coin, Integer> insertedCoins = new EnumMap<>(Coin.class);
     private double currentBalance = 0.0;
     private State currentState;
     private String selectedProductCode;
@@ -81,7 +82,24 @@ class VendingMachine {
     public void setState(State state) { this.currentState = state; }
     public double getBalance() { return currentBalance; }
     public void addBalance(double amt) { currentBalance = Math.round((currentBalance + amt) * 100.0) / 100.0; }
-    public void clearBalance() { currentBalance = 0.0; }
+    public void clearBalance() { currentBalance = 0.0; insertedCoins.clear(); }
+    public int getCoinCount(Coin coin) { return coinInventory.getOrDefault(coin, 0); }
+
+    // The coin joins the box at once so later change can use it, and is remembered for an exact refund.
+    public void acceptCoin(Coin coin) {
+        addBalance(coin.getValue());
+        insertedCoins.merge(coin, 1, Integer::sum);
+        coinInventory.merge(coin, 1, Integer::sum);
+    }
+
+    // Always possible: the inserted coins are still in the box because a failed returnChange deducts nothing.
+    public void refundInserted() {
+        for (Map.Entry<Coin, Integer> entry : insertedCoins.entrySet()) {
+            coinInventory.merge(entry.getKey(), -entry.getValue(), Integer::sum);
+            System.out.println("Refunded coin: " + entry.getKey() + " x" + entry.getValue());
+        }
+        insertedCoins.clear();
+    }
 
     public State getIdleState() { return idleState; }
     public State getHasMoneyState() { return hasMoneyState; }
@@ -191,7 +209,7 @@ class IdleState implements State {
     public IdleState(VendingMachine machine) { this.machine = machine; }
 
     public void insertCoin(Coin coin) {
-        machine.addBalance(coin.getValue());
+        machine.acceptCoin(coin);
         System.out.println("Inserted coin " + coin + ". Balance: $" + machine.getBalance());
         machine.setState(machine.getHasMoneyState());
     }
@@ -205,7 +223,7 @@ class HasMoneyState implements State {
     public HasMoneyState(VendingMachine machine) { this.machine = machine; }
 
     public void insertCoin(Coin coin) {
-        machine.addBalance(coin.getValue());
+        machine.acceptCoin(coin);
         System.out.println("Inserted another coin " + coin + ". Balance: $" + machine.getBalance());
     }
     public void selectProduct(String code) {
@@ -227,7 +245,7 @@ class HasMoneyState implements State {
     public void cancel() {
         double change = machine.getBalance();
         System.out.println("Transaction cancelled. Returning change: $" + change);
-        machine.returnChange(change);
+        machine.refundInserted();
         machine.clearBalance();
         machine.setState(machine.getIdleState());
     }
@@ -249,7 +267,7 @@ class DispensingState implements State {
             boolean success = machine.returnChange(change);
             if (!success) {
                 System.out.println("Refunding complete amount...");
-                machine.returnChange(machine.getBalance());
+                machine.refundInserted();
                 p.restock(1); // rollback
             }
         }
@@ -293,6 +311,8 @@ public class VendingMachineDriver {
         machine.insertCoin(Coin.QUARTER);
         machine.insertCoin(Coin.DOLLAR); // balance = 1.25
         machine.selectProduct("Chips");
+        // Both inserted coins joined the box, and the 0.50 change used two quarters from it.
+        System.out.println("Box after sale: QUARTER=" + machine.getCoinCount(Coin.QUARTER) + " DOLLAR=" + machine.getCoinCount(Coin.DOLLAR));
 
         // Scenario 2: Insufficient funds & Cancel refund
         System.out.println("\\n--- Scenario 2: Buying Coke ($1.25) with Insufficient Funds, then Cancel ---");
@@ -344,6 +364,7 @@ export class Product {
 export class VendingMachine {
   private inventory: Map<string, Product> = new Map();
   private coinInventory: Map<Coin, number> = new Map();
+  private insertedCoins: Map<Coin, number> = new Map();
   public balance = 0.0;
   public selectedProductCode: string | null = null;
 
@@ -375,7 +396,24 @@ export class VendingMachine {
   public addBalance(amt: number): void {
     this.balance = Math.round((this.balance + amt) * 100) / 100;
   }
-  public clearBalance(): void { this.balance = 0.0; }
+  public clearBalance(): void { this.balance = 0.0; this.insertedCoins.clear(); }
+  public getCoinCount(coin: Coin): number { return this.coinInventory.get(coin) || 0; }
+
+  // The coin joins the box at once so later change can use it, and is remembered for an exact refund.
+  public acceptCoin(coin: Coin): void {
+    this.addBalance(coin);
+    this.insertedCoins.set(coin, (this.insertedCoins.get(coin) || 0) + 1);
+    this.coinInventory.set(coin, (this.coinInventory.get(coin) || 0) + 1);
+  }
+
+  // Always possible: the inserted coins are still in the box because a failed returnChange deducts nothing.
+  public refundInserted(): void {
+    this.insertedCoins.forEach((count, coin) => {
+      this.coinInventory.set(coin, (this.coinInventory.get(coin) || 0) - count);
+      console.log("Refunded coin: " + coin + " x" + count);
+    });
+    this.insertedCoins.clear();
+  }
 
   public insertCoin(coin: Coin): void { this.currentState.insertCoin(coin); }
   public selectProduct(productCode: string): void { this.currentState.selectProduct(productCode); }
@@ -427,7 +465,7 @@ class IdleState implements State {
   constructor(private machine: VendingMachine) {}
 
   insertCoin(coin: Coin): void {
-    this.machine.addBalance(coin);
+    this.machine.acceptCoin(coin);
     console.log("Inserted coin: " + coin + ". Balance: $" + this.machine.balance);
     this.machine.setState(this.machine.hasMoneyState);
   }
@@ -440,7 +478,7 @@ class HasMoneyState implements State {
   constructor(private machine: VendingMachine) {}
 
   insertCoin(coin: Coin): void {
-    this.machine.addBalance(coin);
+    this.machine.acceptCoin(coin);
     console.log("Inserted coin: " + coin + ". Balance: $" + this.machine.balance);
   }
   selectProduct(code: string): void {
@@ -462,7 +500,7 @@ class HasMoneyState implements State {
   cancel(): void {
     const change = this.machine.balance;
     console.log("Transaction cancelled. Refunding balance: $" + change);
-    this.machine.returnChange(change);
+    this.machine.refundInserted();
     this.machine.clearBalance();
     this.machine.setState(this.machine.idleState);
   }
@@ -482,7 +520,7 @@ class DispensingState implements State {
       console.log("Change due: $" + change);
       if (!this.machine.returnChange(change)) {
         console.log("Refunding complete amount...");
-        this.machine.returnChange(this.machine.balance);
+        this.machine.refundInserted();
         p.restock(1); // rollback
       }
     }
@@ -515,6 +553,8 @@ export function runDriver(): void {
   machine.insertCoin(Coin.QUARTER);
   machine.insertCoin(Coin.DOLLAR);
   machine.selectProduct("Chips");
+  // Both inserted coins joined the box, and the 0.50 change used two quarters from it.
+  console.log("Box after sale: QUARTER=" + machine.getCoinCount(Coin.QUARTER) + " DOLLAR=" + machine.getCoinCount(Coin.DOLLAR));
 
   console.log("Scenario 2: Insufficient funds coke check");
   machine.insertCoin(Coin.QUARTER);
@@ -585,6 +625,7 @@ class VendingMachine:
             Coin.QUARTER: 10,
             Coin.DOLLAR: 5
         }
+        self.inserted_coins = {}
         self.balance = 0.0
         self.selected_product_code = None
         self.lock = threading.Lock()
@@ -612,6 +653,23 @@ class VendingMachine:
 
     def clear_balance(self):
         self.balance = 0.0
+        self.inserted_coins.clear()
+
+    def get_coin_count(self, coin: Coin) -> int:
+        return self.coin_inventory.get(coin, 0)
+
+    def accept_coin(self, coin: Coin):
+        # The coin joins the box at once so later change can use it, and is remembered for an exact refund.
+        self.add_balance(coin.value)
+        self.inserted_coins[coin] = self.inserted_coins.get(coin, 0) + 1
+        self.coin_inventory[coin] = self.coin_inventory.get(coin, 0) + 1
+
+    def refund_inserted(self):
+        # Always possible: the inserted coins are still in the box because a failed return_change deducts nothing.
+        for coin, count in self.inserted_coins.items():
+            self.coin_inventory[coin] -= count
+            print(f"Refunded coin: {coin.name} x{count}")
+        self.inserted_coins.clear()
 
     def insert_coin(self, coin: Coin):
         with self.lock:
@@ -673,7 +731,7 @@ class IdleState(State):
         self.machine = machine
 
     def insert_coin(self, coin: Coin):
-        self.machine.add_balance(coin.value)
+        self.machine.accept_coin(coin)
         print(f"Inserted coin {coin.name}. Balance: \${self.machine.balance}")
         self.machine.set_state(self.machine.has_money_state)
 
@@ -691,7 +749,7 @@ class HasMoneyState(State):
         self.machine = machine
 
     def insert_coin(self, coin: Coin):
-        self.machine.add_balance(coin.value)
+        self.machine.accept_coin(coin)
         print(f"Inserted coin {coin.name}. Balance: \${self.machine.balance}")
 
     def select_product(self, product_code: str):
@@ -713,7 +771,7 @@ class HasMoneyState(State):
     def cancel(self):
         change = self.machine.balance
         print(f"Transaction cancelled. Refunding balance: \${change}")
-        self.machine.return_change(change)
+        self.machine.refund_inserted()
         self.machine.clear_balance()
         self.machine.set_state(self.machine.idle_state)
 
@@ -736,7 +794,7 @@ class DispensingState(State):
             print(f"Change due: \${change}")
             if not self.machine.return_change(change):
                 print("Refunding complete amount...")
-                self.machine.return_change(self.machine.balance)
+                self.machine.refund_inserted()
                 p.restock(1)  # rollback
         self.machine.clear_balance()
         self.machine.selected_product_code = None
@@ -773,6 +831,8 @@ if __name__ == "__main__":
     vm.insert_coin(Coin.QUARTER)
     vm.insert_coin(Coin.DOLLAR)
     vm.select_product("Chips")
+    # Both inserted coins joined the box, and the 0.50 change used two quarters from it.
+    print(f"Box after sale: QUARTER={vm.get_coin_count(Coin.QUARTER)} DOLLAR={vm.get_coin_count(Coin.DOLLAR)}")
 
     print("\\n--- Refunding check ---")
     vm.insert_coin(Coin.QUARTER)
@@ -801,7 +861,7 @@ export const content: ProblemContent = {
       { pattern: "State", where: "`VendingMachine` forwards insert, select, dispense and cancel to `currentState`, and each state picks the next one, so no nested if-else." },
       { pattern: "Monitor Object", where: "`VendingMachine` takes one `ReentrantLock` in every public operation, and `Product` uses `synchronized` methods, so callers are serialized." },
     ],
-    keyIdea: "The machine is the state context. Change is planned against real coin stock first and committed only if the remainder reaches zero, otherwise the dispense is refused and refunded and `DispensingState` rolls the product count back.",
+    keyIdea: "The machine is the state context. Inserted coins join `coinInventory` so later change can use them. Change is committed only if the remainder reaches zero, else the exact inserted coins are refunded and `DispensingState` rolls the product back.",
     hazard: "Parallel coin inserts and selections corrupt state. Every public entry point takes the machine lock, and locked methods call internal helpers such as `_dispense_internal()` so a non-reentrant lock never deadlocks on itself.",
     extensions: [
       "A maintenance state is one new `State` class and needs no edits to the existing four.",
@@ -813,7 +873,7 @@ export const content: ProblemContent = {
     probes: [
       {
         question: "Add a maintenance mode that blocks purchases. Which classes change?",
-        answer: "I add MaintenanceState implementing State, where insertCoin(), selectProduct() and dispense() print a refusal, plus a getMaintenanceState() accessor and an admin method on VendingMachine that takes the lock and calls setState(). IdleState, HasMoneyState and DispensingState are untouched. The risk is entering maintenance while a balance is held. The admin method must first refund through returnChange(getBalance()) and clearBalance(), or the customer's money is stranded.",
+        answer: "I add MaintenanceState implementing State, where insertCoin(), selectProduct() and dispense() print a refusal, plus a getMaintenanceState() accessor and an admin method on VendingMachine that takes the lock and calls setState(). IdleState, HasMoneyState and DispensingState are untouched. The risk is entering maintenance while a balance is held. The admin method must first refund through refundInserted() and clearBalance(), or the customer's money is stranded.",
         level: "senior",
       },
       {
@@ -823,7 +883,7 @@ export const content: ProblemContent = {
       },
       {
         question: "The machine cannot make change. Walk through exactly what DispensingState.dispense() does.",
-        answer: "It decrements the product, computes change, and calls returnChange(change). That method plans coins greedily against coinInventory and deducts nothing unless the remainder reaches zero, so a failure leaves the coins untouched. Then dispense() calls returnChange(getBalance()) to refund everything and p.restock(1) to put the item back. If that refund also cannot be made in coins, the money is lost, which is a gap to flag.",
+        answer: "It decrements the product, computes change, and calls returnChange(change). That method plans coins greedily against coinInventory and deducts nothing unless the remainder reaches zero, so a failure leaves the coins untouched. Then dispense() calls refundInserted(), which hands back the exact coins recorded in insertedCoins, and p.restock(1) puts the item back. The refund cannot fail because those coins are still in the box. The remaining gap is that it returns the same coins, not a minimal set.",
         level: "senior",
       },
       {
@@ -837,8 +897,8 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "Customers insert coins, but does the machine ever use them to make change later?",
-        answer: "Not in this blueprint. insertCoin() in IdleState and HasMoneyState only calls addBalance(), so coinInventory is only ever reduced by returnChange() and increased by the admin addCoins(). Real machines add inserted coins to the pool. Fixing it means tracking inserted coins in the transaction, crediting coinInventory on a successful sale, and returning the same coins on cancel(). That is a defect to report, not a design choice.",
+        question: "Do coins that customers insert become available for later change, and what edge remains?",
+        answer: "Yes. IdleState and HasMoneyState call acceptCoin(), which adds to the balance, records the coin in insertedCoins and increments coinInventory at once. Later change in returnChange() can therefore use it. One edge remains. A coin inserted in the current transaction can be handed back as change in that same sale, which real machines usually avoid by holding inserted coins in a separate escrow until the sale commits.",
         level: "staff",
       },
       {
@@ -938,7 +998,8 @@ Vending Machine  ·  UML Class Diagram
 
   AHA: VendingMachine is the context and forwards every action to currentState,
   which decides the next state. returnChange() is greedy high-to-low over real coin
-  stock, and the dispense is refunded and rolled back if exact change is impossible.
+  stock that already includes inserted coins, and the dispense is refunded with the exact
+  inserted coins and rolled back if exact change is impossible.
 
   Legend:   ◆── context holds states    ┄▶ uses    △── implements    ·· depends on enum
 
@@ -996,7 +1057,7 @@ Vending Machine  ·  UML Class Diagram
           </p>
           <h3>Failing safely when coins run out</h3>
           <p>
-            A machine can owe change it physically cannot give. The routine first computes the full plan against real coin counts and only commits the deduction when the remainder reaches zero. If it cannot, it refuses the dispense and refunds the whole amount, and the dispensing state rolls the product count back so stock and cash stay consistent.
+            A machine can owe change it physically cannot give. The routine first computes the full plan against real coin counts and only commits the deduction when the remainder reaches zero. If it cannot, it refuses the dispense and refunds the exact coins the customer inserted, which are always still in the box, and the dispensing state rolls the product count back so stock and cash stay consistent.
           </p>
         </div>
       ),
@@ -1023,7 +1084,7 @@ Vending Machine  ·  UML Class Diagram
             <li>Item Dispense Tick:
               <ol type="a">
                 <li>Decrement product inventory.</li>
-                <li>Plan change greedily against the coin box. If exact change is impossible, refund the full balance and restock the product.</li>
+                <li>Plan change greedily against the coin box. If exact change is impossible, refund the exact inserted coins and restock the product. Inserted coins join the coin box on arrival.</li>
                 <li>Clear active session balances, resetting back to <code>IdleState</code> (or <code>OutOfStockState</code> if completely out).</li>
               </ol>
             </li>

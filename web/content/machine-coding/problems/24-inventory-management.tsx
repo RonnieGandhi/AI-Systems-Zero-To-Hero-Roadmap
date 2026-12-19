@@ -151,15 +151,18 @@ class InventoryService {
 
     public boolean confirmPurchase(String reservationId) {
         Reservation res = reservations.remove(reservationId);
-        if (res != null && !res.isExpired()) {
-            Product p = products.get(res.getProductId());
-            if (p != null) {
-                p.confirm(res.getQuantity());
-                System.out.println("[Service] Purchase confirmed for Reservation: " + reservationId);
-                return true;
-            }
+        if (res == null) return false;
+        Product p = products.get(res.getProductId());
+        if (p == null) return false;
+        if (res.isExpired()) {
+            // Late confirm: this call owns the removed entry, so it must give the held units back.
+            p.release(res.getQuantity());
+            System.out.println("[Service] Late confirm rejected, released Reservation: " + reservationId);
+            return false;
         }
-        return false;
+        p.confirm(res.getQuantity());
+        System.out.println("[Service] Purchase confirmed for Reservation: " + reservationId);
+        return true;
     }
 
     private void cleanExpiredReservations() {
@@ -205,6 +208,11 @@ public class Main {
 
         // Confirm RES-102 Purchase
         service.confirmPurchase("RES-102");
+
+        // A late confirm releases the held unit instead of stranding it in reservedQty.
+        service.reserveStock("RES-103", "PROD-01", 1, -1);
+        System.out.println("Late confirm RES-103: " + (service.confirmPurchase("RES-103") ? "CONFIRMED" : "REJECTED")
+                + ", available: " + laptop.getAvailableQty());
 
         service.shutdown();
     }
@@ -306,15 +314,18 @@ export class InventoryService {
 
   public confirmPurchase(reservationId: string): boolean {
     const res = this.reservations.get(reservationId);
-    if (res && !res.isExpired()) {
-      const p = this.products.get(res.productId);
-      if (p) {
-        p.confirm(res.quantity);
-        this.reservations.delete(reservationId);
-        return true;
-      }
+    if (!res) return false;
+    const p = this.products.get(res.productId);
+    if (!p) return false;
+    this.reservations.delete(reservationId);
+    if (res.isExpired()) {
+      // Late confirm: give the held units back at once instead of waiting for the sweeper.
+      p.release(res.quantity);
+      console.log(\`[Service] Late confirm rejected, released reservation \${reservationId}\`);
+      return false;
     }
-    return false;
+    p.confirm(res.quantity);
+    return true;
   }
 
   private cleanExpiredReservations(): void {
@@ -344,6 +355,10 @@ export function runDriver(): void {
   service.addProduct(phone);
 
   service.reserveStock("RES-1", "PHONE-01", 4, 100); // Exceeds threshold -> Alert
+
+  // A late confirm releases the held unit instead of stranding it in reservedQty.
+  service.reserveStock("RES-2", "PHONE-01", 1, -1);
+  console.log("Late confirm RES-2: " + (service.confirmPurchase("RES-2") ? "CONFIRMED" : "REJECTED") + ", available: " + phone.availableQty);
 
   // Let the background reaper run once, then stop it so the process exits cleanly.
   setTimeout(() => service.shutdown(), 400);
@@ -440,13 +455,19 @@ class InventoryService:
     def confirm_purchase(self, res_id: str) -> bool:
         with self._lock:
             res = self.reservations.get(res_id)
-            if res and not res.is_expired():
-                p = self.products.get(res.product_id)
-                if p:
-                    p.confirm(res.quantity)
-                    del self.reservations[res_id]
-                    return True
-        return False
+            if not res:
+                return False
+            p = self.products.get(res.product_id)
+            if not p:
+                return False
+            del self.reservations[res_id]
+            if res.is_expired():
+                # Late confirm: give the held units back at once instead of waiting for the sweeper.
+                p.release(res.quantity)
+                print(f"[Service] Late confirm rejected, released Reservation: {res_id}")
+                return False
+            p.confirm(res.quantity)
+            return True
 
     def _cleanup_loop(self):
         while self.running:
@@ -484,6 +505,11 @@ if __name__ == "__main__":
 
     # Confirm RES-102 Purchase
     service.confirm_purchase("RES-102")
+
+    # A late confirm releases the held unit instead of stranding it in reservedQty.
+    service.reserve_stock("RES-103", "PROD-01", 1, -1)
+    late = service.confirm_purchase("RES-103")
+    print(f"Late confirm RES-103: {'CONFIRMED' if late else 'REJECTED'}, available: {laptop.available_qty}")
 
     service.shutdown()
 `;
@@ -526,12 +552,12 @@ export const content: ProblemContent = {
       },
       {
         question: "Confirm and the TTL sweeper race on the same reservation. Who wins?",
-        answer: "Both call ConcurrentHashMap.remove, and only one gets a non null result. If the sweeper wins, it calls Product.release and confirmPurchase returns false. If confirm wins and the hold is still valid, Product.confirm drains reservedQty and the sweeper skips it. One gap remains. confirmPurchase removes the entry first, then sees isExpired is true and returns false without releasing, so those units stay stuck in reservedQty forever.",
+        answer: "Both call ConcurrentHashMap.remove, and only one gets a non null result. If the sweeper wins, it calls Product.release and confirmPurchase returns false. If confirm wins and the hold is still valid, Product.confirm drains reservedQty and the sweeper skips it. confirmPurchase also removes the entry first. If it then sees isExpired is true, it calls Product.release before returning false, so the units are not stranded in reservedQty. Whoever removes the entry owns the release, so units are never released twice.",
         level: "staff",
       },
       {
         question: "How do you test expiry without Thread.sleep?",
-        answer: "Reservation computes isExpired from System.currentTimeMillis, and the sweeper is scheduled on a real ScheduledExecutorService. Inject a Clock into Reservation and make cleanExpiredReservations callable directly from the test. Then reserve with a ttl, advance the fake clock past it, call the cleanup, and assert getAvailableQty is back to the original value. Also test confirm after expiry, which is the path that exposes the stuck reservedQty.",
+        answer: "Reservation computes isExpired from System.currentTimeMillis, and the sweeper is scheduled on a real ScheduledExecutorService. Inject a Clock into Reservation and make cleanExpiredReservations callable directly from the test. Then reserve with a ttl, advance the fake clock past it, call the cleanup, and assert getAvailableQty is back to the original value. Also test confirm after expiry and assert the units return to availableQty, since that path once left them stuck in reservedQty.",
         level: "senior",
       },
       {
@@ -667,7 +693,7 @@ Inventory Management  ·  UML Class Diagram
           </ol>
           <p>The aha moment is splitting stock into available and reserved counters. The decrement and the threshold check happen atomically under one lock, so two concurrent buyers can never both pass the availability test for the same last unit. That single invariant is what guarantees zero overselling.</p>
           <h3>Phase Two: Confirm or Reclaim</h3>
-          <p>A successful checkout simply drains the reserved count, finalising the sale. If the shopper never confirms, a background sweeper periodically scans reservations, and for any that have passed their expiry it returns the quantity from reserved back to available and deletes the hold. This lazy, timer-driven reclaim means a crashed or abandoned checkout cannot strand inventory forever, and it keeps the hot checkout path free of cleanup work.</p>
+          <p>A successful checkout simply drains the reserved count, finalising the sale. If the shopper never confirms, a background sweeper periodically scans reservations, and for any that have passed their expiry it returns the quantity from reserved back to available and deletes the hold. This lazy, timer-driven reclaim means a crashed or abandoned checkout cannot strand inventory forever, and it keeps the hot checkout path free of cleanup work. A confirm that arrives after the expiry is handled the same way: it releases the held units itself and reports failure.</p>
         </div>
       ),
     },

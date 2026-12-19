@@ -74,6 +74,7 @@ class ThumbnailJob {
     }
     public synchronized int getRetries() { return retries; }
     public synchronized void incrementRetries() { this.retries++; }
+    public synchronized void resetRetries() { this.retries = 0; }
     public int getMaxRetries() { return maxRetries; }
     public Map<String, String> getGeneratedPaths() { return generatedPaths; }
     public synchronized String getErrorMessage() { return errorMessage; }
@@ -148,6 +149,7 @@ class ThumbnailService {
             return false;
         }
         job.setErrorMessage(null);
+        job.resetRetries(); // a resubmitted job earns its full retry budget again
         jobQueue.offer(jobId);
         return true;
     }
@@ -179,7 +181,6 @@ class ThumbnailService {
                 job.getGeneratedPaths().put(res.toString(), resultPath);
             }
             job.setStatus(JobStatus.DONE);
-            triggerCallbacks(job);
         } catch (Exception e) {
             job.incrementRetries();
             if (job.getRetries() <= job.getMaxRetries()) {
@@ -193,7 +194,10 @@ class ThumbnailService {
                 job.setErrorMessage("Max retries reached. Root cause: " + e.getMessage());
                 triggerCallbacks(job);
             }
+            return;
         }
+        // Notification runs outside the render try block, so a failed callback never reruns a finished job
+        triggerCallbacks(job);
     }
 
     private void triggerCallbacks(ThumbnailJob job) {
@@ -201,8 +205,16 @@ class ThumbnailService {
         if (urls == null) return;
         
         for (String url : urls) {
-            System.out.println("NOTIFY CALLBACK URL (" + url + ") -> Job: " + job.getId() + " Status: " + job.getStatus());
+            try {
+                deliverCallback(url, job);
+            } catch (RuntimeException e) {
+                System.out.println("CALLBACK FAILED (" + url + ") -> Job: " + job.getId() + " | " + e.getMessage());
+            }
         }
+    }
+
+    protected void deliverCallback(String url, ThumbnailJob job) {
+        System.out.println("NOTIFY CALLBACK URL (" + url + ") -> Job: " + job.getId() + " Status: " + job.getStatus());
     }
 
     private String calculateIdempotencyKey(String imageId, List<Resolution> resolutions) {
@@ -299,7 +311,21 @@ public class Main {
         startGate.countDown();
         for (Thread t : resubmitters) t.join();
         System.out.println("Simultaneous resubmits that enqueued the failed job: " + winners.get() + " (expected 1)");
+        while (failing.getJobStatus(failedId).getStatus() != JobStatus.FAILED && System.currentTimeMillis() < deadline + 10000) {
+            Thread.sleep(50);
+        }
+        System.out.println("Retries after the resubmitted job failed again: " + failing.getJobStatus(failedId).getRetries() + " (expected 4)");
         failing.shutdown();
+
+        // A throwing callback must not mark a good job failed or rerun it
+        ThumbnailService noisy = new ThumbnailService(1, new FastImageProcessor()) {
+            @Override
+            protected void deliverCallback(String url, ThumbnailJob job) { throw new RuntimeException("webhook down"); }
+        };
+        String noisyId = noisy.submitJob("avatar", Arrays.asList(new Resolution(64, 64)), "https://myapi.com/hook");
+        Thread.sleep(500);
+        System.out.println("Status after a throwing callback: " + noisy.getJobStatus(noisyId).getStatus() + ", retries: " + noisy.getJobStatus(noisyId).getRetries());
+        noisy.shutdown();
         System.out.println("=== END OF DEMO ===");
     }
 }`;
@@ -406,6 +432,7 @@ export class ThumbnailService {
       return false;
     }
     job.errorMessage = null;
+    job.retries = 0; // a resubmitted job earns its full retry budget again
     this.enqueue(jobId);
     return true;
   }
@@ -446,7 +473,6 @@ export class ThumbnailService {
         job.generatedPaths.set(res.width + "x" + res.height, resultPath);
       }
       job.status = JobStatus.DONE;
-      this.triggerCallbacks(job);
     } catch (err: any) {
       job.retries++;
       if (job.retries <= job.maxRetries) {
@@ -460,7 +486,10 @@ export class ThumbnailService {
         job.errorMessage = "Max retries reached. Error: " + err.message;
         this.triggerCallbacks(job);
       }
+      return;
     }
+    // Notification runs outside the render try block, so a failed callback never reruns a finished job
+    this.triggerCallbacks(job);
   }
 
   private triggerCallbacks(job: ThumbnailJob): void {
@@ -468,8 +497,16 @@ export class ThumbnailService {
     if (!urls) return;
 
     for (const url of urls) {
-      console.log("TRIGGER CALLBACK URL (" + url + ") -> Job: " + job.id + " Status: " + job.status);
+      try {
+        this.deliverCallback(url, job);
+      } catch (err: any) {
+        console.log("CALLBACK FAILED (" + url + ") -> Job: " + job.id + " | " + err.message);
+      }
     }
+  }
+
+  protected deliverCallback(url: string, job: ThumbnailJob): void {
+    console.log("TRIGGER CALLBACK URL (" + url + ") -> Job: " + job.id + " Status: " + job.status);
   }
 
   private calculateIdempotencyKey(imageId: string, resolutions: Resolution[]): string {
@@ -521,7 +558,23 @@ async function runDemo() {
   console.log(\`Broken job status: \${failing.getJob(failedId)!.status}\`);
   const winners = [failing.resubmitFailed(failedId), failing.resubmitFailed(failedId)].filter(Boolean).length;
   console.log(\`Resubmits that enqueued the failed job: \${winners} (expected 1)\`);
+  while (failing.getJob(failedId)!.status !== JobStatus.FAILED && Date.now() < deadline + 10000) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  console.log(\`Retries after the resubmitted job failed again: \${failing.getJob(failedId)!.retries} (expected 4)\`);
   failing.shutdown();
+
+  // A throwing callback must not mark a good job failed or rerun it
+  class NoisyService extends ThumbnailService {
+    protected deliverCallback(_url: string, _job: ThumbnailJob): void {
+      throw new Error("webhook down");
+    }
+  }
+  const noisy = new NoisyService({ process: async () => "/storage/thumbnails/avatar.jpg" }, 1);
+  const noisyId = noisy.submitJob("avatar", [{ width: 64, height: 64 }], "https://webhook.org/hook");
+  await new Promise(resolve => setTimeout(resolve, 500));
+  console.log(\`Status after a throwing callback: \${noisy.getJob(noisyId)!.status}, retries: \${noisy.getJob(noisyId)!.retries}\`);
+  noisy.shutdown();
   console.log("=== END OF TS DEMO ===");
 }
 runDemo();
@@ -626,6 +679,7 @@ class ThumbnailService:
                 return False
             job.status = JobStatus.PENDING
             job.error_message = None
+            job.retries = 0  # a resubmitted job earns its full retry budget again
             self.job_queue.put(job_id)
             return True
 
@@ -657,7 +711,6 @@ class ThumbnailService:
                     job.generated_paths[str(res)] = result_path
             with self.lock:
                 job.status = JobStatus.DONE
-            self._trigger_callbacks(job)
         except Exception as e:
             with self.lock:
                 job.retries += 1
@@ -678,14 +731,21 @@ class ThumbnailService:
                     job.status = JobStatus.FAILED
                     job.error_message = "Max retries reached. Cause: " + str(e)
                 self._trigger_callbacks(job)
-
-
+            return
+        # Notification runs outside the render try block, so a failed callback never reruns a finished job
+        self._trigger_callbacks(job)
 
     def _trigger_callbacks(self, job: ThumbnailJob) -> None:
         with self.lock:
             urls = self.callbacks.get(job.id, [])
         for url in urls:
-            print("TRIGGER CALLBACK URL (" + url + ") -> Job: " + job.id + " Status: " + job.status.value)
+            try:
+                self._deliver_callback(url, job)
+            except Exception as exc:
+                print("CALLBACK FAILED (" + url + ") -> Job: " + job.id + " | " + str(exc))
+
+    def _deliver_callback(self, url: str, job: ThumbnailJob) -> None:
+        print("TRIGGER CALLBACK URL (" + url + ") -> Job: " + job.id + " Status: " + job.status.value)
 
     def _calculate_idempotency_key(self, image_id: str, resolutions: List[Resolution]) -> str:
         sorted_res = sorted(resolutions, key=lambda r: (r.width, r.height))
@@ -735,7 +795,21 @@ if __name__ == '__main__':
     for t in threads:
         t.join()
     print(f"Simultaneous resubmits that enqueued the failed job: {sum(results)} (expected 1)")
+    while failing.get_job(failed_id).status != JobStatus.FAILED and time.time() < deadline + 10:
+        time.sleep(0.05)
+    print(f"Retries after the resubmitted job failed again: {failing.get_job(failed_id).retries} (expected 4)")
     failing.shutdown()
+
+    # A throwing callback must not mark a good job failed or rerun it
+    class NoisyService(ThumbnailService):
+        def _deliver_callback(self, url: str, job: ThumbnailJob) -> None:
+            raise RuntimeError("webhook down")
+
+    noisy = NoisyService(FastImageProcessor(), worker_count=1)
+    noisy_id = noisy.submit_job("avatar", [Resolution(64, 64)], "https://webhook.org/hook")
+    time.sleep(0.5)
+    print(f"Status after a throwing callback: {noisy.get_job(noisy_id).status.value}, retries: {noisy.get_job(noisy_id).retries}")
+    noisy.shutdown()
     print("=== END OF PYTHON DEMO ===")
 `;
 
@@ -778,12 +852,12 @@ export const content: ProblemContent = {
       },
       {
         question: "resubmitFailed wins the FAILED to PENDING flip. Will the job get its full three retries again?",
-        answer: "No, and this is a gap. resubmitFailed clears the error message but does not reset retries, which ended above maxRetries. The next failure runs incrementRetries, sees retries greater than maxRetries and goes straight back to FAILED with one attempt only. I would reset the counter inside the winning branch of resubmitFailed, after the compare and set, and add a test that fails twice, resubmits, and expects the backoff chain again.",
+        answer: "Yes. The winning branch of resubmitFailed now clears the error message and calls resetRetries before offering the job, so the next failure starts the backoff chain from zero. Without the reset, retries ended above maxRetries and the job went straight back to FAILED after one attempt. The remaining gap is that a job that is permanently broken can be resubmitted forever, so I would cap total resubmits or require a changed input. A test fails the job, resubmits, and expects four more attempts.",
         level: "senior",
       },
       {
         question: "You replace the console log in triggerCallbacks with a real webhook call that can throw. What goes wrong?",
-        answer: "processJob calls triggerCallbacks inside the same try block that renders the images. After setStatus(DONE), a thrown delivery error lands in the catch, which increments retries, sets the job back to PENDING and renders everything again. A finished job is redone because a webhook failed. I would move triggerCallbacks outside the try and give delivery its own retry, so rendering state and notification state are independent.",
+        answer: "processJob now calls triggerCallbacks after the render try and catch, and triggerCallbacks catches a failure per URL through deliverCallback. So a thrown delivery error is logged and cannot send a DONE job back to PENDING for a second render. What remains is that a failed webhook is simply lost. I would give delivery its own retry with backoff and a persisted outbox, so rendering state and notification state stay independent.",
         level: "senior",
       },
       {
@@ -941,7 +1015,7 @@ Thumbnail Service  ·  UML Class Diagram
                 <li>Receive image uploading events containing required target output dimensions.</li>
                 <li>Compute a SHA-256 hash of the image metadata. If the hash exists and matches an active job, link the callback to the existing job and return.</li>
                 <li>Otherwise, create a new pending job, insert it into the tracking index, and push the ID into the processing queue.</li>
-                <li>If the existing job is FAILED, call <code>resubmitFailed()</code>, which atomically flips FAILED to PENDING and enqueues the job only for the one caller that wins the flip.</li>
+                <li>If the existing job is FAILED, call <code>resubmitFailed()</code>, which atomically flips FAILED to PENDING, resets the retry count and enqueues the job only for the one caller that wins the flip.</li>
               </ol>
             </li>
             <li><strong>Exponential Back-off Rescheduling</strong>:

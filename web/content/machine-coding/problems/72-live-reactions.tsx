@@ -117,7 +117,8 @@ class LiveReactionsService {
 
     // Cumulative stats interface for querying current total state
     public Map<EmojiType, Long> getCumulativeStats(String streamId) {
-        return cumulativeTotals.getOrDefault(streamId, Collections.emptyMap());
+        // Defensive copy so callers never touch the live map the flusher updates
+        return new HashMap<>(cumulativeTotals.getOrDefault(streamId, Collections.emptyMap()));
     }
 
     public List<Map<EmojiType, Long>> getTimeSeriesHistory(String streamId) {
@@ -131,25 +132,34 @@ class LiveReactionsService {
             StreamReactionBuffer buffer = streamBuffers.get(streamId);
             if (buffer == null) continue;
 
-            Map<EmojiType, Long> deltaBatch = buffer.collectAndReset();
-            
-            // Skip broadcast if there are no new reactions
-            boolean hasReactions = deltaBatch.values().stream().anyMatch(v -> v > 0);
-            if (!hasReactions) continue;
-
-            // Update cumulative total map
-            Map<EmojiType, Long> totals = cumulativeTotals.computeIfAbsent(streamId, id -> new ConcurrentHashMap<>());
-            for (EmojiType type : EmojiType.values()) {
-                long currentTotal = totals.getOrDefault(type, 0L);
-                totals.put(type, currentTotal + deltaBatch.get(type));
+            try {
+                flushStream(streamId, buffer);
+            } catch (RuntimeException e) {
+                // An uncaught exception would silently cancel every later scheduled run
+                System.err.println("Flush failed for stream " + streamId + ": " + e);
             }
-
-            // Persist window snapshot
-            timeSeriesStore.computeIfAbsent(streamId, k -> new ConcurrentLinkedQueue<>()).add(new HashMap<>(deltaBatch));
-
-            // Mock network broadcast to subscribers
-            broadcastDeltaSnapshot(streamId, deltaBatch);
         }
+    }
+
+    private void flushStream(String streamId, StreamReactionBuffer buffer) {
+        Map<EmojiType, Long> deltaBatch = buffer.collectAndReset();
+        
+        // Skip broadcast if there are no new reactions
+        boolean hasReactions = deltaBatch.values().stream().anyMatch(v -> v > 0);
+        if (!hasReactions) return;
+
+        // Update cumulative total map
+        Map<EmojiType, Long> totals = cumulativeTotals.computeIfAbsent(streamId, id -> new ConcurrentHashMap<>());
+        for (EmojiType type : EmojiType.values()) {
+            long currentTotal = totals.getOrDefault(type, 0L);
+            totals.put(type, currentTotal + deltaBatch.get(type));
+        }
+
+        // Persist window snapshot
+        timeSeriesStore.computeIfAbsent(streamId, k -> new ConcurrentLinkedQueue<>()).add(new HashMap<>(deltaBatch));
+
+        // Mock network broadcast to subscribers
+        broadcastDeltaSnapshot(streamId, deltaBatch);
     }
 
     private void broadcastDeltaSnapshot(String streamId, Map<EmojiType, Long> delta) {
@@ -173,6 +183,8 @@ public class Main {
         Thread.sleep(250);
         
         System.out.println("Cumulative totals: " + service.getCumulativeStats("stream123"));
+        service.getCumulativeStats("stream123").clear();
+        System.out.println("FIRE total after clearing the returned copy: " + service.getCumulativeStats("stream123").get(EmojiType.FIRE));
         
         service.shutdown();
         System.out.println("=== END OF JAVA SIMULATION ===");
@@ -266,7 +278,7 @@ export class LiveReactionsService {
   }
 
   public getCumulativeStats(streamId: string): Map<EmojiType, number> {
-    return this.cumulativeTotals.get(streamId) ?? new Map();
+    return new Map(this.cumulativeTotals.get(streamId) ?? []);
   }
 
   public getTimeSeriesHistory(streamId: string): Map<EmojiType, number>[] {
@@ -275,40 +287,49 @@ export class LiveReactionsService {
 
   public flushAllBuffers(): void {
     for (const [streamId, buffer] of this.streamBuffers.entries()) {
-      const deltaBatch = buffer.collectAndReset();
-      
-      let hasReactions = false;
-      for (const val of deltaBatch.values()) {
-        if (val > 0) {
-          hasReactions = true;
-          break;
-        }
+      try {
+        this.flushStream(streamId, buffer);
+      } catch (err) {
+        // One failing stream must not stop the others from being aggregated
+        console.error("Flush failed for stream " + streamId + ": " + err);
       }
-      if (!hasReactions) continue;
-
-      // Update total counters
-      if (!this.cumulativeTotals.has(streamId)) {
-        const initial = new Map<EmojiType, number>();
-        for (const type of Object.values(EmojiType)) {
-          initial.set(type, 0);
-        }
-        this.cumulativeTotals.set(streamId, initial);
-      }
-
-      const totals = this.cumulativeTotals.get(streamId)!;
-      for (const [type, delta] of deltaBatch.entries()) {
-        const current = totals.get(type) ?? 0;
-        totals.set(type, current + delta);
-      }
-
-      // Persist delta window
-      if (!this.timeSeriesStore.has(streamId)) {
-        this.timeSeriesStore.set(streamId, []);
-      }
-      this.timeSeriesStore.get(streamId)!.push(new Map(deltaBatch));
-
-      this.broadcastDeltaSnapshot(streamId, deltaBatch);
     }
+  }
+
+  private flushStream(streamId: string, buffer: StreamReactionBuffer): void {
+    const deltaBatch = buffer.collectAndReset();
+
+    let hasReactions = false;
+    for (const val of deltaBatch.values()) {
+      if (val > 0) {
+        hasReactions = true;
+        break;
+      }
+    }
+    if (!hasReactions) return;
+
+    // Update total counters
+    if (!this.cumulativeTotals.has(streamId)) {
+      const initial = new Map<EmojiType, number>();
+      for (const type of Object.values(EmojiType)) {
+        initial.set(type, 0);
+      }
+      this.cumulativeTotals.set(streamId, initial);
+    }
+
+    const totals = this.cumulativeTotals.get(streamId)!;
+    for (const [type, delta] of deltaBatch.entries()) {
+      const current = totals.get(type) ?? 0;
+      totals.set(type, current + delta);
+    }
+
+    // Persist delta window
+    if (!this.timeSeriesStore.has(streamId)) {
+      this.timeSeriesStore.set(streamId, []);
+    }
+    this.timeSeriesStore.get(streamId)!.push(new Map(deltaBatch));
+
+    this.broadcastDeltaSnapshot(streamId, deltaBatch);
   }
 
   private broadcastDeltaSnapshot(streamId: string, delta: Map<EmojiType, number>): void {
@@ -329,6 +350,8 @@ async function runDemo() {
   
   const totals = service.getCumulativeStats("stream123");
   console.log(\`Cumulative totals: \${JSON.stringify(Object.fromEntries(totals.entries()))}\`);
+  totals.clear();
+  console.log(\`FIRE total after clearing the returned copy: \${service.getCumulativeStats("stream123").get(EmojiType.FIRE)}\`);
   console.log("=== END OF TS DEMO ===");
 }
 runDemo();
@@ -406,7 +429,8 @@ class LiveReactionsService:
         buffer.record_reaction(emoji)
 
     def get_cumulative_stats(self, stream_id: str) -> Dict[EmojiType, int]:
-        return self.cumulative_totals.get(stream_id, {})
+        with self.lock:
+            return dict(self.cumulative_totals.get(stream_id, {}))
 
     def get_time_series_history(self, stream_id: str) -> List[Dict[EmojiType, int]]:
         return self.time_series_store.get(stream_id, [])
@@ -414,24 +438,31 @@ class LiveReactionsService:
     def flush_all_buffers(self) -> None:
         # Expected to be called by scheduling system thread every 100ms
         for stream_id, buffer in list(self.stream_buffers.items()):
-            delta_batch = buffer.collect_and_reset()
-            
-            has_reactions = any(v > 0 for v in delta_batch.values())
-            if not has_reactions:
-                continue
+            try:
+                self._flush_stream(stream_id, buffer)
+            except Exception as exc:
+                # One failing stream must not stop the others from being aggregated
+                print("Flush failed for stream " + stream_id + ": " + str(exc))
 
-            with self.lock:
-                if stream_id not in self.cumulative_totals:
-                    self.cumulative_totals[stream_id] = {e: 0 for e in EmojiType}
-                totals = self.cumulative_totals[stream_id]
-                for emoji_type, count in delta_batch.items():
-                    totals[emoji_type] += count
+    def _flush_stream(self, stream_id: str, buffer: "StreamReactionBuffer") -> None:
+        delta_batch = buffer.collect_and_reset()
+        
+        has_reactions = any(v > 0 for v in delta_batch.values())
+        if not has_reactions:
+            return
 
-                if stream_id not in self.time_series_store:
-                    self.time_series_store[stream_id] = []
-                self.time_series_store[stream_id].append(dict(delta_batch))
+        with self.lock:
+            if stream_id not in self.cumulative_totals:
+                self.cumulative_totals[stream_id] = {e: 0 for e in EmojiType}
+            totals = self.cumulative_totals[stream_id]
+            for emoji_type, count in delta_batch.items():
+                totals[emoji_type] += count
 
-            self._broadcast_delta_snapshot(stream_id, delta_batch)
+            if stream_id not in self.time_series_store:
+                self.time_series_store[stream_id] = []
+            self.time_series_store[stream_id].append(dict(delta_batch))
+
+        self._broadcast_delta_snapshot(stream_id, delta_batch)
 
     def _broadcast_delta_snapshot(self, stream_id: str, delta: Dict[EmojiType, int]) -> None:
         delta_str = {e.value: c for e, c in delta.items()}
@@ -451,6 +482,8 @@ if __name__ == '__main__':
     totals = service.get_cumulative_stats("stream123")
     totals_str = {e.value: c for e, c in totals.items()}
     print(f"Cumulative totals: {totals_str}")
+    totals.clear()
+    print(f"FIRE total after clearing the returned copy: {service.get_cumulative_stats('stream123')[EmojiType.FIRE]}")
     print("=== END OF PYTHON DEMO ===")
 `;
 
@@ -487,12 +520,12 @@ export const content: ProblemContent = {
       },
       {
         question: "What can a reader see through getCumulativeStats while the aggregator is updating totals?",
-        answer: "It returns the live inner map from cumulativeTotals, not a copy. flushAllBuffers updates it with one put per emoji inside a loop, so a reader can see FIRE already raised by this window while HEART still has the old value. Because the flusher is a single thread the numbers are never lost, but the view is not one consistent window and the caller could even mutate the map. Build a new immutable map each tick and replace it in one put, so readers always get a whole window. The cost is a small allocation every 100 milliseconds per active stream.",
+        answer: "getCumulativeStats now returns a copy, so a caller can no longer mutate the live inner map. The copy is still taken while flushAllBuffers may be mid loop with one put per emoji, so a reader can see FIRE already raised by this window while HEART still has the old value. The numbers are never lost because the flusher is one thread, but the view is not one consistent window. Build a new immutable map each tick and swap it in with one put, so readers always get a whole window. The cost is a small allocation every 100 milliseconds per active stream.",
         level: "senior",
       },
       {
         question: "broadcastDeltaSnapshot starts throwing because a socket layer fails. What happens to aggregation?",
-        answer: "The flush runs through scheduleAtFixedRate, and when a scheduled task throws, later runs are silently cancelled. One exception from flushAllBuffers would stop every stream from being aggregated, while submitReaction keeps incrementing shard counters with nobody draining them. Wrap the body of the per stream loop in try and catch so a failed broadcast for one stream is logged and the others continue. Also do the totals and history update before broadcast, as the code already does, so a failed broadcast loses only the push and not the count.",
+        answer: "flushAllBuffers now wraps each stream in try and catch, because scheduleAtFixedRate silently cancels all later runs once a task throws. A failed broadcast for one stream is logged and the other streams still aggregate. The totals and history update run before broadcast, so a failed broadcast loses only the push and not the count. What remains is a stream that fails every tick, which logs forever and never retries the push. I would add a failure counter per stream and drop or quarantine it after a limit.",
         level: "senior",
       },
       {
@@ -691,7 +724,7 @@ Live Reactions System  ·  UML Class Diagram
             <li><strong>Atomic Resets</strong>: In Java each flush uses <code>AtomicLong.getAndSet(0)</code>, so an increment arriving mid-flush lands in the zeroed counter and shows up in the next window.</li>
             <li><strong>Sharded Writes</strong>: Random shard selection spreads writers across independent counters, so two threads rarely touch the same one. Java stays lock-free, while Python takes a short lock per shard and a service lock only to create a stream buffer.</li>
             <li><strong>Single Flusher</strong>: One scheduler thread in Java owns cumulative totals and the history queue, so only one thread ever updates them.</li>
-            <li><strong>Known Limits</strong>: The Python and TypeScript blueprints expect the caller to run <code>flush_all_buffers()</code> or <code>flushAllBuffers()</code> on a timer. Python reads cumulative stats and history without a lock, which is acceptable for an approximate display. TypeScript runs on one event loop thread and needs no locks.</li>
+            <li><strong>Known Limits</strong>: The Python and TypeScript blueprints expect the caller to run <code>flush_all_buffers()</code> or <code>flushAllBuffers()</code> on a timer. Python reads history without a lock, which is acceptable for an approximate display. Cumulative stats are returned as a copy in every language. TypeScript runs on one event loop thread and needs no locks.</li>
           </ul>
         </div>
       ),

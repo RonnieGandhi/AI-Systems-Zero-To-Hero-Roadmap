@@ -205,7 +205,17 @@ class MacroCommand implements Command {
 
     @Override
     public void execute() {
-        for (Command cmd : commands) cmd.execute();
+        int done = 0;
+        try {
+            for (Command cmd : commands) {
+                cmd.execute();
+                done++;
+            }
+        } catch (RuntimeException e) {
+            // Undo the children that already ran, newest first, then report the failure
+            for (int i = done - 1; i >= 0; i--) commands.get(i).undo();
+            throw e;
+        }
     }
 
     @Override
@@ -216,15 +226,21 @@ class MacroCommand implements Command {
     }
 }
 
+class FailingCommand implements Command {
+    @Override public void execute() { throw new IllegalStateException("device offline"); }
+    @Override public void undo() {}
+}
+
 class RemoteControl {
     private final Deque<Command> history = new ArrayDeque<>();
     private final int maxHistorySize = 10;
     private final ReentrantLock historyLock = new ReentrantLock();
 
     public void executeCommand(Command cmd) {
-        cmd.execute();
+        // One lock hold covers execute and append, so history order equals execution order
         historyLock.lock();
         try {
+            cmd.execute();
             if (history.size() >= maxHistorySize) {
                 history.pollFirst();
             }
@@ -272,6 +288,17 @@ public class Main {
 
         System.out.println("\\n--- Undo Last Scene Macro ---");
         remote.undoLastCommand();
+
+        System.out.println("\\n--- Macro With A Failing Child ---");
+        remote.executeCommand(new LightOnCommand(livingRoomLight));
+        try {
+            remote.executeCommand(new MacroCommand(Arrays.asList(
+                    new LightOffCommand(livingRoomLight),
+                    new FailingCommand()
+            )));
+        } catch (IllegalStateException e) {
+            System.out.println("Macro failed: " + e.getMessage() + " | " + livingRoomLight.getStatus());
+        }
     }
 }
 `;
@@ -426,12 +453,27 @@ export class MacroCommand implements Command {
   }
 
   public execute(): void {
-    this.commands.forEach((cmd) => cmd.execute());
+    let done = 0;
+    try {
+      for (const cmd of this.commands) {
+        cmd.execute();
+        done++;
+      }
+    } catch (e) {
+      // Undo the children that already ran, newest first, then report the failure
+      for (let i = done - 1; i >= 0; i--) this.commands[i].undo();
+      throw e;
+    }
   }
 
   public undo(): void {
     this.commands.slice().reverse().forEach((cmd) => cmd.undo());
   }
+}
+
+export class FailingCommand implements Command {
+  public execute(): void { throw new Error("device offline"); }
+  public undo(): void {}
 }
 
 export class RemoteControl {
@@ -468,6 +510,13 @@ export function runDriver(): void {
   remote.executeCommand(new LightOnCommand(light));
   remote.executeCommand(new LockCommand(smartLock));
   remote.undoLastCommand();
+
+  remote.executeCommand(new LightOnCommand(light));
+  try {
+    remote.executeCommand(new MacroCommand([new LightOffCommand(light), new FailingCommand()]));
+  } catch (e) {
+    console.log("Macro failed: " + (e as Error).message + " | " + light.getStatus());
+  }
 }
 
 
@@ -624,12 +673,27 @@ class MacroCommand(Command):
         self.commands = list(commands)
 
     def execute(self):
-        for cmd in self.commands:
-            cmd.execute()
+        done = []
+        try:
+            for cmd in self.commands:
+                cmd.execute()
+                done.append(cmd)
+        except Exception:
+            # Undo the children that already ran, newest first, then report the failure
+            for cmd in reversed(done):
+                cmd.undo()
+            raise
 
     def undo(self):
         for cmd in reversed(self.commands):
             cmd.undo()
+
+class FailingCommand(Command):
+    def execute(self):
+        raise RuntimeError("device offline")
+
+    def undo(self):
+        pass
 
 class RemoteControl:
     def __init__(self):
@@ -638,8 +702,9 @@ class RemoteControl:
         self._lock = Lock()
 
     def execute_command(self, cmd: Command):
-        cmd.execute()
+        # One lock hold covers execute and append, so history order equals execution order
         with self._lock:
+            cmd.execute()
             if len(self.history) >= self.max_history_size:
                 self.history.pop(0)
             self.history.append(cmd)
@@ -674,6 +739,13 @@ if __name__ == "__main__":
 
     print("\\n--- Undo Last Scene Macro ---")
     remote.undo_last_command()
+
+    print("\\n--- Macro With A Failing Child ---")
+    remote.execute_command(LightOnCommand(living_room_light))
+    try:
+        remote.execute_command(MacroCommand([LightOffCommand(living_room_light), FailingCommand()]))
+    except RuntimeError as e:
+        print(f"Macro failed: {e} | {living_room_light.get_status()}")
 `;
 
 export const content: ProblemContent = {
@@ -721,13 +793,13 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "Why is the history order in RemoteControl not guaranteed to match the real execution order?",
-        answer: "executeCommand runs cmd.execute before it takes historyLock to append. Two threads can execute A then B on a device, but append B then A. An undo then reverses the wrong command first. To fix it, hold one lock across execute and the append, or use a single thread executor for commands. The price is that a slow device call blocks other remotes, which is why a queue is often better.",
+        question: "RemoteControl.executeCommand holds historyLock across execute and the append. What does that buy and what does it cost?",
+        answer: "It makes history order equal execution order, because two threads can no longer execute A then B but append B then A, so undo always reverses the true latest command. The cost is that one slow device call blocks every other remote, including undoLastCommand. With real network devices I would move to a per device command queue so ordering holds per device without a global lock.",
         level: "senior",
       },
       {
         question: "A Good Night macro runs a light off and a lock command, and the second one throws. What state is the home in?",
-        answer: "MacroCommand.execute loops with no try and catch. The light is already off, the lock was not applied, and the exception leaves RemoteControl.executeCommand before the macro is added to history, so undo cannot reach it. To fix, catch in MacroCommand.execute, undo the children that already ran in reverse order, then rethrow. That gives all or nothing at the logical level, though device notifications for the partial run were already sent.",
+        answer: "MacroCommand.execute counts the children that finished, and on a failure it undoes them in reverse order and rethrows. The light returns to its earlier state and the macro never reaches history. That is all or nothing at the logical level, though observers already saw the light go off and come back. A child that fails halfway through its own change is not undone, so each command should be atomic.",
         level: "staff",
       },
       {
@@ -890,7 +962,7 @@ Smart Home System  ·  UML Class Diagram
           <p>A scene like Good Night is a macro command that holds a list of child commands and implements the same execute and undo interface. Executing runs the children in order. Undoing runs them in strict reverse order, which matters whenever actions interact: if a scene dims then locks, undo must unlock then restore brightness. Because the macro is itself a command, the remote stores it in history as a single entry, so one undo rolls back the entire scene.</p>
           <ol>
             <li>Each command captures prior device state on execute, including whether the light was already on.</li>
-            <li>A macro executes its children in forward order and pushes itself to history.</li>
+            <li>A macro executes its children in forward order and pushes itself to history. If a child throws, the children that already ran are undone in reverse and the macro is not recorded.</li>
             <li>Undo pops the last history entry and calls its undo.</li>
             <li>A macro&rsquo;s undo walks its children backwards so interacting effects unwind safely.</li>
           </ol>
@@ -926,8 +998,8 @@ Smart Home System  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Per-device lock</strong>: In Java, <code>SmartLight</code> and <code>SmartLock</code> each wrap every state change and the observer notification in their own <code>ReentrantLock</code>, so brightness and power never interleave badly. Python uses a <code>Lock</code> per device.</li>
-            <li><strong>Guarded history</strong>: <code>RemoteControl</code> keeps a bounded <code>ArrayDeque</code> and takes <code>historyLock</code> around the trim, the push and the pop. <code>undoLastCommand</code> runs the undo while holding that lock.</li>
-            <li><strong>Known limitations</strong>: Commands read a snapshot such as <code>isOn()</code> without the device lock and then act, so two racing commands on one device can snapshot stale state. A macro is not atomic across devices either. The TypeScript blueprint is single-threaded and has no locks.</li>
+            <li><strong>Guarded history</strong>: <code>RemoteControl</code> keeps a bounded <code>ArrayDeque</code> and takes <code>historyLock</code> around the trim, the push and the pop. <code>executeCommand</code> also holds that lock across <code>execute()</code> and the append, so history order equals execution order. <code>undoLastCommand</code> runs the undo while holding that lock.</li>
+            <li><strong>Known limitations</strong>: Commands read a snapshot such as <code>isOn()</code> without the device lock and then act, so two racing commands on one device can snapshot stale state. A macro rolls back its finished children when a later child throws, but devices have already notified observers. The TypeScript blueprint is single-threaded and has no locks.</li>
           </ul>
         </div>
       ),

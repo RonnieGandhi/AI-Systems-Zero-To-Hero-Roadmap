@@ -93,6 +93,7 @@ class Reservation {
 class HotelBookingService {
     private final Map<String, Room> rooms = new ConcurrentHashMap<>();
     private final List<Reservation> reservations = new CopyOnWriteArrayList<>();
+    private final Map<String, Reservation> reservationsById = new ConcurrentHashMap<>();
     private final CancellationStrategy cancellationStrategy;
 
     public HotelBookingService(CancellationStrategy cancellationStrategy) {
@@ -140,6 +141,7 @@ class HotelBookingService {
             String resId = "RES-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
             Reservation reservation = new Reservation(resId, guest, room, checkIn, checkOut, totalCost);
             reservations.add(reservation);
+            reservationsById.put(resId, reservation);
             System.out.println("[Booking Success] Room " + roomId + " booked (Cost: $" + totalCost + ")");
             return reservation;
         } finally {
@@ -148,25 +150,24 @@ class HotelBookingService {
     }
 
     public double cancelReservation(String reservationId, long cancelTime) {
-        for (Reservation res : reservations) {
-            if (res.getId().equals(reservationId)) {
-                res.getRoom().getLock().lock();
-                try {
-                    if (res.isCancelled()) {
-                        System.out.println("[Cancellation Error] Reservation already cancelled.");
-                        return 0.0;
-                    }
-                    res.cancel();
-                    double refund = cancellationStrategy.calculateRefund(res.getCost(), res.getCheckIn(), cancelTime);
-                    System.out.println("[Cancellation Success] Refund processed: $" + refund + " for reservation " + reservationId);
-                    return refund;
-                } finally {
-                    res.getRoom().getLock().unlock();
-                }
-            }
+        Reservation res = reservationsById.get(reservationId);
+        if (res == null) {
+            System.out.println("[Cancellation Error] Reservation not found.");
+            return 0.0;
         }
-        System.out.println("[Cancellation Error] Reservation not found.");
-        return 0.0;
+        res.getRoom().getLock().lock();
+        try {
+            if (res.isCancelled()) {
+                System.out.println("[Cancellation Error] Reservation already cancelled.");
+                return 0.0;
+            }
+            res.cancel();
+            double refund = cancellationStrategy.calculateRefund(res.getCost(), res.getCheckIn(), cancelTime);
+            System.out.println("[Cancellation Success] Refund processed: $" + refund + " for reservation " + reservationId);
+            return refund;
+        } finally {
+            res.getRoom().getLock().unlock();
+        }
     }
 }
 
@@ -191,6 +192,12 @@ public class Main {
 
         threadPool.shutdown();
         threadPool.awaitTermination(1, TimeUnit.SECONDS);
+
+        // Cancellation finds the reservation through the id index, not a ledger scan
+        long day = 24L * 60 * 60 * 1000;
+        Reservation later = hotel.bookRoom("Carol", "SUITE-101", out + day, out + 2 * day);
+        System.out.println("Cancel by id refund: " + String.format("%.2f", hotel.cancelReservation(later.getId(), now)));
+        System.out.println("Cancel unknown id refund: " + String.format("%.2f", hotel.cancelReservation("RES-NOPE", now)));
     }
 }
 `;
@@ -251,6 +258,7 @@ export class Reservation {
 export class HotelBookingService {
   private rooms = new Map<string, Room>();
   private reservations: Reservation[] = [];
+  private reservationsById = new Map<string, Reservation>();
 
   constructor(private cancellationStrategy: CancellationStrategy) {}
 
@@ -287,12 +295,13 @@ export class HotelBookingService {
     const resId = \`RES-\${Math.random().toString(36).substr(2, 9).toUpperCase()}\`;
     const res = new Reservation(resId, guest, room, checkIn, checkOut, totalCost);
     this.reservations.push(res);
+    this.reservationsById.set(resId, res);
     console.log(\`[Booking Success] Guest \${guest} booked room \${roomId} (Total: $\${totalCost})\`);
     return res;
   }
 
   public cancelReservation(reservationId: string, cancelTime: number): number {
-    const res = this.reservations.find((r) => r.id === reservationId);
+    const res = this.reservationsById.get(reservationId);
     if (res) {
       if (res.isCancelled()) {
         console.log(\`[Cancel Error] Reservation \${reservationId} already cancelled.\`);
@@ -323,6 +332,14 @@ export function runDriver() {
   if (r1) {
     hotel.cancelReservation(r1.id, now); // Should yield 50% refund since it's 24 hours in advance
   }
+
+  // Cancellation finds the reservation through the id index, not a ledger scan
+  const day = 24 * 60 * 60 * 1000;
+  const later = hotel.bookRoom("Carol", "SUITE-202", outTime + day, outTime + 2 * day);
+  if (later) {
+    console.log("Cancel by id refund: " + hotel.cancelReservation(later.id, now).toFixed(2));
+  }
+  console.log("Cancel unknown id refund: " + hotel.cancelReservation("RES-NOPE", now).toFixed(2));
 }
 
 
@@ -382,6 +399,7 @@ class HotelBookingService:
     def __init__(self, cancellation_strategy: CancellationStrategy):
         self.rooms = {}
         self.reservations = []
+        self.reservations_by_id = {}
         self.cancellation_strategy = cancellation_strategy
 
     def add_room(self, r: Room):
@@ -416,11 +434,12 @@ class HotelBookingService:
             res_id = f"RES-{uuid.uuid4().hex[:8].upper()}"
             res = Reservation(res_id, guest, room, check_in, check_out, cost)
             self.reservations.append(res)
+            self.reservations_by_id[res_id] = res
             print(f"[Booking Success] Guest {guest} secured {room_id} (Cost: \${cost})")
             return res
 
     def cancel_reservation(self, res_id: str, cancel_time: int) -> float:
-        res = next((r for r in self.reservations if r.id == res_id), None)
+        res = self.reservations_by_id.get(res_id)
         if res:
             with res.room._lock:
                 if res.cancelled:
@@ -448,6 +467,13 @@ if __name__ == "__main__":
     res = hotel.book_room("Bob", "SUITE-303", in_time, out_time)
     if res:
         hotel.cancel_reservation(res.id, now) # 100% refund since hours > 48
+
+    # Cancellation finds the reservation through the id index, not a ledger scan
+    day = 24 * 60 * 60 * 1000
+    later = hotel.book_room("Carol", "SUITE-303", out_time + day, out_time + 2 * day)
+    if later:
+        print(f"Cancel by id refund: {hotel.cancel_reservation(later.id, now):.2f}")
+    print(f"Cancel unknown id refund: {hotel.cancel_reservation('RES-NOPE', now):.2f}")
 `;
 
 export const content: ProblemContent = {
@@ -558,7 +584,7 @@ Hotel Booking System  ·  UML Class Diagram
                                         │               HotelBookingService                │
                                         ├──────────────────────────────────────────────────┤
                                         │ - rooms: Map<String, Room>                       │
-                                        │ - reservations: List<Reservation>                │
+                                        │ - reservations: List<Reservation>  «+ id index»  │
                                         │ - cancellationStrategy: CancellationStrategy     │
                                         ├──────────────────────────────────────────────────┤
                                         │ + findAvailableRooms(in, out, type): List<Room>  │

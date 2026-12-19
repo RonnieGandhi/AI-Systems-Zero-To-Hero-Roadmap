@@ -183,6 +183,10 @@ class Sprint {
     public boolean addTask(Task task) {
         lock.lock();
         try {
+            if (tasks.stream().anyMatch(t -> t.getId().equals(task.getId()))) {
+                System.out.println("[Rejected] Task " + task.getId() + " is already in Sprint: " + name);
+                return false;
+            }
             int currentSP = tasks.stream().mapToInt(Task::getStoryPoints).sum();
             if (currentSP + task.getStoryPoints() > capacity) {
                 System.out.println(String.format("[Warning] Adding Task %s (Points: %d) breaches capacity in Sprint: %s (Max: %d)",
@@ -214,6 +218,7 @@ public class Main {
         sprint.addTask(t1);
         sprint.addTask(t2);
         sprint.addTask(t3); // Triggers capacity check log
+        System.out.println("Duplicate add accepted: " + sprint.addTask(t1)); // false, already in sprint
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
         // Two threads race to start the SAME task: the lock lets exactly one transition win
@@ -341,6 +346,10 @@ export class Sprint {
   constructor(public readonly name: string, public readonly capacity: number) {}
 
   public addTask(task: Task): boolean {
+    if (this.tasks.some((t) => t.id === task.id)) {
+      console.log(\`[Rejected] Task \${task.id} is already in Sprint \${this.name}\`);
+      return false;
+    }
     const currentSP = this.tasks.reduce((sum, t) => sum + t.storyPoints, 0);
     if (currentSP + task.storyPoints > this.capacity) {
       console.warn(\`[Warning] Adding Task \${task.id} (\${task.storyPoints} SP) breaches capacity on Sprint \${this.name} (Max \${this.capacity})\`);
@@ -363,6 +372,7 @@ export function runDriver(): void {
 
   sprint.addTask(t1);
   sprint.addTask(t2); // Capacity breach warning printed
+  console.log("Duplicate add accepted: " + sprint.addTask(t1)); // false, already in sprint
 
   t1.transitionTo(TaskStatus.IN_PROGRESS);
   t1.transitionTo(TaskStatus.REVIEW);
@@ -486,6 +496,9 @@ class Sprint:
 
     def add_task(self, task: Task) -> bool:
         with self._lock:
+            if any(t.id == task.id for t in self.tasks):
+                print(f"[Rejected] Task {task.id} is already in Sprint {self.name}")
+                return False
             current_sp = sum(t.story_points for t in self.tasks)
             if current_sp + task.story_points > self.capacity:
                 print(f"[Warning] Capacity exceeded on {self.name} adding {task.id}")
@@ -502,6 +515,7 @@ if __name__ == "__main__":
     
     sprint.add_task(t1)
     sprint.add_task(t2)
+    print("Duplicate add accepted:", sprint.add_task(t1))  # False, already in sprint
     
     t1.transition_to(TaskStatus.IN_PROGRESS)
 `;
@@ -545,7 +559,7 @@ export const content: ProblemContent = {
       },
       {
         question: "Sprint capacity must become a hard limit. What is the change and what race remains?",
-        answer: "In Sprint.addTask, return false before tasks.add when currentSP plus the new story points exceeds capacity. Callers must now check the boolean. The sum and the add already sit under the sprint lock, so two threads cannot both pass on a stale sum. What remains is the story points of a Task being final, which they are. A task added to two sprints is still not blocked, so add a duplicate check.",
+        answer: "In Sprint.addTask, return false before tasks.add when currentSP plus the new story points exceeds capacity. Callers must now check the boolean. The sum and the add already sit under the sprint lock, so two threads cannot both pass on a stale sum. Sprint.addTask also rejects a task whose id is already in that sprint and returns false, so a duplicate cannot inflate the sum. A task added to two different sprints is still not blocked, which would need a shared owner check.",
         level: "senior",
       },
       {
@@ -738,8 +752,8 @@ Task Planner (Jira-lite)  ·  UML Class Diagram
           <ol>
             <li>Caller requests new task creation: <code>TaskFactory.createTask(BUG, "JIRA-1", "Fix Login", 3)</code>.</li>
             <li>Caller adds the task to a sprint: <code>sprint.addTask(task)</code>.</li>
-            <li>The sprint sums its allocated story points under its lock. If the new total exceeds the cap it prints a capacity warning.</li>
-            <li>The task is appended either way, because capacity is a soft limit.</li>
+            <li>The sprint first rejects a task id it already holds, then sums its allocated story points under its lock. If the new total exceeds the cap it prints a capacity warning.</li>
+            <li>If the task id is already in the sprint the add is rejected and returns false. Otherwise the task is appended even on a breach, because capacity is a soft limit.</li>
             <li>During execution, assignees transition task status: <code>task.transitionTo(IN_PROGRESS)</code>, delegating evaluation directly to the current <code>TaskState</code> strategy.</li>
           </ol>
         </div>

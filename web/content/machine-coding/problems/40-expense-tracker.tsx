@@ -92,8 +92,9 @@ class UserAlertNotificationService implements BudgetObserver {
 
 class Budget {
     private final Category category;
-    private final double limit;
+    private double limit;
     private double spent = 0.0;
+    private int alertedBand = 0; // 0 none, 1 warning from 85 percent, 2 critical from 100 percent
     private final ReentrantLock lock = new ReentrantLock();
 
     public Budget(Category category, double limit) {
@@ -104,6 +105,36 @@ class Budget {
     public Category getCategory() { return category; }
     public double getLimit() { return limit; }
     public double getSpent() { return spent; }
+
+    private static int bandFor(double percentage) {
+        return percentage >= 100.0 ? 2 : (percentage >= 85.0 ? 1 : 0);
+    }
+
+    // Keeps the spent total and re-bases the alert band, so a limit change never wipes spending
+    public void setLimit(double newLimit) {
+        lock.lock();
+        try {
+            this.limit = newLimit;
+            this.alertedBand = bandFor(spent * 100.0 / newLimit);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // True only for the caller that moves the budget into a higher band than any alerted before
+    public boolean crossedNewBand(double percentage) {
+        lock.lock();
+        try {
+            int band = bandFor(percentage);
+            if (band > alertedBand) {
+                alertedBand = band;
+                return true;
+            }
+            return false;
+        } finally {
+            lock.unlock();
+        }
+    }
 
     public double addExpense(double amount) {
         lock.lock();
@@ -131,7 +162,13 @@ class ExpenseService {
     }
 
     public void setBudget(Category category, double limit) {
-        budgets.put(category, new Budget(category, limit));
+        Budget existing = budgets.putIfAbsent(category, new Budget(category, limit));
+        if (existing != null) existing.setLimit(limit);
+    }
+
+    public double getSpent(Category category) {
+        Budget budget = budgets.get(category);
+        return budget == null ? 0.0 : budget.getSpent();
     }
 
     public void addTransaction(double amount, String merchant) {
@@ -148,8 +185,8 @@ class ExpenseService {
             double currentSpent = budget.addExpense(amount);
             double percentage = (currentSpent * 100.0) / budget.getLimit();
             
-            // Check warnings (at 85% or 100%)
-            if (percentage >= 85.0) {
+            // Warn once per band: 85% warning, then 100% critical
+            if (budget.crossedNewBand(percentage)) {
                 notifyObservers(cat, currentSpent, budget.getLimit(), percentage);
             }
         }
@@ -187,6 +224,10 @@ public class Main {
         service.addTransaction(45.00, "Uber Premium");
         service.addTransaction(75.00, "Mcdonalds Family Meal"); // Total food = 87.50 (warning expected)
         service.addTransaction(20.00, "Starbucks Snack");       // Total food = 107.50 (critical expected)
+
+        service.addTransaction(5.00, "Starbucks Latte");        // Total food = 112.50 (already critical, no repeat alert)
+        service.setBudget(Category.FOOD, 200.0);
+        System.out.println("FOOD spent after limit change: " + String.format("%.2f", service.getSpent(Category.FOOD)));
 
         System.out.println("\\n--- Expense Summary breakdown ---");
         Map<Category, Double> summary = service.getCategorySummaries();
@@ -257,11 +298,32 @@ export class UserAlertNotificationService implements BudgetObserver {
 
 export class Budget {
   public spent = 0;
+  private alertedBand = 0; // 0 none, 1 warning from 85 percent, 2 critical from 100 percent
 
   constructor(
     public readonly category: Category,
-    public readonly limit: number
+    public limit: number
   ) {}
+
+  private static bandFor(percentage: number): number {
+    return percentage >= 100 ? 2 : percentage >= 85 ? 1 : 0;
+  }
+
+  // Keeps the spent total and re-bases the alert band, so a limit change never wipes spending
+  public setLimit(newLimit: number): void {
+    this.limit = newLimit;
+    this.alertedBand = Budget.bandFor((this.spent * 100) / newLimit);
+  }
+
+  // True only when the budget moves into a higher band than any alerted before
+  public crossedNewBand(percentage: number): boolean {
+    const band = Budget.bandFor(percentage);
+    if (band > this.alertedBand) {
+      this.alertedBand = band;
+      return true;
+    }
+    return false;
+  }
 
   public addExpense(amount: number): number {
     this.spent += amount;
@@ -284,7 +346,16 @@ export class ExpenseService {
   }
 
   public setBudget(category: Category, limit: number): void {
-    this.budgets.set(category, new Budget(category, limit));
+    const existing = this.budgets.get(category);
+    if (existing) {
+      existing.setLimit(limit);
+    } else {
+      this.budgets.set(category, new Budget(category, limit));
+    }
+  }
+
+  public getSpent(category: Category): number {
+    return this.budgets.get(category)?.spent ?? 0;
   }
 
   public addTransaction(amount: number, merchant: string): void {
@@ -300,7 +371,7 @@ export class ExpenseService {
       const currentSpent = budget.addExpense(amount);
       const percentage = (currentSpent * 100) / budget.limit;
 
-      if (percentage >= 85) {
+      if (budget.crossedNewBand(percentage)) {
         this.notifyObservers(cat, currentSpent, budget.limit, percentage);
       }
     }
@@ -336,6 +407,10 @@ export function runDriver(): void {
   service.addTransaction(45.0, "Uber Premium");
   service.addTransaction(75.0, "Mcdonalds Family Meal"); // food total 87.50 -> warning
   service.addTransaction(20.0, "Starbucks Snack");       // food total 107.50 -> critical
+
+  service.addTransaction(5.0, "Starbucks Latte");        // food total 112.50 -> already critical, no repeat alert
+  service.setBudget(Category.FOOD, 200.0);
+  console.log("FOOD spent after limit change: " + service.getSpent(Category.FOOD).toFixed(2));
 
   console.log("\\n--- Expense Summary breakdown ---");
   service.getCategorySummaries().forEach((total, cat) => {
@@ -408,7 +483,27 @@ class Budget:
         self.category = category
         self.limit = limit
         self.spent = 0.0
+        self.alerted_band = 0  # 0 none, 1 warning from 85 percent, 2 critical from 100 percent
         self._lock = threading.Lock()
+
+    @staticmethod
+    def _band_for(percentage: float) -> int:
+        return 2 if percentage >= 100.0 else (1 if percentage >= 85.0 else 0)
+
+    # Keeps the spent total and re-bases the alert band, so a limit change never wipes spending
+    def set_limit(self, new_limit: float):
+        with self._lock:
+            self.limit = new_limit
+            self.alerted_band = self._band_for(self.spent * 100.0 / new_limit)
+
+    # True only when the budget moves into a higher band than any alerted before
+    def crossed_new_band(self, percentage: float) -> bool:
+        with self._lock:
+            band = self._band_for(percentage)
+            if band > self.alerted_band:
+                self.alerted_band = band
+                return True
+            return False
 
     def add_expense(self, amount: float) -> float:
         with self._lock:
@@ -429,7 +524,15 @@ class ExpenseService:
 
     def set_budget(self, category: Category, limit: float):
         with self._lock:
-            self.budgets[category] = Budget(category, limit)
+            existing = self.budgets.get(category)
+            if existing:
+                existing.set_limit(limit)
+            else:
+                self.budgets[category] = Budget(category, limit)
+
+    def get_spent(self, category: Category) -> float:
+        budget = self.budgets.get(category)
+        return budget.spent if budget else 0.0
 
     def add_transaction(self, amount: float, merchant: str):
         tx_id = str(uuid.uuid4())[:8]
@@ -446,7 +549,7 @@ class ExpenseService:
             current_spent = budget.add_expense(amount)
             percentage = (current_spent * 100.0) / budget.limit
 
-            if percentage >= 85.0:
+            if budget.crossed_new_band(percentage):
                 self._notify_observers(cat, current_spent, budget.limit, percentage)
 
     def _notify_observers(self, cat: Category, spent: float, limit: float, percentage: float):
@@ -473,6 +576,10 @@ if __name__ == "__main__":
     service.add_transaction(45.00, "Uber Premium")
     service.add_transaction(75.00, "Mcdonalds Family Meal") # Total food = 87.50 (warning expected)
     service.add_transaction(20.00, "Starbucks Snack")       # Total food = 107.50 (critical expected)
+
+    service.add_transaction(5.00, "Starbucks Latte")        # Total food = 112.50 (already critical, no repeat alert)
+    service.set_budget(Category.FOOD, 200.0)
+    print(f"FOOD spent after limit change: {service.get_spent(Category.FOOD):.2f}")
 
     print("\\n--- Expense Summary breakdown ---")
     summary = service.get_category_summaries()
@@ -501,7 +608,7 @@ export const content: ProblemContent = {
     hazard: "Parallel expenses in one category losing updates to `spent`. `Budget.addExpense()` adds under a `ReentrantLock` and returns the new total, and the percentage is computed from that returned value.",
     extensions: [
       "Chain regex and keyword strategies, falling back to `Category.OTHERS` when none match.",
-      "Fire each threshold once per period by storing the last alerted band on `Budget`.",
+      "Persist `alertedBand` so alerts do not repeat after a restart.",
       "Monthly rollover: key budgets by month so `spent` restarts when the month changes.",
     ],
   },
@@ -513,8 +620,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "The warning alert fires on every expense after 85 percent. How do you make it fire once per band?",
-        answer: "addTransaction calls notifyObservers whenever percentage is at least 85, so each later expense alerts again. I would store a lastAlertedBand on Budget and have addExpense return both the new total and whether a band was crossed, all under the same ReentrantLock. Then only the thread that crosses the band notifies. This also fixes the known case where two threads crossing together both alert, at the price of a slightly richer return value.",
+        question: "Two threads push FOOD over 85 percent together. Who alerts, and how is it guarded?",
+        answer: "Budget.crossedNewBand compares the new band with alertedBand under the same ReentrantLock and stores the higher value, so only the first thread to cross sees true and notifies. The other gets false even though its own percentage is also above 85. Later expenses in the same band stay quiet. The cost is that the percentage is computed outside the lock from the returned total, so a stale lower band is simply ignored rather than lowering alertedBand.",
         level: "senior",
       },
       {
@@ -523,8 +630,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "setBudget is called again for FOOD with a new limit. What happens to the money already spent?",
-        answer: "setBudget does budgets.put with a brand new Budget, so spent resets to zero and past FOOD transactions are no longer counted against it. That is a real defect for a limit change. The fix is to make limit mutable under the same lock, or to have setBudget call computeIfPresent and replace only the limit. Another option is rebuilding spent from the transactions list for the current month, which costs one scan.",
+        question: "setBudget lowers the FOOD limit below what is already spent. What alerts?",
+        answer: "setBudget now calls putIfAbsent and, when a Budget exists, Budget.setLimit, so spent is kept and past FOOD transactions still count. setLimit also recomputes alertedBand from the new percentage under the lock, so the change itself fires nothing and the next expense only alerts if it reaches a higher band. If you want an immediate alert on a lowered limit, setLimit has to return whether the band rose, and the service notifies from that.",
         level: "staff",
       },
       {
@@ -604,9 +711,10 @@ Expense Tracker  ·  UML Class Diagram
   ├─────────────────────────┤    ├───────────────────────────────┤    │      CategorizationStrategy       │    │                 BudgetObserver                 │
   │ - id, merchant: String  │    │ - category: Category          │    ├───────────────────────────────────┤    ├────────────────────────────────────────────────┤
   │ - amount: double        │    │ - limit, spent: double        │    │ + categorize(merchant): Category  │    │ + onThresholdBreached(cat, spent, limit, pct)  │
-  │ - date: Date            │    │ - lock: ReentrantLock         │    └─────────────────△─────────────────┘    └────────────────────────△───────────────────────┘
+  │ - date: Date            │    │ - alertedBand: int, lock      │    └─────────────────△─────────────────┘    └────────────────────────△───────────────────────┘
   │ - category: Category    │    ├───────────────────────────────┤                      ┊                                               ┊
-  └─────────────────────────┘    │ + addExpense(amount): double  │                      ┊                                               ┊
+  └─────────────────────────┘    │ + addExpense(amount): double  │
+                                 │ + setLimit, crossedNewBand    │                      ┊                                               ┊
                                  └───────────────────────────────┘                      ┊                                               ┊
                                                                              implements ┊                                    implements ┊
                                                                                         ┊                                               ┊
@@ -620,7 +728,7 @@ Expense Tracker  ·  UML Class Diagram
                                                                      └────────────────────────────────────┘
 
   AHA: addTransaction() categorizes via the strategy, then checks an O(1) running total
-  per Budget and alerts observers while the budget is at or above 85% (warning) or 100% (critical).
+  per Budget and alerts observers once each time the budget enters the 85% (warning) or 100% (critical) band.
 
   Legend:   ◆── owns    ──▶ tracks/enforces/alerts    △── implements interface
 `} />
@@ -641,7 +749,7 @@ Expense Tracker  ·  UML Class Diagram
           <p>Two patterns carry the design, and both are visible in the blueprint classes.</p>
           <ul>
             <li><strong>Strategy Pattern (Auto-Categorization)</strong>: <code>CategorizationStrategy</code> hides the classification rule behind one method, and <code>ExpenseService</code> holds it through <code>setCategorizationStrategy</code>. A regex or model classifier can replace <code>MerchantKeywordStrategy</code> without changing the service, which satisfies the Open-Closed Principle.</li>
-            <li><strong>Observer Pattern (Budget Warnings)</strong>: <code>BudgetObserver</code> implementations register on the service and are called whenever a budget sits at or above 85 percent. The service never depends on how alerts are delivered, so telemetry or email observers can be added without editing it.</li>
+            <li><strong>Observer Pattern (Budget Warnings)</strong>: <code>BudgetObserver</code> implementations register on the service and are called once when a budget first reaches 85 percent and once more when it reaches 100 percent. The service never depends on how alerts are delivered, so telemetry or email observers can be added without editing it.</li>
           </ul>
         </div>
       ),
@@ -656,12 +764,12 @@ Expense Tracker  ·  UML Class Diagram
           <h3>Merchant To Category</h3>
           <p>Classification is a strategy so the rule set can evolve. The default keyword strategy lowercases the merchant string and scans a keyword-to-category map, returning the first match and falling back to an others bucket. Because this is behind an interface, a smarter classifier, say a regex or model-based one, can replace it without changing a line of the service. The aha moment is that auto-categorization should never be hard-coded into the transaction flow. It is a policy that belongs in its own swappable unit.</p>
           <h3>Incremental Totals Beat Re-summing</h3>
-          <p>A naive tracker would re-sum every transaction in a category to check a budget on each new expense, which is O(n) per insert. Instead each budget keeps a running spent total that is incremented under its own lock as transactions land, making the budget check O(1). The percentage of limit is computed from that running total. Observers are notified while it sits at or above eighty-five percent, with a critical message once it reaches one hundred percent. Every later transaction in that category alerts again, so firing once per band would need the last alerted band stored on the budget (listed under extensions).</p>
+          <p>A naive tracker would re-sum every transaction in a category to check a budget on each new expense, which is O(n) per insert. Instead each budget keeps a running spent total that is incremented under its own lock as transactions land, making the budget check O(1). The percentage of limit is computed from that running total. Each budget also remembers the highest band it has alerted, none, warning from eighty-five percent or critical from one hundred percent. Observers are notified only when an expense moves the budget into a higher band, so later expenses in the same band stay quiet. Changing the limit keeps the spent total and re-bases the stored band.</p>
           <ol>
             <li>Auto-categorize the merchant through the strategy.</li>
             <li>Append the transaction and add its amount to the category budget&rsquo;s running total, if a budget exists.</li>
             <li>Compute the percentage of the limit consumed from the total returned by the budget.</li>
-            <li>Notify observers when the percentage is at least 85, with a critical message from 100.</li>
+            <li>Notify observers only when the percentage enters a higher band than the last alert, 85 for a warning and 100 for critical.</li>
           </ol>
           <p>Category summaries for reporting are the one place a full aggregation runs, folding all transactions into a per-category map on demand, which keeps the write path fast and the read path flexible. Budgets here are cumulative and have no month key.</p>
         </div>
@@ -681,7 +789,7 @@ Expense Tracker  ·  UML Class Diagram
             <li>Query budget monitors for the assigned category:
               <ol type="a">
                 <li>If a budget exists, add the amount to its spent total.</li>
-                <li>Compare totals. If the percentage spent is at least 85, notify registered observers, and a message of critical severity goes out once it reaches 100.</li>
+                <li>Compare totals. If the percentage moves the budget into a new band, notify registered observers once, with critical severity from 100.</li>
               </ol>
             </li>
           </ol>

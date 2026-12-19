@@ -179,8 +179,12 @@ class SwipeEngine {
             return false;
         }
 
-        // Track swipe
-        swipedProfiles.computeIfAbsent(swiperId, k -> ConcurrentHashMap.newKeySet()).add(swipeeId);
+        // Track swipe. A repeat swipe on the same profile is ignored: it frees its slot and changes no ELO
+        if (!swipedProfiles.computeIfAbsent(swiperId, k -> ConcurrentHashMap.newKeySet()).add(swipeeId)) {
+            counter.decrementAndGet();
+            System.out.println("[IGNORED] Duplicate swipe: " + swiperId + " -> " + swipeeId);
+            return false;
+        }
 
         if (direction == SwipeDirection.LIKE) {
             // Register like
@@ -271,12 +275,18 @@ public class Main {
         engine.registerProfile(userLimit);
         
         for (int i = 0; i < 105; i++) {
-            boolean status = engine.recordSwipe("uLimit", "u1", SwipeDirection.PASS);
+            engine.registerProfile(new UserProfile("t" + i, "Target" + i, "Female", 25, 37.7749, -122.4194, 1000));
+            boolean status = engine.recordSwipe("uLimit", "t" + i, SwipeDirection.PASS);
             if (!status) {
                 System.out.println("Blocked on swipe attempt number: " + (i + 1));
                 break;
             }
         }
+
+        System.out.println("\\n=== 5. DUPLICATE SWIPE IS IGNORED ===");
+        int eloBefore = user1.getEloScore();
+        boolean repeated = engine.recordSwipe("u1", "u2", SwipeDirection.LIKE);
+        System.out.println("Duplicate swipe ignored: " + (!repeated && user1.getEloScore() == eloBefore));
     }
 }
 `;
@@ -399,12 +409,17 @@ export class SwipeEngine {
       return false;
     }
 
-    userCaps.set(today, swipesToday + 1);
-
     if (!this.swipedProfiles.has(swiperId)) {
       this.swipedProfiles.set(swiperId, new Set());
     }
-    this.swipedProfiles.get(swiperId)!.add(swipeeId);
+    const swiped = this.swipedProfiles.get(swiperId)!;
+    // A repeat swipe on the same profile is ignored: it uses no slot and changes no ELO
+    if (swiped.has(swipeeId)) {
+      console.log(\`[IGNORED] Duplicate swipe: \${swiperId} -> \${swipeeId}\`);
+      return false;
+    }
+    swiped.add(swipeeId);
+    userCaps.set(today, swipesToday + 1);
 
     if (direction === SwipeDirection.LIKE) {
       if (!this.likesReceived.has(swipeeId)) {
@@ -476,12 +491,18 @@ export function runDriver(): void {
   const limitUser = new UserProfile("uLimit", "LimitGuy", "Male", 29, 37.7749, -122.4194, 1000);
   engine.registerProfile(limitUser);
   for (let i = 0; i < 105; i++) {
-    const status = engine.recordSwipe("uLimit", "u1", SwipeDirection.PASS);
+    engine.registerProfile(new UserProfile("t" + i, "Target" + i, "Female", 25, 37.7749, -122.4194, 1000));
+    const status = engine.recordSwipe("uLimit", "t" + i, SwipeDirection.PASS);
     if (!status) {
       console.log("Blocked on swipe attempt number: " + (i + 1));
       break;
     }
   }
+
+  console.log("\\n=== 5. DUPLICATE SWIPE IS IGNORED ===");
+  const eloBefore = user1.eloScore;
+  const repeated = engine.recordSwipe("u1", "u2", SwipeDirection.LIKE);
+  console.log("Duplicate swipe ignored: " + (!repeated && user1.eloScore === eloBefore));
 }
 
 runDriver();
@@ -590,8 +611,13 @@ class SwipeEngine:
                 print(f"[REJECTED] Daily swipe limit reached for user: {swiper_id}")
                 return False
 
+            swiped = self.swiped_profiles.setdefault(swiper_id, set())
+            # A repeat swipe on the same profile is ignored: it uses no slot and changes no ELO
+            if swipee.id in swiped:
+                print(f"[IGNORED] Duplicate swipe: {swiper_id} -> {swipee.id}")
+                return False
+            swiped.add(swipee.id)
             user_caps[today] = current_swipes + 1
-            self.swiped_profiles.setdefault(swiper_id, set()).add(swipee.id)
 
             if direction == SwipeDirection.LIKE:
                 self.likes_received.setdefault(swipee.id, set()).add(swiper_id)
@@ -652,10 +678,16 @@ if __name__ == "__main__":
     engine.register_profile(user_limit)
     
     for i in range(105):
-        status = engine.record_swipe("uLimit", "u1", SwipeDirection.PASS)
+        engine.register_profile(UserProfile(f"t{i}", f"Target{i}", "Female", 25, 37.7749, -122.4194, 1000))
+        status = engine.record_swipe("uLimit", f"t{i}", SwipeDirection.PASS)
         if not status:
             print(f"Blocked on swipe attempt number: {i + 1}")
             break
+
+    print("\\n=== 5. DUPLICATE SWIPE IS IGNORED ===")
+    elo_before = user1.elo_score
+    repeated = engine.record_swipe("u1", "u2", SwipeDirection.LIKE)
+    print("Duplicate swipe ignored: " + str((not repeated) and user1.elo_score == elo_before).lower())
 `;
 
 export const content: ProblemContent = {
@@ -690,8 +722,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "A user swipes the same profile many times. What does the current engine do?",
-        answer: "recordSwipe does not check swipedProfiles before it counts the swipe. So each repeat uses up one daily slot and calls updateElo again, which lets someone farm rating by liking the same profile. Add an early return when swipedProfiles for the swiper already contains the swipee, before touching the counter. The cost is a set lookup, and it also makes retries from a flaky client safe.",
+        question: "A user passes on a profile and later swipes right on it. What does the engine do?",
+        answer: "recordSwipe ignores it. The Java code adds the swipee to swipedProfiles atomically and, when add returns false, gives back the reserved daily slot and returns false, so repeats never farm Elo or burn the cap. The side effect is that a changed mind is also dropped, because the like never registers. To allow one upgrade I would store a Map from swipee to SwipeDirection, accept PASS to LIKE once, and apply Elo only on that change. The cost is slightly richer swipe state.",
         level: "senior",
       },
       {
@@ -847,7 +879,7 @@ Tinder Swipe Engine  ·  UML Class Diagram
           <p>The dangerous case is both users liking each other in the same instant. In the Java blueprint the match creation step runs under a lock and checks the active-matches map by its canonical key before inserting, so two concurrent likes yield one match and one notification. The daily cap reserves a slot with <code>incrementAndGet()</code> and rolls it back if the limit was passed, so racing requests cannot exceed it. The TypeScript blueprint relies on the single-threaded event loop, and the Python blueprint serializes <code>record_swipe()</code> with one re-entrant lock.</p>
           <ol>
             <li>Reject unknown users and self-swipes, then enforce the daily swipe cap.</li>
-            <li>Record the swipe and, on a like, add the swiper to the swipee&rsquo;s received-likes set.</li>
+            <li>Ignore the swipe if the swiper already swiped this profile, without spending a slot, then record it and, on a like, add the swiper to the swipee&rsquo;s received-likes set.</li>
             <li>Check the viewer&rsquo;s received-likes set for reciprocity.</li>
             <li>Under a lock, create the match by canonical key if absent and notify listeners.</li>
           </ol>
@@ -863,7 +895,7 @@ Tinder Swipe Engine  ·  UML Class Diagram
           <h3>Swipe & Match Verification Sequence</h3>
           <ol>
             <li>User swipes right on a profile: <code>swipe(swiperId, swipeeId, LIKE)</code>.</li>
-            <li>Reject unknown users and self-swipes, then verify the daily swipe limit has not been exceeded.</li>
+            <li>Reject unknown users and self-swipes, then verify the daily swipe limit has not been exceeded and that this profile was not already swiped.</li>
             <li>Write a swipe record:
               <ol type="a">
                 <li>If PASS, save the record and return.</li>

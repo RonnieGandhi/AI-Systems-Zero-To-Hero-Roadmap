@@ -31,7 +31,7 @@ class User {
     public Set<String> getConnectionIds() { return connectionIds; }
     public Set<String> getSkills() { return skills; }
 
-    public void addConnection(String userId) { connectionIds.add(userId); }
+    public boolean addConnection(String userId) { return connectionIds.add(userId); }
     public void addSkill(String skill) { skills.add(skill); }
 }
 
@@ -56,18 +56,21 @@ class ConnectionGraph {
     public Collection<User> getAllUsers() { return users.values(); }
     public void addObserver(GraphObserver obs) { observers.add(obs); }
 
-    public void addUndirectedConnection(String id1, String id2) {
+    // Returns true only when a new edge was created, so a repeat or a self connection tells nobody.
+    public boolean addUndirectedConnection(String id1, String id2) {
+        if (id1.equals(id2)) return false;
         lock.lock();
         try {
             User u1 = users.get(id1);
             User u2 = users.get(id2);
-            if (u1 != null && u2 != null) {
-                u1.addConnection(id2);
-                u2.addConnection(id1);
-                for (GraphObserver obs : observers) {
-                    obs.onConnectionEstablished(u1, u2);
-                }
+            if (u1 == null || u2 == null) return false;
+            boolean added1 = u1.addConnection(id2);
+            boolean added2 = u2.addConnection(id1);
+            if (!added1 && !added2) return false;
+            for (GraphObserver obs : observers) {
+                obs.onConnectionEstablished(u1, u2);
             }
+            return true;
         } finally {
             lock.unlock();
         }
@@ -189,6 +192,10 @@ public class Main {
         graph.addUndirectedConnection("2", "3");
         graph.addUndirectedConnection("3", "4");
 
+        // A repeat of an existing edge and a self connection are both ignored and notify nobody.
+        System.out.println("Repeat connection: " + (graph.addUndirectedConnection("1", "2") ? "ADDED" : "IGNORED"));
+        System.out.println("Self connection: " + (graph.addUndirectedConnection("1", "1") ? "ADDED" : "IGNORED"));
+
         // Degree of separation
         DegreeOfSeparationService degreeService = new DegreeOfSeparationService(graph);
         int degree = degreeService.getDegree("1", "4"); // Should be 3 (Alice -> Bob -> Charlie -> David)
@@ -213,7 +220,11 @@ export class User {
 
   constructor(public readonly id: string, public readonly name: string) {}
 
-  public addConnection(id: string): void { this.connectionIds.add(id); }
+  public addConnection(id: string): boolean {
+    if (this.connectionIds.has(id)) return false;
+    this.connectionIds.add(id);
+    return true;
+  }
 }
 
 export interface GraphObserver {
@@ -234,14 +245,17 @@ export class ConnectionGraph {
   public getUser(id: string): User | undefined { return this.users.get(id); }
   public addObserver(obs: GraphObserver): void { this.observers.push(obs); }
 
-  public addUndirectedConnection(id1: string, id2: string): void {
+  // Returns true only when a new edge was created, so a repeat or a self connection tells nobody.
+  public addUndirectedConnection(id1: string, id2: string): boolean {
+    if (id1 === id2) return false;
     const u1 = this.users.get(id1);
     const u2 = this.users.get(id2);
-    if (u1 && u2) {
-      u1.addConnection(id2);
-      u2.addConnection(id1);
-      this.observers.forEach((obs) => obs.onConnectionEstablished(u1, u2));
-    }
+    if (!u1 || !u2) return false;
+    const added1 = u1.addConnection(id2);
+    const added2 = u2.addConnection(id1);
+    if (!added1 && !added2) return false;
+    this.observers.forEach((obs) => obs.onConnectionEstablished(u1, u2));
+    return true;
   }
 }
 
@@ -333,6 +347,10 @@ export function runDriver(): void {
   graph.addUndirectedConnection("U1", "U2");
   graph.addUndirectedConnection("U2", "U3");
 
+  // A repeat of an existing edge and a self connection are both ignored and notify nobody.
+  console.log("Repeat connection: " + (graph.addUndirectedConnection("U1", "U2") ? "ADDED" : "IGNORED"));
+  console.log("Self connection: " + (graph.addUndirectedConnection("U1", "U1") ? "ADDED" : "IGNORED"));
+
   const degreeService = new DegreeOfSeparationService(graph);
   console.log("TS Separations degree (Alice -> Charlie):", degreeService.getDegree("U1", "U3"));
 }
@@ -353,8 +371,11 @@ class User:
         self.connection_ids = set()
         self.skills = set()
 
-    def add_connection(self, user_id: str):
+    def add_connection(self, user_id: str) -> bool:
+        if user_id in self.connection_ids:
+            return False
         self.connection_ids.add(user_id)
+        return True
 
 class GraphObserver:
     def on_connection_established(self, u1: User, u2: User): pass
@@ -378,15 +399,22 @@ class ConnectionGraph:
     def add_observer(self, obs: GraphObserver):
         self.observers.append(obs)
 
-    def add_undirected_connection(self, id1: str, id2: str):
+    def add_undirected_connection(self, id1: str, id2: str) -> bool:
+        # Returns True only when a new edge was created, so a repeat or a self connection tells nobody.
+        if id1 == id2:
+            return False
         with self._lock:
             u1 = self.users.get(id1)
             u2 = self.users.get(id2)
-            if u1 and u2:
-                u1.add_connection(id2)
-                u2.add_connection(id1)
-                for obs in self.observers:
-                    obs.on_connection_established(u1, u2)
+            if not u1 or not u2:
+                return False
+            added1 = u1.add_connection(id2)
+            added2 = u2.add_connection(id1)
+            if not added1 and not added2:
+                return False
+            for obs in self.observers:
+                obs.on_connection_established(u1, u2)
+            return True
 
 class RecommendationStrategy:
     def recommend(self, user_id: str, graph: ConnectionGraph) -> list: pass
@@ -470,6 +498,10 @@ if __name__ == "__main__":
     graph.add_undirected_connection("2", "3")
     graph.add_undirected_connection("3", "4")
 
+    # A repeat of an existing edge and a self connection are both ignored and notify nobody.
+    print("Repeat connection:", "ADDED" if graph.add_undirected_connection("1", "2") else "IGNORED")
+    print("Self connection:", "ADDED" if graph.add_undirected_connection("1", "1") else "IGNORED")
+
     # Degree of separation
     degree_service = DegreeOfSeparationService(graph)
     degree = degree_service.get_degree("1", "4")
@@ -520,7 +552,7 @@ export const content: ProblemContent = {
       },
       {
         question: "What happens if the same two users connect twice?",
-        answer: "The key sets ignore the duplicate add, so the graph stays correct. But addUndirectedConnection calls every GraphObserver regardless, so NetworkNotifier would announce the same connection again. It also accepts id1 equal to id2. I would check the boolean returned by connectionIds.add and notify only when the edge is new, and reject self connections. That is a small change inside the existing lock, and a test connects the same pair twice and counts notifications.",
+        answer: "The key sets ignore the duplicate add, so the graph stays correct. addUndirectedConnection also reads the boolean that User.addConnection returns from connectionIds.add and notifies GraphObserver only when at least one side is new, and it returns false for a repeat. A call with id1 equal to id2 returns false before taking the lock. The remaining gap is that a half edge repaired by the second add still announces once, and a test should count notifications for a repeated pair.",
         level: "senior",
       },
       {
@@ -592,7 +624,7 @@ LinkedIn (Social Graph)  ·  UML Class Diagram
                                                   │ - lock: ReentrantLock                              │
                                                   ├────────────────────────────────────────────────────┤
                                                   │ + addUser(u): void                                 │
-                                                  │ + addUndirectedConnection(id1, id2): void  «sync»  │
+                                                  │ + addUndirectedConnection(id1, id2): bool  «sync»  │
                                                   │ + getUser(id): User                                │
                                                   └──────────────────────────┬─────────────────────────┘
                                                                              │
@@ -719,7 +751,7 @@ LinkedIn (Social Graph)  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Thread-safe connection sets</strong>: In Java each <code>User</code> keeps its connections in a <code>ConcurrentHashMap.newKeySet()</code>, so BFS and recommendation scans iterate without blocking and never throw a concurrent modification error.</li>
-            <li><strong>One lock for link writes</strong>: <code>addUndirectedConnection</code> takes a single <code>ReentrantLock</code> on the graph and appends both directions inside it. Observers are notified under that lock.</li>
+            <li><strong>One lock for link writes</strong>: <code>addUndirectedConnection</code> takes a single <code>ReentrantLock</code> on the graph and appends both directions inside it. Observers are notified under that lock, and only when the edge is new. A self connection is rejected before the lock is taken.</li>
             <li><strong>Known limitation</strong>: Readers do not take the lock, so a search that runs between the two appends can see only one direction. The lock is also global, so a sharded graph would use per-user lock ordering instead.</li>
             <li><strong>Other blueprints</strong>: Python locks only the link write and leaves reads unlocked. TypeScript is single-threaded and needs no lock.</li>
           </ul>

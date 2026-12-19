@@ -131,6 +131,18 @@ class RealtimeDashboardService {
         }
     }
 
+    public void unsubscribeClient(String sessionId, String metricName) {
+        DashboardSession session = activeSessions.get(sessionId);
+        if (session == null) return;
+
+        session.unsubscribe(metricName);
+        // The session cannot reach the service index, so drop it from the fan-out set here
+        Set<DashboardSession> subs = metricSubscriptions.get(metricName);
+        if (subs != null) {
+            subs.remove(session);
+        }
+    }
+
     public void ingestMetric(String metricName, double value) {
         viewCache.update(metricName, value);
         MetricValue metricValue = viewCache.get(metricName);
@@ -200,6 +212,10 @@ public class Main {
         service.ingestMetric("cpu.usage", 52.1);
 
         Thread.sleep(600);
+
+        System.out.println("Unsubscribing, then ingesting (no push expected)...");
+        service.unsubscribeClient("session-1", "cpu.usage");
+        service.ingestMetric("cpu.usage", 60.0);
 
         service.disconnectSession("session-1");
         service.shutdown();
@@ -306,6 +322,15 @@ export class RealtimeDashboardService {
     }
   }
 
+  public unsubscribeClient(sessionId: string, metricName: string): void {
+    const session = this.activeSessions.get(sessionId);
+    if (!session) return;
+
+    session.unsubscribe(metricName);
+    // The session cannot reach the service index, so drop it from the fan-out set here
+    this.metricSubscriptions.get(metricName)?.delete(session);
+  }
+
   public ingestMetric(metricName: string, value: number): void {
     this.viewCache.update(metricName, value);
     const metricVal = this.viewCache.get(metricName)!;
@@ -368,6 +393,10 @@ async function runDemo() {
   service.ingestMetric("cpu.usage", 52.1);
 
   await new Promise(resolve => setTimeout(resolve, 600));
+
+  console.log("Unsubscribing, then ingesting (no push expected)...");
+  service.unsubscribeClient("session-1", "cpu.usage");
+  service.ingestMetric("cpu.usage", 60.0);
 
   service.disconnectSession("session-1");
   service.shutdown();
@@ -470,6 +499,17 @@ class RealtimeDashboardService:
         if cached:
             session.connection.send_update(cached)
 
+    def unsubscribe_client(self, session_id: str, metric_name: str) -> None:
+        with self.lock:
+            session = self.active_sessions.get(session_id)
+            if not session:
+                return
+            session.unsubscribe(metric_name)
+            # The session cannot reach the service index, so drop it from the fan-out set here
+            subs = self.metric_subscriptions.get(metric_name)
+            if subs:
+                subs.discard(session)
+
     def ingest_metric(self, metric_name: str, value: float) -> None:
         self.view_cache.update(metric_name, value)
         metric_val = self.view_cache.get(metric_name)
@@ -534,6 +574,10 @@ if __name__ == '__main__':
 
     time.sleep(0.6)
 
+    print("Unsubscribing, then ingesting (no push expected)...")
+    service.unsubscribe_client("session-1", "cpu.usage")
+    service.ingest_metric("cpu.usage", 60.0)
+
     service.disconnect_session("session-1")
     service.shutdown()
     print("=== END OF PYTHON DEMO ===")
@@ -568,7 +612,7 @@ export const content: ProblemContent = {
     probes: [
       {
         question: "A client unsubscribes from a metric but keeps the socket open. Does it stop receiving pushes?",
-        answer: "In this blueprint, no. DashboardSession.unsubscribe removes the metric from the session's own set, lastPushTimeMap and pendingUpdates, but ingestMetric reads the service's metricSubscriptions, and nothing removes the session from that set. Pushes continue. I would add an unsubscribeClient method on RealtimeDashboardService that calls session.unsubscribe and also removes the session from the metricSubscriptions entry, mirroring what disconnectSession does for every metric.",
+        answer: "Yes, if the client goes through RealtimeDashboardService.unsubscribeClient. It calls DashboardSession.unsubscribe to clear the session's own set, lastPushTimeMap and pendingUpdates, then removes the session from the metricSubscriptions entry that ingestMetric reads. Calling DashboardSession.unsubscribe alone still leaves the session in the fan out set, so it is a trap for callers. I would make that method package private. The remaining cost is empty metric sets that linger after the last subscriber leaves.",
         level: "senior",
       },
       {
@@ -657,6 +701,7 @@ Real-time Dashboard  ·  UML Class Diagram
                   │ - throttleIntervalMs: long                                 │
                   ├────────────────────────────────────────────────────────────┤
                   │ + subscribeClient(sid, metric)  «replay snapshot»          │
+                  │ + unsubscribeClient(sid, metric)  «drop fan-out ref»       │
                   │ + ingestMetric(metric, value)  «AHA coalesce throttle»     │
                   │ - flushThrottledUpdates()  «AHA periodic drain»            │
                   │ + disconnectSession(sid)  «cleanup refs»                   │

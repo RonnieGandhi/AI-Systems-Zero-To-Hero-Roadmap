@@ -162,8 +162,14 @@ class SearchEngine {
         this.rankingStrategy = rankingStrategy;
     }
 
-    public void indexDocument(String docId, String content) {
+    // synchronized so the remove-then-add replacement of a document is one step for other writers
+    public synchronized void indexDocument(String docId, String content) {
         registeredDocIds.add(docId);
+        // Re-indexing replaces the old version: drop every posting this docId owned first
+        for (List<Posting> postings : invertedIndex.values()) {
+            postings.removeIf(p -> p.getDocId().equals(docId));
+        }
+        invertedIndex.values().removeIf(List::isEmpty);
         String[] words = content.toLowerCase().split("\\\\W+");
 
         Map<String, Integer> freqs = new HashMap<>();
@@ -218,6 +224,14 @@ public class Main {
         // Change Strategy to simple frequency
         engine.setRankingStrategy(new SimpleFrequencyRankingStrategy());
         System.out.println("--- Search Results for 'Java' (Simple Frequency) ---");
+        for (SearchResult res : engine.search("Java")) {
+            System.out.println(String.format("Doc ID: %s, Score: %.4f", res.getDocId(), res.getScore()));
+        }
+
+        // Re-index DOC-1 with the same text: scores must not change
+        engine.setRankingStrategy(new TFIDFRankingStrategy());
+        engine.indexDocument("DOC-1", "Concurrency in Java is highly complex and beautiful.");
+        System.out.println("--- After re-indexing DOC-1 (TF-IDF) ---");
         for (SearchResult res : engine.search("Java")) {
             System.out.println(String.format("Doc ID: %s, Score: %.4f", res.getDocId(), res.getScore()));
         }
@@ -312,6 +326,12 @@ export class SearchEngine {
 
   public indexDocument(docId: string, content: string): void {
     this.registeredDocIds.add(docId);
+    // Re-indexing replaces the old version: drop every posting this docId owned first
+    this.invertedIndex.forEach((postings, word) => {
+      const kept = postings.filter((p) => p.docId !== docId);
+      if (kept.length === 0) this.invertedIndex.delete(word);
+      else this.invertedIndex.set(word, kept);
+    });
     const words = content.toLowerCase().split(/\\W+/).filter(Boolean);
 
     const freqs = new Map<string, number>();
@@ -345,6 +365,10 @@ export function runDriver(): void {
   engine.indexDocument("DOC-1", "TypeScript typing systems are beautiful and safe");
   console.log("Autocomplete for 'typ':", engine.autocomplete("typ"));
   console.log("Search for 'TypeScript':", engine.search("TypeScript"));
+
+  // Re-index DOC-1 with the same text: scores must not change
+  engine.indexDocument("DOC-1", "TypeScript typing systems are beautiful and safe");
+  console.log("After re-indexing DOC-1:", engine.search("TypeScript"));
 }
 
 
@@ -455,6 +479,13 @@ class SearchEngine:
             self.autocomplete_trie.insert(w)
 
         with self._lock:
+            # Re-indexing replaces the old version: drop every posting this doc_id owned first
+            for word in list(self.inverted_index):
+                kept = [p for p in self.inverted_index[word] if p.doc_id != doc_id]
+                if kept:
+                    self.inverted_index[word] = kept
+                else:
+                    del self.inverted_index[word]
             for word, freq in freqs.items():
                 if word not in self.inverted_index:
                     self.inverted_index[word] = []
@@ -487,6 +518,13 @@ if __name__ == "__main__":
     # Change Strategy to simple frequency
     engine.set_ranking_strategy(SimpleFrequencyRankingStrategy())
     print("--- Search Results for 'Java' (Simple Frequency) ---")
+    for res in engine.search("Java"):
+        print(f"Doc ID: {res.doc_id}, Score: {res.score:.4f}")
+
+    # Re-index DOC-1 with the same text: scores must not change
+    engine.set_ranking_strategy(TFIDFRankingStrategy())
+    engine.index_document("DOC-1", "Concurrency in Java is highly complex and beautiful.")
+    print("--- After re-indexing DOC-1 (TF-IDF) ---")
     for res in engine.search("Java"):
         print(f"Doc ID: {res.doc_id}, Score: {res.score:.4f}")
 `;
@@ -523,8 +561,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "Documents are re-indexed with the same docId. What goes wrong today?",
-        answer: "SearchEngine.indexDocument adds a new Posting for each word without removing the old one, so a second call for DOC-1 leaves two postings for the same document. TFIDFRankingStrategy then sums both, doubling the score, and idf counts the posting list size as document frequency, so it is inflated too. registeredDocIds is a set, so the total document count stays right. Fix with a removeDocument step that drops old postings first, then adds the new ones.",
+        question: "Documents are re-indexed with the same docId. What does the engine do, and what is left over?",
+        answer: "SearchEngine.indexDocument first removes every Posting owned by that docId from invertedIndex and drops lists that become empty, then adds the new postings, so scores and idf document frequency stay correct. The method is synchronized so the replacement is one step for other writers. What remains is that the Trie still holds words from the old text, so autocomplete may suggest a word no document contains any more. Fixing it needs reference counts per word.",
         level: "senior",
       },
       {
@@ -665,7 +703,7 @@ Search Engine with Trie  ·  UML Class Diagram
               Decoupling term storage indexes from search executors conforms to SOLID principles, enabling engineers to swap posting lists formats with memory efficient structures.
             </li>
             <li><strong>Single Responsibility Principle (SRP)</strong>:
-              <code>Trie</code> manages character mappings and prefix suggestions. The <code>invertedIndex</code> map in <code>SearchEngine</code> holds the <code>Posting</code> lists per term. <code>TFIDFRankingStrategy</code> and <code>SimpleFrequencyRankingStrategy</code> calculate the scores.
+              <code>Trie</code> manages character mappings and prefix suggestions. The <code>invertedIndex</code> map in <code>SearchEngine</code> holds the <code>Posting</code> lists per term. Indexing a docId again first removes that document&rsquo;s old postings, so one document is never counted twice. <code>TFIDFRankingStrategy</code> and <code>SimpleFrequencyRankingStrategy</code> calculate the scores.
             </li>
           </ul>
         </div>

@@ -123,6 +123,11 @@ class FrequencyCapper {
         userImpressions.computeIfAbsent(userId, k -> new ConcurrentHashMap<>())
                        .merge(campaignId, 1, Integer::sum);
     }
+
+    // Start a new day: every user and campaign pair is eligible again.
+    public void resetDailyCounts() {
+        userImpressions.clear();
+    }
 }
 
 // Strategy Pattern for Auction type
@@ -149,14 +154,15 @@ class SecondPriceVickreyAuction implements AuctionStrategy {
         if (campaigns.isEmpty()) return null;
         if (campaigns.size() == 1) {
             // Pay a reserve floor price of $0.01 or custom value
-            return new AuctionResult(campaigns.get(0), 0.01);
+            return new AuctionResult(campaigns.get(0), Math.min(0.01, campaigns.get(0).getBidAmount()));
         }
 
         // Sort campaign list descending by bid amount
         campaigns.sort((a, b) -> Double.compare(b.getBidAmount(), a.getBidAmount()));
         AdCampaign winner = campaigns.get(0);
         double secondBid = campaigns.get(1).getBidAmount();
-        double finalCost = secondBid + 0.01; // Vickrey model: Second price + 1 penny
+        // Vickrey model: second price + 1 penny, capped so the winner never pays more than its own bid
+        double finalCost = Math.min(secondBid + 0.01, winner.getBidAmount());
 
         return new AuctionResult(winner, finalCost);
     }
@@ -175,6 +181,10 @@ class AdServingEngine {
 
     public void registerCampaign(AdCampaign campaign) {
         campaigns.add(campaign);
+    }
+
+    public void resetDailyCaps() {
+        frequencyCapper.resetDailyCounts();
     }
 
     public String serveAd(UserContext context) {
@@ -260,6 +270,16 @@ public class Main {
         // Nike should be blocked. Puma fails its charge again, so Adidas wins alone and pays the reserve ($0.01)
         System.out.println("\\n--- Ad Request 4 (Capping verification) ---");
         engine.serveAd(user);
+
+        // 5. A daily reset clears the counts, so Nike is eligible again and wins at $1.81
+        System.out.println("\\n--- Ad Request 5 (After daily cap reset) ---");
+        engine.resetDailyCaps();
+        engine.serveAd(user);
+
+        // 6. Equal bids: the price is capped at the winner's own bid, not bid plus a penny
+        List<AdCampaign> tied = new ArrayList<>(Arrays.asList(
+            new AdCampaign("C-A", 2.00, 5.00, "a.jpg"), new AdCampaign("C-B", 2.00, 5.00, "b.jpg")));
+        System.out.println("Equal bids price: $" + String.format("%.2f", new SecondPriceVickreyAuction().runAuction(tied).getCost()));
     }
 }
 `;
@@ -355,6 +375,11 @@ export class FrequencyCapper {
     const counts = this.userImpressions.get(userId)!;
     counts.set(campaignId, (counts.get(campaignId) || 0) + 1);
   }
+
+  // Start a new day: every user and campaign pair is eligible again.
+  public resetDailyCounts(): void {
+    this.userImpressions.clear();
+  }
 }
 
 export interface AuctionStrategy {
@@ -372,13 +397,14 @@ export class SecondPriceVickreyAuction implements AuctionStrategy {
   runAuction(campaigns: AdCampaign[]): AuctionResult | null {
     if (campaigns.length === 0) return null;
     if (campaigns.length === 1) {
-      return new AuctionResult(campaigns[0], 0.01);
+      return new AuctionResult(campaigns[0], Math.min(0.01, campaigns[0].bidAmount));
     }
 
     campaigns.sort((a, b) => b.bidAmount - a.bidAmount);
     const winner = campaigns[0];
     const secondBid = campaigns[1].bidAmount;
-    const finalCost = secondBid + 0.01;
+    // Second price + 1 penny, capped so the winner never pays more than its own bid
+    const finalCost = Math.min(secondBid + 0.01, winner.bidAmount);
 
     return new AuctionResult(winner, finalCost);
   }
@@ -395,6 +421,10 @@ export class AdServingEngine {
 
   public registerCampaign(campaign: AdCampaign): void {
     this.campaigns.push(campaign);
+  }
+
+  public resetDailyCaps(): void {
+    this.frequencyCapper.resetDailyCounts();
   }
 
   public serveAd(context: UserContext): string {
@@ -460,6 +490,15 @@ export function runDriver(): void {
     engine.serveAd(user);
     budgetSnapshot();
   }
+
+  // A daily reset clears the counts, so Nike is eligible again and wins at $1.81
+  console.log("\\n--- Ad Request 5 (After daily cap reset) ---");
+  engine.resetDailyCaps();
+  engine.serveAd(user);
+
+  // Equal bids: the price is capped at the winner's own bid, not bid plus a penny
+  const tied = [new AdCampaign("C-A", 2.0, 5.0, "a.jpg"), new AdCampaign("C-B", 2.0, 5.0, "b.jpg")];
+  console.log("Equal bids price: $" + new SecondPriceVickreyAuction().runAuction(tied)!.cost.toFixed(2));
 
   console.log("\\n[Simulation Completed Successfully]");
 }
@@ -546,6 +585,11 @@ class FrequencyCapper:
             counts = self.user_impressions[user_id]
             counts[campaign_id] = counts.get(campaign_id, 0) + 1
 
+    def reset_daily_counts(self):
+        # Start a new day: every user and campaign pair is eligible again.
+        with self._lock:
+            self.user_impressions.clear()
+
 class AuctionResult:
     def __init__(self, winner: AdCampaign, cost: float):
         self.winner = winner
@@ -560,12 +604,13 @@ class SecondPriceVickreyAuction(AuctionStrategy):
         if not campaigns:
             return None
         if len(campaigns) == 1:
-            return AuctionResult(campaigns[0], 0.01)
+            return AuctionResult(campaigns[0], min(0.01, campaigns[0].bid_amount))
 
         sorted_campaigns = sorted(campaigns, key=lambda c: c.bid_amount, reverse=True)
         winner = sorted_campaigns[0]
         second_bid = sorted_campaigns[1].bid_amount
-        final_cost = second_bid + 0.01
+        # Second price + 1 penny, capped so the winner never pays more than its own bid
+        final_cost = min(second_bid + 0.01, winner.bid_amount)
 
         return AuctionResult(winner, final_cost)
 
@@ -580,6 +625,9 @@ class AdServingEngine:
     def register_campaign(self, campaign: AdCampaign):
         with self._lock:
             self.campaigns.append(campaign)
+
+    def reset_daily_caps(self):
+        self.frequency_capper.reset_daily_counts()
 
     def serve_ad(self, context: UserContext) -> str:
         with self._lock:
@@ -724,6 +772,15 @@ if __name__ == "__main__":
 
     engine.serve_ad(user)
 
+    # Request 5
+    print("\\n--- Ad Request 5 (After daily cap reset) ---")
+    engine.reset_daily_caps()
+    engine.serve_ad(user)
+
+    # Equal bids: the price is capped at the winner's own bid, not bid plus a penny
+    tied = [AdCampaign("C-A", 2.00, 5.00, "a.jpg"), AdCampaign("C-B", 2.00, 5.00, "b.jpg")]
+    print(f"Equal bids price: \${SecondPriceVickreyAuction().run_auction(tied).cost:.2f}")
+
     print("\\n" + "=" * 80)
     print("                        FINAL SYSTEM STATE")
     print("=" * 80)
@@ -757,10 +814,10 @@ export const content: ProblemContent = {
       { pattern: "Specification", where: "Geo and device `TargetingSpecification` classes stack on an `AdCampaign` and every one must pass." },
       { pattern: "Strategy", where: "`AuctionStrategy` isolates `SecondPriceVickreyAuction`, so a first-price model can replace it." },
     ],
-    keyIdea: "Filter campaigns cheapest-first by targeting, frequency cap and remaining budget, then run a second-price auction. The winner pays the runner-up bid plus $0.01, or a reserve floor when only one bidder is left.",
+    keyIdea: "Filter campaigns cheapest-first by targeting, frequency cap and remaining budget, then run a second-price auction. The winner pays the runner-up bid plus $0.01, never more than its own bid, or a reserve floor when only one bidder is left.",
     hazard: "A parallel request drains the winner's budget between selection and charge. `AdCampaign.tryDeductBudget()` does compare-and-set on an `AtomicLong` of micro-cents, and on failure the engine drops that winner and re-auctions.",
     extensions: [
-      "Expire impression counts daily by keying `FrequencyCapper` on user and date.",
+      "Reset impression counts on a schedule by keying `FrequencyCapper` on user and date, instead of calling `resetDailyCaps()` by hand.",
       "Add a first-price `AuctionStrategy` and compare revenue against second price.",
       "Pace each campaign's daily budget evenly across the day instead of spending it early.",
     ],
@@ -779,12 +836,12 @@ export const content: ProblemContent = {
       },
       {
         question: "Frequency capping uses check then record. How can a user see more ads than the cap, and how do you fix it?",
-        answer: "isCapReached and recordImpression are separate steps, so two parallel requests from one user can both pass the check and both be served. FrequencyCapper only guards each map update. I would add one method that increments with merge and compares the new count to the limit, and undoes the count if the budget charge then fails. The other option is a per user lock. Note that dailyCapLimit never resets today, so the key needs a date.",
+        answer: "isCapReached and recordImpression are separate steps, so two parallel requests from one user can both pass the check and both be served. FrequencyCapper only guards each map update. I would add one method that increments with merge and compares the new count to the limit, and undoes the count if the budget charge then fails. The other option is a per user lock. The counts are cleared only when something calls resetDailyCaps, which empties the capper map, so a scheduler must trigger it at day rollover or the key needs a date.",
         level: "staff",
       },
       {
         question: "How do you add a first price auction and what does it change for the tests?",
-        answer: "Implement AuctionStrategy as FirstPriceAuction, where the winner pays its own bid, and pass it into the AdServingEngine constructor. serveAd stays unchanged, which is the point of the strategy seam. Tests build campaigns with fixed bids and compare AuctionResult cost for both strategies. One thing to check is the second price rule, which adds 0.01 to the runner up. With equal bids that makes the winner pay more than its own bid, so a cap at the winner's bid is needed.",
+        answer: "Implement AuctionStrategy as FirstPriceAuction, where the winner pays its own bid, and pass it into the AdServingEngine constructor. serveAd stays unchanged, which is the point of the strategy seam. Tests build campaigns with fixed bids and compare AuctionResult cost for both strategies. Compare against the second price rule, which adds 0.01 to the runner up but takes the smaller of that and the winner's own bid. With equal bids the price therefore equals the bid, never above it.",
         level: "staff",
       },
       {
@@ -817,9 +874,9 @@ export const content: ProblemContent = {
             <h3>Functional Scope (In-Scope)</h3>
             <ul>
               <li><strong>Targeted Ad Matching</strong>: Filter eligible ad campaigns based on user context details (geo, device type, audience segments) using the <em>Specification Pattern</em>. The user context also carries interests, but the shipped specifications only test geo and device.</li>
-              <li><strong>Second-Price Vickrey Auctions</strong>: Run real-time auctions where the winning advertiser pays the second-highest bid plus a $0.01 increment.</li>
+              <li><strong>Second-Price Vickrey Auctions</strong>: Run real-time auctions where the winning advertiser pays the second-highest bid plus a $0.01 increment, capped at its own bid.</li>
               <li><strong>Atomic Budget Deductions</strong>: Manage campaign budgets as whole micro-cents, rounded on entry, so concurrent deductions are compared and subtracted as integers.</li>
-              <li><strong>Frequency Capping Guards</strong>: Limit a campaign to N impressions per user. The counter is cumulative, with no daily reset in this blueprint.</li>
+              <li><strong>Frequency Capping Guards</strong>: Limit a campaign to N impressions per user. The counter is cumulative until <code>resetDailyCaps()</code> is called, and the blueprint has no scheduler that calls it.</li>
             </ul>
           </section>
           <section>
@@ -893,7 +950,8 @@ Ad-Serving Engine  ·  UML Class Diagram
   ·· serveAd builds a UserContext (geo/device/interests) that TargetingSpecifications test
 
   AHA: winner pays the SECOND-highest bid + $0.01 (Vickrey), making honest bidding optimal;
-  budgets in micro-cents + CAS deduction mean an ad is only served after its charge succeeded.
+  price is capped at the winner's own bid; budgets in micro-cents + CAS deduction mean an
+  ad is only served after its charge succeeded.
 
   Legend:   ◆── owns    ──▶ auctions/caps/prices    △── implements interface
 `} />
@@ -932,11 +990,11 @@ Ad-Serving Engine  ·  UML Class Diagram
           <h3>Eligibility Is A Gauntlet Of Cheap Filters</h3>
           <p>Each campaign must clear three gates before it can bid. Its targeting specifications must all be satisfied by the user context, it must not have hit the per-user frequency cap, and it must have budget remaining. These checks are ordered cheapest-first so most campaigns fall out early, leaving only a small eligible set for the auction.</p>
           <h3>Why Second Price Is The Smart Rule</h3>
-          <p>The winner is the highest bidder, but it pays only the second-highest bid plus a penny, not its own bid. The aha moment is that this Vickrey rule makes honest bidding the optimal strategy: because you never pay your own number, there is no incentive to shade your bid downward to avoid overpaying. Advertisers can bid their true value, which makes the whole marketplace more efficient and stable.</p>
+          <p>The winner is the highest bidder, but it pays only the second-highest bid plus a penny, capped at its own bid, which matters when bids tie. The aha moment is that this Vickrey rule makes honest bidding the optimal strategy: because you never pay your own number, there is no incentive to shade your bid downward to avoid overpaying. Advertisers can bid their true value, which makes the whole marketplace more efficient and stable.</p>
           <ol>
             <li>Filter campaigns by targeting, frequency cap, and remaining budget.</li>
             <li>Sort the survivors by bid and take the top as the winner.</li>
-            <li>Charge the second-highest bid plus one cent, or a reserve floor if only one bidder remains.</li>
+            <li>Charge the second-highest bid plus one cent, capped at the winner's own bid, or a reserve floor if only one bidder remains.</li>
             <li>Deduct the price atomically. If a concurrent charge emptied the budget, drop that winner and re-run the auction.</li>
           </ol>
           <h3>Correctness Under Concurrency</h3>
@@ -958,7 +1016,7 @@ Ad-Serving Engine  ·  UML Class Diagram
             <li>Run a second-price auction on the matching campaigns:
               <ol type="a">
                 <li>Identify the highest bidder (the winner) and the second-highest bid.</li>
-                <li>Calculate the price: <code>price = secondBid + 0.01</code>.</li>
+                <li>Calculate the price: <code>price = min(secondBid + 0.01, winnerBid)</code>.</li>
               </ol>
             </li>
             <li>Deduct the calculated price from the winning campaign's budget atomically (CAS in micro-cents). On failure, drop the winner and re-run the auction.</li>

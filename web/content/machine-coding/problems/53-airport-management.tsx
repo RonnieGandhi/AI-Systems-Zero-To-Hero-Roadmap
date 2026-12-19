@@ -80,7 +80,7 @@ class Gate {
         return compatibleTypes.contains(type);
     }
 
-    public boolean hasConflict(long start, long end) {
+    private boolean hasConflict(long start, long end) {
         lock.readLock().lock();
         try {
             for (TimeInterval interval : schedule) {
@@ -94,19 +94,38 @@ class Gate {
         }
     }
 
-    public void bookInterval(long start, long end, String flightNumber) {
+    // The only way to book: check and add happen as one step under the gate write lock.
+    public boolean tryBook(long start, long end, String flightNumber) {
         lock.writeLock().lock();
         try {
+            if (hasConflict(start, end)) return false;
             schedule.add(new TimeInterval(start, end, flightNumber));
+            return true;
         } finally {
             lock.writeLock().unlock();
         }
     }
 
-    public void removeInterval(String flightNumber) {
+    // Package-private: only the service in this package removes bookings.
+    void removeInterval(String flightNumber) {
         lock.writeLock().lock();
         try {
             schedule.removeIf(ti -> ti.flightNumber.equals(flightNumber));
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    // Drops intervals that have ended and returns their flight numbers.
+    List<String> removeEndedBefore(long now) {
+        lock.writeLock().lock();
+        try {
+            List<String> ended = new ArrayList<>();
+            for (TimeInterval ti : schedule) {
+                if (ti.end <= now) ended.add(ti.flightNumber);
+            }
+            schedule.removeIf(ti -> ti.end <= now);
+            return ended;
         } finally {
             lock.writeLock().unlock();
         }
@@ -143,8 +162,7 @@ class GateAssignmentService {
             long occupationEnd = flight.getActualEndTime() + turnaroundBuffer;
 
             for (Gate gate : gates) {
-                if (gate.isCompatible(flight.getAircraftType()) && !gate.hasConflict(occupationStart, occupationEnd)) {
-                    gate.bookInterval(occupationStart, occupationEnd, flight.getFlightNumber());
+                if (gate.isCompatible(flight.getAircraftType()) && gate.tryBook(occupationStart, occupationEnd, flight.getFlightNumber())) {
                     flightToGateMap.put(flight.getFlightNumber(), gate);
                     return gate;
                 }
@@ -171,8 +189,7 @@ class GateAssignmentService {
             long newEnd = flight.getActualEndTime() + turnaroundBuffer;
 
             // Attempt to keep same gate if conflict free, otherwise migrates
-            if (!gate.hasConflict(newStart, newEnd)) {
-                gate.bookInterval(newStart, newEnd, flight.getFlightNumber());
+            if (gate.tryBook(newStart, newEnd, flight.getFlightNumber())) {
                 System.out.println("[ATC] Delayed Flight " + flight.getFlightNumber() + " kept original Gate " + gate.getId());
             } else {
                 System.out.println("[ATC] Delayed Flight " + flight.getFlightNumber() + " conflicted with Gate " + gate.getId() + ". Reassigning...");
@@ -183,11 +200,28 @@ class GateAssignmentService {
                 } catch (IllegalStateException e) {
                     // No gate fits the delayed window: undo the delay and restore the original booking
                     flight.addDelay(-delayMillis);
-                    gate.bookInterval(flight.getActualStartTime(), flight.getActualEndTime() + turnaroundBuffer, flight.getFlightNumber());
+                    gate.tryBook(flight.getActualStartTime(), flight.getActualEndTime() + turnaroundBuffer, flight.getFlightNumber());
                     flightToGateMap.put(flight.getFlightNumber(), gate);
                     throw e;
                 }
             }
+        } finally {
+            rwLock.writeLock().unlock();
+        }
+    }
+
+    // Drops finished bookings so schedules and the flight map do not grow forever.
+    public int purgeFinished(long now) {
+        rwLock.writeLock().lock();
+        try {
+            int removed = 0;
+            for (Gate gate : gates) {
+                for (String flightNumber : gate.removeEndedBefore(now)) {
+                    flightToGateMap.remove(flightNumber);
+                    removed++;
+                }
+            }
+            return removed;
         } finally {
             rwLock.writeLock().unlock();
         }
@@ -239,6 +273,10 @@ public class Main {
         } catch (Exception e) {
             System.out.println("Delay handling failed: " + e.getMessage());
         }
+
+        System.out.println("\\n=== 3. PURGING FINISHED FLIGHTS ===");
+        int purged = gas.purgeFinished(now + 10 * hour);
+        System.out.println("Purged finished flights: " + purged + ", G1 intervals left: " + g1.getSchedule().size());
     }
 }
 `;
@@ -293,7 +331,7 @@ export class Gate {
     return this.compatibleTypes.has(type);
   }
 
-  public hasConflict(start: number, end: number): boolean {
+  private hasConflict(start: number, end: number): boolean {
     for (const interval of this.schedule) {
       if (Math.max(interval.start, start) < Math.min(interval.end, end)) {
         return true;
@@ -302,12 +340,22 @@ export class Gate {
     return false;
   }
 
-  public bookInterval(start: number, end: number, flightNumber: string): void {
+  // The only way to book: check and add happen as one step.
+  public tryBook(start: number, end: number, flightNumber: string): boolean {
+    if (this.hasConflict(start, end)) return false;
     this.schedule.push(new TimeInterval(start, end, flightNumber));
+    return true;
   }
 
   public removeInterval(flightNumber: string): void {
     this.schedule = this.schedule.filter(ti => ti.flightNumber !== flightNumber);
+  }
+
+  // Drops intervals that have ended and returns their flight numbers.
+  public removeEndedBefore(now: number): string[] {
+    const ended = this.schedule.filter(ti => ti.end <= now).map(ti => ti.flightNumber);
+    this.schedule = this.schedule.filter(ti => ti.end > now);
+    return ended;
   }
 
   public getSchedule(): TimeInterval[] {
@@ -328,8 +376,7 @@ export class GateAssignmentService {
     const occupationEnd = flight.getActualEndTime() + turnaroundBuffer;
 
     for (const gate of this.gates) {
-      if (gate.isCompatible(flight.aircraftType) && !gate.hasConflict(occupationStart, occupationEnd)) {
-        gate.bookInterval(occupationStart, occupationEnd, flight.flightNumber);
+      if (gate.isCompatible(flight.aircraftType) && gate.tryBook(occupationStart, occupationEnd, flight.flightNumber)) {
         this.flightToGateMap.set(flight.flightNumber, gate);
         return gate;
       }
@@ -349,8 +396,7 @@ export class GateAssignmentService {
     const newStart = flight.getActualStartTime();
     const newEnd = flight.getActualEndTime() + turnaroundBuffer;
 
-    if (!gate.hasConflict(newStart, newEnd)) {
-      gate.bookInterval(newStart, newEnd, flight.flightNumber);
+    if (gate.tryBook(newStart, newEnd, flight.flightNumber)) {
       return gate;
     } else {
       this.flightToGateMap.delete(flight.flightNumber);
@@ -359,11 +405,23 @@ export class GateAssignmentService {
       } catch (e) {
         // No gate fits the delayed window: undo the delay and restore the original booking
         flight.addDelay(-delayMillis);
-        gate.bookInterval(flight.getActualStartTime(), flight.getActualEndTime() + turnaroundBuffer, flight.flightNumber);
+        gate.tryBook(flight.getActualStartTime(), flight.getActualEndTime() + turnaroundBuffer, flight.flightNumber);
         this.flightToGateMap.set(flight.flightNumber, gate);
         throw e;
       }
     }
+  }
+
+  // Drops finished bookings so schedules and the flight map do not grow forever.
+  public purgeFinished(now: number): number {
+    let removed = 0;
+    for (const gate of this.gates) {
+      for (const flightNumber of gate.removeEndedBefore(now)) {
+        this.flightToGateMap.delete(flightNumber);
+        removed++;
+      }
+    }
+    return removed;
   }
 
   public getAssignedGate(flightNumber: string): Gate | undefined {
@@ -384,6 +442,9 @@ export class Main {
 
     const assigned = service.assignGate(f1, 900000);
     console.log(\`Flight AA101 assigned to Gate \${assigned.id}\`);
+
+    const purged = service.purgeFinished(now + 10 * 3600000);
+    console.log(\`Purged finished flights: \${purged}, G1 intervals left: \${g1.getSchedule().length}\`);
   }
 }
 
@@ -435,17 +496,27 @@ class Gate:
     def is_compatible(self, aircraft_type: AircraftType) -> bool:
         return aircraft_type in self.compatible_types
 
-    def has_conflict(self, start: int, end: int) -> bool:
+    def _has_conflict(self, start: int, end: int) -> bool:
         for interval in self.schedule:
             if max(interval.start, start) < min(interval.end, end):
                 return True
         return False
 
-    def book_interval(self, start: int, end: int, flight_number: str):
+    def try_book(self, start: int, end: int, flight_number: str) -> bool:
+        # The only way to book: check and add happen as one step.
+        if self._has_conflict(start, end):
+            return False
         self.schedule.append(TimeInterval(start, end, flight_number))
+        return True
 
     def remove_interval(self, flight_number: str):
         self.schedule = [ti for ti in self.schedule if ti.flight_number != flight_number]
+
+    def remove_ended_before(self, now: int) -> List[str]:
+        # Drops intervals that have ended and returns their flight numbers.
+        ended = [ti.flight_number for ti in self.schedule if ti.end <= now]
+        self.schedule = [ti for ti in self.schedule if ti.end > now]
+        return ended
 
     def get_schedule(self) -> List[TimeInterval]:
         return list(self.schedule)
@@ -466,8 +537,7 @@ class GateAssignmentService:
             occupation_end = flight.get_actual_end_time() + turnaround_buffer
 
             for gate in self.gates:
-                if gate.is_compatible(flight.aircraft_type) and not gate.has_conflict(occupation_start, occupation_end):
-                    gate.book_interval(occupation_start, occupation_end, flight.flight_number)
+                if gate.is_compatible(flight.aircraft_type) and gate.try_book(occupation_start, occupation_end, flight.flight_number):
                     self.flight_to_gate_map[flight.flight_number] = gate
                     return gate
 
@@ -485,8 +555,7 @@ class GateAssignmentService:
             new_start = flight.get_actual_start_time()
             new_end = flight.get_actual_end_time() + turnaround_buffer
 
-            if not gate.has_conflict(new_start, new_end):
-                gate.book_interval(new_start, new_end, flight.flight_number)
+            if gate.try_book(new_start, new_end, flight.flight_number):
                 return gate
             else:
                 del self.flight_to_gate_map[flight.flight_number]
@@ -495,9 +564,19 @@ class GateAssignmentService:
                 except ValueError:
                     # No gate fits the delayed window: undo the delay and restore the original booking
                     flight.add_delay(-delay_millis)
-                    gate.book_interval(flight.get_actual_start_time(), flight.get_actual_end_time() + turnaround_buffer, flight.flight_number)
+                    gate.try_book(flight.get_actual_start_time(), flight.get_actual_end_time() + turnaround_buffer, flight.flight_number)
                     self.flight_to_gate_map[flight.flight_number] = gate
                     raise
+
+    def purge_finished(self, now: int) -> int:
+        # Drops finished bookings so schedules and the flight map do not grow forever.
+        with self.lock:
+            removed = 0
+            for gate in self.gates:
+                for flight_number in gate.remove_ended_before(now):
+                    self.flight_to_gate_map.pop(flight_number, None)
+                    removed += 1
+            return removed
 
     def get_assigned_gate(self, flight_number: str) -> Gate:
         with self.lock:
@@ -512,6 +591,9 @@ if __name__ == '__main__':
     f1 = Flight("AA101", AircraftType.LARGE, int(time.time()*1000), 3600000)
     gate = service.assign_gate(f1, 900000)
     print(f"Flight AA101 assigned to Gate: {gate.id}")
+
+    purged = service.purge_finished(int(time.time()*1000) + 10 * 3600000)
+    print(f"Purged finished flights: {purged}, G1 intervals left: {len(g1.get_schedule())}")
 `;
 
 export const content: ProblemContent = {
@@ -541,12 +623,12 @@ export const content: ProblemContent = {
     probes: [
       {
         question: "We now also need baggage belts. What do you reuse and what do you touch?",
-        answer: "The TimeInterval booking and the overlap test inside Gate.hasConflict are the reusable part. I would pull them into a small TimedResource base class, make Gate and a new BaggageBelt extend it, and add a second service next to GateAssignmentService. A belt has no AircraftType rule, so isCompatible stays on Gate only. The cost is two services and a question of whether a flight booking both must succeed together, which needs one outer lock or a rollback.",
+        answer: "The TimeInterval booking and the overlap test behind Gate.tryBook are the reusable part. I would pull them into a small TimedResource base class, make Gate and a new BaggageBelt extend it, and add a second service next to GateAssignmentService. A belt has no AircraftType rule, so isCompatible stays on Gate only. The cost is two services and a question of whether a flight booking both must succeed together, which needs one outer lock or a rollback.",
         level: "senior",
       },
       {
-        question: "Why does assignGate take a service level write lock when Gate already has its own read write lock?",
-        answer: "The gate lock only makes each call safe, but assignGate does a check then a book across two calls, hasConflict then bookInterval. Two threads could both pass the check and book the same window. The service write lock makes that pair atomic, and the gate lock then protects readers such as getSchedule. The cost is that all assignments serialize, even for different gates, which is fine for one airport but not for heavy contention.",
+        question: "Gate.tryBook is already atomic. Why does assignGate still take a service level write lock?",
+        answer: "tryBook checks and books under the gate write lock, so one gate can never double book a window. But handleFlightDelay is a longer sequence: remove the old interval, change the delay, try the same gate, then migrate or roll back. Another thread must not see the half done state, so the service write lock covers the whole sequence. The cost is that all assignments serialize, even for different gates, which is fine for one airport but not for heavy contention.",
         level: "senior",
       },
       {
@@ -561,7 +643,7 @@ export const content: ProblemContent = {
       },
       {
         question: "The airport has 200 gates and thousands of intervals per day. What breaks first?",
-        answer: "Gate.hasConflict scans every TimeInterval in the schedule list, and assignGate tries each gate in turn, so one assignment is gates times intervals while holding the single write lock. Also nothing removes finished intervals, so the list only grows. I would keep each schedule sorted and binary search by start, drop intervals that ended, and shard the service lock per terminal. The cost is more complex insertion and a cross terminal flight rule.",
+        answer: "Gate.hasConflict scans every TimeInterval in the schedule list, and assignGate tries each gate in turn, so one assignment is gates times intervals while holding the single write lock. Finished intervals are removed only when something calls purgeFinished, so a deployment needs a periodic caller or the lists still grow. I would keep each schedule sorted and binary search by start, run the purge on a timer, and shard the service lock per terminal. The cost is more complex insertion and a cross terminal flight rule.",
         level: "staff",
       },
       {
@@ -571,7 +653,7 @@ export const content: ProblemContent = {
       },
       {
         question: "Why track intervals on each Gate instead of keeping one global booking table in the service?",
-        answer: "With the intervals inside Gate, the overlap rule and its lock live next to the data, and GateAssignmentService only chooses among gates. A global table would force every gate query through one structure and mix compatibility with time. The tradeoff is that Gate.bookInterval and hasConflict are public, so any caller can skip the service lock and break the check then book guarantee. Making them package private would close that gap.",
+        answer: "With the intervals inside Gate, the overlap rule and its lock live next to the data, and GateAssignmentService only chooses among gates. A global table would force every gate query through one structure and mix compatibility with time. hasConflict is now private and the only way to book is Gate.tryBook, which checks and adds under the gate lock, so no caller can split the check from the booking. removeInterval is package private in Java. The tradeoff is that TypeScript and Python cannot enforce package access, so there it is convention only.",
         level: "staff",
       },
     ],
@@ -624,6 +706,7 @@ Airport Management System  ·  UML Class Diagram
                         ├────────────────────────────────────────────────────────────────┤
                         │ + assignGate(flight, buffer): Gate  «first compatible + free»  │
                         │ + handleFlightDelay(flight, delay, buffer)  «AHA reassign»     │
+                        │ + purgeFinished(now): int                                      │
                         └────────────────────────────────┬───────────────────────────────┘
                                                          │
                              ┌───────────────────────────┴────────────────────────────┐
@@ -638,8 +721,9 @@ Airport Management System  ·  UML Class Diagram
   │ - lock: ReentrantReadWriteLock                      │        ├─────────────────────────────────────────┤
   ├─────────────────────────────────────────────────────┤        │ + addDelay(ms)                          │
   │ + isCompatible(type): boolean                       │        │ + getActualStart/EndTime()              │
-  │ + hasConflict(start, end): boolean  «overlap test»  │        └─────────────────────────────────────────┘
-  │ + bookInterval(..)  + removeInterval(..)            │
+  │ + tryBook(start, end, f): boolean  «check + add»    │        └─────────────────────────────────────────┘
+  │ + removeInterval(..)  + removeEndedBefore(now)      │
+  │ - hasConflict(start, end)  «overlap test»           │
   └──────────────────────────┬──────────────────────────┘
                              │
                              │ books
@@ -726,8 +810,8 @@ Airport Management System  ·  UML Class Diagram
         <div className="stack-md">
           <p>The main risk is two flights taking the same gate window, or a delayed flight losing its slot to another thread mid-move.</p>
           <ul>
-            <li><strong>Service lock</strong>: <code>assignGate()</code> and <code>handleFlightDelay()</code> run under one write lock, so the conflict check and the booking are a single atomic step. The lock is re-entrant, which lets a delay call <code>assignGate()</code> when it migrates a flight.</li>
-            <li><strong>Gate lock</strong>: Each <code>Gate</code> guards its schedule with its own read-write lock, so overlap checks share a read lock and bookings or removals take a write lock.</li>
+            <li><strong>Service lock</strong>: <code>assignGate()</code> and <code>handleFlightDelay()</code> run under one write lock, so a whole assignment or delay, including a migration or rollback, is one atomic step. The lock is re-entrant, which lets a delay call <code>assignGate()</code> when it migrates a flight.</li>
+            <li><strong>Gate lock</strong>: Each <code>Gate</code> guards its schedule with its own read-write lock, so <code>tryBook()</code> checks the overlap and adds the booking under one write lock. <code>hasConflict()</code> is private, so no caller can split the check from the booking. Finished bookings are dropped by <code>purgeFinished(now)</code>.</li>
             <li><strong>Delay state</strong>: <code>Flight</code> methods that touch the delay are synchronized so every thread sees the latest value.</li>
             <li><strong>Other languages</strong>: Python wraps every service method in one re-entrant lock and keeps no lock inside <code>Gate</code>. The TypeScript blueprint has no locks because a single event loop runs each method to completion.</li>
           </ul>

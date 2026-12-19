@@ -108,7 +108,11 @@ class PasteService {
                 if (existingPaste != null && !existingPaste.isExpired(now) 
                     && Objects.equals(existingPaste.getCreatorId(), creatorId) 
                     && existingPaste.getVisibility() == visibility) {
-                    return existingPaste.getShortKey(); // Reuse key
+                    // Reuse the key, but the repeat paste restarts the clock with the TTL it asked for
+                    Paste refreshed = new Paste(existingPaste.getId(), existingPaste.getShortKey(), content, creatorId,
+                        expiryTimeMs, visibility, existingPaste.getCreationTimeMs());
+                    pasteStore.put(existingPaste.getShortKey(), refreshed);
+                    return existingPaste.getShortKey();
                 }
             }
 
@@ -126,8 +130,18 @@ class PasteService {
         }
     }
 
+    // PRIVATE pastes are readable only by their creator
+    public Paste getPaste(String shortKey, String requesterId) {
+        Paste paste = lookupLive(shortKey);
+        if (paste != null && paste.getVisibility() == Visibility.PRIVATE
+            && paste.getCreatorId() != null && !paste.getCreatorId().equals(requesterId)) {
+            throw new IllegalStateException("This paste is private.");
+        }
+        return paste;
+    }
+
     // Lazy Expiry check on read
-    public Paste getPaste(String shortKey) {
+    private Paste lookupLive(String shortKey) {
         long now = System.currentTimeMillis();
         
         rwLock.readLock().lock();
@@ -229,21 +243,32 @@ public class Main {
         System.out.println("Created paste 1. Short key: " + key1);
         
         // 2. Fetch paste 1
-        Paste p1 = pasteService.getPaste(key1);
+        Paste p1 = pasteService.getPaste(key1, "alice");
         System.out.println("Fetched paste 1: '" + p1.getContent() + "' [Creator: " + p1.getCreatorId() + "]");
         
         // 3. Deduplication Check
         String key2 = pasteService.createPaste("Hello World from Java Blueprint!", "alice", -1, Visibility.PUBLIC);
         System.out.println("Created duplicate paste. Reused key: " + key2 + " (Matches key1: " + key1.equals(key2) + ")");
         
+        // 3b. Dedup with a changed TTL: same key, but the new expiry wins
+        String key4 = pasteService.createPaste("Refreshable text", "alice", 60, Visibility.PUBLIC);
+        String key5 = pasteService.createPaste("Refreshable text", "alice", -1, Visibility.PUBLIC);
+        System.out.println("Repeat paste with changed TTL reused key: " + key4.equals(key5)
+            + ", expiry now: " + (pasteService.getPaste(key5, "alice").getExpiryTimeMs() == -1 ? "never" : "set"));
+
         // 4. Temporary paste with short TTL (1 second)
         String key3 = pasteService.createPaste("Highly confidential ephemeral credentials", "bob", 1, Visibility.PRIVATE);
         System.out.println("Created TTL paste with key: " + key3);
-        System.out.println("Immediate fetch: " + (pasteService.getPaste(key3) != null ? "Found" : "Expired"));
+        System.out.println("Immediate fetch: " + (pasteService.getPaste(key3, "bob") != null ? "Found" : "Expired"));
+        try {
+            pasteService.getPaste(key3, "alice");
+        } catch (IllegalStateException e) {
+            System.out.println("Read by another user rejected: " + e.getMessage());
+        }
         
         System.out.println("Sleeping for 1.2 seconds to allow TTL expiration...");
         Thread.sleep(1200);
-        System.out.println("Post-sleep fetch: " + (pasteService.getPaste(key3) != null ? "Found" : "Expired/Not Found"));
+        System.out.println("Post-sleep fetch: " + (pasteService.getPaste(key3, "bob") != null ? "Found" : "Expired/Not Found"));
         
         // 5. Delete authorization test
         try {
@@ -254,7 +279,7 @@ public class Main {
         }
         
         pasteService.deletePaste(key1, "alice");
-        System.out.println("Alice's paste deleted successfully. Try fetching: " + (pasteService.getPaste(key1) != null ? "Found" : "Not Found"));
+        System.out.println("Alice's paste deleted successfully. Try fetching: " + (pasteService.getPaste(key1, "alice") != null ? "Found" : "Not Found"));
         
         // 6. High concurrency simulation
         System.out.println("Spawning concurrent threads to write pastes simultaneously...");
@@ -372,6 +397,8 @@ export class PasteService {
         const existing = this.pasteStore.get(existingKey);
         const isStillValid = existing && (existing.expiryTimeMs === -1 || existing.expiryTimeMs > now);
         if (isStillValid && existing.creatorId === creatorId && existing.visibility === visibility) {
+          // Reuse the key, but the repeat paste restarts the clock with the TTL it asked for
+          this.pasteStore.set(existing.shortKey, { ...existing, expiryTimeMs });
           return existing.shortKey;
         }
       }
@@ -397,7 +424,16 @@ export class PasteService {
     }
   }
 
-  public async getPaste(shortKey: string): Promise<Paste | null> {
+  // PRIVATE pastes are readable only by their creator
+  public async getPaste(shortKey: string, requesterId: string | null): Promise<Paste | null> {
+    const paste = await this.lookupLive(shortKey);
+    if (paste && paste.visibility === Visibility.PRIVATE && paste.creatorId !== null && paste.creatorId !== requesterId) {
+      throw new Error("This paste is private.");
+    }
+    return paste;
+  }
+
+  private async lookupLive(shortKey: string): Promise<Paste | null> {
     const release = await this.mutex.acquire();
     try {
       const paste = this.pasteStore.get(shortKey);
@@ -481,22 +517,33 @@ async function runDemo() {
   console.log(\`Created paste 1. Short key: \${key1}\`);
 
   // 2. Fetch paste 1
-  const p1 = await pasteService.getPaste(key1);
+  const p1 = await pasteService.getPaste(key1, "alice");
   console.log(\`Fetched paste 1: '\${p1?.content}' [Visibility: \${p1?.visibility}]\`);
 
   // 3. Deduplication Check
   const key2 = await pasteService.createPaste("Hello from TypeScript!", "alice", -1, Visibility.PUBLIC);
   console.log(\`Created duplicate paste. Reused key: \${key2} (Matches key1: \${key1 === key2})\`);
 
+  // 3b. Dedup with a changed TTL: same key, but the new expiry wins
+  const key4 = await pasteService.createPaste("Refreshable text", "alice", 60, Visibility.PUBLIC);
+  const key5 = await pasteService.createPaste("Refreshable text", "alice", -1, Visibility.PUBLIC);
+  const refreshed = await pasteService.getPaste(key5, "alice");
+  console.log(\`Repeat paste with changed TTL reused key: \${key4 === key5}, expiry now: \${refreshed?.expiryTimeMs === -1 ? "never" : "set"}\`);
+
   // 4. Temporary paste with 1-second TTL
   const key3 = await pasteService.createPaste("Secret TS credentials", "bob", 1, Visibility.PRIVATE);
   console.log(\`Created TTL paste with key: \${key3}\`);
-  console.log(\`Immediate fetch: \${(await pasteService.getPaste(key3)) ? "Found" : "Expired/Not Found"}\`);
+  console.log(\`Immediate fetch: \${(await pasteService.getPaste(key3, "bob")) ? "Found" : "Expired/Not Found"}\`);
+  try {
+    await pasteService.getPaste(key3, "alice");
+  } catch (e: any) {
+    console.log(\`Read by another user rejected: \${e.message}\`);
+  }
 
   console.log("Sleeping for 1.2 seconds to allow paste expiration...");
   await new Promise((resolve) => setTimeout(resolve, 1200));
 
-  console.log(\`Post-sleep fetch: \${(await pasteService.getPaste(key3)) ? "Found" : "Expired/Not Found"}\`);
+  console.log(\`Post-sleep fetch: \${(await pasteService.getPaste(key3, "bob")) ? "Found" : "Expired/Not Found"}\`);
 
   // 5. Delete authorization test
   try {
@@ -507,7 +554,7 @@ async function runDemo() {
   }
 
   await pasteService.deletePaste(key1, "alice");
-  console.log(\`Alice's paste deleted successfully. Try fetching: \${(await pasteService.getPaste(key1)) ? "Found" : "Not Found"}\`);
+  console.log(\`Alice's paste deleted successfully. Try fetching: \${(await pasteService.getPaste(key1, "alice")) ? "Found" : "Not Found"}\`);
 
   pasteService.shutdown();
   console.log("=== END OF TS DEMO ===");
@@ -587,6 +634,8 @@ class PasteService:
                 existing_paste = self.paste_store.get(existing_key)
                 if existing_paste and not existing_paste.is_expired(now_ms):
                     if existing_paste.creator_id == creator_id and existing_paste.visibility == visibility:
+                        # Reuse the key, but the repeat paste restarts the clock with the TTL it asked for
+                        existing_paste.expiry_time_ms = expiry_time_ms
                         return existing_paste.short_key
 
             self.global_id_counter += 1
@@ -598,7 +647,15 @@ class PasteService:
 
             return short_key
 
-    def get_paste(self, short_key: str) -> Optional[Paste]:
+    def get_paste(self, short_key: str, requester_id: Optional[str]) -> Optional[Paste]:
+        # PRIVATE pastes are readable only by their creator
+        paste = self._lookup_live(short_key)
+        if (paste and paste.visibility == Visibility.PRIVATE
+                and paste.creator_id is not None and paste.creator_id != requester_id):
+            raise ValueError("This paste is private.")
+        return paste
+
+    def _lookup_live(self, short_key: str) -> Optional[Paste]:
         with self.lock:
             paste = self.paste_store.get(short_key)
             if not paste:
@@ -646,22 +703,32 @@ if __name__ == '__main__':
     print(f"Created paste 1. Short key: {k1}")
 
     # 2. Fetch paste 1
-    p1 = service.get_paste(k1)
+    p1 = service.get_paste(k1, "alice")
     print(f"Fetched paste 1: '{p1.content}' [Visibility: {p1.visibility.value}]")
 
     # 3. Deduplication Check
     k2 = service.create_paste("Hello from Python!", "alice", -1, Visibility.PUBLIC)
     print(f"Created duplicate paste. Reused key: {k2} (Matches k1: {k1 == k2})")
 
+    # 3b. Dedup with a changed TTL: same key, but the new expiry wins
+    k4 = service.create_paste("Refreshable text", "alice", 60, Visibility.PUBLIC)
+    k5 = service.create_paste("Refreshable text", "alice", -1, Visibility.PUBLIC)
+    expiry_now = "never" if service.get_paste(k5, "alice").expiry_time_ms == -1 else "set"
+    print(f"Repeat paste with changed TTL reused key: {str(k4 == k5).lower()}, expiry now: {expiry_now}")
+
     # 4. Temporary paste with 1-second TTL
     k3 = service.create_paste("Confidential Python configuration", "bob", 1, Visibility.PRIVATE)
     print(f"Created TTL paste with key: {k3}")
-    print(f"Immediate fetch: {'Found' if service.get_paste(k3) else 'Expired/Not Found'}")
+    print(f"Immediate fetch: {'Found' if service.get_paste(k3, 'bob') else 'Expired/Not Found'}")
+    try:
+        service.get_paste(k3, "alice")
+    except ValueError as e:
+        print(f"Read by another user rejected: {e}")
 
     print("Sleeping for 1.2 seconds to allow paste expiration...")
     time.sleep(1.2)
 
-    print(f"Post-sleep fetch: {'Found' if service.get_paste(k3) else 'Expired/Not Found'}")
+    print(f"Post-sleep fetch: {'Found' if service.get_paste(k3, 'bob') else 'Expired/Not Found'}")
 
     # 5. Delete authorization test
     try:
@@ -671,7 +738,7 @@ if __name__ == '__main__':
         print(f"Deletion failed as expected: {e}")
 
     service.delete_paste(k1, "alice")
-    print(f"Alice's paste deleted successfully. Try fetching: {'Found' if service.get_paste(k1) else 'Not Found'}")
+    print(f"Alice's paste deleted successfully. Try fetching: {'Found' if service.get_paste(k1, 'alice') else 'Not Found'}")
 
     # 6. Concurrency simulation
     print("Simulating concurrent edits using Python threads...")
@@ -730,13 +797,13 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "A user pastes the same text twice with different TTLs. What does the second call return?",
-        answer: "The dedup branch only compares creator, visibility and that the old paste is not expired, so it returns the existing short key and the new ttlSeconds is ignored. A one hour request can come back with a key that expires in a minute, or never. I would include the expiry in the dedup condition, or skip reuse when the requested ttl differs. Also contentHashToKey holds one key per hash, so two creators with equal text overwrite each other's entry.",
+        question: "A user pastes the same text twice with different TTLs. What does the second call return, and what is the trade off?",
+        answer: "The dedup branch still reuses the existing short key when creator and visibility match and the old paste is live, but it now replaces the stored Paste with a copy that carries the new expiryTimeMs. So a repeat paste restarts the clock with the TTL it asked for, including never. The trade off is that anyone holding the key sees its lifetime change. Also contentHashToKey holds one key per hash, so two creators with equal text overwrite each other's entry.",
         level: "senior",
       },
       {
         question: "Keys come from a counter, so they are sequential. What is the risk and how do you change it?",
-        answer: "Anyone can walk the key space and read UNLISTED pastes, and getPaste does not even take a requester, so PRIVATE is stored on Paste but never enforced. I would pass a requesterId into getPaste and check visibility against creatorId. To hide the order I would scramble the id before Base62Encoder.encode with a bijection modulo 62 to the seventh power, which keeps uniqueness without a collision retry. Random keys with a retry loop are the simpler alternative.",
+        answer: "getPaste now takes a requesterId and throws when the paste is PRIVATE and the creatorId differs, so PRIVATE is enforced on read. UNLISTED still has no check, so anyone who can walk the key space can read it. To hide the order I would scramble the id before Base62Encoder.encode with a bijection modulo 62 to the seventh power, which keeps uniqueness without a collision retry. Random keys with a retry loop are the simpler alternative.",
         level: "staff",
       },
       {
@@ -771,7 +838,7 @@ export const content: ProblemContent = {
               <li><strong>Monotonic Base62 Shortening Key Engine</strong>: Translates unique numeric IDs to a 7-character alphanumeric string.</li>
               <li><strong>Dynamic TTL & Expiry Controller</strong>: Ensures expiration limits are fully validated on read operations, rejecting accesses to out-of-date pastes.</li>
               <li><strong>Content Hash Deduplicator</strong>: Evaluates identical raw pastes dynamically using SHA-256 to reuse short keys.</li>
-              <li><strong>Visibility Configurations</strong>: Restricts permissions cleanly across Public, Private, and Unlisted access lists.</li>
+              <li><strong>Visibility Configurations</strong>: Reads of a Private paste are limited to its creator, and Public and Unlisted pastes are open to anyone holding the key.</li>
             </ul>
           </section>
           <section>
@@ -805,7 +872,7 @@ Pastebin (LLD)  ·  UML Class Diagram
   │ - sweeperExecutor: ScheduledExecutorService             │
   ├─────────────────────────────────────────────────────────┤
   │ + createPaste(content, creator, ttl, vis)  «AHA dedup»  │
-  │ + getPaste(key)  «AHA lazy evict»                       │
+  │ + getPaste(key, requester)  «AHA lazy evict»            │
   │ + purgeExpiredPastes()  «sweeper»                       │
   └──────────────────┬──────────────────────────────────────┘
                      │
@@ -863,7 +930,7 @@ Pastebin (LLD)  ·  UML Class Diagram
           <h3>Base62 Turns A Counter Into A Short URL</h3>
           <p>A monotonic counter guarantees uniqueness but a raw number is long and ugly in a URL. Base62 re-expresses that number in sixty-two URL-safe characters, so a billion-scale id collapses to roughly seven characters. The aha moment is that encoding is reversible and collision-free by construction: because each id is unique, its Base62 string is unique, so no lookup or retry loop is ever needed to find a free key.</p>
           <h3>Deduplication By Content Hash</h3>
-          <p>Identical pastes are common, so the service hashes content with SHA-256 and keeps a map from hash to existing key. A new paste that hashes to an existing, still-valid entry with the same creator and visibility simply returns the old key instead of storing a duplicate. The hash collapses an expensive full-text comparison into a constant-time map lookup.</p>
+          <p>Identical pastes are common, so the service hashes content with SHA-256 and keeps a map from hash to existing key. A new paste that hashes to an existing, still-valid entry with the same creator and visibility returns the old key instead of storing a duplicate, and refreshes that paste&rsquo;s expiry to the TTL of the new request. The hash collapses an expensive full-text comparison into a constant-time map lookup.</p>
           <h3>Lazy Plus Sweeper Expiry</h3>
           <p>Expiry uses two mechanisms that cover each other. On every read the service checks the time to live and evicts the entry if it has expired, so a stale paste is never served even for a moment. But lazy eviction alone leaves never-read expired pastes lingering forever, so a background sweeper periodically purges them to reclaim memory. Together they give both correctness on the read path and bounded storage over time.</p>
           <ol>
@@ -886,7 +953,7 @@ Pastebin (LLD)  ·  UML Class Diagram
             <li><strong>Deduplicating Paste Creation</strong>:
               <ol type="a">
                 <li>Acquire the raw content and compute its unique SHA-256 cryptographic check-sum hash.</li>
-                <li>Verify if a non-expired paste with the same hash, creator, and visibility already exists. If yes, return the existing key.</li>
+                <li>Verify if a non-expired paste with the same hash, creator, and visibility already exists. If yes, set its expiry from the new TTL and return the existing key.</li>
                 <li>Otherwise, increment the global numeric generator counter and convert it into a 7-character Base62 key.</li>
                 <li>Create and store a new Paste object in the database.</li>
               </ol>
@@ -896,6 +963,7 @@ Pastebin (LLD)  ·  UML Class Diagram
                 <li>Query paste store by the requested short key.</li>
                 <li>Evaluate if a TTL is active and check if the current system timestamp exceeds the allowed lifetime limit.</li>
                 <li>If expired, delete the record immediately (Lazy Eviction) and return null to the reader.</li>
+                <li>If the paste is Private and the requester is not its creator, reject the read.</li>
               </ol>
             </li>
           </ol>

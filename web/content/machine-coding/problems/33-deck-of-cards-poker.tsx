@@ -70,7 +70,11 @@ class Deck {
     }
 
     public synchronized void shuffle() {
-        Random rand = new Random();
+        shuffle(new Random());
+    }
+
+    // Accepting the Random lets a test pass new Random(seed) and replay the same shuffle
+    public synchronized void shuffle(Random rand) {
         for (int i = cards.size() - 1; i > 0; i--) {
             int j = rand.nextInt(i + 1);
             Card temp = cards.get(i);
@@ -97,6 +101,12 @@ class PokerHand implements Comparable<PokerHand> {
 
     public PokerHand(List<Card> cards) {
         if (cards.size() != 5) throw new IllegalArgumentException("Must have exactly 5 cards.");
+        Set<String> seen = new HashSet<>();
+        for (Card c : cards) {
+            if (!seen.add(c.getRank() + "-" + c.getSuit())) {
+                throw new IllegalArgumentException("Duplicate card: " + c);
+            }
+        }
         this.cards = new ArrayList<>(cards);
         Collections.sort(this.cards);
         evaluate();
@@ -195,6 +205,22 @@ public class Main {
         Deck deck = new Deck();
         deck.shuffle();
 
+        Deck seededA = new Deck();
+        Deck seededB = new Deck();
+        seededA.shuffle(new Random(42));
+        seededB.shuffle(new Random(42));
+        System.out.println("Seeded shuffles match: " + seededA.deal(5).toString().equals(seededB.deal(5).toString()));
+
+        try {
+            new PokerHand(Arrays.asList(
+                    new Card(Rank.ACE, Suit.HEARTS), new Card(Rank.ACE, Suit.HEARTS),
+                    new Card(Rank.QUEEN, Suit.HEARTS), new Card(Rank.JACK, Suit.HEARTS),
+                    new Card(Rank.TEN, Suit.HEARTS)));
+            System.out.println("Duplicate card rejected: false");
+        } catch (IllegalArgumentException e) {
+            System.out.println("Duplicate card rejected: true");
+        }
+
         List<Card> player1Cards = Arrays.asList(
                 new Card(Rank.ACE, Suit.HEARTS), new Card(Rank.KING, Suit.HEARTS),
                 new Card(Rank.QUEEN, Suit.HEARTS), new Card(Rank.JACK, Suit.HEARTS),
@@ -259,9 +285,10 @@ export class Deck {
     }
   }
 
-  public shuffle(): void {
+  // Accepting the random source lets a test pass a seeded generator and replay the same shuffle
+  public shuffle(random: () => number = Math.random): void {
     for (let i = this.cards.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(random() * (i + 1));
       [this.cards[i], this.cards[j]] = [this.cards[j], this.cards[i]];
     }
   }
@@ -284,6 +311,12 @@ export class PokerHand {
 
   constructor(cards: Card[]) {
     if (cards.length !== 5) throw new Error("Must contain 5 cards.");
+    const seen = new Set<string>();
+    for (const c of cards) {
+      const key = c.rank + "-" + c.suit;
+      if (seen.has(key)) throw new Error("Duplicate card: " + c.toString());
+      seen.add(key);
+    }
     this.cards = [...cards].sort((a, b) => a.rank - b.rank);
     this.evaluate();
   }
@@ -356,8 +389,37 @@ export class PokerHand {
   }
 }
 
+// Small seeded generator (mulberry32) so the shuffle below is reproducible
+function seededRandom(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 export function runDriver(): void {
   console.log("=== Poker Hand Evaluation Simulation ===");
+
+  const seededA = new Deck();
+  const seededB = new Deck();
+  seededA.shuffle(seededRandom(42));
+  seededB.shuffle(seededRandom(42));
+  console.log("Seeded shuffles match: " + (seededA.deal(5).join(",") === seededB.deal(5).join(",")));
+
+  try {
+    new PokerHand([
+      new Card(Rank.ACE, Suit.HEARTS), new Card(Rank.ACE, Suit.HEARTS),
+      new Card(Rank.QUEEN, Suit.HEARTS), new Card(Rank.JACK, Suit.HEARTS),
+      new Card(Rank.TEN, Suit.HEARTS)
+    ]);
+    console.log("Duplicate card rejected: false");
+  } catch (e) {
+    console.log("Duplicate card rejected: true");
+  }
+
   const p1 = new PokerHand([
     new Card(Rank.JACK, Suit.CLUBS), new Card(Rank.JACK, Suit.DIAMONDS),
     new Card(Rank.TEN, Suit.HEARTS), new Card(Rank.TEN, Suit.SPADES),
@@ -442,11 +504,13 @@ class Deck:
         with self._lock:
             self.cards = [Card(r, s) for s in Suit for r in Rank]
 
-    def shuffle(self):
+    # Accepting the Random lets a test pass random.Random(seed) and replay the same shuffle
+    def shuffle(self, rng: random.Random = None):
+        rng = rng or random.Random()
         with self._lock:
             n = len(self.cards)
             for i in range(n - 1, 0, -1):
-                j = random.randint(0, i)
+                j = rng.randint(0, i)
                 self.cards[i], self.cards[j] = self.cards[j], self.cards[i]
 
     def deal(self, count: int) -> list:
@@ -461,6 +525,8 @@ class PokerHand:
     def __init__(self, cards: list):
         if len(cards) != 5:
             raise ValueError("Must contain exactly 5 cards.")
+        if len({(c.rank, c.suit) for c in cards}) != 5:
+            raise ValueError("Duplicate card in hand.")
         self.cards = sorted(cards)
         self.hand_rank = None
         self.tie_breakers = []
@@ -526,6 +592,22 @@ if __name__ == "__main__":
     deck = Deck()
     deck.shuffle()
 
+    seeded_a = Deck()
+    seeded_b = Deck()
+    seeded_a.shuffle(random.Random(42))
+    seeded_b.shuffle(random.Random(42))
+    print("Seeded shuffles match: " + str(repr(seeded_a.deal(5)) == repr(seeded_b.deal(5))).lower())
+
+    try:
+        PokerHand([
+            Card(Rank.ACE, Suit.HEARTS), Card(Rank.ACE, Suit.HEARTS),
+            Card(Rank.QUEEN, Suit.HEARTS), Card(Rank.JACK, Suit.HEARTS),
+            Card(Rank.TEN, Suit.HEARTS)
+        ])
+        print("Duplicate card rejected: false")
+    except ValueError:
+        print("Duplicate card rejected: true")
+
     player1_cards = [
         Card(Rank.ACE, Suit.HEARTS), Card(Rank.KING, Suit.HEARTS),
         Card(Rank.QUEEN, Suit.HEARTS), Card(Rank.JACK, Suit.HEARTS),
@@ -573,7 +655,7 @@ export const content: ProblemContent = {
     extensions: [
       "Texas Hold'em: pick the best five of seven cards by building a `PokerHand` per combination.",
       "Rank many players by sorting their `PokerHand` values with `compareTo` and report equal hands as a split.",
-      "Inject a seeded `Random` into `Deck.shuffle()` for reproducible tests.",
+      "Add wild cards as a rule set that changes how `PokerHand.evaluate()` counts ranks.",
     ],
   },
   lldDepth: {
@@ -595,7 +677,7 @@ export const content: ProblemContent = {
       },
       {
         question: "How do you make shuffling and dealing testable?",
-        answer: "Deck.shuffle creates new Random() on every call, so a test cannot reproduce a deal. I would inject a Random into Deck, and tests pass a fixed seed to get the same order every run. For hand logic I skip the deck entirely and build PokerHand from explicit Card lists, such as the wheel, a full house and a flush with different kickers, then assert on getHandRank and the result of compareTo. Production would use SecureRandom if the game involves money.",
+        answer: "Deck.shuffle has an overload that takes a Random, and the no argument version just passes a new Random to it. A test calls shuffle(new Random(42)) on two decks and gets the same order every run. For hand logic I skip the deck entirely and build PokerHand from explicit Card lists, such as the wheel, a full house and a flush with different kickers, then assert on getHandRank and the result of compareTo. Production would pass a SecureRandom if the game involves money.",
         level: "senior",
       },
       {
@@ -610,7 +692,7 @@ export const content: ProblemContent = {
       },
       {
         question: "Several players tie. How do you rank a whole table and report a split pot?",
-        answer: "PokerHand implements Comparable, so sorting a list of players by their hand puts the best last, and equal compareTo results of zero mean a split. Group the top players whose compareTo against the winner is zero. Note that suit never breaks a tie, because tieBreakers only holds rank values, which matches real poker rules. A pitfall is two hands built from overlapping cards. The constructor does not check duplicates, so the Deck must be the only source of cards.",
+        answer: "PokerHand implements Comparable, so sorting a list of players by their hand puts the best last, and equal compareTo results of zero mean a split. Group the top players whose compareTo against the winner is zero. Note that suit never breaks a tie, because tieBreakers only holds rank values, which matches real poker rules. The constructor rejects a repeated rank and suit inside one hand, but it cannot see other hands, so two players could still share a card unless the Deck is the only source of cards.",
         level: "staff",
       },
     ],
@@ -750,9 +832,9 @@ Deck of Cards / Poker  ·  UML Class Diagram
         <div className="stack-md">
           <h3>Deck & Hand Evaluation Sequence</h3>
           <ol>
-            <li>Build the 52-card deck and shuffle it with Fisher-Yates: <code>deck.shuffle()</code>.</li>
+            <li>Build the 52-card deck and shuffle it with Fisher-Yates: <code>deck.shuffle()</code>, or pass a seeded <code>Random</code> for a reproducible order.</li>
             <li>Deal five cards to each player with <code>deck.deal(5)</code>, which removes cards from the end of the list. If fewer cards remain it returns fewer.</li>
-            <li>Wrap each dealt list in a <code>PokerHand</code>, which sorts the cards and evaluates them in its constructor.</li>
+            <li>Wrap each dealt list in a <code>PokerHand</code>, which rejects duplicate cards, sorts the cards and evaluates them in its constructor.</li>
             <li>Classify combinations by evaluating:
               <ol type="a">
                 <li>Flush predicates (all suits uniform).</li>

@@ -180,6 +180,17 @@ class Blockchain {
     public static boolean isValidChain(List<Block> chainToValidate, int difficulty) {
         String target = new String(new char[difficulty]).replace('\\0', '0');
 
+        // 0. The genesis block anchors the chain, so it is verified too
+        if (chainToValidate.isEmpty()) return false;
+        Block genesis = chainToValidate.get(0);
+        if (genesis.getIndex() != 0
+                || !genesis.getPreviousHash().equals("0")
+                || !genesis.getHash().equals(genesis.calculateHash())
+                || !genesis.getHash().substring(0, difficulty).equals(target)) {
+            System.out.println("[VALIDATION FAILURE] Genesis block is invalid.");
+            return false;
+        }
+
         for (int i = 1; i < chainToValidate.size(); i++) {
             Block currentBlock = chainToValidate.get(i);
             Block previousBlock = chainToValidate.get(i - 1);
@@ -295,6 +306,13 @@ public class Main {
         System.out.println("Checking blockchain validity after tampering...");
         boolean isValid = mainChain.isChainValid();
         System.out.println("Validity Status: " + isValid + " (Expected: false)");
+
+        System.out.println("\\n=== 4. FORGED GENESIS BLOCK ===");
+        Block forgedGenesis = new Block(0, new ArrayList<>(), "forged");
+        forgedGenesis.mineBlock(2);
+        List<Block> forgedChain = new ArrayList<>();
+        forgedChain.add(forgedGenesis);
+        System.out.println("Forged genesis chain valid: " + Blockchain.isValidChain(forgedChain, 2) + " (Expected: false)");
     }
 }
 `;
@@ -396,6 +414,19 @@ export class Blockchain {
   public static isValidChain(chainToValidate: Block[], difficulty: number): boolean {
     const target = "0".repeat(difficulty);
 
+    // The genesis block anchors the chain, so it is verified too
+    if (chainToValidate.length === 0) return false;
+    const genesis = chainToValidate[0];
+    if (
+      genesis.index !== 0 ||
+      genesis.previousHash !== "0" ||
+      genesis.hash !== genesis.calculateHash() ||
+      genesis.hash.substring(0, difficulty) !== target
+    ) {
+      console.log("[VALIDATION] Genesis block is invalid.");
+      return false;
+    }
+
     for (let i = 1; i < chainToValidate.length; i++) {
       const currentBlock = chainToValidate[i];
       const previousBlock = chainToValidate[i - 1];
@@ -459,6 +490,11 @@ export class Main {
     blockchain.getChain()[1].tamperTransaction(0, hackedTx);
 
     console.log(\`Validity after tamper: \${blockchain.isChainValid()} (Expected: false)\`);
+
+    console.log("\\n=== 3. FORGED GENESIS BLOCK ===");
+    const forgedGenesis = new Block(0, [], "forged");
+    forgedGenesis.mineBlock(blockchain.difficulty);
+    console.log(\`Forged genesis chain valid: \${Blockchain.isValidChain([forgedGenesis], blockchain.difficulty)} (Expected: false)\`);
   }
 }
 
@@ -545,6 +581,17 @@ class Blockchain:
     @staticmethod
     def is_valid_chain(chain_to_validate: List[Block], difficulty: int) -> bool:
         target = "0" * difficulty
+
+        # The genesis block anchors the chain, so it is verified too
+        if not chain_to_validate:
+            return False
+        genesis = chain_to_validate[0]
+        if (genesis.index != 0 or genesis.previous_hash != "0"
+                or genesis.hash != genesis.calculate_hash()
+                or genesis.hash[:difficulty] != target):
+            print("[VALIDATION] Genesis block is invalid.")
+            return False
+
         for i in range(1, len(chain_to_validate)):
             current = chain_to_validate[i]
             previous = chain_to_validate[i - 1]
@@ -595,6 +642,11 @@ if __name__ == '__main__':
     print("\\n=== 2. TAMPER ATTACK ===")
     bc.get_chain()[1].tamper_transaction(0, Transaction("Alice", "Hacker", 99999.0, "sig_alice_good"))
     print(f"Is valid post-tampering: {bc.is_chain_valid()} (Expected: False)")
+
+    print("\\n=== FORGED GENESIS BLOCK ===")
+    forged_genesis = Block(0, [], "forged")
+    forged_genesis.mine_block(bc.difficulty)
+    print(f"Forged genesis chain valid: {Blockchain.is_valid_chain([forged_genesis], bc.difficulty)} (Expected: False)")
 `;
 
 export const content: ProblemContent = {
@@ -636,8 +688,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "What does isValidChain not check that a real chain must?",
-        answer: "The loop starts at index 1, so the genesis block is never verified. It also does not compare each block index with its position, and a transaction only needs a signature starting with sig_. Nothing checks balances, so Alice can spend money she does not have, and the same transaction can appear in two blocks. Add an account state replay inside isValidChain, and a duplicate transaction hash check.",
+        question: "What does isValidChain still not check that a real chain must?",
+        answer: "It now verifies the genesis block first, requiring index 0, previousHash \"0\", a matching hash and the proof of work prefix, so a forged first block is rejected. It still does not compare each later block index with its position, and a transaction only needs a signature starting with sig_. Nothing checks balances, so Alice can spend money she does not have, and the same transaction can appear in two blocks. Add an account state replay inside isValidChain, and a duplicate transaction hash check.",
         level: "staff",
       },
       {

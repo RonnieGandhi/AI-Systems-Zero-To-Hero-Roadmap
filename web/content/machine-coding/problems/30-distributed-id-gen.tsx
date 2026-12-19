@@ -50,6 +50,10 @@ class SnowflakeIdStrategy implements IdGenerationStrategy {
     private final long machineIdShift = sequenceBits;
     private final long timestampLeftShift = sequenceBits + machineIdBits;
     private final long sequenceMask = -1L ^ (-1L << sequenceBits);
+    private final long maxTimestamp = -1L ^ (-1L << 41L); // the timestamp field is 41 bits wide
+
+    // Machine ids already claimed in this process. Several processes still need a coordination service.
+    private static final Set<Long> CLAIMED_MACHINE_IDS = ConcurrentHashMap.newKeySet();
 
     private long lastTimestamp = -1L;
     private long sequence = 0L;
@@ -59,8 +63,16 @@ class SnowflakeIdStrategy implements IdGenerationStrategy {
         if (machineId < 0 || machineId > maxMachineId) {
             throw new IllegalArgumentException("Machine ID out of range");
         }
+        if (!CLAIMED_MACHINE_IDS.add(machineId)) {
+            throw new IllegalArgumentException("Machine ID already in use");
+        }
         this.machineId = machineId;
         this.clockProvider = clockProvider;
+    }
+
+    // Hand the machine id back, for example when a lease ends or the node shuts down.
+    public void release() {
+        CLAIMED_MACHINE_IDS.remove(machineId);
     }
 
     @Override
@@ -95,9 +107,13 @@ class SnowflakeIdStrategy implements IdGenerationStrategy {
                 sequence = 0L;
             }
 
+            long elapsed = timestamp - epoch;
+            if (elapsed < 0 || elapsed > maxTimestamp) {
+                throw new IllegalStateException("Timestamp outside 41-bit range");
+            }
             lastTimestamp = timestamp;
 
-            long id = ((timestamp - epoch) << timestampLeftShift)
+            long id = (elapsed << timestampLeftShift)
                     | (machineId << machineIdShift)
                     | sequence;
             return String.valueOf(id);
@@ -140,6 +156,18 @@ public class Main {
         latch.await();
         executor.shutdown();
         System.out.println("Generated unique IDs: " + generatedIds.size() + " / 100");
+
+        // A second generator with the same machine id is refused, and a pre-epoch clock is refused.
+        try {
+            new SnowflakeIdStrategy(1, clock);
+        } catch (IllegalArgumentException e) {
+            System.out.println("Duplicate machine id rejected: " + e.getMessage());
+        }
+        try {
+            new SnowflakeIdStrategy(2, () -> 1L).nextId();
+        } catch (IllegalStateException e) {
+            System.out.println("Out of range timestamp rejected: " + e.getMessage());
+        }
     }
 }
 `;
@@ -180,6 +208,11 @@ export class SnowflakeIdStrategy implements IdGenerationStrategy {
   private machineIdShift = 12n;
   private timestampLeftShift = 22n;
 
+  private maxTimestamp = -1n ^ (-1n << 41n); // the timestamp field is 41 bits wide
+
+  // Machine ids already claimed in this process. Several processes still need a coordination service.
+  private static claimedMachineIds = new Set<bigint>();
+
   private lastTimestamp = -1n;
   private sequence = 0n;
 
@@ -190,6 +223,15 @@ export class SnowflakeIdStrategy implements IdGenerationStrategy {
     if (machineId < 0n || machineId > this.maxMachineId) {
       throw new Error("Machine ID out of range");
     }
+    if (SnowflakeIdStrategy.claimedMachineIds.has(machineId)) {
+      throw new Error("Machine ID already in use");
+    }
+    SnowflakeIdStrategy.claimedMachineIds.add(machineId);
+  }
+
+  // Hand the machine id back, for example when a lease ends or the node shuts down.
+  public release(): void {
+    SnowflakeIdStrategy.claimedMachineIds.delete(this.machineId);
   }
 
   public nextId(): string {
@@ -217,10 +259,14 @@ export class SnowflakeIdStrategy implements IdGenerationStrategy {
       this.sequence = 0n;
     }
 
+    const elapsed = timestamp - this.epoch;
+    if (elapsed < 0n || elapsed > this.maxTimestamp) {
+      throw new Error("Timestamp outside 41-bit range");
+    }
     this.lastTimestamp = timestamp;
 
     const id =
-      ((timestamp - this.epoch) << this.timestampLeftShift) |
+      (elapsed << this.timestampLeftShift) |
       (this.machineId << this.machineIdShift) |
       this.sequence;
     return id.toString();
@@ -239,6 +285,18 @@ export function runDriver(): void {
   const clock = new SystemClockProvider();
   const generator = new SnowflakeIdStrategy(1n, clock);
   console.log("Generated Snowflake ID:", generator.nextId());
+
+  // A second generator with the same machine id is refused, and a pre-epoch clock is refused.
+  try {
+    new SnowflakeIdStrategy(1n, clock);
+  } catch (e) {
+    console.log("Duplicate machine id rejected: " + (e as Error).message);
+  }
+  try {
+    new SnowflakeIdStrategy(2n, { currentTimeMillis: () => 1 }).nextId();
+  } catch (e) {
+    console.log("Out of range timestamp rejected: " + (e as Error).message);
+  }
 }
 
 
@@ -266,6 +324,10 @@ class UUIDGenerationStrategy(IdGenerationStrategy):
         return str(uuid.uuid4())
 
 class SnowflakeIdStrategy(IdGenerationStrategy):
+    # Machine ids already claimed in this process. Several processes still need a coordination service.
+    _claimed_machine_ids = set()
+    _claim_lock = threading.Lock()
+
     def __init__(self, machine_id: int, clock_provider: ClockProvider):
         self.epoch = 1609459200000
         self.machine_id_bits = 10
@@ -273,18 +335,28 @@ class SnowflakeIdStrategy(IdGenerationStrategy):
 
         self.max_machine_id = -1 ^ (-1 << self.machine_id_bits)
         self.sequence_mask = -1 ^ (-1 << self.sequence_bits)
+        self.max_timestamp = -1 ^ (-1 << 41)  # the timestamp field is 41 bits wide
 
         self.machine_id_shift = self.sequence_bits
         self.timestamp_left_shift = self.sequence_bits + self.machine_id_bits
 
         if machine_id < 0 or machine_id > self.max_machine_id:
             raise ValueError("Machine ID out of range")
+        with SnowflakeIdStrategy._claim_lock:
+            if machine_id in SnowflakeIdStrategy._claimed_machine_ids:
+                raise ValueError("Machine ID already in use")
+            SnowflakeIdStrategy._claimed_machine_ids.add(machine_id)
 
         self.machine_id = machine_id
         self.clock_provider = clock_provider
         self.last_timestamp = -1
         self.sequence = 0
         self._lock = threading.Lock()
+
+    def release(self):
+        # Hand the machine id back, for example when a lease ends or the node shuts down.
+        with SnowflakeIdStrategy._claim_lock:
+            SnowflakeIdStrategy._claimed_machine_ids.discard(self.machine_id)
 
     def next_id(self) -> str:
         with self._lock:
@@ -305,9 +377,12 @@ class SnowflakeIdStrategy(IdGenerationStrategy):
             else:
                 self.sequence = 0
 
+            elapsed = timestamp - self.epoch
+            if elapsed < 0 or elapsed > self.max_timestamp:
+                raise RuntimeError("Timestamp outside 41-bit range")
             self.last_timestamp = timestamp
 
-            id_val = ((timestamp - self.epoch) << self.timestamp_left_shift) | \
+            id_val = (elapsed << self.timestamp_left_shift) | \
                      (self.machine_id << self.machine_id_shift) | \
                      self.sequence
             return str(id_val)
@@ -339,6 +414,21 @@ if __name__ == "__main__":
         concurrent.futures.wait(futures)
 
     print(f"Generated unique IDs: {len(generated_ids)} / 100")
+
+    # A second generator with the same machine id is refused, and a pre-epoch clock is refused.
+    try:
+        SnowflakeIdStrategy(1, clock)
+    except ValueError as e:
+        print(f"Duplicate machine id rejected: {e}")
+
+    class PreEpochClock(ClockProvider):
+        def current_time_millis(self) -> int:
+            return 1
+
+    try:
+        SnowflakeIdStrategy(2, PreEpochClock()).next_id()
+    except RuntimeError as e:
+        print(f"Out of range timestamp rejected: {e}")
 `;
 
 export const content: ProblemContent = {
@@ -361,7 +451,7 @@ export const content: ProblemContent = {
     extensions: [
       "Add a ULID style generator as one more `IdGenerationStrategy`.",
       "Replace the mutex with a CAS loop on a packed timestamp and sequence state for higher throughput.",
-      "Hand out the 10-bit machine id from a coordination service instead of static config.",
+      "Hand out the 10-bit machine id from a coordination service instead of static config, since the in-process registry cannot see other nodes.",
     ],
   },
   lldDepth: {
@@ -377,8 +467,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "Two nodes are accidentally started with the same machineId. What happens and how do you prevent it?",
-        answer: "The constructor only checks the range from 0 to maxMachineId, so both nodes build valid generators. When both produce an id in the same millisecond with the same sequence, the ids collide and nothing detects it. The seam is the constructor argument. Take it from a coordination service that leases ids with a heartbeat, or from a registry that refuses duplicates. The cost is a startup dependency, and a lease that expires must stop the generator.",
+        question: "Two nodes are accidentally started with the same machineId. What does the code catch and what does it miss?",
+        answer: "The constructor checks the range from 0 to maxMachineId and then adds the id to the static CLAIMED_MACHINE_IDS set, so a second generator with the same id in one process throws. Two separate processes still collide, because that set is local and nothing detects a repeat of the same millisecond and sequence. The seam is the constructor argument. Take it from a coordination service that leases ids with a heartbeat. The cost is a startup dependency, and an expired lease must stop the generator and call release.",
         level: "staff",
       },
       {
@@ -398,7 +488,7 @@ export const content: ProblemContent = {
       },
       {
         question: "Does the id format run out, and what is the failure mode?",
-        answer: "The timestamp field is 41 bits of milliseconds after the 2021 epoch, which lasts about 69 years, so around 2090. After that the shifted value overflows into the sign bit and ids turn negative or collide. A machine clock set before the epoch gives a negative timestamp difference and a corrupt id. Guard the constructor or nextId with a check that the elapsed time fits in 41 bits and fail early, and plan an epoch change.",
+        answer: "The timestamp field is 41 bits of milliseconds after the 2021 epoch, which lasts about 69 years, so around 2090. nextId computes elapsed as timestamp minus epoch and throws IllegalStateException if it is negative or above maxTimestamp, so a clock set before the epoch or past the range fails early instead of producing a corrupt id. The guard only turns silent corruption into an error. A real fix needs a new epoch, and old and new ids need a migration plan.",
         level: "senior",
       },
     ],
@@ -418,7 +508,7 @@ export const content: ProblemContent = {
               <li><strong>Resilient Generation Strategies (Strategy Pattern)</strong>: Support switching algorithms (Snowflake vs UUID) based on storage and sortability needs.</li>
               <li><strong>64-Bit k-Sortable Snowflake Layouts</strong>: Bitwise layout structuring timestamp (41 bits), machineId (10 bits), and millisecond sequences (12 bits).</li>
               <li><strong>Clock Skew Safety (Clock Providers)</strong>: Decouple system clocks behind mockable providers. A small backward drift triggers a sleep and recheck, and a larger one throws.</li>
-              <li><strong>Zero Inter-Node Coordination</strong>: Generate unique, collision-free numbers without database sequences.</li>
+              <li><strong>Zero Inter-Node Coordination</strong>: Generate unique, collision-free numbers without database sequences. Each process refuses a machine id it has already claimed, so the operator must still assign distinct ids per node.</li>
             </ul>
           </section>
           <section>
@@ -525,7 +615,7 @@ Distributed ID Generator  ·  UML Class Diagram
         <div className="stack-md">
           <p>A Snowflake id is a single 64-bit number that is unique across machines with zero coordination, and roughly sortable by time. The trick is packing three independent counters into one integer with bit shifts.</p>
           <h3>The 64-Bit Layout</h3>
-          <p>One sign bit stays zero to keep the number positive. The next 41 bits hold milliseconds since a custom epoch, which buys about 69 years of range. The following 10 bits identify the machine, allowing 1024 nodes. The final 12 bits are a per-millisecond sequence, allowing 4096 ids per machine per millisecond. The id is assembled by shifting the timestamp left by 22 bits, the machine id left by 12, and OR-ing in the sequence.</p>
+          <p>One sign bit stays zero to keep the number positive. The next 41 bits hold milliseconds since a custom epoch, which buys about 69 years of range. The following 10 bits identify the machine, allowing 1024 nodes. The final 12 bits are a per-millisecond sequence, allowing 4096 ids per machine per millisecond. The generator throws if the elapsed time does not fit in the 41 bits. The id is assembled by shifting the timestamp left by 22 bits, the machine id left by 12, and OR-ing in the sequence.</p>
           <h3>Guaranteeing Uniqueness Within a Millisecond</h3>
           <ol>
             <li>Read the current millisecond from the clock provider.</li>

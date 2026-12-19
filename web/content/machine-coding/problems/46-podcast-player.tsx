@@ -102,6 +102,12 @@ class PlaybackProgress {
         }
     }
 
+    // Replaying a finished episode starts a fresh listen
+    public synchronized void restart() {
+        this.lastPositionSec = 0;
+        this.completed = false;
+    }
+
     public String getEpisodeId() { return episodeId; }
     public synchronized int getLastPositionSec() { return lastPositionSec; }
     public synchronized boolean isCompleted() { return completed; }
@@ -235,8 +241,12 @@ class PlayerContext {
         this.lock.lock();
         try {
             int resumePos = 0;
-            if (listenHistory.containsKey(ep.getId())) {
-                resumePos = listenHistory.get(ep.getId()).getLastPositionSec();
+            PlaybackProgress saved = listenHistory.get(ep.getId());
+            if (saved != null && saved.isCompleted()) {
+                saved.restart();
+                System.out.println("[PLAYER] Episode was finished. Restarting from 0s");
+            } else if (saved != null) {
+                resumePos = saved.getLastPositionSec();
                 System.out.println("[PLAYER] Resume request found last progress position: " + resumePos + "s");
             }
             state.play(this, ep, resumePos);
@@ -313,6 +323,10 @@ public class Main {
         System.out.println("Episode 1 Played Progress Location: " + progress.getLastPositionSec() + "s");
         System.out.println("Episode 1 Completed? " + progress.isCompleted());
 
+        // Replaying a finished episode restarts from zero and clears the flag
+        player.play(ep1);
+        System.out.println("Replay after completion: position " + progress.getLastPositionSec() + "s | Completed? " + progress.isCompleted());
+
         downloadManager.shutdown();
     }
 }
@@ -357,6 +371,12 @@ export class PlaybackProgress {
     if (pos / durationSec >= 0.9) {
       this.completed = true;
     }
+  }
+
+  // Replaying a finished episode starts a fresh listen
+  public restart(): void {
+    this.lastPositionSec = 0;
+    this.completed = false;
   }
 }
 
@@ -452,7 +472,14 @@ export class Player {
   }
 
   public play(ep: Episode) {
-    const resumePos = this.listenHistory.get(ep.id)?.lastPositionSec || 0;
+    const saved = this.listenHistory.get(ep.id);
+    let resumePos = 0;
+    if (saved && saved.completed) {
+      saved.restart();
+      console.log("[PLAYER] Episode was finished. Restarting from 0s");
+    } else if (saved) {
+      resumePos = saved.lastPositionSec;
+    }
     this.stateController.play(this, ep, resumePos);
   }
 
@@ -505,6 +532,10 @@ export async function runDriver(): Promise<void> {
   if (progress) {
     console.log("Episode 1 Played Progress Location: " + progress.lastPositionSec + "s");
     console.log("Episode 1 Completed? " + progress.completed);
+
+    // Replaying a finished episode restarts from zero and clears the flag
+    player.play(ep1);
+    console.log("Replay after completion: position " + progress.lastPositionSec + "s | Completed? " + progress.completed);
   }
 }
 
@@ -572,6 +603,12 @@ class PlaybackProgress:
     def is_completed(self) -> bool:
         with self.lock:
             return self.completed
+
+    # Replaying a finished episode starts a fresh listen
+    def restart(self):
+        with self.lock:
+            self.last_position_sec = 0
+            self.completed = False
 
 class PlayerStateController:
     def play(self, player, ep: Episode, pos: int):
@@ -661,8 +698,12 @@ class PlayerContext:
     def play(self, ep: Episode):
         with self.lock:
             resume_pos = 0
-            if ep.id in self.listen_history:
-                resume_pos = self.listen_history[ep.id].last_position_sec
+            saved = self.listen_history.get(ep.id)
+            if saved and saved.is_completed():
+                saved.restart()
+                print("[PLAYER] Episode was finished. Restarting from 0s")
+            elif saved:
+                resume_pos = saved.last_position_sec
             self.state.play(self, ep, resume_pos)
 
     def pause(self):
@@ -725,6 +766,10 @@ if __name__ == "__main__":
     print(f"Episode 1 Played Progress Location: {progress.last_position_sec}s")
     print(f"Episode 1 Completed? {progress.is_completed()}")
 
+    # Replaying a finished episode restarts from zero and clears the flag
+    player.play(ep1)
+    print(f"Replay after completion: position {progress.last_position_sec}s | Completed? {progress.is_completed()}")
+
     download_manager.shutdown()
 `;
 
@@ -762,8 +807,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "A user finishes an episode and plays it again. What does the current code do?",
-        answer: "PlayerContext.play reads getLastPositionSec from listenHistory and resumes there, so the user restarts near the end. Also PlaybackProgress.completed is set at 90 percent and never cleared. Fix it in play by starting at zero when isCompleted is true, and resetting the flag in PlaybackProgress. The failure mode otherwise is a replay that ends in seconds and a history row that stays completed forever.",
+        question: "A user finishes an episode and plays it again. What does the code do, and what does it still miss?",
+        answer: "PlayerContext.play checks isCompleted on the saved PlaybackProgress. If it is true, play calls restart, which sets lastPositionSec to zero and clears the completed flag, and the episode starts from the beginning. A partly heard episode still resumes where it stopped. The gap is that a user who only wants the last minute again also restarts, so a resume prompt or a per episode completion count would be the next step.",
         level: "senior",
       },
       {
@@ -918,7 +963,7 @@ Podcast Player  ·  UML Class Diagram
           <h3>Resume Is A Side Effect Of Position Tracking</h3>
           <p>Every position update writes to a per-episode progress record. When a listener replays an episode, the player reads that record and starts from the saved offset instead of zero. Once the position crosses a completion threshold, around ninety percent, the episode is flagged finished so the library can mark it played even if the final seconds are skipped.</p>
           <ol>
-            <li>On play, look up saved progress and resume from the last position.</li>
+            <li>On play, look up saved progress and resume from the last position. If the episode was already completed, restart from zero and clear the completed flag.</li>
             <li>Delegate the command to the current state object.</li>
             <li>The state performs the action and transitions to the next state.</li>
             <li>Every position change updates progress and flags completion past the threshold.</li>

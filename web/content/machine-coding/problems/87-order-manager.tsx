@@ -176,6 +176,7 @@ class OrderManager {
     private final OrderEventPublisher eventPublisher;
     private final AuditService auditService;
     private final CompensationService compensationService;
+    private final List<String> pendingCompensations = new CopyOnWriteArrayList<>();
 
     public OrderManager(
         OrderStateMachine stateMachine,
@@ -216,9 +217,20 @@ class OrderManager {
         eventPublisher.publish(event);
 
         if (nextStatus == OrderStatus.CANCELLED || nextStatus == OrderStatus.REFUNDED) {
-            compensationService.triggerPaymentRefund(orderId, order.getTotalAmount());
-            compensationService.triggerInventoryRestoration(orderId, order.getItems());
+            // Stock that already left the warehouse is not restocked: the money goes back, the goods come back later.
+            boolean stockShipped = currentStatus == OrderStatus.SHIPPED || currentStatus == OrderStatus.DELIVERED;
+            if (!compensationService.triggerPaymentRefund(orderId, order.getTotalAmount())) {
+                pendingCompensations.add("REFUND:" + orderId);
+            }
+            if (!stockShipped && !compensationService.triggerInventoryRestoration(orderId, order.getItems())) {
+                pendingCompensations.add("RESTOCK:" + orderId);
+            }
         }
+    }
+
+    // Compensation steps that returned false, kept so a retry job can resume them.
+    public List<String> getPendingCompensations() {
+        return pendingCompensations;
     }
 
     public Order getOrder(String orderId) {
@@ -273,6 +285,15 @@ public class Main {
             System.out.println(" - Status changed from " + log.getFromStatus() + 
                                " to " + log.getToStatus() + " by " + log.getActor());
         }
+
+        System.out.println("\\nCancelling an order that already shipped...");
+        Order shipped = new Order("ORD-777", new ArrayList<>(items));
+        manager.registerOrder(shipped);
+        manager.transitionTo("ORD-777", OrderStatus.CONFIRMED, "Operator");
+        manager.transitionTo("ORD-777", OrderStatus.PACKED, "Operator");
+        manager.transitionTo("ORD-777", OrderStatus.SHIPPED, "Operator");
+        manager.transitionTo("ORD-777", OrderStatus.CANCELLED, "Customer");
+        System.out.println("Pending compensations: " + manager.getPendingCompensations().size());
 
         System.out.println("=== END OF JAVA SIMULATION ===");
     }
@@ -381,6 +402,7 @@ export class OrderStateMachine {
 
 export class OrderManager {
   private orderRepository = new Map<string, Order>();
+  private pendingCompensations: string[] = [];
 
   constructor(
     private stateMachine: OrderStateMachine,
@@ -421,9 +443,20 @@ export class OrderManager {
     });
 
     if (nextStatus === OrderStatus.CANCELLED || nextStatus === OrderStatus.REFUNDED) {
-      this.compensationService.triggerPaymentRefund(orderId, order.totalAmount);
-      this.compensationService.triggerInventoryRestoration(orderId, order.items);
+      // Stock that already left the warehouse is not restocked: the money goes back, the goods come back later.
+      const stockShipped = currentStatus === OrderStatus.SHIPPED || currentStatus === OrderStatus.DELIVERED;
+      if (!this.compensationService.triggerPaymentRefund(orderId, order.totalAmount)) {
+        this.pendingCompensations.push(\`REFUND:\${orderId}\`);
+      }
+      if (!stockShipped && !this.compensationService.triggerInventoryRestoration(orderId, order.items)) {
+        this.pendingCompensations.push(\`RESTOCK:\${orderId}\`);
+      }
     }
+  }
+
+  // Compensation steps that returned false, kept so a retry job can resume them.
+  public getPendingCompensations(): string[] {
+    return this.pendingCompensations;
   }
 
   public getOrder(orderId: string): Order | undefined {
@@ -474,6 +507,15 @@ async function runDemo() {
     console.log(" - Status changed from " + log.fromStatus + 
                 " to " + log.toStatus + " by " + log.actor);
   });
+
+  console.log("\\nCancelling an order that already shipped...");
+  const shipped = new Order("ORD-777", [...order.items]);
+  manager.registerOrder(shipped);
+  manager.transitionTo("ORD-777", OrderStatus.CONFIRMED, "Operator");
+  manager.transitionTo("ORD-777", OrderStatus.PACKED, "Operator");
+  manager.transitionTo("ORD-777", OrderStatus.SHIPPED, "Operator");
+  manager.transitionTo("ORD-777", OrderStatus.CANCELLED, "Customer");
+  console.log("Pending compensations: " + manager.getPendingCompensations().length);
 
   console.log("=== END OF TS DEMO ===");
 }
@@ -591,6 +633,7 @@ class OrderManager:
         self.event_publisher = event_publisher
         self.audit_service = audit_service
         self.compensation_service = compensation_service
+        self.pending_compensations: List[str] = []
 
     def register_order(self, order: Order) -> None:
         with self._lock:
@@ -618,8 +661,16 @@ class OrderManager:
                 self.event_publisher(event)
 
                 if next_status in (OrderStatus.CANCELLED, OrderStatus.REFUNDED):
-                    self.compensation_service.trigger_payment_refund(order_id, order.total_amount)
-                    self.compensation_service.trigger_inventory_restoration(order_id, order.items)
+                    # Stock that already left the warehouse is not restocked: the money goes back, the goods come back later.
+                    stock_shipped = current_status in (OrderStatus.SHIPPED, OrderStatus.DELIVERED)
+                    if not self.compensation_service.trigger_payment_refund(order_id, order.total_amount):
+                        self.pending_compensations.append("REFUND:" + order_id)
+                    if not stock_shipped and not self.compensation_service.trigger_inventory_restoration(order_id, order.items):
+                        self.pending_compensations.append("RESTOCK:" + order_id)
+
+    def get_pending_compensations(self) -> List[str]:
+        # Compensation steps that returned False, kept so a retry job can resume them.
+        return self.pending_compensations
 
 
 if __name__ == "__main__":
@@ -667,6 +718,15 @@ if __name__ == "__main__":
         to_str = log.to_status.name
         print(" - Status changed from " + from_str + " to " + to_str + " by " + log.actor)
 
+    print("\\nCancelling an order that already shipped...")
+    shipped = Order("ORD-777", list(items))
+    manager.register_order(shipped)
+    manager.transition_to("ORD-777", OrderStatus.CONFIRMED, "Operator")
+    manager.transition_to("ORD-777", OrderStatus.PACKED, "Operator")
+    manager.transition_to("ORD-777", OrderStatus.SHIPPED, "Operator")
+    manager.transition_to("ORD-777", OrderStatus.CANCELLED, "Customer")
+    print("Pending compensations: " + str(len(manager.get_pending_compensations())))
+
     print("=== END OF PYTHON SIMULATION ===")
 `;
 
@@ -686,7 +746,7 @@ export const content: ProblemContent = {
     ],
     patterns: [
       { pattern: "State", where: "`OrderStateMachine` holds a map from each `OrderStatus` to its legal next statuses, so illegal moves throw `InvalidTransitionException`." },
-      { pattern: "Saga", where: "`CompensationService` refunds payment and restores inventory when an order reaches CANCELLED or REFUNDED." },
+      { pattern: "Saga", where: "`CompensationService` refunds payment when an order reaches CANCELLED or REFUNDED and restores inventory only if it had not shipped." },
       { pattern: "Observer", where: "`OrderEventPublisher.publish()` emits an `OrderEvent` to downstream consumers after the status is committed." },
     ],
     keyIdea: "Correctness is data. A transition table maps each status to its allowed targets, and `transitionTo()` commits the status first, then appends the audit entry, then publishes the event, so observers never see a state that was not saved.",
@@ -701,7 +761,7 @@ export const content: ProblemContent = {
     probes: [
       {
         question: "Product wants a return flow after delivery. What do you touch?",
-        answer: "Add a RETURN_REQUESTED status to OrderStatus and wire its edges in the OrderStateMachine constructor, for example DELIVERED to RETURN_REQUESTED and RETURN_REQUESTED to REFUNDED. DELIVERED currently allows only REFUNDED, so that entry is edited too. OrderManager.transitionTo needs no change for the state check. It does change if the return needs its own compensation, because the compensation condition is a hard coded test for CANCELLED or REFUNDED inside transitionTo.",
+        answer: "Add a RETURN_REQUESTED status to OrderStatus and wire its edges in the OrderStateMachine constructor, for example DELIVERED to RETURN_REQUESTED and RETURN_REQUESTED to REFUNDED. DELIVERED currently allows only REFUNDED, so that entry is edited too. OrderManager.transitionTo needs no change for the state check. It does change if the return needs its own compensation, because the compensation condition is a hard coded test for CANCELLED or REFUNDED and for a shipped from status inside transitionTo.",
         level: "senior",
       },
       {
@@ -711,7 +771,7 @@ export const content: ProblemContent = {
       },
       {
         question: "The refund or the event publish fails after the status is already CANCELLED. What state are we in?",
-        answer: "The order is committed as CANCELLED and the audit entry exists, but later steps did not finish. If OrderEventPublisher.publish throws, the exception leaves transitionTo before CompensationService runs, so no refund happens. If a compensation returns false, the boolean is ignored. A retry is a no-op because the status already equals the target, so nothing ever repeats the refund. Persist each saga step and drive retries from it, keyed by orderId, and write events through an outbox.",
+        answer: "The order is committed as CANCELLED and the audit entry exists, but later steps did not finish. If OrderEventPublisher.publish throws, the exception leaves transitionTo before CompensationService runs, so no refund happens. If a compensation returns false, transitionTo records REFUND or RESTOCK with the orderId in pendingCompensations instead of dropping it. A retry of the transition is still a no-op because the status already equals the target, so a separate job must drain that list. Persist each saga step and drive retries from it, keyed by orderId, and write events through an outbox.",
         level: "staff",
       },
       {
@@ -721,7 +781,7 @@ export const content: ProblemContent = {
       },
       {
         question: "How do you test that a cancel refunds exactly once, with no real payment or broker?",
-        answer: "The constructor takes the dependencies, so pass a recording OrderEventPublisher and a CompensationService subclass that counts calls. Register an Order, move it to CONFIRMED and then CANCELLED, and assert one refund, one restore, and audit entries in order. Call CANCELLED again and assert the counts stay at one. For races, release many threads from a latch into transitionTo for the same target and assert one audit entry and one event.",
+        answer: "The constructor takes the dependencies, so pass a recording OrderEventPublisher and a CompensationService subclass that counts calls. Register an Order, move it to CONFIRMED and then CANCELLED, and assert one refund, one restore, and audit entries in order. Add a second order that goes through SHIPPED and assert one refund and no restore. Call CANCELLED again and assert the counts stay at one. For races, release many threads from a latch into transitionTo for the same target and assert one audit entry and one event.",
         level: "senior",
       },
       {
@@ -730,8 +790,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "Cancelling a SHIPPED order and refunding a DELIVERED one both restore inventory. Is that right?",
-        answer: "Probably not. transitionTo decides compensation from the target status alone. Any move to CANCELLED or REFUNDED calls triggerPaymentRefund and triggerInventoryRestoration, so a SHIPPED to CANCELLED restocks goods still in transit and DELIVERED to REFUNDED restocks goods the customer holds. Key the compensation by the pair of from and to status, for example a map of edges to a list of steps held next to validTransitions. The cost is a bigger table, and the returned goods need a separate inspection step.",
+        question: "Cancelling a SHIPPED order or refunding a DELIVERED one still refunds the money. What about inventory?",
+        answer: "transitionTo derives stockShipped from the current status, which is SHIPPED or DELIVERED. It always calls triggerPaymentRefund for CANCELLED or REFUNDED, but it skips triggerInventoryRestoration when stock has shipped, because the goods are in transit or with the customer. What remains is the return itself. A returned parcel needs its own step, for example a RETURN_RECEIVED status that inspects the goods and then restocks them. Key that compensation by the from and to pair held next to validTransitions.",
         level: "staff",
       },
     ],
@@ -783,6 +843,7 @@ Order Manager  ·  UML Class Diagram
                                                                     │ - eventPublisher: OrderEventPublisher                        │
                                                                     │ - auditService: AuditService                                 │
                                                                     │ - compensationService: CompensationService                   │
+                                                                    │ - pendingCompensations: List<String>                         │
                                                                     ├──────────────────────────────────────────────────────────────┤
                                                                     │ + transitionTo(orderId, next, actor)  «AHA guard + fan-out»  │
                                                                     │ + registerOrder(order)  getOrder(id)                         │
@@ -815,7 +876,7 @@ Order Manager  ·  UML Class Diagram
 
   AHA: correctness is DATA. transitionTo() looks up validTransitions[current] and rejects anything not in the set. The whole
   method is serialized, so status is COMMITTED first, then audit appended, then event published (observers never see a lie).
-  Terminal states (CANCELLED/REFUNDED) fire a SAGA: each forward step has a matching compensating action (refund + restock).
+  Terminal states (CANCELLED/REFUNDED) fire a SAGA: each forward step has a matching compensating action (refund, plus restock only if not shipped).
 
   Legend:   ──▶ association    «interface» publisher    state table = Map<from, Set<to>>    Saga = forward + compensating step
 `} />
@@ -853,7 +914,7 @@ Order Manager  ·  UML Class Diagram
           <h3>Atomic Commit, Then Fan-Out</h3>
           <p>A transition is ordered carefully so observers never see a lie. The status is validated and committed first, then the audit log is appended, then the domain event is published. Because the whole method is serialized, two concurrent requests cannot interleave and drive the order into an impossible state, and an identical repeat transition is a no-op for idempotency.</p>
           <h3>Compensating Saga On Terminal Failure</h3>
-          <p>Some transitions are not just status flips, because cancelling or refunding must undo real-world effects. When the target is a failure state, the manager invokes compensations that refund payment and restore reserved inventory. Modeling these as explicit compensating actions, rather than a single distributed transaction, is the Saga pattern: each forward step has a matching backward step that returns the system to a consistent state.</p>
+          <p>Some transitions are not just status flips, because cancelling or refunding must undo real-world effects. When the target is a failure state, the manager refunds payment and restores reserved inventory, but it skips the restock when the order had already shipped, since those goods have left the warehouse. A compensation that returns false is recorded in a pending list for a retry job. Modeling these as explicit compensating actions, rather than a single distributed transaction, is the Saga pattern: each forward step has a matching backward step that returns the system to a consistent state.</p>
           <ol>
             <li>Look up allowed targets for the current status in the transition table.</li>
             <li>Reject illegal moves and treat identical moves as idempotent no-ops.</li>
@@ -886,7 +947,7 @@ Order Manager  ·  UML Class Diagram
                 <li>Publish the domain event through <code>OrderEventPublisher</code> (a Kafka or RabbitMQ producer in production).</li>
               </ol>
             </li>
-            <li><strong>Execute Compensations</strong>: If target is <code>CANCELLED</code> or <code>REFUNDED</code>, run the refund and then the inventory restoration in sequence.</li>
+            <li><strong>Execute Compensations</strong>: If target is <code>CANCELLED</code> or <code>REFUNDED</code>, run the refund, then the inventory restoration only if the order was not yet shipped. Record any step that returns false.</li>
           </ol>
         </div>
       ),
@@ -1018,10 +1079,13 @@ function Simulator() {
 
     // Trigger compensations if failure/refund/cancelled
     if (target === "CANCELLED" || target === "REFUNDED") {
+      const stockShipped = orderState === "SHIPPED" || orderState === "DELIVERED";
       const logs = [
         `🔄 SAGA INIT: Initiating compensation sequence for ${target} order...`,
         `💰 CARD REFUND: Reclaiming charges of $${orderAmount.toFixed(2)} -> Status: SUCCESS`,
-        `📦 INVENTORY: Restored reserved units to SEA warehouse -> Status: SUCCESS`,
+        stockShipped
+          ? `📦 INVENTORY: Skipped restock because the goods already shipped -> Status: SKIPPED`
+          : `📦 INVENTORY: Restored reserved units to SEA warehouse -> Status: SUCCESS`,
         `✅ SAGA COMPLETE: Compensations committed successfully.`
       ];
       setCompensationLogs(logs);

@@ -20,7 +20,7 @@ enum TransactionStatus { PENDING, SUCCESS, FAILED, ROLLED_BACK }
 
 interface TransactionCommand {
     boolean execute();
-    void undo();
+    boolean undo();
     String getId();
     TransactionStatus getStatus();
     BigDecimal getAmount();
@@ -110,8 +110,8 @@ class P2PTransferCommand implements TransactionCommand {
     }
 
     @Override
-    public void undo() {
-        if (status != TransactionStatus.SUCCESS) return;
+    public boolean undo() {
+        if (status != TransactionStatus.SUCCESS) return false;
 
         Wallet first = source.getId().compareTo(destination.getId()) < 0 ? source : destination;
         Wallet second = source.getId().compareTo(destination.getId()) < 0 ? destination : source;
@@ -123,7 +123,9 @@ class P2PTransferCommand implements TransactionCommand {
                 if (destination.debit(amount)) {
                     source.credit(amount);
                     status = TransactionStatus.ROLLED_BACK;
+                    return true;
                 }
+                return false;
             } finally {
                 second.getLock().unlock();
             }
@@ -172,15 +174,19 @@ class WalletService {
         return command;
     }
 
-    public void rollbackTransaction(String txnId) {
+    public boolean rollbackTransaction(String txnId) {
         for (TransactionCommand cmd : ledger) {
             if (cmd.getId().equals(txnId)) {
-                cmd.undo();
-                System.out.println("[Service] Successfully rolled back Transaction: " + txnId);
-                return;
+                if (cmd.undo()) {
+                    System.out.println("[Service] Successfully rolled back Transaction: " + txnId);
+                    return true;
+                }
+                System.out.println("[Service] Rollback FAILED for Transaction: " + txnId + " (money already spent or not rollable)");
+                return false;
             }
         }
         System.out.println("[Service] Transaction not found for rollback: " + txnId);
+        return false;
     }
 
     public List<TransactionCommand> getLedger() {
@@ -226,6 +232,16 @@ public class Main {
 
         System.out.println("ACC-01 Balance after rollback: " + w1.getBalance());
         System.out.println("ACC-02 Balance after rollback: " + w2.getBalance());
+
+        // The destination spends the money first, so the rollback must report failure
+        Wallet w3 = new Wallet("ACC-03", new BigDecimal("0.00"));
+        Wallet w4 = new Wallet("ACC-04", new BigDecimal("0.00"));
+        service.registerWallet(w3);
+        service.registerWallet(w4);
+        TransactionCommand toSpender = service.executeTransfer("KEY-104", "ACC-01", "ACC-03", new BigDecimal("100.00"));
+        service.executeTransfer("KEY-105", "ACC-03", "ACC-04", new BigDecimal("100.00"));
+        boolean undone = service.rollbackTransaction(toSpender.getId());
+        System.out.println("Rollback of spent transfer succeeded: " + undone + " | ACC-03 Balance: " + w3.getBalance());
     }
 }
 `;
@@ -235,7 +251,7 @@ export enum TransactionStatus { PENDING, SUCCESS, FAILED, ROLLED_BACK }
 
 export interface TransactionCommand {
   execute(): boolean;
-  undo(): void;
+  undo(): boolean;
   id: string;
   status: TransactionStatus;
   amount: number;
@@ -288,12 +304,14 @@ export class P2PTransferCommand implements TransactionCommand {
     }
   }
 
-  public undo(): void {
-    if (this.status !== TransactionStatus.SUCCESS) return;
+  public undo(): boolean {
+    if (this.status !== TransactionStatus.SUCCESS) return false;
     if (this.destination.debit(this.amount)) {
       this.source.credit(this.amount);
       this.status = TransactionStatus.ROLLED_BACK;
+      return true;
     }
+    return false;
   }
 }
 
@@ -333,14 +351,18 @@ export class WalletService {
     return command;
   }
 
-  public rollbackTransaction(txnId: string): void {
+  public rollbackTransaction(txnId: string): boolean {
     const cmd = this.ledger.find((c) => c.id === txnId);
-    if (cmd) {
-      cmd.undo();
-      console.log(\`[Service] Successfully rolled back Transaction \${txnId}\`);
-    } else {
+    if (!cmd) {
       console.log(\`[Service] Transaction \${txnId} not found\`);
+      return false;
     }
+    if (cmd.undo()) {
+      console.log(\`[Service] Successfully rolled back Transaction \${txnId}\`);
+      return true;
+    }
+    console.log(\`[Service] Rollback FAILED for Transaction \${txnId} (money already spent or not rollable)\`);
+    return false;
   }
 
   public getLedger(): readonly TransactionCommand[] {
@@ -367,6 +389,16 @@ export function runDriver(): void {
   console.log(\`\\nRolling back transaction: \${t1.id}\`);
   service.rollbackTransaction(t1.id);
   console.log(\`ACC-01 after rollback: \${w1.balance} | ACC-02 after rollback: \${w2.balance}\`);
+
+  // The destination spends the money first, so the rollback must report failure
+  const w3 = new Wallet("ACC-03", 0);
+  const w4 = new Wallet("ACC-04", 0);
+  service.registerWallet(w3);
+  service.registerWallet(w4);
+  const toSpender = service.executeTransfer("TS-KEY-104", "ACC-01", "ACC-03", 100.00);
+  service.executeTransfer("TS-KEY-105", "ACC-03", "ACC-04", 100.00);
+  const undone = service.rollbackTransaction(toSpender.id);
+  console.log(\`Rollback of spent transfer succeeded: \${undone} | ACC-03: \${w3.balance}\`);
 }
 
 
@@ -388,7 +420,7 @@ class TransactionStatus(Enum):
 
 class TransactionCommand:
     def execute(self) -> bool: pass
-    def undo(self): pass
+    def undo(self) -> bool: pass
     def get_id(self) -> str: pass
     def get_status(self) -> TransactionStatus: pass
     def get_amount(self) -> Decimal: pass
@@ -438,9 +470,9 @@ class P2PTransferCommand(TransactionCommand):
                     self.status = TransactionStatus.FAILED
                     return False
 
-    def undo(self):
+    def undo(self) -> bool:
         if self.status != TransactionStatus.SUCCESS:
-            return
+            return False
 
         first_id, second_id = sorted([self.source.id, self.destination.id])
         first_w = self.source if self.source.id == first_id else self.destination
@@ -451,6 +483,8 @@ class P2PTransferCommand(TransactionCommand):
                 if self.destination.debit(self.amount):
                     self.source.credit(self.amount)
                     self.status = TransactionStatus.ROLLED_BACK
+                    return True
+                return False
 
     def get_id(self) -> str: return self.id
     def get_status(self) -> TransactionStatus: return self.status
@@ -487,7 +521,7 @@ class WalletService:
             self.idempotency_store[idempotency_key] = command
         return command
 
-    def rollback_transaction(self, txn_id: str):
+    def rollback_transaction(self, txn_id: str) -> bool:
         target_command = None
         with self._lock:
             for cmd in self.ledger:
@@ -495,11 +529,14 @@ class WalletService:
                     target_command = cmd
                     break
         
-        if target_command:
-            target_command.undo()
-            print(f"[Service] Successfully rolled back Transaction: {txn_id}")
-        else:
+        if not target_command:
             print(f"[Service] Transaction not found: {txn_id}")
+            return False
+        if target_command.undo():
+            print(f"[Service] Successfully rolled back Transaction: {txn_id}")
+            return True
+        print(f"[Service] Rollback FAILED for Transaction: {txn_id} (money already spent or not rollable)")
+        return False
 
 if __name__ == "__main__":
     service = WalletService()
@@ -518,6 +555,16 @@ if __name__ == "__main__":
     print(f"\\nRolling back transaction: {t1.get_id()}")
     service.rollback_transaction(t1.get_id())
     print(f"ACC-01 Balance after rollback: {w1.balance} | ACC-02 Balance after rollback: {w2.balance}")
+
+    # The destination spends the money first, so the rollback must report failure
+    w3 = Wallet("ACC-03", Decimal("0.00"))
+    w4 = Wallet("ACC-04", Decimal("0.00"))
+    service.register_wallet(w3)
+    service.register_wallet(w4)
+    to_spender = service.execute_transfer("PY-KEY-104", "ACC-01", "ACC-03", Decimal("100.00"))
+    service.execute_transfer("PY-KEY-105", "ACC-03", "ACC-04", Decimal("100.00"))
+    undone = service.rollback_transaction(to_spender.get_id())
+    print(f"Rollback of spent transfer succeeded: {undone} | ACC-03 Balance: {w3.balance}")
 `;
 
 export const content: ProblemContent = {
@@ -563,7 +610,7 @@ export const content: ProblemContent = {
       },
       {
         question: "A rollback runs after the destination already spent the money. What does undo do?",
-        answer: "In P2PTransferCommand.undo the call destination.debit(amount) returns false when the balance is too low, so nothing is credited back, and the status stays SUCCESS. WalletService.rollbackTransaction still prints that it rolled back, which is misleading. A safer design returns a boolean from undo, records a failed rollback in the ledger, and moves the remainder into a compensating debt or a manual review queue. Also undo reads status without a lock, so two rollbacks racing could both pass the check.",
+        answer: "In P2PTransferCommand.undo the call destination.debit(amount) returns false when the balance is too low, so nothing is credited back and the status stays SUCCESS. undo now returns that boolean and WalletService.rollbackTransaction returns it too, printing a FAILED line instead of a success line. What remains is deciding what a failed rollback means, such as a compensating debt or a manual review queue. Also undo reads status before taking the locks, so two rollbacks racing could both pass the check.",
         level: "staff",
       },
       {
@@ -633,7 +680,7 @@ Digital Wallet  ·  UML Class Diagram
           ├─────────────────────────────────────────────────────────────────┤
           │ + registerWallet(w): void                                       │
           │ + executeTransfer(key, srcId, destId, amt): TransactionCommand  │
-          │ + rollbackTransaction(txnId): void                              │
+          │ + rollbackTransaction(txnId): bool                              │
           └────────────────────────────────┬────────────────────────────────┘
                                            │
                  ┌─────────────────────────┴─────────────────────────┐
@@ -644,7 +691,7 @@ Digital Wallet  ·  UML Class Diagram
   ├─────────────────────────────┤                  │        TransactionCommand         │
   │ - id: String                │                  ├───────────────────────────────────┤
   │ - balance: BigDecimal       │                  │ + execute(): boolean              │
-  │ - lock: ReentrantLock       │                  │ + undo(): void                    │
+  │ - lock: ReentrantLock       │                  │ + undo(): bool                    │
   ├─────────────────────────────┤                  │ + getStatus(): TransactionStatus  │
   │ + debit(amt): boolean       │                  └──────────────────△────────────────┘
   │ + credit(amt): void         │                                     ┊
@@ -660,7 +707,7 @@ Digital Wallet  ·  UML Class Diagram
                                                │ - status: TransactionStatus              │
                                                ├──────────────────────────────────────────┤
                                                │ + execute(): boolean  «AHA sorted lock»  │
-                                               │ + undo(): void                           │
+                                               │ + undo(): bool                           │
                                                └──────────────────────────────────────────┘
 
      ┌───────────────────────┐

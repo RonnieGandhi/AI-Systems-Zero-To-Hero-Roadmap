@@ -156,6 +156,8 @@ class Coupon {
 // Strategy Pattern for Coupon Stacking Rules
 interface StackingStrategy {
     double calculateFinalDiscount(List<Coupon> coupons, OrderContext context);
+    // The coupons this policy actually applies, so only those get redeemed
+    List<Coupon> selectApplied(List<Coupon> coupons, OrderContext context);
 }
 
 class ExclusiveStackingStrategy implements StackingStrategy {
@@ -167,6 +169,11 @@ class ExclusiveStackingStrategy implements StackingStrategy {
         }
         Coupon coupon = coupons.get(0);
         return coupon.isApplicable(context) ? coupon.calculateDiscount(context.getTotalAmount()) : 0.0;
+    }
+
+    @Override
+    public List<Coupon> selectApplied(List<Coupon> coupons, OrderContext context) {
+        return coupons;
     }
 }
 
@@ -184,6 +191,11 @@ class AdditiveStackingStrategy implements StackingStrategy {
         }
         return totalDiscount;
     }
+
+    @Override
+    public List<Coupon> selectApplied(List<Coupon> coupons, OrderContext context) {
+        return coupons;
+    }
 }
 
 class BestOnlyStackingStrategy implements StackingStrategy {
@@ -197,6 +209,20 @@ class BestOnlyStackingStrategy implements StackingStrategy {
             }
         }
         return bestDiscount;
+    }
+
+    @Override
+    public List<Coupon> selectApplied(List<Coupon> coupons, OrderContext context) {
+        Coupon best = null;
+        double bestDiscount = 0.0;
+        for (Coupon coupon : coupons) {
+            double discount = coupon.isApplicable(context) ? coupon.calculateDiscount(context.getTotalAmount()) : 0.0;
+            if (best == null || discount > bestDiscount) {
+                best = coupon;
+                bestDiscount = discount;
+            }
+        }
+        return best == null ? new ArrayList<>() : Collections.singletonList(best);
     }
 }
 
@@ -233,11 +259,12 @@ class CouponManager {
             return false;
         }
 
-        // Try atomic redemption
+        // Redeem only the coupons the strategy actually applied
+        List<Coupon> applied = strategy.selectApplied(couponsToApply, context);
         List<Coupon> successfullyRedeemed = new ArrayList<>();
         boolean success = true;
 
-        for (Coupon coupon : couponsToApply) {
+        for (Coupon coupon : applied) {
             if (coupon.tryRedeem()) {
                 successfullyRedeemed.add(coupon);
             } else {
@@ -255,7 +282,9 @@ class CouponManager {
             return false;
         }
 
-        System.out.println("Order " + context.getOrderId() + " successfully redeemed coupons: " + codes);
+        List<String> appliedCodes = new ArrayList<>();
+        for (Coupon coupon : applied) appliedCodes.add(coupon.getCode());
+        System.out.println("Order " + context.getOrderId() + " successfully redeemed coupons: " + appliedCodes);
         return true;
     }
 
@@ -322,6 +351,10 @@ public class Main {
         executor.shutdown();
 
         System.out.println("Final EXCLUSIVE50 remaining usage count: " + specCoupon3.getRemainingUsage());
+
+        // 5. Best only stacking redeems just the winning coupon
+        manager.redeemCoupons(Arrays.asList("SAVE20", "FLAT15"), context1, new BestOnlyStackingStrategy());
+        System.out.println("After best only checkout, SAVE20 remaining: " + specCoupon1.getRemainingUsage() + " | FLAT15 remaining: " + specCoupon2.getRemainingUsage());
     }
 }
 `;
@@ -424,6 +457,8 @@ export class Coupon {
 
 export interface StackingStrategy {
   calculateFinalDiscount(coupons: Coupon[], context: OrderContext): number;
+  // The coupons this policy actually applies, so only those get redeemed
+  selectApplied(coupons: Coupon[], context: OrderContext): Coupon[];
 }
 
 export class ExclusiveStackingStrategy implements StackingStrategy {
@@ -434,6 +469,10 @@ export class ExclusiveStackingStrategy implements StackingStrategy {
     }
     const coupon = coupons[0];
     return coupon.isApplicable(context) ? coupon.calculateDiscount(context.totalAmount) : 0;
+  }
+
+  selectApplied(coupons: Coupon[], context: OrderContext): Coupon[] {
+    return coupons;
   }
 }
 
@@ -450,6 +489,10 @@ export class AdditiveStackingStrategy implements StackingStrategy {
     }
     return totalDiscount;
   }
+
+  selectApplied(coupons: Coupon[], context: OrderContext): Coupon[] {
+    return coupons;
+  }
 }
 
 export class BestOnlyStackingStrategy implements StackingStrategy {
@@ -462,6 +505,19 @@ export class BestOnlyStackingStrategy implements StackingStrategy {
       }
     }
     return bestDiscount;
+  }
+
+  selectApplied(coupons: Coupon[], context: OrderContext): Coupon[] {
+    let best: Coupon | null = null;
+    let bestDiscount = 0;
+    for (const coupon of coupons) {
+      const discount = coupon.isApplicable(context) ? coupon.calculateDiscount(context.totalAmount) : 0;
+      if (best === null || discount > bestDiscount) {
+        best = coupon;
+        bestDiscount = discount;
+      }
+    }
+    return best === null ? [] : [best];
   }
 }
 
@@ -496,11 +552,12 @@ export class CouponManager {
       return false;
     }
 
-    // Attempt lockless sequential redemptions since JS is single-threaded
+    // Redeem only the coupons the strategy actually applied (lockless, since JS is single-threaded)
+    const applied = strategy.selectApplied(couponsToApply, context);
     const successfullyRedeemed: Coupon[] = [];
     let success = true;
 
-    for (const coupon of couponsToApply) {
+    for (const coupon of applied) {
       if (coupon.tryRedeem()) {
         successfullyRedeemed.push(coupon);
       } else {
@@ -517,7 +574,7 @@ export class CouponManager {
       return false;
     }
 
-    console.log(\`Order \${context.orderId} successfully redeemed: \${codes.join(", ")}\`);
+    console.log(\`Order \${context.orderId} successfully redeemed: \${applied.map((c) => c.code).join(", ")}\`);
     return true;
   }
 
@@ -564,6 +621,10 @@ export function runDriver(): void {
   }
 
   console.log("Final EXCLUSIVE50 remaining usage count: " + exclusive50.remainingUsage);
+
+  // Best only stacking redeems just the winning coupon
+  manager.redeemCoupons(["SAVE20", "FLAT15"], context1, new BestOnlyStackingStrategy());
+  console.log("After best only checkout, SAVE20 remaining: " + save20.remainingUsage + " | FLAT15 remaining: " + flat15.remainingUsage);
 }
 
 runDriver();
@@ -655,6 +716,10 @@ class StackingStrategy:
     def calculate_final_discount(self, coupons: List[Coupon], context: OrderContext) -> float:
         pass
 
+    # The coupons this policy actually applies, so only those get redeemed
+    def select_applied(self, coupons: List[Coupon], context: OrderContext) -> List[Coupon]:
+        return coupons
+
 class ExclusiveStackingStrategy(StackingStrategy):
     def calculate_final_discount(self, coupons: List[Coupon], context: OrderContext) -> float:
         if not coupons:
@@ -684,6 +749,16 @@ class BestOnlyStackingStrategy(StackingStrategy):
                 best_discount = max(best_discount, discount)
         return best_discount
 
+    def select_applied(self, coupons: List[Coupon], context: OrderContext) -> List[Coupon]:
+        best = None
+        best_discount = 0.0
+        for coupon in coupons:
+            discount = coupon.calculate_discount(context.total_amount) if coupon.is_applicable(context) else 0.0
+            if best is None or discount > best_discount:
+                best = coupon
+                best_discount = discount
+        return [] if best is None else [best]
+
 class CouponManager:
     def __init__(self):
         self.coupon_registry: Dict[str, Coupon] = {}
@@ -712,10 +787,12 @@ class CouponManager:
             print(f"Checkout rejected: {e}")
             return False
 
+        # Redeem only the coupons the strategy actually applied
+        applied = strategy.select_applied(coupons_to_apply, context)
         successfully_redeemed = []
         success = True
 
-        for coupon in coupons_to_apply:
+        for coupon in applied:
             if coupon.try_redeem():
                 successfully_redeemed.append(coupon)
             else:
@@ -728,7 +805,7 @@ class CouponManager:
                 coupon.release()
             return False
 
-        print(f"Order {context.order_id} successfully applied: {codes}")
+        print(f"Order {context.order_id} successfully applied: {[c.code for c in applied]}")
         return True
 
     def release_coupons(self, codes: List[str]):
@@ -782,6 +859,10 @@ if __name__ == "__main__":
         concurrent.futures.wait(futures)
 
     print(f"Final EXCLUSIVE50 remaining usage count: {spec_coupon3.remaining_usage}")
+
+    # 5. Best only stacking redeems just the winning coupon
+    manager.redeem_coupons(["SAVE20", "FLAT15"], context1, BestOnlyStackingStrategy())
+    print(f"After best only checkout, SAVE20 remaining: {spec_coupon1.remaining_usage} | FLAT15 remaining: {spec_coupon2.remaining_usage}")
 `;
 
 export const content: ProblemContent = {
@@ -827,8 +908,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "Best only stacking still consumes every coupon in the basket. How do you fix it?",
-        answer: "redeemCoupons passes every coupon in couponsToApply to tryRedeem, even if BestOnlyStackingStrategy only uses one. Change StackingStrategy to also return the chosen coupons, for example a result object with the discount and the list, and have redeemCoupons redeem only that list. The method also currently drops the discount value after printing it, so returning a result object fixes both gaps.",
+        question: "Best only stacking used to consume every coupon in the basket. How is that fixed and what is still open?",
+        answer: "StackingStrategy now has selectApplied, and redeemCoupons calls tryRedeem only on the coupons it returns. BestOnlyStackingStrategy returns the single winner, so the losing coupon keeps its usage. Exclusive and Additive return the whole list. What remains open is that redeemCoupons still prints the discount and drops it, so a result object holding the discount and the applied list would be the next step.",
         level: "senior",
       },
       {
@@ -902,8 +983,8 @@ Coupon Management System  ·  UML Class Diagram
   ├───────────────────────────────────────┤                           │                StackingStrategy                 │
   │ - code: String                        │                           ├─────────────────────────────────────────────────┤
   │ - discountType: DiscountType          │                           │ + calculateFinalDiscount(coupons, ctx): double  │
-  │ - discountValue: double               │                           └────────────────────────△────────────────────────┘
-  │ - specification: CouponSpecification  │                                                    ┊
+  │ - discountValue: double               │                           │ + selectApplied(coupons, ctx): List<Coupon>     │
+  │ - specification: CouponSpecification  │                           └────────────────────────△────────────────────────┘
   │ - remainingUsage: AtomicInteger       │                                         implements ┊
   ├───────────────────────────────────────┤                                                    ┊
   │ + isApplicable(ctx): boolean          │                                    ┌───────────────┴───────────────┐
@@ -1001,7 +1082,7 @@ Coupon Management System  ·  UML Class Diagram
                 <li>A code listed twice is counted once.</li>
               </ol>
             </li>
-            <li>Run the chosen <code>StackingStrategy</code> to compute the combined discount. Exclusive throws on more than one coupon, which is reported as a failed checkout.</li>
+            <li>Run the chosen <code>StackingStrategy</code> to compute the combined discount and to select the coupons it applies. Exclusive throws on more than one coupon, which is reported as a failed checkout.</li>
             <li>Redeem each coupon with <code>tryRedeem()</code>:
               <ol type="a">
                 <li>If remaining uses are above zero, decrement the counter atomically.</li>
@@ -1026,7 +1107,7 @@ Coupon Management System  ·  UML Class Diagram
             <li><strong>Atomic CAS decrements</strong>: In Java, <code>Coupon.remainingUsage</code> is an <code>AtomicInteger</code> and <code>tryRedeem</code> loops on <code>compareAndSet</code>, failing at zero, so a coupon is never oversold. <code>release</code> uses the same loop and never exceeds <code>maxUsage</code>. Python guards both with a per-coupon <code>Lock</code>.</li>
             <li><strong>No global lock</strong>: Specifications and strategies are stateless and the registry is a <code>ConcurrentHashMap</code>, so unrelated checkouts never block each other. The TypeScript blueprint is single-threaded and uses a plain counter.</li>
             <li><strong>Rollback, not idempotency</strong>: A failed basket releases the coupons it already took. A retried checkout for the same order would still burn another use, because redemptions are not keyed by order id (an extension).</li>
-            <li><strong>Known limitation</strong>: Every listed coupon is consumed even when a best-only strategy ends up using just one of them.</li>
+            <li><strong>Applied coupons only</strong>: <code>redeemCoupons</code> asks the strategy for <code>selectApplied()</code> and redeems just those, so a best-only checkout consumes only the winning coupon.</li>
           </ul>
         </div>
       ),

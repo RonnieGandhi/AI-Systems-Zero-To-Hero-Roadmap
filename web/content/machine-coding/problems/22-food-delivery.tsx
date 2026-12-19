@@ -15,7 +15,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.locks.*;
 
-enum OrderStatus { PLACED, CONFIRMED, PREPARING, PICKED_UP, DELIVERED }
+enum OrderStatus { PLACED, CONFIRMED, PREPARING, PICKED_UP, DELIVERED, CANCELLED }
 
 class Location {
     private final double lat;
@@ -136,13 +136,44 @@ class Order {
     public boolean updateStatus(OrderStatus next) {
         lock.lock();
         try {
+            if (next == OrderStatus.CANCELLED) return false; // cancel() is the only way in
             if (next.ordinal() == this.status.ordinal() + 1) {
-                OrderStatus oldStatus = this.status;
                 this.status = next;
                 notifyObservers(next);
+                if (next == OrderStatus.DELIVERED && assignedDriver != null) {
+                    assignedDriver.release(); // completion frees the driver
+                }
                 return true;
             }
             return false;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Atomically claims the order for a driver. Only a PLACED, unassigned order accepts one.
+    public boolean confirmWith(Driver driver) {
+        lock.lock();
+        try {
+            if (status != OrderStatus.PLACED || assignedDriver != null) return false;
+            this.assignedDriver = driver;
+            this.status = OrderStatus.CONFIRMED;
+            notifyObservers(OrderStatus.CONFIRMED);
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Cancel sits outside the forward-only guard and frees the driver.
+    public boolean cancel() {
+        lock.lock();
+        try {
+            if (status == OrderStatus.DELIVERED || status == OrderStatus.CANCELLED) return false;
+            this.status = OrderStatus.CANCELLED;
+            notifyObservers(OrderStatus.CANCELLED);
+            if (assignedDriver != null) assignedDriver.release();
+            return true;
         } finally {
             lock.unlock();
         }
@@ -230,16 +261,28 @@ class FoodDeliveryService {
 
         System.out.println("[Service] Order placed: " + id + ". Finding driver...");
 
+        tryAssign(order);
+        return order;
+    }
+
+    // A failed claim leaves the order PLACED, so it can be retried later.
+    public boolean retryAssignment(String orderId) {
+        Order order = orders.get(orderId);
+        return order != null && tryAssign(order);
+    }
+
+    private boolean tryAssign(Order order) {
+        if (order.getStatus() != OrderStatus.PLACED) return false;
         Driver candidate = assignmentStrategy.findDriver(order, drivers);
         if (candidate != null && candidate.acquire()) {
-            order.assignDriver(candidate);
-            order.updateStatus(OrderStatus.CONFIRMED);
-            System.out.println("[Service] Assigned Driver " + candidate.getName() + " to Order " + id);
-        } else {
-            System.out.println("[Service] No drivers available for Order " + id);
+            if (order.confirmWith(candidate)) {
+                System.out.println("[Service] Assigned Driver " + candidate.getName() + " to Order " + order.getId());
+                return true;
+            }
+            candidate.release(); // order was claimed or cancelled meanwhile
         }
-
-        return order;
+        System.out.println("[Service] No drivers available for Order " + order.getId() + ", left PLACED for retry");
+        return false;
     }
 }
 
@@ -261,12 +304,19 @@ public class Main {
         service.addDriver(new Driver("DRV-3", "Sarah", 4.9, new Location(1.3, 1.3)));
 
         Order order2 = service.placeOrder("BURGER_LAND", new Location(2.0, 2.0));
+        Order order3 = service.placeOrder("SUSHI_BAR", new Location(3.0, 3.0));
+        Order order4 = service.placeOrder("TACO_TOWN", new Location(1.0, 1.0)); // no driver free, stays PLACED
+
+        System.out.println("\\n--- Cancel frees a driver, then retry the waiting order ---");
+        order1.cancel();
+        boolean retried = service.retryAssignment(order4.getId());
+        System.out.println("Retry order4: " + retried + ", status " + order4.getStatus());
     }
 }
 `;
 
 const typescriptCode = `// ─── TYPESCRIPT BLUEPRINT ───────────────────────────────────────────────────
-export enum OrderStatus { PLACED, CONFIRMED, PREPARING, PICKED_UP, DELIVERED }
+export enum OrderStatus { PLACED, CONFIRMED, PREPARING, PICKED_UP, DELIVERED, CANCELLED }
 
 export class Location {
   constructor(public readonly lat: number, public readonly lon: number) {}
@@ -331,12 +381,32 @@ export class Order {
   }
 
   public updateStatus(next: OrderStatus): boolean {
+    if (next === OrderStatus.CANCELLED) return false; // cancel() is the only way in
     if (next === this.status + 1) {
       this.status = next;
       this.observers.forEach((obs) => obs.onOrderStatusChanged(this.id, next));
+      if (next === OrderStatus.DELIVERED) this.assignedDriver?.release(); // completion frees the driver
       return true;
     }
     return false;
+  }
+
+  // Claims the order for a driver. Only a PLACED, unassigned order accepts one.
+  public confirmWith(driver: Driver): boolean {
+    if (this.status !== OrderStatus.PLACED || this.assignedDriver) return false;
+    this.assignedDriver = driver;
+    this.status = OrderStatus.CONFIRMED;
+    this.observers.forEach((obs) => obs.onOrderStatusChanged(this.id, OrderStatus.CONFIRMED));
+    return true;
+  }
+
+  // Cancel sits outside the forward-only guard and frees the driver.
+  public cancel(): boolean {
+    if (this.status === OrderStatus.DELIVERED || this.status === OrderStatus.CANCELLED) return false;
+    this.status = OrderStatus.CANCELLED;
+    this.observers.forEach((obs) => obs.onOrderStatusChanged(this.id, OrderStatus.CANCELLED));
+    this.assignedDriver?.release();
+    return true;
   }
 
   public assignDriver(driver: Driver): void {
@@ -407,12 +477,28 @@ export class FoodDeliveryService {
     order.addObserver(new CustomerNotifier());
     order.addObserver(new RestaurantNotifier());
 
+    this.tryAssign(order);
+    return order;
+  }
+
+  // A failed claim leaves the order PLACED, so it can be retried later.
+  public retryAssignment(orderId: string): boolean {
+    const order = this.orders.get(orderId);
+    return !!order && this.tryAssign(order);
+  }
+
+  private tryAssign(order: Order): boolean {
+    if (order.status !== OrderStatus.PLACED) return false;
     const candidate = this.strategy.findDriver(order, this.drivers);
     if (candidate && candidate.acquire()) {
-      order.assignDriver(candidate);
-      order.updateStatus(OrderStatus.CONFIRMED);
+      if (order.confirmWith(candidate)) {
+        console.log(\`[Service] Assigned Driver \${candidate.name} to Order \${order.id}\`);
+        return true;
+      }
+      candidate.release(); // order was claimed or cancelled meanwhile
     }
-    return order;
+    console.log(\`[Service] No drivers available for Order \${order.id}, left PLACED for retry\`);
+    return false;
   }
 }
 
@@ -425,6 +511,12 @@ export function runDriver(): void {
 
   const pizzaLoc = new Location(1.2, 1.2);
   const o1 = service.placeOrder("PIZZA_HUB", pizzaLoc);
+  service.placeOrder("BURGER_LAND", new Location(8.0, 8.0));
+  const o3 = service.placeOrder("TACO_TOWN", new Location(1.0, 1.0)); // no driver free, stays PLACED
+
+  o1.cancel(); // frees Bob
+  const retried = service.retryAssignment(o3.id);
+  console.log("Retry o3: " + retried + ", status " + OrderStatus[o3.status]);
 }
 
 
@@ -444,6 +536,7 @@ class OrderStatus(IntEnum):
     PREPARING = 2
     PICKED_UP = 3
     DELIVERED = 4
+    CANCELLED = 5
 
 class Location:
     def __init__(self, lat: float, lon: float):
@@ -492,19 +585,46 @@ class Order:
         self.status = OrderStatus.PLACED
         self.assigned_driver = None
         self.observers = []
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     def add_observer(self, obs: OrderObserver):
         self.observers.append(obs)
 
     def update_status(self, next_status: OrderStatus) -> bool:
         with self._lock:
+            if next_status == OrderStatus.CANCELLED:
+                return False  # cancel() is the only way in
             if next_status == self.status + 1:
                 self.status = next_status
                 for obs in self.observers:
                     obs.on_order_status_changed(self.id, next_status)
+                if next_status == OrderStatus.DELIVERED and self.assigned_driver:
+                    self.assigned_driver.release()  # completion frees the driver
                 return True
             return False
+
+    def confirm_with(self, driver: Driver) -> bool:
+        # Claims the order for a driver. Only a PLACED, unassigned order accepts one.
+        with self._lock:
+            if self.status != OrderStatus.PLACED or self.assigned_driver is not None:
+                return False
+            self.assigned_driver = driver
+            self.status = OrderStatus.CONFIRMED
+            for obs in self.observers:
+                obs.on_order_status_changed(self.id, OrderStatus.CONFIRMED)
+            return True
+
+    def cancel(self) -> bool:
+        # Cancel sits outside the forward-only guard and frees the driver.
+        with self._lock:
+            if self.status in (OrderStatus.DELIVERED, OrderStatus.CANCELLED):
+                return False
+            self.status = OrderStatus.CANCELLED
+            for obs in self.observers:
+                obs.on_order_status_changed(self.id, OrderStatus.CANCELLED)
+            if self.assigned_driver:
+                self.assigned_driver.release()
+            return True
 
     def assign_driver(self, driver: Driver):
         with self._lock:
@@ -564,17 +684,33 @@ class FoodDeliveryService:
         order.add_observer(CustomerNotifier())
         order.add_observer(RestaurantNotifier())
 
+        self._try_assign(order)
+        return order
+
+    def retry_assignment(self, order_id: str) -> bool:
+        # A failed claim leaves the order PLACED, so it can be retried later.
+        order = self.orders.get(order_id)
+        return order is not None and self._try_assign(order)
+
+    def _try_assign(self, order: Order) -> bool:
+        if order.status != OrderStatus.PLACED:
+            return False
         candidate = self.strategy.find_driver(order, self.drivers)
         if candidate and candidate.acquire():
-            order.assign_driver(candidate)
-            order.update_status(OrderStatus.CONFIRMED)
-        
-        return order
+            if order.confirm_with(candidate):
+                print(f"[Service] Assigned Driver {candidate.name} to Order {order.id}")
+                return True
+            candidate.release()  # order was claimed or cancelled meanwhile
+        print(f"[Service] No drivers available for Order {order.id}, left PLACED for retry")
+        return False
 
 if __name__ == "__main__":
     service = FoodDeliveryService(NearestDriverStrategy())
     service.add_driver(Driver("DRV-01", "Bob", 4.2, Location(1.1, 1.1)))
     o1 = service.place_order("PIZZA_HUB", Location(1.2, 1.2))
+    o2 = service.place_order("TACO_TOWN", Location(1.0, 1.0))  # no driver free, stays PLACED
+    o1.cancel()  # frees Bob
+    print("Retry o2:", service.retry_assignment(o2.id), o2.status.name)
 `;
 
 export const content: ProblemContent = {
@@ -594,24 +730,24 @@ export const content: ProblemContent = {
       { pattern: "Strategy", where: "`NearestDriverStrategy` and `HighestRatedDriverStrategy` implement `DeliveryAssignmentStrategy`, swapped at runtime with `setStrategy()`." },
       { pattern: "Observer", where: "`CustomerNotifier` and `RestaurantNotifier` receive `onOrderStatusChanged` on every valid `Order` status change." },
     ],
-    keyIdea: "Separate selecting a driver from claiming one. The strategy scan is read-only and lock-free, so it may offer one driver to two orders. An atomic `Driver.acquire()` picks the winner and the loser is told no driver was claimed, and a retry queue is an extension.",
+    keyIdea: "Separate selecting a driver from claiming one. The scan is lock-free, so two orders may be offered the same driver. An atomic `Driver.acquire()` picks the winner and the loser stays PLACED for `retryAssignment()`. Cancel and delivery release it.",
     hazard: "Double-booking one driver across concurrent orders. `Driver.acquire()` flips `isAvailable` under that driver's own `ReentrantLock` and returns false to every loser. `Order.updateStatus()` runs under a per-order lock.",
     extensions: [
       "Score drivers by distance and rating together in a third `DeliveryAssignmentStrategy` with a weighted formula.",
-      "On a failed `acquire()`, queue the order and retry it when `Driver.release()` frees someone, instead of reporting no driver.",
-      "Add a cancel path that releases the driver with `Driver.release()`, outside the forward-only status guard.",
+      "Drain waiting PLACED orders automatically through `retryAssignment()` whenever `Driver.release()` frees someone.",
+      "Add a `REJECTED_BY_RESTAURANT` status entered through a side door like `Order.cancel()`, so it also frees the driver.",
     ],
   },
   lldDepth: {
     probes: [
       {
         question: "Two orders place at once and both strategies pick the same nearby driver. Who wins and what happens to the loser?",
-        answer: "NearestDriverStrategy.findDriver only reads isAvailable, so both orders can get the same Driver back. Then Driver.acquire flips isAvailable under that driver's ReentrantLock, so exactly one call returns true. The loser skips assignDriver and updateStatus, prints no drivers available, and its Order stays PLACED. There is no retry today, so the loser is stuck until someone resubmits. That is the main gap to name.",
+        answer: "NearestDriverStrategy.findDriver only reads isAvailable, so both orders can get the same Driver back. Then Driver.acquire flips isAvailable under that driver's ReentrantLock, so exactly one call returns true. The loser fails confirmWith, prints that no driver is available, and its Order stays PLACED on purpose. FoodDeliveryService.retryAssignment() can run the match again later. Nothing calls it automatically yet, so a caller or a drain loop must.",
         level: "senior",
       },
       {
-        question: "Fix the lost order. How do you retry without busy waiting?",
-        answer: "Keep a queue of PLACED orders in FoodDeliveryService. On a failed acquire or a null from findDriver, add the order to the queue. Call a drain method from Driver.release, so a freed driver is matched to the oldest waiting order through the same strategy and acquire pair. The cost is a new lock around the queue, and release must happen on delivery or cancel, which no current code path does yet, so a driver would stay unavailable forever.",
+        question: "A PLACED order waits for a driver. How do you retry it without busy waiting?",
+        answer: "retryAssignment() already reruns the strategy and acquire pair for one PLACED order. To drive it without polling, keep a FIFO queue of waiting orders in FoodDeliveryService and call a drain method when a driver is released. Order.cancel() and the move to DELIVERED both call Driver.release, so freed drivers do arrive. The cost is a new lock around the queue and a rule that a drained order whose confirmWith fails is requeued, not dropped.",
         level: "staff",
       },
       {
@@ -621,7 +757,7 @@ export const content: ProblemContent = {
       },
       {
         question: "Order.updateStatus only allows the next ordinal. What does that break, and how do you add cancel?",
-        answer: "The check next.ordinal equals status.ordinal plus one means no skipping and no going back, which suits the happy path. Cancel needs a CANCELLED status that is not on the ordinal chain, so add a separate cancel method on Order. It takes the order lock, sets the state, notifies observers, and calls assignedDriver.release. Keeping it outside updateStatus preserves the forward only guard. The risk is cancelling after DELIVERED, so reject that case.",
+        answer: "The check next.ordinal equals status.ordinal plus one means no skipping and no going back, which suits the happy path. CANCELLED sits after DELIVERED in the enum, so updateStatus explicitly rejects it and Order.cancel is the only way in. cancel takes the order lock, sets the state, notifies observers, and calls assignedDriver.release. It rejects a DELIVERED or already CANCELLED order, so a driver is never released twice.",
         level: "senior",
       },
       {
@@ -707,7 +843,8 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
   │ - lock: ReentrantLock                          │        ├───────────────────────────────────────────┤                      ┊
   ├────────────────────────────────────────────────┤        │ + acquire(): boolean  «AHA atomic claim»  │                      ┊
   │ + updateStatus(next): boolean  «forward-only»  │        │ + release(): void                         │                      ┊
-  │ + assignDriver(d): void                        │        └───────────────────────────────────────────┘                      ┊
+  │ + confirmWith(d): boolean  «atomic»            │        └───────────────────────────────────────────┘                      ┊
+  │ + cancel(): boolean                            │                                                                           ┊
   │ + addObserver(o): void                         │                                                                           ┊
   └────────────────────────┬───────────────────────┘                                                                           ┊
                            │ notifies                                                                                          ┊
@@ -742,7 +879,7 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
                                                                   │ - lat, lon: double           │        ├────────────────────────┤
                                                                   ├──────────────────────────────┤        │ PLACED / CONFIRMED     │
                                                                   │ + distanceTo(other): double  │        │ PREPARING / PICKED_UP  │
-                                                                  └──────────────────────────────┘        │ DELIVERED              │
+                                                                  └──────────────────────────────┘        │ DELIVERED / CANCELLED  │
                                                                                                           └────────────────────────┘
 
   AHA: selection (strategy, lock-free) is separate from claim (atomic acquire). Two orders
@@ -791,7 +928,7 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
             <li>Selection is read-only: it picks a candidate but does not reserve anyone, so the scan can stay lock-free and fast.</li>
           </ol>
           <h3>Claim-Then-Commit</h3>
-          <p>The aha moment is splitting selection from acquisition. A strategy may hand the same nearby driver to two orders at once, so the winner is decided by an atomic <code>acquire()</code> that flips availability under a lock. Only the order that wins the flag keeps the driver, and the loser is left in PLACED with no driver (a retry queue is a natural extension). This check-then-act guarded by the driver&rsquo;s own lock is what makes double-booking impossible even under heavy concurrency.</p>
+          <p>The aha moment is splitting selection from acquisition. A strategy may hand the same nearby driver to two orders at once, so the winner is decided by an atomic <code>acquire()</code> that flips availability under a lock. Only the order that wins the flag keeps the driver, and the loser is left in PLACED with no driver, where <code>retryAssignment()</code> can run the match again later. This check-then-act guarded by the driver&rsquo;s own lock is what makes double-booking impossible even under heavy concurrency.</p>
           <h3>Forward-Only Status Guard</h3>
           <p>Order status may only advance by exactly one step. The update compares the requested status against the current ordinal plus one and rejects anything else, so skips and regressions are structurally blocked rather than merely discouraged.</p>
         </div>
@@ -811,8 +948,8 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
             <li>The strategy scans available drivers and selects the closest or the highest-rated qualified one.</li>
             <li>Attempt atomic acquisition: <code>candidate.acquire()</code>.
               <ol type="a">
-                <li>If success, assign candidate ID to order, advance order status to CONFIRMED.</li>
-                <li>Otherwise, log that no driver is available. The order stays PLACED and a retry queue is an extension.</li>
+                <li>If success, <code>order.confirmWith(candidate)</code> atomically assigns the driver and advances the order to CONFIRMED. If the order was claimed meanwhile, release the driver.</li>
+                <li>Otherwise, log that no driver is available. The order stays PLACED on purpose and <code>retryAssignment(orderId)</code> reruns the match later.</li>
               </ol>
             </li>
             <li>Later calls to <code>updateStatus</code> advance the order one step at a time through PREPARING, PICKED_UP and DELIVERED. The blueprint driver stops after CONFIRMED.</li>
@@ -831,7 +968,7 @@ Food Delivery (Zomato-lite)  ·  UML Class Diagram
           </p>
           <ul>
             <li><strong>Lock-guarded driver claim</strong>: <code>Driver.acquire()</code> checks and flips <code>isAvailable</code> under the driver&rsquo;s own lock (a <code>ReentrantLock</code> in Java and a <code>threading.Lock</code> in Python), so only one order can claim a driver. The strategy scan reads availability without a lock, which is why the claim must be re-checked.</li>
-            <li><strong>Per-order lock</strong>: <code>Order.updateStatus()</code> and <code>assignDriver()</code> run under that order&rsquo;s own lock, so concurrent transitions cannot skip a step. Observers are notified while it is held.</li>
+            <li><strong>Per-order lock</strong>: <code>Order.updateStatus()</code>, <code>confirmWith()</code> and <code>cancel()</code> run under that order&rsquo;s own lock, so concurrent transitions cannot skip a step. Observers are notified while it is held. Cancel and the move to DELIVERED release the driver, so it becomes available again.</li>
             <li><strong>Service collections</strong>: Java uses a <code>CopyOnWriteArrayList</code> for drivers and a <code>ConcurrentHashMap</code> for orders. The Python service locks <code>add_driver</code>, <code>set_strategy</code> and order registration but scans <code>drivers</code> without the lock. The TypeScript blueprint is single-threaded and needs none of this.</li>
           </ul>
         </div>

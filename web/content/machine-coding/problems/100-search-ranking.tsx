@@ -87,7 +87,16 @@ class BM25Extractor {
     private static final double B = 0.75;
     private static final double AVG_DOC_LENGTH = 15.0;
 
-    public static double compute(String query, String docContent) {
+    // Corpus-level idf: how many documents contain the term decides how much it is worth.
+    public static double idf(String term, List<String> corpus) {
+        int df = 0;
+        for (String doc : corpus) {
+            if (Arrays.asList(doc.toLowerCase().split("\\s+")).contains(term)) df++;
+        }
+        return Math.log(1.0 + (corpus.size() - df + 0.5) / (df + 0.5));
+    }
+
+    public static double compute(String query, String docContent, List<String> corpus) {
         String[] qTerms = query.toLowerCase().split("\\s+");
         String[] dTerms = docContent.toLowerCase().split("\\s+");
         int docLen = dTerms.length;
@@ -99,7 +108,7 @@ class BM25Extractor {
                 if (dTerm.equals(qTerm)) tf++;
             }
 
-            double idf = Math.log(1.0 + (10.0 / (1.0 + tf)));
+            double idf = idf(qTerm, corpus);
             double tfFactor = (tf * (K1 + 1.0)) / (tf + K1 * (1.0 - B + B * (docLen / AVG_DOC_LENGTH)));
             score += idf * tfFactor;
         }
@@ -165,9 +174,16 @@ public class Main {
             }
         }
 
+        List<String> corpus = new ArrayList<>();
+        for (SearchDocument doc : database) {
+            corpus.add(doc.getContent());
+        }
+        System.out.println("IDF check: rare 'pancakes' = " + String.format("%.3f", BM25Extractor.idf("pancakes", corpus))
+            + ", common 'learning' = " + String.format("%.3f", BM25Extractor.idf("learning", corpus)));
+
         List<ScoredDoc> scoredDocs = new ArrayList<>();
         for (SearchDocument doc : database) {
-            double bm25 = BM25Extractor.compute(query, doc.getContent());
+            double bm25 = BM25Extractor.compute(query, doc.getContent(), corpus);
             double recency = 1.0 / (1.0 + (3000L - doc.getPublishTimeMs()) / 1000.0);
             FeatureVector features = new FeatureVector(bm25, doc.getPageRank(), doc.getClickThroughRate(), recency);
             double finalScore = model.score(features);
@@ -238,7 +254,13 @@ export class BM25Extractor {
   private static B = 0.75;
   private static AVG_DOC_LENGTH = 15.0;
 
-  public static compute(query: string, docContent: string): number {
+  // Corpus-level idf: how many documents contain the term decides how much it is worth.
+  public static idf(term: string, corpus: string[]): number {
+    const df = corpus.filter(d => d.toLowerCase().split(" ").includes(term)).length;
+    return Math.log(1.0 + (corpus.length - df + 0.5) / (df + 0.5));
+  }
+
+  public static compute(query: string, docContent: string, corpus: string[]): number {
     const qTerms = query.toLowerCase().split(" ");
     const dTerms = docContent.toLowerCase().split(" ");
     const docLen = dTerms.length;
@@ -246,7 +268,7 @@ export class BM25Extractor {
     let score = 0.0;
     for (const qTerm of qTerms) {
       const tf = dTerms.filter(t => t === qTerm).length;
-      const idf = Math.log(1.0 + 10.0 / (1.0 + tf));
+      const idf = this.idf(qTerm, corpus);
       const tfFactor = (tf * (this.K1 + 1.0)) / (tf + this.K1 * (1.0 - this.B + this.B * (docLen / this.AVG_DOC_LENGTH)));
       score += idf * tfFactor;
     }
@@ -297,8 +319,11 @@ export function runDemo(): void {
   const model = new LinearRankingModel(0.4, 0.3, 0.2, 0.1);
   console.log("Model weights: wBm25=0.4, wPageRank=0.3, wCtr=0.2, wRecency=0.1");
 
+  const corpus = database.map(d => d.content);
+  console.log("IDF check: rare 'pancakes' = " + BM25Extractor.idf("pancakes", corpus).toFixed(3) + ", common 'learning' = " + BM25Extractor.idf("learning", corpus).toFixed(3));
+
   const scoredDocs = database.map(doc => {
-    const bm25 = BM25Extractor.compute(query, doc.content);
+    const bm25 = BM25Extractor.compute(query, doc.content, corpus);
     const recency = 1.0 / (1.0 + (3000 - doc.publishTimeMs) / 1000);
     const features: FeatureVector = { bm25, pageRank: doc.pageRank, ctr: doc.clickThroughRate, recency };
     const score = model.score(features);
@@ -368,7 +393,13 @@ class BM25Extractor:
     AVG_DOC_LENGTH = 15.0
 
     @staticmethod
-    def compute(query: str, doc_content: str) -> float:
+    def idf(term: str, corpus: List[str]) -> float:
+        # Corpus-level idf: how many documents contain the term decides how much it is worth.
+        df = sum(1 for d in corpus if term in d.lower().split())
+        return math.log(1.0 + (len(corpus) - df + 0.5) / (df + 0.5))
+
+    @staticmethod
+    def compute(query: str, doc_content: str, corpus: List[str]) -> float:
         q_terms = query.lower().split()
         d_terms = doc_content.lower().split()
         doc_len = len(d_terms)
@@ -376,7 +407,7 @@ class BM25Extractor:
         score = 0.0
         for q_term in q_terms:
             tf = d_terms.count(q_term)
-            idf = math.log(1.0 + 10.0 / (1.0 + tf))
+            idf = BM25Extractor.idf(q_term, corpus)
             tf_factor = (tf * (BM25Extractor.K1 + 1.0)) / (
                 tf + BM25Extractor.K1 * (1.0 - BM25Extractor.B + BM25Extractor.B * (doc_len / BM25Extractor.AVG_DOC_LENGTH))
             )
@@ -427,9 +458,13 @@ if __name__ == '__main__':
     model = LinearRankingModel(0.4, 0.3, 0.2, 0.1)
     print("Model weights: w_bm25=0.4, w_pagerank=0.3, w_ctr=0.2, w_recency=0.1")
     
+    corpus = [d.content for d in database]
+    print("IDF check: rare 'pancakes' = {:.3f}, common 'learning' = {:.3f}".format(
+        BM25Extractor.idf("pancakes", corpus), BM25Extractor.idf("learning", corpus)))
+
     scored_docs = []
     for doc in database:
-        bm25 = BM25Extractor.compute(query, doc.content)
+        bm25 = BM25Extractor.compute(query, doc.content, corpus)
         recency = 1.0 / (1.0 + (3000 - doc.publish_time_ms) / 1000.0)
         features = FeatureVector(bm25, doc.page_rank, doc.ctr, recency)
         score = model.score(features)
@@ -489,8 +524,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "Is BM25Extractor.compute a faithful BM25? What would you fix before shipping?",
-        answer: "No. The idf line uses Math.log(1 + 10 / (1 + tf)), so it depends on the term count inside one document and a made up constant 10, not on how many documents in the corpus contain the term. A rare term and a common one score the same. AVG_DOC_LENGTH is also fixed at 15. I would give BM25Extractor a corpus statistics object with document frequency, document count and average length, built when the index is built, and compute idf from it.",
+        question: "BM25Extractor now takes the corpus for idf. Is it a faithful BM25, and what would you fix before shipping?",
+        answer: "Closer. BM25Extractor.idf() counts how many corpus documents contain the term and uses ln(1 + (N - df + 0.5) / (df + 0.5)), so a rare term outweighs a common one. Two gaps remain. compute() rescans the whole corpus for every query term, and AVG_DOC_LENGTH is still a fixed 15. I would build a corpus statistics object when the index is built, holding document frequency, document count and average length, and pass that in.",
         level: "staff",
       },
       {
@@ -566,7 +601,8 @@ Search Ranking (Learning to Rank)  ·  UML Class Diagram
   ├────────────────────────────────────────────────────┤     ├───────────────────────────┤     ├─────────────────────────────────────────────────────┤
   │ - K1, B, AVG_DOC_LENGTH: double                    │     │ - bm25, pageRank: double  │     │ + computeNDCG(relevance, k)  «position-discounted»  │
   ├────────────────────────────────────────────────────┤     │ - ctr, recency: double    │     └─────────────────────────────────────────────────────┘
-  │ + compute(query, docContent)  «AHA tf saturation»  │     └───────────────────────────┘
+  │ + idf(term, corpus)  «document frequency»          │     └───────────────────────────┘
+  │ + compute(query, docContent, corpus)  «AHA tf sat» │
   └────────────────────────────────────────────────────┘
 
   Domain Entities:
@@ -776,6 +812,9 @@ function Simulator() {
 
   // BM25 Extractor algorithm
   const computeBm25 = (queryText: string, docText: string) => {
+    // Corpus idf: count how many documents in the list contain each query term
+    const containsTerm = (text: string, qTerm: string) =>
+      text.toLowerCase().split(/\s+/).some(t => t.length > 0 && (t.includes(qTerm) || qTerm.includes(t)));
     const qTerms = queryText.toLowerCase().split(/\s+/).filter(t => t.length > 0);
     const dTerms = docText.toLowerCase().split(/\s+/).filter(t => t.length > 0);
     const docLen = dTerms.length;
@@ -787,7 +826,8 @@ function Simulator() {
     qTerms.forEach(qTerm => {
       const tf = dTerms.filter(t => t.includes(qTerm) || qTerm.includes(t)).length;
       if (tf > 0) {
-        const idf = Math.log(1.0 + 10.0 / (1.0 + tf));
+        const df = documents.filter(d => containsTerm(d.content, qTerm)).length;
+        const idf = Math.log(1.0 + (documents.length - df + 0.5) / (df + 0.5));
         const tfFactor = (tf * (k1 + 1.0)) / (tf + k1 * (1.0 - b + b * (docLen / avgLen)));
         score += idf * tfFactor;
       }

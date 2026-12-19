@@ -117,9 +117,10 @@ class LiveCommentsService {
     }
 
     private ModerationStatus runModerationFilter(String text) {
-        String lowerContent = text.toLowerCase();
+        // Whole word match, so a banned word never blocks a longer harmless word
+        Set<String> words = new HashSet<>(Arrays.asList(text.toLowerCase().split("[^a-z0-9]+")));
         for (String badWord : moderationBlacklist) {
-            if (lowerContent.contains(badWord)) {
+            if (words.contains(badWord)) {
                 return ModerationStatus.REJECTED;
             }
         }
@@ -140,6 +141,7 @@ public class Main {
         service.ingestComment("user1", "streamA", "Hello world!");
         service.ingestComment("user2", "streamA", "This is spam content");
         service.ingestComment("user3", "streamA", "Great stream!");
+        service.ingestComment("user4", "streamA", "Spamalot is a fun show");
         
         List<Comment> recent = service.getJoinerCatchUpSnapshot("streamA");
         System.out.println("Catch-up size: " + recent.size());
@@ -243,9 +245,10 @@ export class LiveCommentsService {
   }
 
   private runModerationFilter(text: string): ModerationStatus {
-    const normalized = text.toLowerCase();
+    // Whole word match, so a banned word never blocks a longer harmless word
+    const words = new Set(text.toLowerCase().split(/[^a-z0-9]+/));
     for (const badWord of this.moderationBlacklist) {
-      if (normalized.includes(badWord)) {
+      if (words.has(badWord)) {
         return ModerationStatus.REJECTED;
       }
     }
@@ -266,6 +269,7 @@ async function runDemo() {
   service.ingestComment("user1", "streamA", "Hello world!");
   service.ingestComment("user2", "streamA", "This is spam content");
   service.ingestComment("user3", "streamA", "Great stream!");
+  service.ingestComment("user4", "streamA", "Spamalot is a fun show");
   
   const recent = service.getJoinerCatchUpSnapshot("streamA");
   console.log(\`Catch-up size: \${recent.length}\`);
@@ -278,6 +282,7 @@ runDemo();
 `;
 
 const pythonCode = `# ─── PYTHON BLUEPRINT ────────────────────────────────────────────────────────
+import re
 import time
 import uuid
 from enum import Enum
@@ -362,9 +367,10 @@ class LiveCommentsService:
 
     def _run_moderation_filter(self, text: str) -> ModerationStatus:
         with self.lock:
-            normalized = text.lower()
+            # Whole word match, so a banned word never blocks a longer harmless word
+            words = set(re.split(r"[^a-z0-9]+", text.lower()))
             for bad_word in self.moderation_blacklist:
-                if bad_word in normalized:
+                if bad_word in words:
                     return ModerationStatus.REJECTED
             return ModerationStatus.APPROVED
 
@@ -380,6 +386,7 @@ if __name__ == '__main__':
     service.ingest_comment("user1", "streamA", "Hello world!")
     service.ingest_comment("user2", "streamA", "This is spam content")
     service.ingest_comment("user3", "streamA", "Great stream!")
+    service.ingest_comment("user4", "streamA", "Spamalot is a fun show")
     
     recent = service.get_joiner_catch_up_snapshot("streamA")
     print(f"Catch-up size: {len(recent)}")
@@ -419,7 +426,7 @@ export const content: ProblemContent = {
       },
       {
         question: "Why does moderation run before sequencing, and what is the weakness of runModerationFilter?",
-        answer: "A rejected comment returns early with sequenceNumber -1, so it never takes a number, never enters commentsStore and never reaches the buffer. That keeps the sequence for a stream dense with no gaps, so a client can detect a missing comment by a jump in numbers. The weakness is that the filter uses lowerContent.contains(badWord), so a short banned word also blocks harmless words that contain it. It also checks only the words present at that instant, so a word added by addBlacklistWord later does not affect comments already stored. Matching on word boundaries fixes the first problem.",
+        answer: "A rejected comment returns early with sequenceNumber -1, so it never takes a number, never enters commentsStore and never reaches the buffer. That keeps the sequence for a stream dense with no gaps, so a client can detect a missing comment by a jump in numbers. The filter now splits the text into whole words and looks each banned word up in that set, so spam is blocked but Spamalot passes. What remains is that evasions such as s p a m or leetspeak slip through, and a word added by addBlacklistWord later does not affect comments already stored. A normalization step before the split would help with the first.",
         level: "senior",
       },
       {

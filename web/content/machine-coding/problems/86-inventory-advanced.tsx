@@ -42,7 +42,7 @@ class SKUStock {
 
     public void setPhysicalQty(int qty) { this.physicalQty.set(qty); }
     public void addDamaged(int qty) {
-        this.physicalQty.addAndGet(-qty);
+        // Physical keeps counting damaged units, and availability subtracts them once.
         this.damagedQty.addAndGet(qty);
     }
 
@@ -50,9 +50,9 @@ class SKUStock {
         int physical = physicalQty.get();
         int reserved = reservedQty.get();
         int damaged = damagedQty.get();
-        int baseAvailable = Math.max(0, physical - reserved - damaged);
         int buffer = (int) Math.floor(physical * overbookingBufferPercent);
-        return baseAvailable + buffer;
+        // Clamp the whole total, so reservations past physical never reopen the buffer.
+        return Math.max(0, physical + buffer - reserved - damaged);
     }
 
     public boolean reserve(int qty, double overbookingBufferPercent) {
@@ -61,9 +61,8 @@ class SKUStock {
             int currentPhysical = physicalQty.get();
             int currentDamaged = damagedQty.get();
             
-            int baseAvailable = Math.max(0, currentPhysical - currentReserved - currentDamaged);
             int buffer = (int) Math.floor(currentPhysical * overbookingBufferPercent);
-            int effectiveAvailable = baseAvailable + buffer;
+            int effectiveAvailable = Math.max(0, currentPhysical + buffer - currentReserved - currentDamaged);
 
             if (qty > effectiveAvailable) {
                 return false;
@@ -282,6 +281,12 @@ public class Main {
         }
 
         System.out.println("\\nGlobal available stock after allocation: " + manager.getGlobalStock("IPHONE-15"));
+
+        SKUStock probe = new SKUStock("PROBE", 10);
+        probe.addDamaged(2);
+        System.out.println("Effective after 2 damaged, no buffer: " + probe.getEffectiveAvailable(0.0));
+        System.out.println("Reserve 10 with 20% buffer: " + probe.reserve(10, 0.20));
+        System.out.println("Reserve 1 more past the buffer: " + probe.reserve(1, 0.20));
         System.out.println("=== END OF JAVA SIMULATION ===");
     }
 }
@@ -298,9 +303,14 @@ export class SKUStock {
   }
 
   public getEffectiveAvailable(overbookingBufferPercent: number): number {
-    const baseAvailable = Math.max(0, this.physicalQty - this.reservedQty - this.damagedQty);
     const buffer = Math.floor(this.physicalQty * overbookingBufferPercent);
-    return baseAvailable + buffer;
+    // Clamp the whole total, so reservations past physical never reopen the buffer.
+    return Math.max(0, this.physicalQty + buffer - this.reservedQty - this.damagedQty);
+  }
+
+  public addDamaged(qty: number): void {
+    // Physical keeps counting damaged units, and availability subtracts them once.
+    this.damagedQty += qty;
   }
 
   public reserve(qty: number, overbookingBufferPercent: number): boolean {
@@ -492,6 +502,12 @@ async function runDemo() {
   });
 
   console.log("\\nGlobal available stock after allocation: " + manager.getGlobalStock("IPHONE-15"));
+
+  const probe = new SKUStock("PROBE", 10);
+  probe.addDamaged(2);
+  console.log("Effective after 2 damaged, no buffer: " + probe.getEffectiveAvailable(0.0));
+  console.log("Reserve 10 with 20% buffer: " + probe.reserve(10, 0.20));
+  console.log("Reserve 1 more past the buffer: " + probe.reserve(1, 0.20));
   console.log("=== END OF TS DEMO ===");
 }
 runDemo();
@@ -509,9 +525,13 @@ class SKUStock:
         self.damaged_qty = 0
 
     def get_effective_available(self, overbooking_buffer_percent: float) -> int:
-        base_available = max(0, self.physical_qty - self.reserved_qty - self.damaged_qty)
         buffer = math.floor(self.physical_qty * overbooking_buffer_percent)
-        return base_available + buffer
+        # Clamp the whole total, so reservations past physical never reopen the buffer.
+        return max(0, self.physical_qty + buffer - self.reserved_qty - self.damaged_qty)
+
+    def add_damaged(self, qty: int) -> None:
+        # Physical keeps counting damaged units, and availability subtracts them once.
+        self.damaged_qty += qty
 
     def reserve(self, qty: int, overbooking_buffer_percent: float) -> bool:
         effective_available = self.get_effective_available(overbooking_buffer_percent)
@@ -649,6 +669,11 @@ if __name__ == "__main__":
 
     print()
     print("Global available stock after allocation: " + str(manager.get_global_stock("IPHONE-15")))
+    probe = SKUStock("PROBE", 10)
+    probe.add_damaged(2)
+    print("Effective after 2 damaged, no buffer: " + str(probe.get_effective_available(0.0)))
+    print("Reserve 10 with 20% buffer: " + str(probe.reserve(10, 0.20)))
+    print("Reserve 1 more past the buffer: " + str(probe.reserve(1, 0.20)))
     print("=== END OF PYTHON SIMULATION ===")
 `;
 
@@ -711,8 +736,8 @@ export const content: ProblemContent = {
         level: "staff",
       },
       {
-        question: "Can reservations ever exceed the overbooking buffer as written?",
-        answer: "Yes, in a corner case. getEffectiveAvailable and reserve compute max(0, physical - reserved - damaged) and then add the buffer. If reservedQty already passes physicalQty, the max clamps the base to 0 but the full buffer is added again, so SKUStock keeps accepting up to the buffer amount on every call. Compute physical plus buffer minus reserved minus damaged first and clamp the total at 0 instead. Also note addDamaged lowers physicalQty and raises damagedQty, so damaged units are subtracted twice. Add a test for both.",
+        question: "After a shipment or a damage report, can reservations still exceed the overbooking buffer?",
+        answer: "SKUStock.getEffectiveAvailable and reserve compute physical plus buffer minus reserved minus damaged and clamp only the final total at zero. Once reservations pass the allowance, further reserve calls fail instead of reopening the buffer. addDamaged raises damagedQty only, so damaged units are subtracted once. What remains is that the buffer is a percentage of physicalQty, which still counts damaged units. Ship lowers physicalQty, so the buffer shrinks and reservedQty can sit above the new allowance until holds are released. Base the buffer on sellable units if that matters.",
         level: "staff",
       },
       {

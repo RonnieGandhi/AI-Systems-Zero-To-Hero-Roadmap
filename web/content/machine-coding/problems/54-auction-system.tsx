@@ -139,8 +139,9 @@ class BidProcessor {
                     applyAntiSniping(auction, now);
                     notifyBidAccepted(auctionId, autoBid);
                 } else {
-                    // Newcomer outbids proxy
-                    Bid newBid = new Bid(bidder, amount, now);
+                    // Newcomer outbids proxy and pays only the proxy max plus one increment, not the full bid
+                    double price = Math.min(amount, activeProxy.getMaxAmount() + auction.getBidIncrement());
+                    Bid newBid = new Bid(bidder, price, now);
                     auction.setCurrentHighestBid(newBid);
                     auction.setActiveProxyBid(null); // Proxy beaten
                     applyAntiSniping(auction, now);
@@ -322,6 +323,7 @@ public class Main {
         } catch (Exception e) {
             System.out.println("Dave bid error: " + e.getMessage());
         }
+        System.out.println("Newcomer pays proxy max plus increment: " + (macbook.getCurrentHighestBid().getAmount() == 1850.0));
 
         // Close auction
         System.out.println("\\n--- Closing Auction ---");
@@ -439,7 +441,9 @@ export class BidProcessor {
         this.applyAntiSniping(auction, now);
         this.notifyObservers(auctionId, autoBid);
       } else {
-        const newBid = new Bid(bidder, amount, now);
+        // Newcomer outbids proxy and pays only the proxy max plus one increment, not the full bid
+        const price = Math.min(amount, activeProxy.maxAmount + auction.bidIncrement);
+        const newBid = new Bid(bidder, price, now);
         auction.updateHighestBid(newBid);
         auction.setProxyBid(null); // Proxy beaten
         this.applyAntiSniping(auction, now);
@@ -550,6 +554,8 @@ export async function runSimulation() {
   await processor.processBid("auc-202", "UserA", 550);
   await processor.registerProxyBid("auc-202", "UserB", 700); // Should place 570 auto-bid
   await processor.processBid("auc-202", "UserA", 600); // Should trigger UserB auto-bid of 620
+  await processor.processBid("auc-202", "UserC", 800); // Beats UserB's proxy of 700, pays 720
+  console.log("Newcomer pays proxy max plus increment: " + (auction.getCurrentHighestBid().amount === 720));
   
   // Close auction
   setTimeout(() => {
@@ -650,7 +656,9 @@ class BidProcessor:
                     self._apply_anti_sniping(auction, now)
                     self._notify_bid_accepted(auction_id, auto_bid)
                 else:
-                    new_bid = Bid(bidder, amount, now)
+                    # Newcomer outbids proxy and pays only the proxy max plus one increment, not the full bid
+                    price = min(amount, active_proxy.max_amount + auction.bid_increment)
+                    new_bid = Bid(bidder, price, now)
                     auction.update_highest_bid(new_bid)
                     auction.active_proxy_bid = None
                     self._apply_anti_sniping(auction, now)
@@ -753,6 +761,10 @@ if __name__ == "__main__":
     # User1 tries to outbid proxy
     processor.process_bid("auc-303", "User1", 1300.0) # User2 proxy auto-bids to 1400.0
 
+    # A newcomer beats the 1500 proxy with 1700 and pays only 1600
+    processor.process_bid("auc-303", "User3", 1700.0)
+    print("Newcomer pays proxy max plus increment: " + str(auction_item.current_highest_bid.amount == 1600.0).lower())
+
     time.sleep(0.8)
     processor.close_auction("auc-303")
     print("=== PYTHON SIMULATION COMPLETE ===")
@@ -794,8 +806,8 @@ export const content: ProblemContent = {
         level: "senior",
       },
       {
-        question: "A proxy bid of 1800 exists and a newcomer bids 1900. What does the current price become and is it right?",
-        answer: "In processBid the newcomer branch sets the highest bid to the full amount, 1900, and clears activeProxyBid. In a real proxy auction the price would be only the proxy max plus bidIncrement, 1850, because the newcomer should pay just enough. So the blueprint overcharges the winner. This is a pricing defect worth stating in an interview. The fix is to store the bid at min(amount, proxyMax plus increment) while keeping amount as the new proxy max.",
+        question: "A proxy bid of 1800 exists and a newcomer bids 1900. What does the current price become, and what is still missing?",
+        answer: "In processBid the newcomer branch now stores the bid at min(amount, proxyMax plus bidIncrement), so the price is 1850 and the newcomer pays just enough. The 1900 is not remembered, though, because activeProxyBid is cleared. A real proxy auction would keep 1900 as the newcomer's hidden maximum, so a later challenger at 1860 would be auto countered. To do that, set activeProxyBid to a ProxyBid for the newcomer with maxAmount equal to amount. The cost is that a plain bid now behaves like a proxy.",
         level: "staff",
       },
       {
@@ -949,7 +961,7 @@ Auction System  ·  UML Class Diagram
             <li>If an active competitor proxy bid is set on the auction:
               <ul>
                 <li>If the new bid is under the proxy limit, the proxy holder automatically outbids the newcomer by one increment.</li>
-                <li>If the new bid exceeds the proxy limit, the proxy is invalidated/exhausted, and the newcomer takes the lead.</li>
+                <li>If the new bid exceeds the proxy limit, the proxy is invalidated/exhausted, and the newcomer takes the lead at the proxy max plus one increment rather than at the full bid.</li>
               </ul>
             </li>
             <li>The processor evaluates the time remaining. If it falls inside the sniping window, the end time shifts dynamically.</li>
